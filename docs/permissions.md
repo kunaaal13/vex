@@ -77,10 +77,23 @@ with a sentence in the person's own words rather than stored:
 - else a Never rule binds to the category its words are about. An Always rule never gets this
   shortcut: an allow that cannot be bound is the wildcard this rule exists to prevent.
 
-Matching uses `standingRuleCovers`, which refuses any rule with no pattern or target unless it is a
-Never bound to a category. A reviewer's reading of the prose is never a grant: `allowBasis` cites a
+The matcher is not an input. `AddStandingPermissionInput` and `UpdateStandingPermissionInput` carry
+the words and the effect only, so no caller can hand the gate a `toolPattern` of `*`: the binding
+comes from the words at save time, and a reworded rule is bound again from its new words. A rule
+scoped to one bot binds against that bot's servers, and a team rule binds against every bot's,
+because a team rule applies to all of them. A row stores `bound = 1` once its words were bound;
+rows written before this binding existed carry `0`.
+
+Matching uses `standingRuleCovers`. A rule that names a tool is decided by that tool alone, since
+some tools take their category from their arguments and the stored category cannot be trusted as a
+matcher. A rule with no pattern or target matches only when it is a Never bound to a category and
+`bound = 1`: a legacy row with a category and no matcher matches nothing, and the reviewers read its
+prose as they did before. A reviewer's reading of the prose is never a grant: `allowBasis` cites a
 rule only when `standingRuleCovers` passes for this exact call, so a rule about saving skills
 cannot authorize creating a bot.
+
+A revocation names the tool, the target or the category the words name, and disables every enabled
+allow rule whose pattern covers that tool.
 
 ## When a reply counts as approval
 
@@ -186,9 +199,10 @@ The two independent reviews of the first cut named these open, and they are the 
 - Rows in the old `rules` table still block and still count as a per-class allow, but nothing in
   Settings can show or remove them: the page manages standing permissions in the UserHub. Until
   they are migrated, that table is a permission the owner cannot inspect.
-- A rule saved before this binding existed may still carry a category and no matcher. It can no
-  longer authorize or block anything by itself; the Permissions page lists it, and the way to make
-  it work is to save it again in words that name the tool or the target.
+- A rule saved before this binding existed carries a category and no matcher, and `bound = 0`. It
+  can no longer authorize or block anything by itself, which is what it did before this change as
+  well; the Permissions page lists it, and the way to make it act is to save it again in words that
+  name the tool or the target.
 - A thread still carries `approval_mode`, and `setChatApprovalMode` still writes it, but nothing
   decides from it any more. The composer's picker is gone; the column and the RPC are main's and
   are left for a change that owns the threads schema.

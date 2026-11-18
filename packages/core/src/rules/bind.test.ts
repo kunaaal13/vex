@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
+import { standingRuleCovers } from "@vex/core/protocol/permissions"
+
 import { bindStandingRule } from "./bind"
 
 describe("bindStandingRule", () => {
@@ -42,6 +44,20 @@ describe("bindStandingRule", () => {
     expect(
       bindStandingRule("Always allow sending emails on my behalf", { effect: "allow" }).ok,
     ).toBe(false)
+  })
+
+  test("a rule bound to a tool is decided by the tool, whatever category the call lands in", () => {
+    const bound = bindStandingRule("Never use secret_fetch", { effect: "deny" })
+
+    expect(bound).toEqual({
+      ok: true,
+      toolPattern: "secret_fetch",
+      targetGlob: null,
+      category: "system_or_credentials",
+    })
+    expect(
+      bound.ok && standingRuleCovers(bound, "secret_fetch", { key: "K" }, "read_only", "deny"),
+    ).toBe(true)
   })
 
   test("keeps a target the words also name, so one rule stays as narrow as it was written", () => {

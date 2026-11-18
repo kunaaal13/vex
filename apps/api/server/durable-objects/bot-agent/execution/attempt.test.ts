@@ -42,6 +42,23 @@ test("a tool call a provider streams as text never reaches the chat", async () =
   expect(log.events).toEqual([{ type: "text", delta: "Saved it." }, { type: "done" }])
 })
 
+test("a stream that ends without a terminal event still says what the gate did", async () => {
+  const spoken: string[] = []
+  const log = { ...journal(), speak: () => spoken.push("gate") }
+
+  await apiAttempt(
+    stream({ type: "text", delta: "Done." }, { type: "text", delta: " And" }),
+    api,
+    log,
+  )
+
+  expect(spoken).toEqual(["gate"])
+  expect(log.events.at(-1)).toEqual({
+    type: "error",
+    message: "The engine stopped without finishing",
+  })
+})
+
 test("what the gate did is said before a failed attempt's error", async () => {
   const spoken: string[] = []
   const log = { ...journal(), speak: () => spoken.push("gate") }

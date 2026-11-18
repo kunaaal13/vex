@@ -48,6 +48,7 @@ function denyRule(policy: string): StandingPermission {
     targetGlob: compiled.targetGlob,
     source: "settings",
     enabled: true,
+    bound: true,
     createdAt: 1,
     updatedAt: 1,
   }

@@ -63,6 +63,12 @@ export const StandingPermission = z.object({
   targetGlob: z.string().trim().max(200).nullable().optional(),
   source: StandingPermissionSource,
   enabled: z.boolean(),
+  /**
+   * Whether the words were bound to a tool, a target or a category when the rule was saved. A row
+   * without it was written before binding existed: the reviewers read its prose, and the matcher
+   * stages ignore it, so it neither allows nor blocks on its own.
+   */
+  bound: z.boolean().optional(),
   createdAt: z.int().nonnegative(),
   updatedAt: z.int().nonnegative(),
 })
@@ -71,7 +77,8 @@ export type StandingPermission = z.infer<typeof StandingPermission>
 
 /**
  * Creates a standing permission (team-wide by default, or scoped to one bot). The category and the
- * matcher are not inputs: both come from the words, so a rule is always bound to what it names.
+ * matcher are not inputs: both come from the words, so a rule is always bound to what it names and
+ * no caller can hand the gate a wildcard the words never asked for.
  */
 export const AddStandingPermissionInput = z
   .object({
@@ -79,8 +86,6 @@ export const AddStandingPermissionInput = z
     botId: BotId.nullable().default(null),
     effect: PermissionEffect,
     policy: z.string().trim().min(2).max(400),
-    toolPattern: z.string().trim().max(120).nullable().default(null),
-    targetGlob: z.string().trim().max(200).nullable().default(null),
     source: StandingPermissionSource.default("settings"),
   })
   .refine((input) => (input.scope === "team" ? input.botId === null : input.botId !== null), {
@@ -89,14 +94,16 @@ export const AddStandingPermissionInput = z
 
 export type AddStandingPermissionInput = z.input<typeof AddStandingPermissionInput>
 
-/** Updates an existing standing permission's enabled state, wording, or effect. */
+/**
+ * Updates an existing standing permission's enabled state, wording, or effect. The matcher is not
+ * an input: turning a rule off must not lose what it was bound to, and reworded words are bound
+ * again on their own.
+ */
 export const UpdateStandingPermissionInput = z.object({
   id: z.string().min(1),
   enabled: z.boolean().optional(),
   policy: z.string().trim().min(2).max(400).optional(),
   effect: PermissionEffect.optional(),
-  toolPattern: z.string().trim().max(120).nullable().optional(),
-  targetGlob: z.string().trim().max(200).nullable().optional(),
 })
 
 export type UpdateStandingPermissionInput = z.infer<typeof UpdateStandingPermissionInput>
@@ -447,21 +454,30 @@ export function globMatchesText(glob: string, text: string): boolean {
   return globToRegExp(`*${glob}*`).test(text)
 }
 
-/** Whether a structured rule covers this action. `general` matches any category. Pure. */
+/**
+ * Whether a structured rule covers this action. `general` matches any category. Pure.
+ *
+ * A rule bound to a tool is decided by that tool alone: its stored category came from its words,
+ * and some tools take their category from their arguments, so reading the category here would let
+ * a Never about a tool miss the same tool used for something else.
+ */
 export function standingRuleCovers(
   rule: {
     category: ActionCategory
     toolPattern?: string | null | undefined
     targetGlob?: string | null | undefined
+    bound?: boolean | undefined
   },
   toolName: string,
   input: unknown,
   category: ActionCategory,
   mode: "allow" | "deny",
 ): boolean {
-  if (rule.category !== "general" && rule.category !== category) return false
-
-  if (rule.toolPattern && !globToRegExp(rule.toolPattern).test(toolName)) return false
+  if (rule.toolPattern) {
+    if (!globToRegExp(rule.toolPattern).test(toolName)) return false
+  } else if (rule.category !== "general" && rule.category !== category) {
+    return false
+  }
 
   if (rule.targetGlob) {
     const targets = authoritativeTargets(rule.category, input)
@@ -474,10 +490,10 @@ export function standingRuleCovers(
     if (mode === "allow" ? !targets.every(covers) : !targets.some(covers)) return false
   }
 
-  // A rule has to name a tool or a target to be matched deterministically. The one exception is a
-  // Never rule bound to a category: blocking more than the person meant only takes permission
-  // away, while an Always rule with no binding is prose that would turn into a category wildcard.
   if (rule.toolPattern || rule.targetGlob) return true
 
-  return mode === "deny" && rule.category !== "general"
+  // A rule with no matcher is a Never bound to its category at save time, and the worst case is
+  // that it blocks more than the person meant, which only takes permission away. A row written
+  // before binding existed matches nothing here: it is prose the reviewers read.
+  return mode === "deny" && rule.category !== "general" && rule.bound === true
 }

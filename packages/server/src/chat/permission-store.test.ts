@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
+import type { AddStandingPermissionInput } from "@vex/core/protocol/permissions"
+import type { ToolDef } from "@vex/core/tools/schema"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
@@ -26,6 +28,15 @@ import {
   updateStandingPermission,
 } from "./permission-store"
 import { createThread } from "./thread-store"
+
+const GMAIL_SEND: ToolDef = {
+  name: "gmail__send_email",
+  description: "Send an email",
+  inputSchema: {},
+  effect: "write",
+  actionClass: "mcp:gmail",
+  origin: { kind: "mcp", serverId: "gmail", toolName: "send_email" },
+}
 
 const cleanup: (() => void)[] = []
 
@@ -108,6 +119,91 @@ describe("standing_permissions store", () => {
     expect(revoked[0]?.enabled).toBe(false)
     expect(deleteStandingPermission(storage, teamRule.id)).toBe(true)
     expect(standingPermissionsOf(storage).length).toBe(1)
+  })
+})
+
+describe("binding a rule", () => {
+  test("a matcher handed in by the caller is dropped: only the words decide", () => {
+    const storage = setupUserHub()
+    const saved = saveStandingPermission(
+      storage,
+      {
+        scope: "team",
+        botId: null,
+        effect: "allow",
+        policy: "Always allow saving skills",
+        // A caller from before binding existed, handing the gate the wildcard it must never hold.
+        toolPattern: "*",
+        source: "settings",
+      } as unknown as AddStandingPermissionInput,
+      1000,
+    )
+
+    expect(saved.toolPattern).toBe("skill_save")
+    expect(standingPermissionsOf(storage)[0]?.toolPattern).toBe("skill_save")
+    expect(saved.bound).toBe(true)
+  })
+
+  test("a rule a bot's own tool names is reworded only with that bot's tools, and refused without", () => {
+    const storage = setupUserHub()
+    const rule = saveStandingPermission(
+      storage,
+      {
+        scope: "bot",
+        botId: 2,
+        effect: "allow",
+        policy: "Always allow fetching web pages",
+        source: "settings",
+      },
+      1000,
+    )
+    const reworded = { id: rule.id, policy: "Always allow gmail send email" }
+
+    expect(() => updateStandingPermission(storage, reworded, 2000)).toThrow(/did not save it/)
+
+    const updated = updateStandingPermission(storage, reworded, 3000, [GMAIL_SEND])
+
+    expect(updated?.toolPattern).toBe("gmail__send_email")
+    expect(updated?.bound).toBe(true)
+  })
+
+  test("turning a rule off keeps the matcher it was bound to", () => {
+    const storage = setupUserHub()
+    const rule = saveStandingPermission(
+      storage,
+      {
+        scope: "team",
+        botId: null,
+        effect: "deny",
+        policy: "Never email alice@example.com",
+        source: "settings",
+      },
+      1000,
+    )
+    const off = updateStandingPermission(storage, { id: rule.id, enabled: false }, 2000)
+
+    expect(off).toMatchObject({ enabled: false, targetGlob: "alice@example.com", bound: true })
+  })
+
+  test("a revocation by tool name turns off a rule whose pattern covers it", () => {
+    const storage = setupUserHub()
+
+    // Written before binding existed: its pattern is a wildcard no current save can produce.
+    storage.sql.exec(
+      `INSERT INTO standing_permissions (id, scope, bot_id, effect, policy, category, tool_pattern,
+        target_glob, source, enabled, bound, created_at, updated_at)
+       VALUES ('legacy-gmail', 'team', NULL, 'allow', 'Always allow gmail',
+        'external_communication', 'gmail__*', NULL, 'settings', 1, 0, 100, 100)`,
+    )
+
+    const revoked = revokeMatchingStandingAllow(storage, {
+      botId: 1,
+      category: "external_communication",
+      toolPattern: "gmail__send_email",
+      now: 2000,
+    })
+
+    expect(revoked.map((rule) => rule.id)).toEqual(["legacy-gmail"])
   })
 })
 

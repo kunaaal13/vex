@@ -226,7 +226,11 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
   )
   console.log("PASS a declined request is not run, and the chat says it in words")
 
-  const hub = await worker.fetch(`${FIXTURE.origin}/agents/user-hub/${name.split(":")[0]}`, {
+  const hubName = name.split(":")[0] ?? name
+  const hubStorage = await mf.unsafeGetDurableObjectStorage(FIXTURE.worker, "UserHub", {
+    name: hubName,
+  })
+  const hub = await worker.fetch(`${FIXTURE.origin}/agents/user-hub/${hubName}`, {
     headers: { ...headers, Upgrade: "websocket" },
   })
 
@@ -248,6 +252,10 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
 
     assert.equal(rule.toolPattern, "skill_save")
     assert.equal(rule.category, "publishing_or_sharing")
+    assert.deepEqual(
+      await hubStorage.exec("SELECT tool_pattern, target_glob, bound FROM standing_permissions"),
+      [{ tool_pattern: "skill_save", target_glob: null, bound: 1 }],
+    )
     assert.equal(
       standingRuleCovers(
         { category: rule.category as "publishing_or_sharing", toolPattern: rule.toolPattern },

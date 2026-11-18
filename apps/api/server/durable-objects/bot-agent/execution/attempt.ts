@@ -79,6 +79,9 @@ export async function apiAttempt(
 
   release()
 
+  // The stream ended without saying it was done. What the gate did still happened, so it is said
+  // here too, before the error that closes the reply.
+  log.speak()
   log.unfinished("The engine stopped without finishing")
 
   return { kind: "ended", outcome: "error" }

@@ -132,7 +132,6 @@ import {
   TemplateIdInput,
   type TemplateListing,
 } from "@vex/core/templates/template-schema"
-import { RULE_TOOLS } from "@vex/core/tools/builtin-catalog"
 import { ToolDef } from "@vex/core/tools/schema"
 import { type Person } from "@vex/core/usage/schema"
 import { SetPersonLimitInput } from "@vex/core/usage/schema"
@@ -172,6 +171,7 @@ import { UserHubMemory } from "./user-hub/memory"
 import { HubNotifications } from "./user-hub/notifications"
 import { UserHubProjects } from "./user-hub/projects"
 import { UserHubRooms } from "./user-hub/rooms"
+import { collectRuleTools } from "./user-hub/rule-tools"
 import { HubSkills } from "./user-hub/skills"
 import { UserHubTemplates } from "./user-hub/templates"
 
@@ -1473,26 +1473,31 @@ export class UserHub extends Agent<Env> {
     return saved
   }
 
-  /** The tools a saved rule may be bound to: the built-ins, plus a bot's own servers when scoped. */
-  private async ruleToolsFor(botId: number | null): Promise<ToolDef[]> {
-    if (botId === null) return [...RULE_TOOLS]
+  /** The tools a saved rule may be bound to, for the scope it was saved in. */
+  private ruleToolsFor(botId: number | null): Promise<ToolDef[]> {
+    return collectRuleTools(botId, {
+      listBots: () => this.listBots(),
+      ownToolsOf: (id) => this.ownToolsOf(id),
+    })
+  }
 
-    // A bot whose servers cannot be read still binds rules to its built-ins: a rule about a tool
-    // that is briefly unreachable is refused in words, not saved as prose.
-    const own = await this.toolsForBot(botId)
+  // A bot whose servers cannot be read still binds rules to its built-ins: a rule about a tool that
+  // is briefly unreachable is refused in words, not saved as prose.
+  private async ownToolsOf(botId: number): Promise<ToolDef[]> {
+    return this.toolsForBot(botId)
       .then((json) => ToolDef.array().parse(JSON.parse(json)))
       .catch(() => [])
-
-    return [...RULE_TOOLS, ...own]
   }
 
   /** Toggles, rewords, or flips the effect of an existing standing permission. */
   @callable()
-  updateStandingPermission(input: UpdateStandingPermissionInput): StandingPermission {
-    const updated = updateStandingPermission(
-      this.ctx.storage,
-      UpdateStandingPermissionInput.parse(input),
-    )
+  async updateStandingPermission(
+    input: UpdateStandingPermissionInput,
+  ): Promise<StandingPermission> {
+    const parsed = UpdateStandingPermissionInput.parse(input)
+    const existing = standingPermissionsOf(this.ctx.storage).find((rule) => rule.id === parsed.id)
+    const tools = await this.ruleToolsFor(existing?.botId ?? null)
+    const updated = updateStandingPermission(this.ctx.storage, parsed, Date.now(), tools)
 
     if (!updated) throw new Error("No such standing permission")
 

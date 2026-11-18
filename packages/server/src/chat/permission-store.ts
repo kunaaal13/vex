@@ -7,6 +7,7 @@ import {
   PermissionBasis,
   type PermissionReviewer,
   type PermissionVerdict,
+  globMatchesText,
   type StandingPermission,
   StandingRuleDraft,
   UpdateStandingPermissionInput,
@@ -100,14 +101,16 @@ export function standingPermissionsOf(
     botId === undefined
       ? storage.sql
           .exec(
-            `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source, enabled, created_at, updated_at
+            `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source, enabled,
+              bound, created_at, updated_at
                FROM standing_permissions
                ORDER BY CASE WHEN scope = 'team' THEN 0 ELSE 1 END, updated_at DESC`,
           )
           .toArray()
       : storage.sql
           .exec(
-            `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source, enabled, created_at, updated_at
+            `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source, enabled,
+              bound, created_at, updated_at
                FROM standing_permissions
                WHERE scope = 'team' OR bot_id = ?
                ORDER BY CASE WHEN effect = 'deny' THEN 0 ELSE 1 END, updated_at DESC`,
@@ -135,17 +138,13 @@ export function saveStandingPermission(
   if (!binding.ok) throw new Error(binding.reason)
 
   const id = crypto.randomUUID()
-  // A matcher the caller supplied is the narrowest statement of intent and wins over the derived
-  // one; otherwise the derivation decides, and a target the words name stays part of the rule.
-  const toolPattern = input.toolPattern ?? binding.toolPattern
-  const targetGlob = input.targetGlob ?? binding.targetGlob
-  const category = binding.category
+  const { toolPattern, targetGlob, category } = binding
 
   storage.sql.exec(
     `INSERT INTO standing_permissions (
       id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source, enabled,
-      created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+      bound, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`,
     id,
     input.scope,
     input.botId,
@@ -170,6 +169,7 @@ export function saveStandingPermission(
     targetGlob,
     source: input.source,
     enabled: true,
+    bound: true,
     createdAt: now,
     updatedAt: now,
   }
@@ -180,11 +180,13 @@ export function updateStandingPermission(
   storage: DurableObjectStorage,
   rawInput: UpdateStandingPermissionInput,
   now = Date.now(),
+  tools: readonly ToolDef[] = RULE_TOOLS,
 ): StandingPermission | null {
   const input = UpdateStandingPermissionInput.parse(rawInput)
   const [existingRaw] = storage.sql
     .exec(
-      `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source, enabled, created_at, updated_at
+      `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source, enabled,
+              bound, created_at, updated_at
          FROM standing_permissions WHERE id = ?`,
       input.id,
     )
@@ -199,34 +201,21 @@ export function updateStandingPermission(
   // Reworded rules are bound again from their new words, and refused when the new words bind to
   // nothing: a rule the gate cannot match must never exist, however it was edited.
   const rebound =
-    input.policy === undefined ? null : bindStandingRule(nextPolicy, { effect: nextEffect })
+    input.policy === undefined ? null : bindStandingRule(nextPolicy, { effect: nextEffect, tools })
 
   if (rebound && !rebound.ok) throw new Error(rebound.reason)
 
-  const nextCategory = rebound?.ok
-    ? rebound.toolPattern
-      ? "general"
-      : rebound.category
-    : current.category
-  // An explicit value wins, `null` clears a matcher, and an update that supplies no policy keeps
-  // the stored matcher: toggling a rule must not quietly widen a targeted Never.
-  const nextToolPattern =
-    input.toolPattern !== undefined
-      ? input.toolPattern
-      : rebound?.ok
-        ? rebound.toolPattern
-        : current.tool_pattern
-  const nextTargetGlob =
-    input.targetGlob !== undefined
-      ? input.targetGlob
-      : rebound?.ok
-        ? rebound.targetGlob
-        : current.target_glob
+  // Reworded words are bound again; an update that supplies no policy keeps the stored matcher, so
+  // toggling a rule never widens or loses what it was bound to.
+  const nextCategory = rebound?.ok ? rebound.category : current.category
+  const nextToolPattern = rebound?.ok ? rebound.toolPattern : current.tool_pattern
+  const nextTargetGlob = rebound?.ok ? rebound.targetGlob : current.target_glob
+  const nextBound = rebound?.ok ? 1 : current.bound
 
   storage.sql.exec(
     `UPDATE standing_permissions
        SET enabled = ?, policy = ?, effect = ?, category = ?, tool_pattern = ?, target_glob = ?,
-           updated_at = ?
+           bound = ?, updated_at = ?
        WHERE id = ?`,
     nextEnabled,
     nextPolicy,
@@ -234,6 +223,7 @@ export function updateStandingPermission(
     nextCategory,
     nextToolPattern,
     nextTargetGlob,
+    nextBound,
     now,
     input.id,
   )
@@ -246,6 +236,7 @@ export function updateStandingPermission(
     category: nextCategory,
     tool_pattern: nextToolPattern,
     target_glob: nextTargetGlob,
+    bound: nextBound,
     updated_at: now,
   })
 }
@@ -275,7 +266,7 @@ export function revokeMatchingStandingAllow(
   const rows = storage.sql
     .exec(
       `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source,
-              enabled, created_at, updated_at
+              enabled, bound, created_at, updated_at
          FROM standing_permissions
          WHERE enabled = 1 AND effect = 'allow' AND (scope = 'team' OR bot_id = ?)`,
       opts.botId,
@@ -283,7 +274,8 @@ export function revokeMatchingStandingAllow(
     .toArray()
 
   const named = opts.toolPattern
-    ? (row: StandingPermissionRow) => row.tool_pattern === opts.toolPattern
+    ? (row: StandingPermissionRow) =>
+        Boolean(row.tool_pattern) && globMatchesText(row.tool_pattern ?? "", opts.toolPattern ?? "")
     : opts.targetGlob
       ? (row: StandingPermissionRow) => row.target_glob === opts.targetGlob
       : (row: StandingPermissionRow) => row.category === opts.category
