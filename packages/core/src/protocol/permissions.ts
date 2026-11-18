@@ -626,6 +626,19 @@ function basenameMatches(glob: string, value: string): boolean {
 }
 
 /**
+ * Whether a Never naming a company also covers the mailboxes under its subdomains: a rule for
+ * `example.com` means `alice@mail.example.com` too. An allow keeps the tight match, because nobody
+ * who allows a domain means every subdomain of it.
+ */
+function coversSubdomain(glob: string, value: string): boolean {
+  if (glob.includes("@") || glob.includes("/") || /[*?]/u.test(glob)) return false
+
+  const domain = value.split("@").at(-1)?.trim() ?? ""
+
+  return domain.endsWith(`.${glob}`)
+}
+
+/**
  * One target value against the rule's glob. An address is anchored, so "alice@example.com" never
  * matches "mallory@example.com" by substring; a path or a URL is a location, so it covers what is
  * inside it. A comma or space list is split, and a rule naming a domain also covers the addresses
@@ -641,6 +654,8 @@ function targetMatches(glob: string, value: string, mode: "allow" | "deny"): boo
   if (address && pattern.test(address)) return true
 
   if (!glob.includes("@") && pattern.test(subject.split("@").at(-1) ?? "")) return true
+
+  if (mode === "deny" && coversSubdomain(glob, subject)) return true
 
   return locationMatches(glob, subject, mode) || basenameMatches(glob, subject)
 }

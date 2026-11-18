@@ -385,3 +385,40 @@ describe("a Never reads the destination wherever the call spells it", () => {
     expect(blocks({ to: "dave@d.com", body: "Tell alice@a.com the news" })).toBe(false)
   })
 })
+
+describe("a Never naming a domain covers its subdomains", () => {
+  const wall = compileStandingRule("Never email example.com")
+  const blocks = (to: string) =>
+    standingRuleCovers(wall, "gmail__send_email", { to }, "external_communication", "deny")
+
+  test("covers an address on any subdomain of the company", () => {
+    expect(blocks("alice@example.com")).toBe(true)
+    expect(blocks("alice@mail.example.com")).toBe(true)
+    expect(blocks("Alice <alice@eu.mail.example.com>")).toBe(true)
+    expect(blocks("mallory@notexample.com")).toBe(false)
+    expect(blocks("alice@example.com.evil.io")).toBe(false)
+  })
+
+  test("an allow for a domain stays on the domain, because nobody allowing one means subdomains", () => {
+    const allow = compileStandingRule("Always allow emailing example.com", "allow")
+
+    expect(
+      standingRuleCovers(
+        allow,
+        "gmail__send_email",
+        { to: "alice@example.com" },
+        "external_communication",
+        "allow",
+      ),
+    ).toBe(true)
+    expect(
+      standingRuleCovers(
+        allow,
+        "gmail__send_email",
+        { to: "alice@mail.example.com" },
+        "external_communication",
+        "allow",
+      ),
+    ).toBe(false)
+  })
+})

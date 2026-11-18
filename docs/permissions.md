@@ -86,7 +86,10 @@ since blocking the file anywhere only takes permission away. An Always keeps the
 must never gain a location the words did not name.
 
 A `target_glob` matches one kind of thing. An address is anchored whole, so a rule for
-`alice@example.com` never covers `mallory@example.com`. A path is a location, kept with the root it
+`alice@example.com` never covers `mallory@example.com`. A rule naming a domain covers the addresses
+on it and, for a Never, the addresses under its subdomains too — `Never email example.com` blocks
+`alice@mail.example.com` — while an allow keeps to the domain itself. A path is a location, kept
+with the root it
 was written from: `~/skills/drafts` covers `~/skills/drafts/a.md`, `$home/skills/drafts/a.md`,
 `/Users/me/skills/drafts/a.md` and the relative `skills/drafts/a.md`. An Always rule needs the call
 inside the named root: both sides are resolved (`.` and `..`, repeated separators) and lined up from
