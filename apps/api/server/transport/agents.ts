@@ -39,6 +39,13 @@ export async function agentRequest(
   url: URL,
   target: AgentTarget,
 ): Promise<Response> {
+  const origin = request.headers.get("Origin")
+  const bearer = /^Bearer \S+$/i.test(request.headers.get("Authorization") ?? "")
+
+  if (origin && !bearer && origin !== new URL(env.VEX_ORIGIN).origin) {
+    return new Response("Forbidden", { status: 403 })
+  }
+
   // The app uses the hibernating wire, where every message can be authorized.
   if (url.searchParams.get("__agents_transport") === "capnweb")
     return new Response("Unsupported transport", { status: 400 })

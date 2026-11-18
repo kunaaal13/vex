@@ -35,6 +35,19 @@ try {
     token: FIXTURE.token,
   })
   const headers = { Authorization: `Bearer ${token}`, Origin: FIXTURE.origin }
+  const foreignSocket = await worker.fetch(`${FIXTURE.origin}/agents/user-hub/user_smoke_owner`, {
+    headers: {
+      Upgrade: "websocket",
+      Origin: "https://example.test",
+      Cookie: `vex_session=${token}`,
+    },
+    redirect: "manual",
+  })
+
+  assert.equal(foreignSocket.status, 403)
+  await foreignSocket.text()
+  console.log("PASS a foreign origin cannot open a socket with a browser session cookie")
+
   const session = await worker.fetch(`${FIXTURE.origin}/api/v1/session`, {
     headers,
     redirect: "manual",

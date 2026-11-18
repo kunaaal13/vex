@@ -19,6 +19,7 @@ export function callSocket(
   method:
     | "listBots"
     | "setUserMemory"
+    | "createThread"
     | "subscribe"
     | "send"
     | "listQueue"
