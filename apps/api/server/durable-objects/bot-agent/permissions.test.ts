@@ -7,6 +7,7 @@ import { pendingConsentsOf } from "@vex/server/chat/permission-store"
 import { createThread } from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
+import { standingRule } from "@vex/test-support/permissions"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import type { BotHost } from "./host"
@@ -37,20 +38,13 @@ afterEach(() => {
 function denyRule(policy: string): StandingPermission {
   const compiled = compileStandingRule(policy)
 
-  return {
-    id: "sr-1",
-    scope: "team",
-    botId: null,
+  return standingRule({
     effect: "deny",
     policy,
     category: compiled.category,
     toolPattern: compiled.toolPattern,
     targetGlob: compiled.targetGlob,
-    source: "settings",
-    enabled: true,
-    createdAt: 1,
-    updatedAt: 1,
-  }
+  })
 }
 
 function makeHostAndTurn(): { host: Pick<BotHost, "name" | "storage">; turn: TurnTools } {

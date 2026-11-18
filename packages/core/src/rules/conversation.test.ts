@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test"
 
-import type { PendingConsent } from "@vex/core/protocol/permissions"
+import { pendingConsent } from "@vex/test-support/permissions"
 
 import {
   deterministicResolveConversation,
@@ -9,22 +9,12 @@ import {
   resolveConversationalMessage,
 } from "./conversation"
 
-const SAMPLE_CONSENT: PendingConsent = {
-  id: "pc-1",
-  threadId: 1,
-  turnId: 1,
-  toolName: "gmail__send_email",
-  actionClass: "mcp:gmail",
-  category: "external_communication",
-  summary: "Send email to alice@example.com",
+const SAMPLE_CONSENT = pendingConsent({
   detail: "Subject: Project timeline",
   argsHash: "abc123",
-  status: "pending",
   createdAt: 1000,
   expiresAt: 100_000,
-  settledAt: null,
-  displayedSeq: null,
-}
+})
 
 describe("resolveConversationalMessage", () => {
   it("approves or rejects pending proposals from natural replies across any channel", async () => {
@@ -185,22 +175,7 @@ describe("resolveConversationalMessage", () => {
   })
 
   it("reads a bare yes against a waiting rule, and never reads a mixed reply as approval", () => {
-    const consent: PendingConsent = {
-      id: "c1",
-      threadId: 1,
-      turnId: 1,
-      toolName: "gmail__send_email",
-      actionClass: "mcp:gmail",
-      category: "external_communication",
-      summary: "Send email to alice@example.com",
-      detail: "Subject: Hi",
-      argsHash: "h1",
-      status: "pending",
-      createdAt: 1,
-      expiresAt: 10_000,
-      settledAt: null,
-      displayedSeq: null,
-    }
+    const consent = pendingConsent({ id: "c1", argsHash: "h1", createdAt: 1, expiresAt: 10_000 })
     const base = { botName: "Maya", availableBotNames: ["Maya"], pendingConsents: [consent] }
 
     expect(deterministicResolveConversation({ ...base, userMessage: "yes" }).pendingAction).toBe(
