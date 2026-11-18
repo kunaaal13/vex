@@ -367,8 +367,8 @@ export function ApiKeysPage() {
           <DialogHeader>
             <DialogTitle>Custom endpoint</DialogTitle>
             <DialogDescription id="custom-hint">
-              An https base URL, a model id and a key. The key is sent to this URL only. A local
-              address may use http.
+              An https base URL, a model id and a key. The key is sent to this URL only, and never
+              to an address on your own network.
             </DialogDescription>
           </DialogHeader>
           <form className="grid gap-4" onSubmit={(event) => void onSaveCustom(event)}>

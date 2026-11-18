@@ -45,11 +45,12 @@ Both presets exist and both are left out of the engine list. API engines run in 
 
 Settings → API keys → Custom endpoint takes a base URL, a model id and a key, and stores them as one sealed row per user. Three rules hold it in place:
 
-- The URL must be `https`, or `http` on loopback. A userinfo, query or fragment is refused, because a key sits beside this value.
+- The URL must be `https`. A userinfo, query or fragment is refused, because a key sits beside this value.
+- The host must be on the open internet. A loopback, private, link-local or otherwise reserved address is refused, in every spelling a URL parser accepts, and so is an internal name (`localhost`, `.local`, `.internal`, `.home.arpa`, a bare single-label host): the Worker following such a URL is a request into our own network, not to a provider.
 - The key is sealed with the URL and handed out only with it: it is sent to that URL alone, never to a preset path, never to another provider as fallback, and a redirect is an error.
 - Listing models and proving the key use `<baseUrl>/models` and nothing else.
 
-Two limits worth knowing. A loopback custom URL is accepted by the same rule as a preset, but the Worker cannot reach it, so it will not work until the runner path in cross-cuttings exists. And the URL is the account owner's own choice: the Worker will fetch any https host they name, which is the feature, so the only thing this endpoint can reach is what that person could reach themselves.
+The URL is the account owner's own choice: any public https host they name, which is the feature. A server on their own machine is a case for the runner path in [cross-cuttings](cross-cuttings.md), not for a Worker fetch, so it is refused here rather than offered and then failing.
 
 ## Saving a key
 
