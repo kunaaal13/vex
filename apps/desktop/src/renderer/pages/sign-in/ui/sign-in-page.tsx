@@ -205,7 +205,15 @@ export function SignInPage({
           ? "Your browser opens to sign in, then brings you back here."
           : "Vex's sign-in page opens here, then brings you back."
       }
-      footer="New to Vex? Sign up in the browser, by invite."
+      footer={
+        inApp ? (
+          "New to Vex? Sign up in the browser, by invite."
+        ) : (
+          <a className="underline underline-offset-4" href="/welcome">
+            Already paid? Get access
+          </a>
+        )
+      }
     >
       <form
         className="grid gap-2"

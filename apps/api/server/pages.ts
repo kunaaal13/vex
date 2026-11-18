@@ -5,6 +5,7 @@ import { Hono } from "hono"
 import { getCookie } from "hono/cookie"
 
 import { escape, page } from "./page"
+import { welcomeDoorFor, welcomeRoutes } from "./welcome"
 import { type SignInPages, signInRoute, workosRoutes } from "./workos"
 
 /** The desktop app's link scheme. */
@@ -83,6 +84,7 @@ export function pageMissed(response: Response): boolean {
  */
 export const pages = new Hono<{ Bindings: Env }>()
   .route("/", workosRoutes(signInPages))
+  .route("/", welcomeRoutes(welcomeDoorFor))
   .get("/download", (c) => c.redirect("/"))
   .get(
     VIEW_FRAME_PATH,

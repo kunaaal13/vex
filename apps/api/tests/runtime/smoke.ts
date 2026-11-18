@@ -29,6 +29,17 @@ try {
   assert.match(await frame.text(), /postMessage/)
   console.log("PASS html attachment frame is served with an opaque origin")
 
+  const welcomePost = await worker.fetch(`${FIXTURE.origin}/welcome`, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: FIXTURE.origin },
+    body: "email=buyer%40example.test",
+  })
+
+  assert.equal(welcomePost.status, 503)
+  assert.match(await welcomePost.text(), /The payment check did not answer/)
+  console.log("PASS welcome form refuses to check payment without a Whop key")
+
   const token = await seedOwnerSession(db, {
     userId: "user_smoke_owner",
     email: FIXTURE.email,

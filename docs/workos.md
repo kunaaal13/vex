@@ -18,7 +18,7 @@ Dashboard settings the code depends on:
 - Authentication methods: Email + Password and Magic Auth are on in Staging. Google sign-in needs its own OAuth client registered as a WorkOS OAuth provider; until it exists, sign-in is email and password, and magic codes.
 - Invitations: application-wide (no organization), sent by WorkOS. Vex creates an account only for an accepted invitation or the first owner.
 - Sign-up: leave it on in Staging so the first owner can be created; in production either pre-create the owner address or keep public sign-up on and rely on Vex's invite policy, which refuses an uninvited identity. Vex checks the invitation's accepted user id against the signing-in identity, so an invitation accepted by someone else does not open the door.
-- Invitations in the app: WorkOS invitation emails are the only way in. The Worker cannot pass an invitation token into the AuthKit authorization URL, because the User Management `getAuthorizationUrlWithPKCE` in SDK 12.3.0 accepts `prompt` and an organization but drops `invitationToken`.
+- Invitations in the app: WorkOS sends the email. If its link reaches `/sign-in` with an invitation token, Vex forwards the token to AuthKit and keeps its normal PKCE state check.
 - What ends what: a revoked or deleted identity loses every credential and every socket for the account, because the socket check asks whether the account still holds one. Signing out on one device ends that device's credential and closes its sockets only; the app drops its own stored token, and the person's other devices stay signed in until they sign out there or the session ends at WorkOS.
 - Webhook delivery: revocation is only as good as it is prompt. A `session.revoked` or `user.deleted` delivery records the provider id in `workos_revocations` before it deletes anything, so a callback that was mid-exchange cannot issue a credential for it. Without the webhook secret the endpoint answers 503, which WorkOS retries, and that guarantee is gone until it is set, so set it before cutover.
 - Sessions: AuthKit's session lifetime is what Vex inherits; the local `workos_sessions` row lives at most seven days and is refreshed through the sealed session. Sign-out ends the local row first and revokes at WorkOS best effort, so a provider outage cannot keep a signed-out device signed in.
@@ -26,23 +26,34 @@ Dashboard settings the code depends on:
 
 ## Local setup
 
-1. Copy `apps/api/.dev.vars.example` to `apps/api/.dev.vars` and fill it. `WORKOS_CLIENT_ID` and `WORKOS_API_KEY` come from the Staging application's API keys page, `WORKOS_COOKIE_PASSWORD` is `openssl rand -hex 32`, and `VEX_ORIGIN` is `http://localhost:3000`.
-2. `bun run db:migrate:local` from `apps/api`, then `bun run dev` and `bun run desktop` against the same origin.
+1. Copy `apps/api/.dev.vars.example` to `apps/api/.dev.vars` and fill it. `WORKOS_CLIENT_ID` and `WORKOS_API_KEY` come from the Staging application's API keys page, `WORKOS_COOKIE_PASSWORD` is `openssl rand -hex 32`, and `VEX_ORIGIN` is `http://localhost:3000`. `WHOP_API_KEY` and `WHOP_PLAN_ID` are optional and only make `/welcome` able to check a purchase.
+2. From `apps/api`, run `bun run db:migrate:local`, then `bun run preview --port 3000` to serve the web app and API from the same origin.
 3. Set `OWNER_EMAIL` to the address you will sign in with. That first sign-in creates the owner; later accounts need an invitation.
 
 For a local WorkOS emulator instead of Staging, set `WORKOS_DEV_PORT` to its port and use its test key. The Worker accepts that binding only for an HTTP loopback `VEX_ORIGIN` and an `sk_test_` key.
+
+## Buying in
+
+After paying through Whop, buyers enter the checkout email at `/welcome` to get an invitation.
+
+- Plan: `plan_YddLZ7vnfOv41` (`Vex Beta`, $29 monthly) in account `biz_pJYgbSR7jjfhce`. Checkout: <https://whop.com/checkout/plan_YddLZ7vnfOv41>.
+- In the Vex checkout link's **Advanced options**, set **Redirect after checkout** to `https://app.tryvex.cc/welcome`. The public site's `/welcome` also takes buyers there.
+- Bindings, both Worker secrets: `WHOP_API_KEY` is an account API key from <https://whop.com/dashboard/developer> with `member:basic:read` and `member:email:read`, and `WHOP_PLAN_ID` is the plan above. Until both are set, `/welcome` answers that it cannot check a purchase and logs which name is missing.
+- The check is `GET https://api.whop.com/api/v1/members` filtered to `membership_status=active` on that plan, queried by the submitted address. A member must come back with that exact address, so a name match, an address on another product in the same account, or a lapsed membership all refuse. A Whop outage refuses too, and says to try again.
+- Nothing else stands between the page and an invitation: no invoice number, no signed token from the checkout redirect. What stops a stranger is that the check only passes for a live subscription, and the invitation is mailed to the address that holds it, so filling the form in for a buyer's address sends that buyer mail and gives the sender nothing. Because the page answers whether an address subscribes, it is capped by `recordWelcomeAttempt` in `@vex/server/auth/welcome-limit`: 10 attempts per address and 30 per caller in an hour, counted in `welcome_attempts`, and the caller is keyed by a hash of `CF-Connecting-IP`. An attempt over the cap never reaches Whop.
+- The form directs an eligible buyer to check their email, without disclosing purchase or account status. A linked buyer can sign in directly.
 
 ## Production
 
 The Worker is `vex-api` on the `vex` account, and it serves the product page and `/api` from one origin, so a browser's session cookie and the agents sockets are same-origin. That origin is `https://app.tryvex.cc`, set as `VEX_ORIGIN` in `apps/api/wrangler.jsonc` vars, with a `routes` entry claiming the host as a custom domain so the deploy creates its DNS record and certificate. `tryvex.cc` and `www` stay on the site Worker; only `app` is this one. Every redirect, cookie and absolute link the Worker issues is built from `VEX_ORIGIN`, so it has to name the host that answers.
 
-The production application registers the callback `https://app.tryvex.cc/auth/workos/callback`, the initiate-login URI `https://app.tryvex.cc/sign-in` and the sign-out URI `https://app.tryvex.cc/download`, and the same three under `https://vex-api.kartik-9f9.workers.dev`, which keeps working because `workers_dev` stays enabled. Move `VEX_ORIGIN` and take the route away together: a page served from one host while `VEX_ORIGIN` names the other sends people to the other host to sign in.
+Register `/auth/workos/callback` for the callback, `/sign-in` for initiate login, and `/` for sign-out, under `https://app.tryvex.cc`. Use that origin for every production WorkOS redirect.
 
 AuthKit is free up to one million monthly active users; production needs billing details on the WorkOS account.
 
 `bun run deploy` from the repository root builds the renderer into `apps/api/web`, builds the Worker to `apps/api/dist/ssr`, points that config at the renderer build, and runs `wrangler deploy`. The page adds no secret of its own. The Worker's secrets are `OWNER_EMAIL`, `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `WORKOS_COOKIE_PASSWORD`, `WORKOS_WEBHOOK_SECRET`, `MASTER_KEY` and `GATEWAY_SECRET`, set with `wrangler secret put <name> -c dist/ssr/wrangler.json` from `apps/api`. A deploy runs from a machine with `CLOUDFLARE_ACCOUNT_ID=9f9caeb268766deda99bc580c775d50c` in the environment, because the login sees more than one account.
 
-Resources the deploy expects in the account: D1 `vex-core` with migrations 0000 to 0005 applied, R2 `vex-blobs` (`bunx wrangler r2 bucket create vex-blobs`), and `OAUTH_KV`, pinned by its namespace id in `wrangler.jsonc` so the deploy keeps the existing clients, registrations and grants rather than provisioning an empty namespace. There is no `containers` block, so the deploy does not build a Docker image and the Sandbox Durable Object answers that it has no container binding until cloud CLI turns are turned back on.
+The deploy uses D1 `vex-core` with migrations 0000 through 0006, R2 `vex-blobs`, and the `OAUTH_KV` namespace pinned in `wrangler.jsonc`. Workers AI and paired runners are available. Hosted CLI execution needs a sandbox backend.
 
 ## Moving existing accounts
 

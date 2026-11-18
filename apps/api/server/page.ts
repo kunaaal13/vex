@@ -1,6 +1,9 @@
 import { vexMarkSvg } from "@vex/core/brand/mark"
 
-export const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
+/** HTML-escapes a value that goes into a page. */
+export function escape(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
+}
 
 /**
  * One small page in Vex's look: the mark, a title, and the given body. `openLink` sends the
@@ -9,7 +12,7 @@ export const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#
 export function page(
   title: string,
   body: string,
-  status: 200 | 400 | 401 | 404 | 503 = 200,
+  status: 200 | 400 | 401 | 403 | 404 | 429 | 503 = 200,
   openLink?: string,
 ): Response {
   const refresh = openLink ? `<meta http-equiv="refresh" content="0;url=${escape(openLink)}">` : ""
@@ -29,6 +32,8 @@ ${refresh}
   main { width: 100%; max-width: 22rem; display: grid; gap: 12px; justify-items: center; text-align: center; }
   h1 { margin: 8px 0 0; font-size: 22px; line-height: 1.2; letter-spacing: -0.02em; }
   p { margin: 0; color: var(--muted); font-size: 14px; }
+  form { width: 100%; display: grid; gap: 8px; }
+  input { box-sizing: border-box; width: 100%; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; font-size: 14px; }
   .button { display: inline-block; margin-top: 8px; padding: 9px 16px; border: 0; border-radius: 8px; background: var(--primary); color: var(--on-primary); font: inherit; font-size: 14px; text-decoration: none; cursor: pointer; text-align: center; }
   .link { color: inherit; font-size: 14px; }
 </style>
@@ -43,9 +48,10 @@ ${body}
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
-      "Referrer-Policy": "no-referrer",
+      "Referrer-Policy": "same-origin",
       "Content-Security-Policy":
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+      "X-Content-Type-Options": "nosniff",
       "X-Frame-Options": "DENY",
     },
   })
