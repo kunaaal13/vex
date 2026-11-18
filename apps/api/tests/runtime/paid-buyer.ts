@@ -72,6 +72,7 @@ export async function checkPaidBuyer(directory: string) {
         assert.equal(url.searchParams.get("query"), EMAIL)
         assert.equal(url.searchParams.get("membership_status"), "active")
         assert.equal(url.searchParams.get("variant_ids"), PLAN)
+        assert.equal(request.headers.get("Api-Version-Date"), "2026-10-27-2")
 
         return RuntimeResponse.json({
           data: [{ email: EMAIL }],

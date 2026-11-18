@@ -28,6 +28,8 @@ export type WhopSend = (url: URL, init: { headers: Record<string, string> }) => 
 
 const MEMBERS_URL = "https://api.whop.com/api/v1/members"
 const SANDBOX_MEMBERS_URL = "https://sandbox-api.whop.com/api/v1/members"
+// This is the Whop version that renamed `plan_ids` to `variant_ids` for List Members.
+const MEMBERS_API_VERSION = "2026-10-27-2"
 
 const Members = z.object({
   data: z.array(z.object({ email: z.string().nullable() })),
@@ -73,7 +75,10 @@ export function whopEntitlement(env: WhopEnv, send: WhopSend = sendRequest): Ent
       url.searchParams.set("first", "100")
 
       const response = await send(url, {
-        headers: { Authorization: `Bearer ${WHOP_API_KEY}` },
+        headers: {
+          Authorization: `Bearer ${WHOP_API_KEY}`,
+          "Api-Version-Date": MEMBERS_API_VERSION,
+        },
       }).catch(() => null)
 
       if (!response?.ok) return "unknown"
