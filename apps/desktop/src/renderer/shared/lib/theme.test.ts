@@ -109,6 +109,7 @@ test("a saved Light resolves the same tokens as System while the Mac is light", 
       dark: { preset: "nord", colors: null, custom: {} },
     },
   ]
+
   // A Mac in light appearance: the OS answer both paths read. The fixture's, asserted so a change
   // to it fails here with a reason rather than comparing against the wrong variant.
   expect(window.matchMedia("(prefers-color-scheme: dark)").matches).toBe(false)
