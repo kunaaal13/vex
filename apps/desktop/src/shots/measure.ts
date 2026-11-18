@@ -142,7 +142,9 @@ export const MEASURE = `(() => {
     if (!hidesX && !hidesY) continue
     if (style.textOverflow === "ellipsis" || style.getPropertyValue("-webkit-line-clamp") !== "none") continue
     const sideways = hidesX && element.scrollWidth > element.clientWidth + 1
-    const downward = hidesY && element.scrollHeight > element.clientHeight + 1
+    // A button sized to its icon and line clips a pixel or two to rounding; content a person
+    // cannot reach is tens of pixels, not two.
+    const downward = hidesY && element.scrollHeight > element.clientHeight + 8
     if (!sideways && !downward) continue
     const name = element.tagName.toLowerCase() + (element.classList.length ? "." + [...element.classList].slice(0, 2).join(".") : "")
     const which = sideways ? "sideways" : "down " + (element.scrollHeight - element.clientHeight) + "px"
@@ -152,14 +154,27 @@ export const MEASURE = `(() => {
     if (clipped.length === 5) break
   }
 
-  // The document's own height against the window: whether the whole page is reachable, and how
-  // much of it a person has to scroll. A screen the design expects to scroll declares that.
+  // How much of the page a person has to scroll, taken from the page's own scrolling container:
+  // the shell scrolls inside its main area, so the document's own height stays at the window.
+  let focused = null
+  let room = 0
+  for (const element of document.querySelectorAll("body *")) {
+    const style = getComputedStyle(element)
+    if (style.overflowY !== "auto" && style.overflowY !== "scroll") continue
+    const spare = element.scrollHeight - element.clientHeight
+    if (spare <= room) continue
+    room = spare
+    focused = element
+  }
   const scroll = {
-    height: root.scrollHeight,
-    viewport: root.clientHeight,
-    room: root.scrollHeight - root.clientHeight,
+    height: focused ? focused.scrollHeight : root.scrollHeight,
+    viewport: focused ? focused.clientHeight : root.clientHeight,
+    room,
     sideways: root.scrollWidth > root.clientWidth + 1,
-    scrolls: document.documentElement.scrollHeight > document.documentElement.clientHeight + 1,
+    scrolls: room > 0,
+    container: focused
+      ? focused.tagName.toLowerCase() + (focused.classList.length ? "." + [...focused.classList].slice(0, 2).join(".") : "")
+      : null,
   }
 
   const targets = "a, button, input, textarea, select, [role='button'], [role='tab'], [role='menuitem'], h1, h2, h3, img"

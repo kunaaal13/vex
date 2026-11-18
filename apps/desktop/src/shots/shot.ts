@@ -63,6 +63,7 @@ export const Reading = z.object({
       room: z.number(),
       sideways: z.boolean(),
       scrolls: z.boolean(),
+      container: z.string().nullable(),
     })
     .nullable(),
   /** Every text pair measured, the worst of them, and the ones under WCAG AA. */

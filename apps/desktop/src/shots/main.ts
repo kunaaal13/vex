@@ -413,11 +413,14 @@ async function capture(
         : await window.webContents.executeJavaScript('localStorage.getItem("vex-theme")')
 
       if (route.savedTheme) {
-        // A profile that already chose a scheme, opening while the system shows the other one.
+        // A profile that already chose a scheme, opening while the system shows the other one. The
+        // load before it is only there to reach the origin's storage: its requests are cancelled
+        // by the reload, so what it logged is not this screen's.
         await window.webContents.executeJavaScript(
           `localStorage.setItem("vex-theme", ${JSON.stringify(appearance === "light" ? "dark" : "light")})`,
         )
         await load()
+        errors.length = 0
       } else if (saved !== null && !route.source) {
         await window.webContents.executeJavaScript('localStorage.removeItem("vex-theme")')
         await load()

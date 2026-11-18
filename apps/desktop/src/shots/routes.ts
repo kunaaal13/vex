@@ -81,18 +81,33 @@ const ALL_ROUTES: readonly ShotRoute[] = [
   {
     name: "sign-in",
     path: "/sign-in",
-    expect: { column: column([384, 448, 448], [372, 24, 24]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([384, 448, 448], [372, 24, 24]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "sign-in-saved-theme",
     path: "/sign-in",
     savedTheme: true,
-    expect: { column: column([384, 448, 448], [372, 24, 24]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([384, 448, 448], [372, 24, 24]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "sign-up",
     path: "/sign-up",
-    expect: { column: column([384, 448, 448], [372, 24, 24]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([384, 448, 448], [372, 24, 24]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
 
   {
@@ -278,19 +293,34 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "server-download",
     path: "/download",
     source: "page",
-    expect: { column: column([352, 464, 464], [352, 34, 34]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([352, 464, 464], [352, 34, 34]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "server-invite",
     path: "/invite/shot-code",
     source: "page",
-    expect: { column: column([352, 464, 464], [352, 34, 34]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([352, 464, 464], [352, 34, 34]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "unreachable",
     path: "/unreachable",
     source: "unreachable",
-    expect: { column: column([327, 476, 476], [327, 46, 46]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([327, 476, 476], [327, 46, 46]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
 ]
 
