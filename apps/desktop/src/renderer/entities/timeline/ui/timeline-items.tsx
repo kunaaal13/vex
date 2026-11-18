@@ -552,7 +552,9 @@ export function TurnFooter({
   const finished = time.endedAt !== null
 
   if (!finished) {
-    return <WorkingStatus since={time.startedAt} className={cn(INDENT, "-mt-2")} />
+    // The chat page's `ReplyAnnouncement` already says "{name} is replying" for this turn, so the
+    // footer keeps its region quiet rather than queueing "Working" behind it.
+    return <WorkingStatus since={time.startedAt} announce={false} className={cn(INDENT, "-mt-2")} />
   }
 
   return (

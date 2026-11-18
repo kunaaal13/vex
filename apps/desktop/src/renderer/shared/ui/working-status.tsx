@@ -97,16 +97,19 @@ function Elapsed({ since }: { since: number }) {
 /** The loader, a working word and, given `since` (epoch ms), how long it has run. */
 export function WorkingStatus({
   since,
+  announce = true,
   className = "",
 }: {
   since?: number | undefined
+  /** Off where another region already says the bot is working, as the chat page's reply line does. */
+  announce?: boolean | undefined
   className?: string
 }) {
   return (
     <div className={cn("flex h-6 w-fit items-center gap-2.5", className)}>
       <PixelLoader />
       <ShimmerWord />
-      <WorkingAnnouncement />
+      {announce ? <WorkingAnnouncement /> : null}
       {since === undefined ? null : <Elapsed since={since} />}
     </div>
   )
