@@ -160,7 +160,7 @@ export function SignInPage({
     <AuthLayout
       title="Sign in to Vex"
       description="Your browser opens to sign in, then brings you back here."
-      footer="New to Vex? Signing up happens in your browser. An invite email gets you in."
+      footer="New to Vex? Sign up in the browser, by invite."
     >
       <div className="grid gap-2">
         <Button size="xl" disabled={finishing || handoff} onClick={() => void startSignIn()}>
@@ -185,7 +185,7 @@ export function SignInPage({
               </button>
             </p>
           ) : null}
-          <p role="alert" aria-live="polite" className="text-sm text-destructive">
+          <p role="alert" aria-live="polite" className="pb-3 text-sm text-destructive">
             {error}
           </p>
         </div>

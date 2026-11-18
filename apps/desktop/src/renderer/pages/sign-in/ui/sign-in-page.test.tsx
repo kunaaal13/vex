@@ -83,9 +83,7 @@ test("the screen offers one action, says who can join, and carries no marketing 
   expect(view.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual([
     "Sign in with browser",
   ])
-  expect(
-    view.getByText("New to Vex? Signing up happens in your browser. An invite email gets you in."),
-  ).toBeDefined()
+  expect(view.getByText("New to Vex? Sign up in the browser, by invite.")).toBeDefined()
   expect(view.queryByText(/tryvex/)).toBeNull()
   expect(view.queryByText("Contact")).toBeNull()
   expect(view.container.querySelector("a")).toBeNull()
