@@ -295,6 +295,7 @@ export class RunnerTurns {
       }
 
       if (turn.cancelled) {
+        turn.lease?.deliveryChanged(true)
         this.finish(turnId)?.reject(new Error("The turn was stopped."))
         continue
       }
@@ -317,6 +318,9 @@ export class RunnerTurns {
         continue
       }
 
+      // A runner that does not hold the turn is not running it: it restarted and took the job
+      // with it, so the machine can be claimed again without waiting out the lease.
+      turn.lease?.deliveryChanged(true)
       this.finish(turnId)?.reject(
         new Error("The runner restarted during the turn, so the turn stopped. Send it again."),
       )

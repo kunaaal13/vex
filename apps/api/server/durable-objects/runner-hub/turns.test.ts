@@ -17,9 +17,10 @@ const turn = RunnerTurn.parse({
   deliveryId: "stable-delivery",
 })
 
-function setup(resumable = true) {
+function setup(resumable = true, leased = false) {
   const sent: ToRunner[] = []
   const asks: Parameters<AcpBridge["permission"]>[0][] = []
+  const deliveries: boolean[] = []
 
   const turns = new RunnerTurns(
     { rows: () => [], outdated: () => false, capable: () => resumable },
@@ -36,7 +37,15 @@ function setup(resumable = true) {
     },
   }
 
-  const result = turns.runTurn("runner", turn, bridge, "stop")
+  const result = turns.runTurn(
+    "runner",
+    turn,
+    bridge,
+    "stop",
+    leased
+      ? { expiresAt: Date.now() + 60_000, deliveryChanged: (settled) => deliveries.push(settled) }
+      : undefined,
+  )
   const start = sent[0]
 
   if (start?.type !== "turn.start") throw new Error("Turn was not dispatched")
@@ -68,7 +77,7 @@ function setup(resumable = true) {
     })
   }
 
-  return { turns, sent, asks, result, turnId, hello, done }
+  return { turns, sent, asks, result, turnId, hello, done, deliveries }
 }
 
 test("reconnect resends an unreceived turn with its original delivery identity", async () => {
@@ -147,7 +156,7 @@ test("a non-resumable disconnect rejects and releases its stop key", async () =>
 })
 
 test("a restarted runner cannot silently redeliver a turn with received events", async () => {
-  const run = setup()
+  const run = setup(true, true)
 
   run.turns.handle(
     "runner",
@@ -166,4 +175,16 @@ test("a restarted runner cannot silently redeliver a turn with received events",
     "restarted during the turn",
   )
   expect(run.sent.filter((message) => message.type === "turn.start")).toHaveLength(1)
+
+  // The job went with the runner, so the machine's claim does not have to wait out the lease.
+  expect(run.deliveries.at(-1)).toBe(true)
+})
+
+test("a turn stopped before the runner held it releases its claim with the rejection", async () => {
+  const run = setup(true, true)
+
+  run.turns.stopTurn("stop")
+  run.hello(false)
+  expect(await run.result.catch((cause: Error) => cause.message)).toContain("was stopped")
+  expect(run.deliveries.at(-1)).toBe(true)
 })
