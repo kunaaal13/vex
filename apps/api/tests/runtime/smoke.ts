@@ -22,6 +22,13 @@ try {
   await anonymous.text()
   console.log("PASS anonymous auth gate through the actual Worker")
 
+  const frame = await worker.fetch(`${FIXTURE.origin}/view-frame`, { redirect: "manual" })
+
+  assert.equal(frame.status, 200)
+  assert.match(frame.headers.get("Content-Security-Policy") ?? "", /sandbox allow-scripts/)
+  assert.match(await frame.text(), /postMessage/)
+  console.log("PASS html attachment frame is served with an opaque origin")
+
   const token = await seedOwnerSession(db, {
     userId: "user_smoke_owner",
     email: FIXTURE.email,

@@ -1,3 +1,4 @@
+import { VIEW_CSP, VIEW_FRAME_HTML, VIEW_FRAME_PATH } from "@vex/core/attachments/view-frame"
 import { isUndefined } from "@vex/core/utils/guards"
 import { Hono } from "hono"
 
@@ -94,6 +95,18 @@ export const pages = new Hono<{ Bindings: Env }>()
 <a class="button" href="${WAITLIST_URL}">Join the waitlist</a>
 <p>Invited already? Open the invitation in your email to set up your account.</p>`,
     ),
+  )
+  .get(
+    VIEW_FRAME_PATH,
+    () =>
+      new Response(VIEW_FRAME_HTML, {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Security-Policy": `${VIEW_CSP}; sandbox allow-scripts; frame-ancestors 'self'`,
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+        },
+      }),
   )
   // The UserHub's MCP OAuth callback lands here, then hands the user back to the desktop app.
   // The SDK's `error` text can come from the remote server, so it is never shown.
