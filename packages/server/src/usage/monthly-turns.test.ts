@@ -199,6 +199,30 @@ test("a billing outage keeps a paid term and an ended term still locks the accou
   expect(await isDisabled(env, id, ended)).toBe(true)
 })
 
+test("a Whop outage refuses on the stored term without claiming a lapse", async () => {
+  const id = "outage-lapsed"
+  const endedAt = now - 3 * 86_400_000
+
+  await buyer(id, endedAt, now - 60_000)
+
+  const env = { DB: db, WHOP_API_KEY: "apik_test", WHOP_PLAN_ID: "plan_test" }
+  const outage: WhopSend = () => Promise.reject(new Error("Whop is unreachable"))
+
+  // Whop cannot answer, so the pre-turn check lets the turn through, and the claim still refuses.
+  expect(await accountRefusal(env, id, now, outage)).toBeNull()
+
+  const refused = await claimTurn(db, id, now)
+
+  expect(refused).toEqual({ reason: "billing", endedAt })
+
+  if (refused?.reason !== "billing") throw new Error("Expected a billing refusal")
+
+  expect(refusalText(refused)).toContain(
+    "Your Vex subscription's paid term ended on November 14, 2026.",
+  )
+  expect(refusalText(refused)).not.toContain("Your Vex subscription ended")
+})
+
 test("one object reuses an allowed verdict briefly and never a refused one", async () => {
   const id = "cached-access"
   const now = Date.now()
@@ -250,8 +274,8 @@ test("the billing refusal names the renewal, never the owner", () => {
   const dated = refusalText({ reason: "billing", endedAt: Date.UTC(2026, 10, 3) })
   const undated = refusalText({ reason: "billing", endedAt: null })
 
-  expect(dated).toContain("Your Vex subscription ended on November 3, 2026.")
-  expect(undated).toContain("Your Vex subscription is no longer active.")
+  expect(dated).toContain("Your Vex subscription's paid term ended on November 3, 2026.")
+  expect(undated).toContain("Your Vex subscription has no paid term on record.")
   expect(dated).toContain(RENEW_URL)
   expect(undated).toContain(RENEW_URL)
   expect(dated).not.toContain("owner")

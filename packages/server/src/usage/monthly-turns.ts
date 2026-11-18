@@ -35,18 +35,22 @@ export function refusalText(refusal: TurnRefusal): string {
   }
 
   // An ended purchase is the buyer's own to renew: the owner cannot, and asking them wastes a day.
+  // The wording names the term on record rather than asserting a lapse, because a Whop outage
+  // never let anyone check whether a renewal happened after that date.
   if (refusal.reason === "billing") {
     const ended =
       refusal.endedAt === null
-        ? "Your Vex subscription is no longer active."
-        : `Your Vex subscription ended on ${new Date(refusal.endedAt).toLocaleDateString("en", {
+        ? "Your Vex subscription has no paid term on record."
+        : `Your Vex subscription's paid term ended on ${new Date(
+            refusal.endedAt,
+          ).toLocaleDateString("en", {
             day: "numeric",
             month: "long",
             year: "numeric",
             timeZone: "UTC",
           })}.`
 
-    return `${ended} Renew it at ${RENEW_URL} and send your next message; a new term applies as soon as Whop takes the payment.`
+    return `${ended} Renew your subscription at ${RENEW_URL} and send your next message; a new term applies as soon as Whop takes the payment.`
   }
 
   const resets = new Date(refusal.resetsAt).toLocaleDateString("en", {
