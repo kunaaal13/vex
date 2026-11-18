@@ -81,7 +81,7 @@ ${FORM}
         `<h1>Check your email</h1>
 <p>If this is the email you used to buy Vex, look for a Vex invitation. Check spam if it is not in your inbox.</p>
 <p>Already set up? <a class="link" href="/sign-in">Sign in</a>.</p>
-<p>If the invitation did not arrive, <a class="link" href="/welcome">try again</a> or message us from your Whop order.</p>`,
+<p>If the invitation did not arrive, message us from your Whop order for help.</p>`,
       ),
     )
     .post("/welcome", async (c) => {
