@@ -17,7 +17,7 @@ let answerChallenge: ((value: string | null) => void) | undefined
 let collectResult: "complete" | null
 
 const open = mock((_url: string, _target: string) => null as unknown as Window)
-const browserOpen = window.open
+const browserOpen = Object.getOwnPropertyDescriptor(window, "open")
 const browserBridge = Object.getOwnPropertyDescriptor(window, "kriyabotDesktop")
 const browserSessionStorage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage")
 
