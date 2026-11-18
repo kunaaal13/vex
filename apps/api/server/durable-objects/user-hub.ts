@@ -175,7 +175,6 @@ import { UserHubRooms } from "./user-hub/rooms"
 import { HubSkills } from "./user-hub/skills"
 import { UserHubTemplates } from "./user-hub/templates"
 
-/** Per-user Durable Object facade: validates RPC inputs and composes owner-local workflows. */
 /** What applying a rule from a chat did: the rule it saved, or the reason it saved nothing. */
 export interface AppliedStandingRule {
   saved: StandingPermission | null
@@ -185,6 +184,7 @@ export interface AppliedStandingRule {
   refused: string | null
 }
 
+/** Per-user Durable Object facade: validates RPC inputs and composes owner-local workflows. */
 export class UserHub extends Agent<Env> {
   private notificationsInstance: HubNotifications | undefined
   private get notifications(): HubNotifications {

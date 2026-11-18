@@ -224,7 +224,6 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
     await storage.exec("SELECT status FROM pending_consents WHERE id = ?", declined.consentId),
     [{ status: "rejected" }],
   )
-  void storage
   console.log("PASS a declined request is not run, and the chat says it in words")
 
   const hub = await worker.fetch(`${FIXTURE.origin}/agents/user-hub/${name.split(":")[0]}`, {

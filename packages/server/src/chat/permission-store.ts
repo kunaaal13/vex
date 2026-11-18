@@ -118,7 +118,6 @@ export function standingPermissionsOf(
   return parseRows(rows, (row) => toStandingPermission(StandingPermissionRow.parse(row)))
 }
 
-/** Saves a new team-wide or bot-specific standing permission into UserHub SQLite. */
 /**
  * Saves a rule only once its words are bound to something the gate can check: the tool they name,
  * a target they name, or (for a Never) the category they are about. Throws in the person's words
@@ -258,7 +257,6 @@ export function deleteStandingPermission(storage: DurableObjectStorage, id: stri
   return cursor.rowsWritten > 0
 }
 
-/** Disables matching enabled `allow` rules when a user revokes permission conversationally. */
 /**
  * Turns off the enabled allow rules a revocation names: the rule about one tool, the one about one
  * target, or, when the words name neither, the rules about that category.
