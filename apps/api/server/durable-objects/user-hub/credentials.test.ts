@@ -264,6 +264,37 @@ test("a custom endpoint keeps its URL and key together, and only that URL", asyn
 
     expect(wrongContext).toBeInstanceOf(Error)
 
+    // A rotation: the old master opens it once, and the read reseals it with the new one.
+    const newMaster = Buffer.alloc(32, 2).toString("base64")
+    const rotated = new HubCredentials({
+      name: "test-user",
+      sql,
+      storage,
+      env: { MASTER_KEY: newMaster, MASTER_KEY_PREVIOUS: master },
+      openSite: async () => null,
+      refreshModels: () => undefined,
+      checkKey: async () => null,
+    })
+
+    expect(await rotated.customCredential()).toEqual({
+      baseUrl: "https://api.example.com/v1",
+      model: "some-model",
+      apiKey: "sk-test-secret-value",
+    })
+
+    // The previous master is gone: the key still opens, because the read above resealed it.
+    const afterRotation = new HubCredentials({
+      name: "test-user",
+      sql,
+      storage,
+      env: { MASTER_KEY: newMaster },
+      openSite: async () => null,
+      refreshModels: () => undefined,
+      checkKey: async () => null,
+    })
+
+    expect((await afterRotation.customCredential())?.apiKey).toBe("sk-test-secret-value")
+
     credentials.removeCustomProvider()
     expect(await credentials.customCredential()).toBeNull()
   } finally {

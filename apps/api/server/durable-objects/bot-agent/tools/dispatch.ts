@@ -514,6 +514,13 @@ export async function runTool(
   if (redactor && redactor.text(def.name) !== def.name)
     return finish({ ok: false, output: "Cannot safely show this tool." })
 
+  // A model can be handed an endpoint that echoes its key back into the arguments; nothing this
+  // turn does needs to send a credential anywhere, so such a call never runs.
+  const callJson = JSON.stringify(call.input)
+
+  if (redactor && redactor.text(callJson) !== callJson)
+    return finish({ ok: false, output: "Cannot send a credential through a tool call." })
+
   const fingerprint = callFingerprint(call.name, call.input)
 
   if (isRunaway(turn.calls, fingerprint)) {

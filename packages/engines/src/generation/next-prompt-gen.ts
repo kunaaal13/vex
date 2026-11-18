@@ -36,6 +36,8 @@ export async function generateNextPrompt(
     model: modelFor(bot.profile, deps, { ...choice, metadata: { purpose: "next-prompt" } }),
     prompt,
     maxOutputTokens: NEXT_PROMPT_TOKENS,
+    // A suggestion is a second paid call: one attempt, never an SDK retry of work already accepted.
+    maxRetries: 0,
   })
 
   return text

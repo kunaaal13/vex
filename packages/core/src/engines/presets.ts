@@ -12,13 +12,6 @@ export type PresetAuth = "bearer" | "x-api-key" | "x-goog-api-key" | "none"
 /** Which response parser reads the provider's model list. */
 export type PresetModelList = "openai-chat" | "openai-any" | "openrouter" | "anthropic" | "google"
 
-/**
- * `gateway`: the host is a Cloudflare AI Gateway provider, so the turn is routed through the
- * account's gateway. `direct`: the host is not one, so the Worker calls it itself, which is also
- * the only way a key reaches a URL the gateway does not know.
- */
-export type PresetRoute = "gateway" | "direct"
-
 export interface ProviderPreset {
   /** The engine id and the vault key id: one provider, one row. */
   id: PresetProvider
@@ -32,12 +25,12 @@ export interface ProviderPreset {
   keyCheckPath?: string
   auth: PresetAuth
   models: PresetModelList
-  route: PresetRoute
   /** The model a bot starts on when it switches to this provider; the picker lists the rest. */
   defaultModel: string
   /**
-   * `endpoint`: this URL answered a live request on 2026-11-18, so host and path are real. It does
-   * not prove a chat completion. `documented`: taken from the provider's docs, never called.
+   * `endpoint`: this URL answered an unauthenticated request on 2026-11-18, so host and both paths
+   * are real. It does not prove a chat completion. `documented`: from the provider's docs, never
+   * called.
    */
   verified: "endpoint" | "documented"
   /** The server runs on this machine, so the address is loopback and no key is sent. */
@@ -53,7 +46,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     modelsPath: "/models?limit=100",
     auth: "x-api-key",
     models: "anthropic",
-    route: "gateway",
     defaultModel: "claude-sonnet-5-5",
     verified: "endpoint",
   },
@@ -65,7 +57,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     modelsPath: "/models",
     auth: "bearer",
     models: "openai-chat",
-    route: "gateway",
     defaultModel: "gpt-5.5",
     verified: "endpoint",
   },
@@ -77,7 +68,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     modelsPath: "/models?pageSize=1000",
     auth: "x-goog-api-key",
     models: "google",
-    route: "gateway",
     defaultModel: "gemini-2.5-flash",
     verified: "endpoint",
   },
@@ -91,7 +81,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     keyCheckPath: "/key",
     auth: "bearer",
     models: "openrouter",
-    route: "gateway",
     defaultModel: "openrouter/auto",
     verified: "endpoint",
   },
@@ -103,7 +92,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     modelsPath: "/models",
     auth: "bearer",
     models: "openai-any",
-    route: "gateway",
     defaultModel: "openai/gpt-oss-120b",
     verified: "endpoint",
   },
@@ -115,7 +103,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     modelsPath: "/models",
     auth: "bearer",
     models: "openai-any",
-    route: "gateway",
     defaultModel: "grok-4.7",
     verified: "endpoint",
   },
@@ -127,7 +114,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     modelsPath: "/models",
     auth: "bearer",
     models: "openai-any",
-    route: "gateway",
     defaultModel: "deepseek-v4-pro",
     verified: "endpoint",
   },
@@ -139,7 +125,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     modelsPath: "/models",
     auth: "bearer",
     models: "openai-any",
-    route: "direct",
     defaultModel: "kimi-k3.1-pro",
     verified: "endpoint",
   },
@@ -151,7 +136,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     modelsPath: "/models",
     auth: "bearer",
     models: "openai-any",
-    route: "direct",
     defaultModel: "deepseek-ai/DeepSeek-V4.1-Flash",
     verified: "endpoint",
   },
@@ -163,7 +147,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     modelsPath: "/models",
     auth: "bearer",
     models: "openai-any",
-    route: "direct",
     defaultModel: "accounts/fireworks/models/kimi-k3p1-pro",
     verified: "endpoint",
   },
@@ -175,7 +158,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     modelsPath: "/models",
     auth: "bearer",
     models: "openai-any",
-    route: "gateway",
     defaultModel: "mistral-large-latest",
     verified: "endpoint",
   },
@@ -187,7 +169,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     modelsPath: "/models",
     auth: "bearer",
     models: "openai-any",
-    route: "gateway",
     defaultModel: "gpt-oss-120b",
     verified: "endpoint",
   },
@@ -199,7 +180,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     modelsPath: "/models",
     auth: "none",
     models: "openai-any",
-    route: "direct",
     defaultModel: "llama3.2",
     verified: "documented",
     local: true,
@@ -212,7 +192,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     modelsPath: "/models",
     auth: "none",
     models: "openai-any",
-    route: "direct",
     defaultModel: "openai/gpt-oss-20b",
     verified: "documented",
     local: true,
@@ -225,11 +204,4 @@ const BY_ID: ReadonlyMap<ApiKeyProvider, ProviderPreset> = new Map(
 
 export function presetFor(provider: ApiKeyProvider | null): ProviderPreset | undefined {
   return provider === null ? undefined : BY_ID.get(provider)
-}
-
-/** Whether a preset's engine needs a key before it can send a turn (a loopback server does not). */
-export function presetNeedsKey(provider: ApiKeyProvider | null): boolean {
-  const preset = presetFor(provider)
-
-  return preset ? preset.auth !== "none" : true
 }

@@ -27,6 +27,7 @@ import {
 import { engineById } from "@vex/core/engines/catalog"
 import { socketError } from "@vex/core/protocol/socket-error"
 import { errorMessage } from "@vex/core/utils/errors"
+import { REDACTED, secretVariants } from "@vex/core/vault/redact"
 import { generateNextPrompt } from "@vex/engines/next-prompt-gen"
 import { workersAiText } from "@vex/engines/summary-gen"
 import { lastSeqOf, threadMessages } from "@vex/server/chat/history-store"
@@ -293,5 +294,13 @@ async function suggest(host: BotHost, prompt: string): Promise<string | null> {
       : null,
   )
 
-  return cleanNextPrompt(raw)
+  const suggestion = cleanNextPrompt(raw)
+
+  // An endpoint can echo the key it was sent; the suggestion lands in the composer, so scrub it.
+  if (!suggestion || !credential) return suggestion
+
+  return secretVariants(credential.apiKey).reduce(
+    (text, variant) => text.replaceAll(variant, REDACTED),
+    suggestion,
+  )
 }

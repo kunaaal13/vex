@@ -44,10 +44,8 @@ function vendorModel(
 }
 
 /**
- * The AI SDK language model for a turn. Presets are built with the user's own key at their pinned
- * URL and forward it (`vendorKey: "request"`), so the gateway never pays for them; a preset whose
- * host the gateway does not know skips it. The custom endpoint goes straight to its pinned URL,
- * with no gateway between the key and that host.
+ * The AI SDK language model for a turn. Workers AI runs on the account binding; every key-bearing
+ * engine is called directly at its pinned URL, with the user's own key, and redirects refused.
  */
 export function languageModelFor(profile: EngineProfile, deps: EngineDeps, request: EngineRequest) {
   return modelFor(profile, deps, request)
@@ -102,14 +100,7 @@ export function modelFor(profile: EngineProfile, deps: EngineDeps, request: Mode
   if (!request.apiKey && preset.auth !== "none")
     throw new Error(`Add your ${profile.vendor} key in Settings to use this engine`)
 
-  const vendor = vendorModel(preset.id, preset.baseUrl, request.apiKey ?? "", model)
-
-  // A host AI Gateway does not know is called by the Worker itself, with the key going straight there.
-  if (preset.route === "direct") return vendor
-
-  const settings: Parameters<typeof createAI>[0] = { binding: deps.ai }
-
-  if (deps.gatewayId) settings.id = deps.gatewayId
-
-  return createAI(settings)(vendor, { ...request.metadata, vendorKey: "request" })
+  // Straight to the pinned URL: one hop, so the redirect refusal above is the only policy applied
+  // to the request and no gateway sits between the key and the host it belongs to.
+  return vendorModel(preset.id, preset.baseUrl, request.apiKey ?? "", model)
 }
