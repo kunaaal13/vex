@@ -3,7 +3,7 @@
 
 import { formatDuration } from "@vex/core/chat/turn-times"
 import { cn } from "cn"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { useInterval } from "@/shared/hooks/use-interval"
 import { useNow } from "@/shared/hooks/use-now"
@@ -103,10 +103,27 @@ export function WorkingStatus({
   className?: string
 }) {
   return (
-    <output className={cn("flex h-6 w-fit items-center gap-2.5", className)} aria-live="polite">
+    <div className={cn("flex h-6 w-fit items-center gap-2.5", className)}>
       <PixelLoader />
       <ShimmerWord />
+      <WorkingAnnouncement />
       {since === undefined ? null : <Elapsed since={since} />}
-    </output>
+    </div>
   )
+}
+
+/**
+ * The one announcement a working bot makes. The word and the timer beside it change every few
+ * seconds, so they stay out of the live region: read on request, never announced per tick.
+ */
+function WorkingAnnouncement() {
+  const spoken = useRef<HTMLOutputElement>(null)
+
+  // Filled once the region is already in the page, since a live region's first content is not
+  // announced.
+  useEffect(() => {
+    if (spoken.current) spoken.current.textContent = "Working"
+  }, [])
+
+  return <output ref={spoken} className="sr-only" />
 }
