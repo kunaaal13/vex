@@ -20,7 +20,12 @@ import { pairRunner } from "@vex/runner/pair"
 import { startRunner } from "@vex/runner/runner"
 
 import { CONFIG_FILE, DEFAULT_ROOT, LEGACY_DEFAULT_ROOT, flag, readConfig } from "./config"
-import { installService, savedLinuxRoot, uninstallService } from "./service"
+import {
+  installService,
+  RUNNER_REMOVED_EXIT_STATUS,
+  savedLinuxRoot,
+  uninstallService,
+} from "./service"
 
 /**
  * The folder to work in when `--root` is not given: the new default, unless the pre-rename folder
@@ -119,7 +124,7 @@ if (command === "pair") {
     root: resolvePath(root ?? defaultRoot()),
     version: VERSION,
     launch: scriptLauncher(),
-    onRemoved: () => process.exit(1),
+    onRemoved: () => process.exit(RUNNER_REMOVED_EXIT_STATUS),
   })
 
   const shutdown = () => void runner.stop().then(() => process.exit(0))

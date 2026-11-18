@@ -20,6 +20,9 @@ const LAUNCHD_LABEL = "dev.vex.runner"
 /** systemd's name for the runner (Linux). */
 const SYSTEMD_UNIT = "vex-runner.service"
 
+/** A revoked pairing needs human action before the service can run again. */
+export const RUNNER_REMOVED_EXIT_STATUS = 77
+
 /** The names an install made before the rename used. Removed when the new one takes over. */
 const LEGACY_LAUNCHD_LABEL = "dev.kriya.runner"
 const LEGACY_SYSTEMD_UNIT = "kriya-runner.service"
@@ -144,6 +147,7 @@ NoNewPrivileges=true
 KillMode=mixed
 Restart=always
 RestartSec=5
+RestartPreventExitStatus=${RUNNER_REMOVED_EXIT_STATUS}
 
 [Install]
 WantedBy=default.target
@@ -283,11 +287,15 @@ export function uninstallService(): void {
   }
 
   if (process.platform === "linux") {
-    run(["systemctl", "--user", "disable", "--now", SYSTEMD_UNIT])
-    rmSync(UNIT_FILE, { force: true })
-    run(["systemctl", "--user", "disable", "--now", LEGACY_SYSTEMD_UNIT])
-    rmSync(LEGACY_UNIT_FILE, { force: true })
-    run(["systemctl", "--user", "daemon-reload"])
+    const stopped = uninstallLinuxUnit(SYSTEMD_UNIT, UNIT_FILE)
+    const legacyStopped = uninstallLinuxUnit(LEGACY_SYSTEMD_UNIT, LEGACY_UNIT_FILE)
+    const reloaded = run(["systemctl", "--user", "daemon-reload"])
+
+    if (!stopped || !legacyStopped || !reloaded) {
+      console.error("Could not remove the runner service. Check systemctl --user and try again.")
+      process.exit(1)
+    }
+
     console.log("Uninstalled. The runner no longer starts at login.")
 
     return
@@ -295,4 +303,14 @@ export function uninstallService(): void {
 
   console.error(`No service support on ${process.platform}.`)
   process.exit(1)
+}
+
+function uninstallLinuxUnit(unit: string, file: string): boolean {
+  if (!existsSync(file)) return !runningUnit(unit) || run(["systemctl", "--user", "stop", unit])
+
+  const disabled = run(["systemctl", "--user", "disable", "--now", unit])
+
+  if (disabled) rmSync(file, { force: true })
+
+  return disabled
 }
