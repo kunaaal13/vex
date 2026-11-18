@@ -21,7 +21,7 @@ import { reduceTurnTimes, type TurnTime } from "@vex/core/chat/turn-times"
 import type { RestoreResult } from "@vex/core/engines/events"
 import { type UsageLimit } from "@vex/core/engines/limit-schema"
 import { type AnswerInput } from "@vex/core/rules/schema"
-import { errorMessage } from "@vex/core/shared/errors"
+import { describeFailure } from "@vex/core/shared/failure"
 import { isUndefined } from "@vex/core/shared/guards"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
@@ -167,6 +167,7 @@ export function useBotThread(
   const [paging, setPaging] = useState<ThreadWindow>(EMPTY_WINDOW)
   const [loadingEarlier, setLoadingEarlier] = useState(false)
   const [ready, setReady] = useState(false)
+  const [connected, setConnected] = useState(true)
   const [trailMessages, setTrailMessages] = useState<readonly ChatMessage[]>([])
   const [historyView, setHistoryView] = useState<HistoryView | null>(null)
   const replayState = useRef(initialThreadReplay())
@@ -231,6 +232,7 @@ export function useBotThread(
       advanceReplay({ type: "receive", records: message.events })
     },
     onOpen: () => {
+      setConnected(true)
       void replayThread()
     },
     onClose: () => {
@@ -238,6 +240,7 @@ export function useBotThread(
       historyScope.abort()
       advanceReplay({ type: "disconnect" })
       setReady(false)
+      setConnected(false)
     },
   })
 
@@ -322,7 +325,7 @@ export function useBotThread(
 
       // Keep the chat live past the missing replay; the next replay reloads the window whole.
       advanceReplay({ type: "fail" })
-      setError(errorMessage(cause, "Could not load the thread"))
+      setError(describeFailure(cause, "Could not load this chat. Try again.").message)
       setReady(true)
     }
   }
@@ -398,7 +401,7 @@ export function useBotThread(
       try {
         await bot.call(method, [isUndefined(id) ? { threadId } : { threadId, id }])
       } catch (cause) {
-        setError(errorMessage(cause, "That did not work"))
+        setError(describeFailure(cause, "That did not work. Try again.").message)
       }
     },
     [bot, threadId],
@@ -443,7 +446,7 @@ export function useBotThread(
       }
     } catch (cause) {
       if (!signal.aborted && epoch === pageEpoch.current)
-        setError(errorMessage(cause, "Could not load earlier messages"))
+        setError(describeFailure(cause, "Could not load earlier messages. Try again.").message)
     } finally {
       if (epoch === pageEpoch.current) {
         loadingPages.current = false
@@ -490,7 +493,7 @@ export function useBotThread(
         return true
       } catch (cause) {
         if (!signal.aborted && epoch === pageEpoch.current)
-          setError(errorMessage(cause, "Could not load earlier messages"))
+          setError(describeFailure(cause, "Could not load earlier messages. Try again.").message)
 
         return false
       } finally {
@@ -535,7 +538,7 @@ export function useBotThread(
         )
     } catch (cause) {
       if (!signal.aborted && epoch === pageEpoch.current)
-        setError(errorMessage(cause, "Could not load newer messages"))
+        setError(describeFailure(cause, "Could not load newer messages. Try again.").message)
     } finally {
       if (epoch === pageEpoch.current) {
         loadingPages.current = false
@@ -581,7 +584,7 @@ export function useBotThread(
       try {
         await bot.call("answer", [input])
       } catch (cause) {
-        setError(errorMessage(cause, "Could not answer"))
+        setError(describeFailure(cause, "Could not answer. Try again.").message)
       }
     },
     [bot],
@@ -619,6 +622,7 @@ export function useBotThread(
     send,
     answer,
     busy: view.running,
+    connected,
     hasEarlier: historyView?.hasEarlier ?? paging.hasEarlier,
     loading: !ready || loadingEarlier,
     loadingEarlier,
@@ -647,7 +651,7 @@ export function useBotThread(
 
         return true
       } catch (cause) {
-        setError(errorMessage(cause, "Could not edit the queued message"))
+        setError(describeFailure(cause, "Could not edit the queued message.").message)
 
         return false
       }
@@ -659,7 +663,7 @@ export function useBotThread(
       try {
         await bot.call("setLimitResume", [{ threadId, on }])
       } catch (cause) {
-        setError(errorMessage(cause, "That did not work"))
+        setError(describeFailure(cause, "That did not work. Try again.").message)
       }
     },
   }

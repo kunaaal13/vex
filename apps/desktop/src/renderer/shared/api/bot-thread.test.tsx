@@ -232,7 +232,7 @@ test("a failed replay keeps the chat live, and the next replay reloads the windo
     socket.reply("listQueue", { items: [], paused: false })
     socket.reply("limitState", null)
   })
-  expect(result.current.error).toBe("unavailable")
+  expect(result.current.error).toBe("Could not load this chat. Try again.")
   expect(result.current.messages[0]?.text).toBe("live")
   act(() => socket.emit("message", { type: "events", threadId: 1, events: [text(6, " more")] }))
   expect(result.current.messages[0]?.text).toBe("live more")
@@ -311,4 +311,30 @@ test("overlapping replay and live batches append each already-covered delta only
     }),
   )
   expect(result.current.messages[0]?.text).toBe("ABCD")
+})
+
+test("a dropped socket is reported while the reply already written stays on screen", async () => {
+  const { socket, result } = harness()
+
+  await act(async () => {
+    socket.reply("subscribe", {
+      events: [text(1, "Here is half a reply"), text(2, " and the rest of it")],
+      cursor: 2,
+      window,
+    })
+    socket.reply("listQueue", { items: [], paused: false })
+    socket.reply("limitState", null)
+  })
+
+  expect(result.current.connected).toBe(true)
+
+  act(() => socket.close())
+
+  expect(result.current.connected).toBe(false)
+  expect(result.current.messages[0]?.text).toBe("Here is half a reply and the rest of it")
+  expect(result.current.busy).toBe(true)
+
+  act(() => socket.open())
+
+  expect(result.current.connected).toBe(true)
 })

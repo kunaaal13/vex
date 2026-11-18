@@ -138,6 +138,7 @@ import { useSecondOpinion } from "../model/second-opinion"
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { ChatPlaceRow } from "./chat-place-row"
 import { ColdResumeStrip } from "./cold-resume-strip"
+import { ConnectionStrip } from "./connection-strip"
 import { ContextRing } from "./context-ring"
 import { FailedReplyNote } from "./failed-reply"
 import { QueuePanel } from "./queue-panel"
@@ -903,6 +904,7 @@ function Conversation({
     send,
     answer,
     busy,
+    connected,
     queue,
     stop,
     steer,
@@ -1808,6 +1810,7 @@ function Conversation({
                   </Button>
                 </div>
               ) : null}
+              {!connected ? <ConnectionStrip busy={busy} onRetry={() => void retry()} /> : null}
               {composer.error ? (
                 <p className="text-md text-destructive" role="alert">
                   {composer.error}
