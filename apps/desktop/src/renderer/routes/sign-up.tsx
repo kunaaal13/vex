@@ -5,7 +5,8 @@ import { createFileRoute, redirect } from "@tanstack/react-router"
  * where registration happens now.
  */
 export const Route = createFileRoute("/sign-up")({
-  beforeLoad: () => {
-    throw redirect({ to: "/sign-in", replace: true })
+  beforeLoad: ({ search }) => {
+    // An invite code or a deep link comes along, so an old link is not silently stripped.
+    throw redirect({ to: "/sign-in", search, replace: true })
   },
 })

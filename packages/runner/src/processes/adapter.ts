@@ -56,6 +56,8 @@ export interface RunningAdapter {
    * `shutDown`. Returns at once; safe to call twice.
    */
   stop: () => void
+  /** Kill the whole process group on revocation or lease expiry. */
+  terminate: () => void
 }
 
 /**
@@ -281,6 +283,11 @@ export function spawnAdapter(
       stdout: Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
     },
     stop: () => void stop(),
+    terminate: () => {
+      if (groups.has(pid)) signalGroup(pid, "SIGKILL", log)
+
+      void stop()
+    },
   }
 }
 

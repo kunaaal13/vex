@@ -27,7 +27,7 @@ import { handlePageProtocol, registerPageScheme } from "../main/window/app-proto
 import { PAGE_ORIGIN } from "../main/window/urls"
 import { startFixtureApi, type FixtureApi } from "./fixture-api"
 import { clickByText, MEASURE } from "./measure"
-import { SHOT_ROUTES, WITHHELD, type ShotRoute } from "./routes"
+import { ALL_SHOT_ROUTES, SHOT_ROUTES, WITHHELD, type ShotRoute } from "./routes"
 import { Reading, Shot, VIEWPORTS, type Viewport } from "./shot"
 
 /** The two appearances every route is captured in, as `nativeTheme.themeSource` values. */
@@ -76,7 +76,9 @@ const MOVED_LIMIT = 6
  */
 const STAMP = createHash("sha256")
   .update(MEASURE)
-  .update(SHOT_ROUTES.map((route) => `${route.name}:${route.path}`).join("|"))
+  // Every screen the table knows, not the ones this run was narrowed to: a side that declared a
+  // screen gone would otherwise be stamped differently from the pair it belongs to.
+  .update(ALL_SHOT_ROUTES.map((route) => `${route.name}:${route.path}`).join("|"))
   .digest("hex")
   .slice(0, 12)
 
@@ -148,7 +150,7 @@ function offlinePage(route: ShotRoute, sourceDir: string): string {
          if (!answer.ok) { console.error(answer.status); process.exit(1) }
          process.stdout.write(await answer.text())`
       : `const { unreachablePageUrl } = await import(${JSON.stringify(join(sourceDir, "apps", "desktop", "src", "main", "window", "unreachable-page.ts"))})
-         process.stdout.write(unreachablePageUrl("/"))`
+         process.stdout.write(unreachablePageUrl({ detail: "The window could not load its page." }))`
 
   const html = execFileSync("bun", ["--eval", program], {
     cwd: sourceDir,
@@ -171,6 +173,9 @@ async function read(window: BrowserWindow): Promise<Reading | null> {
   if (measured === null) return null
 
   const parsed = Reading.safeParse(measured)
+
+  if (!parsed.success)
+    console.error("READING rejected", JSON.stringify(parsed.error.issues).slice(0, 700))
 
   return parsed.success ? parsed.data : null
 }
@@ -302,6 +307,95 @@ function changedRegions(before: NativeImage, after: NativeImage): Region[] {
 }
 
 /** What the screen's numbers say about the route's declared expectations. */
+/** Room a declared scroller may grow by before it is a different page, in CSS pixels. */
+const SCROLL_SLACK = 24
+
+/** How long to wait for an entrance to finish before measuring anyway. */
+const ANIMATION_MS = 4_000
+
+/** Waits until nothing on the page is animating, so a capture is a picture of the screen. */
+const SETTLE_ANIMATIONS = `
+  new Promise((resolve) => {
+    const started = performance.now()
+    let still = 0
+    const step = () => {
+      // A loop never ends, so waiting on it would be waiting forever; a transition has an end.
+      const running = document.getAnimations().filter((animation) => {
+        const timing = animation.effect && animation.effect.getComputedTiming()
+        return animation.playState === "running" && (!timing || Number.isFinite(timing.iterations))
+      })
+      still = running.length
+      if (still === 0 || performance.now() - started > ${ANIMATION_MS}) resolve(still)
+      else requestAnimationFrame(step)
+    }
+    step()
+  })
+`
+
+/** The WCAG channel curve, for reading ink out of the frame's own pixels. */
+const channel = (value: number) => {
+  const scaled = value / 255
+
+  return scaled <= 0.03928 ? scaled / 12.92 : Math.pow((scaled + 0.055) / 1.055, 2.4)
+}
+
+/**
+ * How much of the ink each text box owes actually reached the frame. A box measured while its text
+ * is fading in paints part of its colour, and an antialiased glyph still reaches full ink in its
+ * darkest pixel, so the darkest pixel against the box's own background is the number.
+ */
+function inkCoverage(image: Electron.NativeImage, reading: Reading, viewport: Viewport) {
+  const { width: pixels, height: rows } = image.getSize()
+  const bitmap = image.toBitmap()
+  const scale = pixels / VIEWPORTS[viewport].width
+  const measured: { text: string; coverage: number }[] = []
+
+  for (const box of reading.ink) {
+    if (box.ink < 0.05) continue
+
+    const left = Math.max(0, Math.round(box.x * scale))
+    const top = Math.max(0, Math.round(box.y * scale))
+    const right = Math.min(pixels, Math.round((box.x + box.width) * scale))
+    const bottom = Math.min(rows, Math.round((box.y + box.height) * scale))
+
+    if (right - left < 2 || bottom - top < 2) continue
+
+    const shades: number[] = []
+
+    for (let y = top; y < bottom; y += 1) {
+      for (let x = left; x < right; x += 1) {
+        const at = (y * pixels + x) * 4
+
+        shades.push(
+          0.2126 * channel(bitmap[at + 2] ?? 0) +
+            0.7152 * channel(bitmap[at + 1] ?? 0) +
+            0.0722 * channel(bitmap[at] ?? 0),
+        )
+      }
+    }
+
+    if (shades.length === 0) continue
+
+    const sorted = shades.toSorted((one, two) => one - two)
+    const background = sorted[Math.floor(sorted.length / 2)] ?? 0
+    const darkest = sorted[0] ?? 0
+    const lightest = sorted[sorted.length - 1] ?? 0
+    const reached = box.ink > 0 ? background - darkest : lightest - background
+
+    measured.push({ text: box.text.slice(0, 40), coverage: Number((reached / box.ink).toFixed(2)) })
+  }
+
+  return measured
+}
+
+/** The one text box that painted least of its promised ink, or null when nothing was measured. */
+function faintest(measured: readonly { text: string; coverage: number }[]) {
+  return measured.reduce<{ text: string; coverage: number } | null>(
+    (worst, one) => (worst === null || one.coverage < worst.coverage ? one : worst),
+    null,
+  )
+}
+
 function breaches(route: ShotRoute, viewport: Viewport, reading: Reading): string[] {
   const lines: string[] = []
   const declared = route.expect.column?.[viewport] ?? null
@@ -324,9 +418,18 @@ function breaches(route: ShotRoute, viewport: Viewport, reading: Reading): strin
 
   if (reading.overflow) lines.push("the document scrolls sideways")
 
-  // A page taller than its window is only fine for a screen the design expects to scroll.
+  // A page taller than its window is only fine for a screen the design expects to scroll, and a
+  // screen that does scroll declares how far its content reaches.
   if (route.expect.scrolls === false && reading.scroll?.scrolls) {
     lines.push(`the page is ${reading.scroll.room}px taller than its window`)
+  }
+
+  if (typeof route.expect.scrolls === "number") {
+    const room = reading.scroll?.room ?? 0
+
+    if (room > route.expect.scrolls + SCROLL_SLACK) {
+      lines.push(`the page scrolls ${room}px, declared ${route.expect.scrolls}`)
+    }
   }
 
   if (reading.clipped.length > route.expect.clipped)
@@ -384,10 +487,12 @@ async function capture(
   window.webContents.on("did-fail-load", loadFailed)
   // The scheme a seeded profile holds, opposite to the one the system is forced to. A page that
   // ignores it (sign-in, which has no account to have chosen one) still shows the system's.
-  const seeded = appearance === "light" ? "dark" : "light"
-  const expected = route.savedTheme === "applied" ? seeded : appearance
+  const opposite = appearance === "light" ? "dark" : "light"
+  const expected = route.savedTheme === "wins" ? opposite : appearance
 
   nativeTheme.themeSource = appearance
+  // The page draws its glass over this colour, so a saved scheme needs the backdrop of the scheme
+  // it shows: the forced one would photograph a Light theme over Dark's.
   window.setBackgroundColor(expected === "dark" ? "#101010" : "#ffffff")
   window.setContentSize(VIEWPORTS[viewport].width, VIEWPORTS[viewport].height)
   // The page's first paint reads the scheme, and keeps the class it read; give the engine the
@@ -422,7 +527,7 @@ async function capture(
         // load before it is only there to reach the origin's storage: its requests are cancelled
         // by the reload, so what it logged is not this screen's.
         await window.webContents.executeJavaScript(
-          `localStorage.setItem("vex-theme", ${JSON.stringify(seeded)})`,
+          `localStorage.setItem("vex-theme", ${JSON.stringify(opposite)})`,
         )
         await load()
         errors.length = 0
@@ -450,6 +555,11 @@ async function capture(
         await window.webContents.executeJavaScript(clickByText(route.click))
         await wait(ACT_MS)
       }
+
+      // A screen caught mid entrance is a picture of the transition, not of the screen, and a
+      // defect that only exists at the end of it would never be visible. A first frame is the one
+      // capture that has to keep the transition, because that is what it is for.
+      if (!route.firstFrame) await window.webContents.executeJavaScript(SETTLE_ANIMATIONS)
     } catch (cause) {
       add(cause instanceof Error ? cause.message : String(cause))
     }
@@ -465,6 +575,19 @@ async function capture(
       return picture
     }
 
+    // The count that matters is the frame's own: the page settles again as soon as it is captured,
+    // so a count taken with the reading is a count of a different moment.
+    const animating = async () =>
+      route.firstFrame
+        ? 0
+        : await window.webContents.executeJavaScript(`document
+            .getAnimations()
+            .filter((animation) => {
+              const timing = animation.effect && animation.effect.getComputedTiming()
+              return animation.playState === "running" && (!timing || Number.isFinite(timing.iterations))
+            }).length`)
+
+    const running = await animating()
     let image = await shotFrame()
 
     if (isBlank(image) || shownScheme(image) !== expected) {
@@ -485,6 +608,8 @@ async function capture(
 
     await wait(100)
     const again = await window.webContents.capturePage()
+    const ink = reading ? inkCoverage(image, reading, viewport) : []
+    const worstInk = faintest(ink)
     const file = `${route.name}-${viewport}-${appearance}-${side}.png`
     const landed = window.webContents.getURL()
     const failures: string[] = []
@@ -504,6 +629,14 @@ async function capture(
     }
 
     if (reading) failures.push(...breaches(route, viewport, reading))
+
+    // A screen that declares its text has arrived shows every box at the ink its colour promises.
+    // This is the frame-level proof that an entrance finished, on top of the animation count.
+    if (route.expect.ink !== undefined && worstInk && worstInk.coverage < route.expect.ink) {
+      failures.push(`"${worstInk.text}" painted ${Math.round(worstInk.coverage * 100)}% of its ink`)
+    }
+
+    if (running > 0) failures.push(`${running} animations running when the frame was taken`)
 
     // The pixels have to show the appearance the screen should be in: the system's, or the
     // profile's saved scheme when the screen is captured with one.
@@ -539,6 +672,8 @@ async function capture(
       scroll: reading?.scroll ?? null,
       contrast: reading?.contrast ?? { checked: 0, failures: [], worst: null },
       boxes: reading?.boxes ?? [],
+      animations: running,
+      inkWorst: worstInk,
       text: reading?.text ?? "",
       errors,
       failures,
@@ -612,6 +747,8 @@ async function runCapture(): Promise<void> {
             column: null,
             overflow: false,
             clipped: [],
+            animations: 0,
+            inkWorst: null,
             scroll: null,
             contrast: { checked: 0, failures: [], worst: null },
             boxes: [],
@@ -644,8 +781,13 @@ async function runCapture(): Promise<void> {
     )}\n`,
   )
 
+  // The declared numbers belong to the head. The other side is the before picture, so a screen that
+  // misses them there is a difference to read, not a failure of this revision.
+  const lean = side.label !== "after"
+
   for (const shot of shots) {
-    const state = shot.failures.length === 0 ? "ok" : `FAIL ${shot.failures.join("; ")}`
+    const state =
+      shot.failures.length === 0 ? "ok" : `${lean ? "DIFFERS" : "FAIL"} ${shot.failures.join("; ")}`
     const column = shot.column ? ` column ${shot.column.width}/${shot.column.gutterLeft}` : ""
     const scheme =
       shot.scheme === shot.system ? "" : ` shows ${shot.scheme}, asked for ${shot.system}`
@@ -655,7 +797,9 @@ async function runCapture(): Promise<void> {
 
   const failed = shots.filter((shot) => shot.failures.length > 0).length
 
-  console.log(`${side.label}: ${shots.length - failed}/${shots.length} screens captured`)
+  console.log(
+    `${side.label}: ${shots.length - failed}/${shots.length} screens captured${lean && failed > 0 ? `, ${failed} differ from the head's numbers` : ""}`,
+  )
 
   app.exit(failed === 0 ? 0 : 1)
 }
@@ -988,13 +1132,19 @@ async function runCompose(): Promise<void> {
     )
   }
 
-  const failed = [...before, ...after].filter((shot) => shot.failures.length > 0).length
+  const head = after.filter((shot) => shot.failures.length > 0).length
+  const changed = before.filter((shot) => shot.failures.length > 0).length
 
   for (const problem of problems) console.log(problem)
 
-  console.log(`${failed === 0 ? "no" : failed} failed captures; sheets and report in ${out}`)
+  // The declared numbers describe the head: the revision this run is asking about. The other side
+  // is the picture of what changed, so a screen that misses them there is reported, not fatal.
+  if (changed > 0)
+    console.log(`before: ${changed} screens miss the head's numbers, shown as differences`)
 
-  app.exit(failed === 0 && problems.length === 0 ? 0 : 1)
+  console.log(`${head === 0 ? "no" : head} failed captures; sheets and report in ${out}`)
+
+  app.exit(head === 0 && problems.length === 0 ? 0 : 1)
 }
 
 /**

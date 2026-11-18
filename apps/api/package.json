@@ -10,15 +10,15 @@
   },
   "scripts": {
     "dev": "vite dev --port 3000",
-    "build": "vite build",
-    "preview": "bun run build && vite preview",
+    "build": "bun scripts/build-web.ts && bun ../runner/scripts/bundle.ts web/runner && vite build && bun scripts/deploy-config.ts",
+    "preview": "bun run build && wrangler dev --local --infer-origin-from-routes=false",
     "deploy": "bun run build && wrangler deploy",
     "cf-typegen": "wrangler types",
     "typecheck": "bun check -p tsconfig.production.json && bun check && bun check -p tsconfig.tools.json",
-    "db:migrate:local": "wrangler d1 migrations apply kriyabot-core --local",
-    "db:migrate:remote": "wrangler d1 migrations apply kriyabot-core --remote",
+    "db:migrate:local": "wrangler d1 migrations apply vex-core --local",
     "test": "bun test",
-    "test:runtime": "bun --no-env-file tests/runtime/run.ts"
+    "test:runtime": "bun --no-env-file tests/runtime/run.ts",
+    "test:live": "bun --no-env-file tests/live/turn.ts"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.2.4",

@@ -593,9 +593,10 @@
   background: var(--selection-hover);
 }
 
+/* Nothing to send is the quiet state: no fill, so the armed button is the one that reads as live. */
 .vex-composer .composer-primary:disabled {
   cursor: default;
-  background: var(--selection-emphasis);
+  background: transparent;
   color: var(--muted-foreground);
 }
 

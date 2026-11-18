@@ -1,4 +1,5 @@
 import { classifyAttemptFailure, type AttemptFailure } from "@vex/core/chat/attempt-failure"
+import { isMachineOutput, showableText } from "@vex/core/chat/reply-text"
 import { isEdgeBlocked, type FailedEngine } from "@vex/core/chat/user-errors"
 import type { EngineStream } from "@vex/core/engines/engine"
 import type { EngineEvent } from "@vex/core/engines/events"
@@ -12,20 +13,63 @@ export type Attempt =
 interface StreamLog {
   append: (event: EngineEvent) => void
   unfinished: (message: string) => void
+  /** Says what the gate did, showing a pending question only in the terminal reply. */
+  speak: () => void
 }
 
-/** Streams a single API reply, withholding only a terminal provider failure. */
+/**
+ * Streams a single API reply, withholding a terminal provider failure and any text that is really a
+ * tool call. A provider that puts a raw JSON fragment in the text channel would otherwise reach the
+ * chat as the reply, so the fragment is held while it is still one and dropped when it is.
+ */
 export async function apiAttempt(
   stream: EngineStream,
   engine: FailedEngine,
   log: StreamLog,
+  signal?: AbortSignal,
 ): Promise<Attempt> {
+  let held = ""
+  let streamingText = false
+
+  /** Writes text still held back, unless it turned out to be machine output. */
+  const release = () => {
+    const rest = held
+
+    held = ""
+
+    if (rest && !isMachineOutput(rest)) log.append({ type: "text", delta: rest })
+  }
+
   for await (const event of stream) {
+    signal?.throwIfAborted()
+
+    if (event.type === "text") {
+      if (streamingText) {
+        log.append(event)
+
+        continue
+      }
+
+      const shown = showableText(held, event.delta)
+
+      held = shown.held
+      streamingText = shown.show.trim() !== ""
+
+      if (shown.show) log.append({ type: "text", delta: shown.show })
+
+      continue
+    }
+
+    release()
+    streamingText = false
+
     if (event.type === "error") {
       return {
         kind: "failed",
         failure: classifyAttemptFailure(event.message, engine, Date.now()),
         settle: async () => {
+          // Only show a pending question in the final reply. A fallback may still answer this one.
+          log.speak()
           log.append(event)
 
           return "error"
@@ -33,17 +77,29 @@ export async function apiAttempt(
       }
     }
 
-    log.append(event)
+    if (event.type === "done") {
+      log.speak()
+      log.append(event)
 
-    if (event.type === "done") return { kind: "ended", outcome: "done" }
+      return { kind: "ended", outcome: "done" }
+    }
+
+    log.append(event)
   }
 
+  signal?.throwIfAborted()
+  release()
+
+  // The stream ended without saying it was done. What the gate did still happened, so it is said
+  // here too, before the error that closes the reply.
+  log.speak()
   log.unfinished("The engine stopped without finishing")
 
   return { kind: "ended", outcome: "error" }
 }
 
 interface CliLog {
+  /** Says what the gate did, then closes the turn's reply. */
   done: () => void
   limit: (limit: { resetsAt: number; estimated: boolean }) => Promise<void>
   edge: () => Promise<void>

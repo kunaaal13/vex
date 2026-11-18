@@ -6,7 +6,7 @@ import type { Bot } from "@vex/core/bots/schema"
 import { cardNeedsUser } from "@vex/core/desk/desk"
 import { botStatus, needsYouCount } from "@vex/core/inbox/inbox"
 import type { InboxItem } from "@vex/core/inbox/schema"
-import { useEffect, useRef, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { z } from "zod"
 
 import { rosterFace, StatusDot } from "@/entities/bot"
@@ -30,6 +30,7 @@ import {
 } from "../model/greeting"
 import type { GreetingPeriod } from "../model/greeting"
 import { homeBots } from "../model/home-bots"
+import { homeStart } from "../model/home-start"
 import { ComposerSkeleton, VectorComposer } from "./vector-composer"
 
 const greetingHistorySchema = z.array(z.string()).max(12)
@@ -127,11 +128,7 @@ export function BotShortcuts({
   bots: readonly Bot[]
   inbox: readonly InboxItem[]
 }) {
-  if (bots.length === 0) {
-    return (
-      <p className="mx-auto text-center text-xs text-muted-foreground">Add a bot to see it here.</p>
-    )
-  }
+  if (bots.length === 0) return null
 
   return (
     <nav
@@ -148,6 +145,25 @@ export function BotShortcuts({
   )
 }
 
+/** What Home offers in place of the composer: a title, one line, and the one action. */
+function StartBlock({
+  title,
+  line,
+  children,
+}: {
+  title: string
+  line: string
+  children: ReactNode
+}) {
+  return (
+    <div className="grid justify-items-center gap-2 text-center">
+      <h2 className="text-md font-medium text-foreground">{title}</h2>
+      <p className="max-w-sm text-md text-balance text-muted-foreground">{line}</p>
+      <div className="mt-1">{children}</div>
+    </div>
+  )
+}
+
 /** The default screen: greet, take a request for Vector, and list the user's bots. */
 export function HomePage({ user }: { user: SessionUser }) {
   const { userId } = useHubActions()
@@ -161,7 +177,8 @@ export function HomePage({ user }: { user: SessionUser }) {
   const asks = (desk.data ?? []).filter((card) => cardNeedsUser(card, now)).length
   const needsYou = needsYouCount(inboxItems) + asks
   const yours = bots.data ? homeBots(bots.data, inboxItems) : null
-  const vector = bots.data?.find((bot) => bot.kind === "vector") ?? null
+  const start = homeStart(bots.data, bots.isError)
+  const vector = start.kind === "composer" ? start.vector : null
   const hour = new Date(now).getHours()
   const period = greetingPeriod(hour)
 
@@ -171,7 +188,7 @@ export function HomePage({ user }: { user: SessionUser }) {
       <div className="relative mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 sm:px-6">
         {/* Bottom padding lifts the greeting and box a little above the middle. */}
         <section
-          aria-label="Ask Vector"
+          aria-label={vector ? "Ask Vector" : "Home"}
           className="grid flex-1 content-center gap-7 pt-12 pb-[max(3rem,10vh)]"
         >
           <NeedsYou count={needsYou} />
@@ -184,7 +201,7 @@ export function HomePage({ user }: { user: SessionUser }) {
               period={period}
             />
           </div>
-          {bots.data === undefined && bots.isError ? (
+          {start.kind === "failed" ? (
             <div role="alert" className="grid justify-items-center gap-2 text-md text-destructive">
               <p>Could not load Vector.</p>
               <Button variant="outline" onClick={() => void bots.refetch()}>
@@ -192,17 +209,21 @@ export function HomePage({ user }: { user: SessionUser }) {
               </Button>
             </div>
           ) : null}
-          {bots.data === undefined && !bots.isError ? <ComposerSkeleton /> : null}
-          {bots.data !== undefined && !vector ? (
-            <div className="grid justify-items-center gap-2 text-center text-md text-muted-foreground">
-              <p>Vector is unavailable. Refresh your bots or create a bot.</p>
+          {start.kind === "loading" ? <ComposerSkeleton /> : null}
+          {start.kind === "first-bot" ? (
+            <StartBlock
+              title="No bot yet"
+              line="Bots do the work in Vex. Tell one what you need and it takes it from there."
+            >
+              <Button render={<Link to="/bots/new" />}>Create a bot</Button>
+            </StartBlock>
+          ) : null}
+          {start.kind === "no-vector" ? (
+            <StartBlock title="Vector is not in your bot list" line="Your bots are in the sidebar.">
               <Button variant="outline" onClick={() => void bots.refetch()}>
-                Refresh bots
+                Try again
               </Button>
-              <Link to="/bots/new" className="underline underline-offset-4">
-                Create a bot
-              </Link>
-            </div>
+            </StartBlock>
           ) : null}
           {vector ? <VectorComposer userId={userId} vector={vector} /> : null}
           {yours ? <BotShortcuts bots={yours} inbox={inboxItems} /> : null}

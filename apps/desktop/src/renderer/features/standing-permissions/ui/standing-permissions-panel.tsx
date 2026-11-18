@@ -1,10 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import type { Bot } from "@vex/core/bots/schema"
-import {
-  inferActionCategory,
-  type PermissionEffect,
-  type StandingPermission,
-} from "@vex/core/protocol/permissions"
+import type { PermissionEffect, StandingPermission } from "@vex/core/protocol/permissions"
 import { errorMessage } from "@vex/core/utils/errors"
 import { type FormEvent, useMemo, useState } from "react"
 
@@ -64,7 +60,6 @@ export function StandingPermissionsPanel({
         botId: scopedBotId,
         effect,
         policy: trimmed,
-        category: inferActionCategory(trimmed),
         source: "settings",
       })
     },

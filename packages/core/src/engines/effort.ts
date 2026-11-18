@@ -1,5 +1,5 @@
 import type { JSONObject } from "@ai-sdk/provider"
-import type { ApiKeyProvider } from "@vex/core/vault/key-schema"
+import type { EngineKeyProvider } from "@vex/core/engines/catalog"
 
 /**
  * Reasoning effort for API engines. A bot's model may carry a level the picker added
@@ -25,7 +25,7 @@ const LEVELS: ReadonlyMap<string, readonly string[]> = new Map(
 
 /** The AI SDK `providerOptions` that ask `provider` for `effort`, or undefined for none. */
 export function effortOptions(
-  provider: ApiKeyProvider | null,
+  provider: EngineKeyProvider | null,
   effort: string | null,
 ): Record<string, JSONObject> | undefined {
   if (!effort || !provider) return undefined

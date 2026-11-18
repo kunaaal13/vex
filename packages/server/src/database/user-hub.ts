@@ -12,6 +12,7 @@ import {
   StandingPermissionSource,
 } from "@vex/core/protocol/permissions"
 import type { Skill } from "@vex/core/skills/schema"
+import { ApiKeyProvider } from "@vex/core/vault/key-schema"
 import { z } from "zod"
 
 import type { Migrations } from "../lib/sqlite/migrations"
@@ -329,6 +330,22 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     updated_at INTEGER NOT NULL
   )`,
   `CREATE INDEX standing_permissions_scope ON standing_permissions (scope, bot_id, enabled)`,
+  // The one endpoint a user brings themselves. Sealed with the user's derived key under the AAD
+  // `custom_provider`, beside the URL and model its key belongs to.
+  `CREATE TABLE custom_provider (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    base_url TEXT NOT NULL,
+    model TEXT NOT NULL,
+    ciphertext BLOB NOT NULL,
+    iv BLOB NOT NULL,
+    last4 TEXT NOT NULL,
+    added_at INTEGER NOT NULL
+  )`,
+  // Whether the rule's words were bound when it was saved. Rows written before binding existed
+  // carry 0: the reviewers read their prose, and the matcher stages ignore them.
+  `ALTER TABLE standing_permissions ADD COLUMN bound INTEGER NOT NULL DEFAULT 0`,
+  // Drop results fetched before custom discovery was tied to a credential revision.
+  `DELETE FROM model_lists WHERE engine_id = 'custom'`,
 ]
 
 export const BotRow = z.object({
@@ -502,7 +519,8 @@ export function toProject(row: ProjectRow): Project {
 }
 
 export const ApiKeyRow = z.object({
-  provider: z.string(),
+  // The enum, so a row naming a provider this build does not know is refused, never defaulted.
+  provider: ApiKeyProvider,
   ciphertext: z.instanceof(ArrayBuffer),
   iv: z.instanceof(ArrayBuffer),
   last4: z.string(),
@@ -510,6 +528,18 @@ export const ApiKeyRow = z.object({
 })
 
 export type ApiKeyRow = z.infer<typeof ApiKeyRow>
+
+/** One row of `custom_provider`: the user's own endpoint, its key sealed. */
+export const CustomProviderRow = z.object({
+  base_url: z.string(),
+  model: z.string(),
+  ciphertext: z.instanceof(ArrayBuffer),
+  iv: z.instanceof(ArrayBuffer),
+  last4: z.string(),
+  added_at: z.int(),
+})
+
+export type CustomProviderRow = z.infer<typeof CustomProviderRow>
 
 /** One row of `browser_sites`: a saved sign-in, sealed. */
 export const BrowserSiteRow = z.object({
@@ -641,6 +671,7 @@ export const StandingPermissionRow = z.object({
   target_glob: z.string().nullable(),
   source: StandingPermissionSource,
   enabled: z.union([z.literal(0), z.literal(1)]),
+  bound: z.int().default(0),
   created_at: z.int(),
   updated_at: z.int(),
 })
@@ -660,6 +691,7 @@ export function toStandingPermission(row: StandingPermissionRow): StandingPermis
     targetGlob: row.target_glob,
     source: row.source,
     enabled: row.enabled === 1,
+    bound: row.bound === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }

@@ -28,16 +28,32 @@ function clearHandoffState(): void {
   sessionStorage.removeItem(HANDOFF_REDIRECT_KEY)
 }
 
-/** Opens WorkOS sign-in in the system browser. The return link must carry the app's nonce. */
-function openSignIn(nonce: string, challenge: string): void {
-  const origin = desktopBridge()?.apiOrigin
+/**
+ * Opens WorkOS sign-in in the system browser, through the app rather than a popup, so the page
+ * learns whether a browser actually opened. The return link must carry the app's nonce.
+ */
+async function openSignIn(nonce: string, challenge: string): Promise<boolean> {
+  const bridge = desktopBridge()
 
-  if (origin) {
-    window.open(
-      `${origin}/desktop/workos?handoff=${encodeURIComponent(nonce)}&challenge=${encodeURIComponent(challenge)}`,
-      "_blank",
+  if (!bridge) return false
+
+  return bridge
+    .openExternal(
+      `${bridge.apiOrigin}/desktop/workos?handoff=${encodeURIComponent(nonce)}&challenge=${encodeURIComponent(challenge)}`,
     )
-  }
+    .catch(() => false)
+}
+
+/**
+ * Where a browser's sign-in starts: this page's own origin, because the same Worker serves the page
+ * and the API, so its hosted sign-in sets the session cookie where both will read it.
+ */
+export function browserSignInUrl(redirectTo: string | undefined): string {
+  const url = new URL("/sign-in", window.location.origin)
+
+  url.searchParams.set("redirect", RedirectPath.parse(redirectTo))
+
+  return url.toString()
 }
 
 export function SignInPage({
@@ -55,11 +71,18 @@ export function SignInPage({
 }) {
   const navigate = useNavigate()
 
+  const primary = useRef<HTMLButtonElement>(null)
+
   const [error, setError] = useState<string | null>(null)
   const [finishing, setFinishing] = useState(Boolean(ticket))
   const [handoff, setHandoff] = useState(false)
   // Retires an in-flight attempt on cancel or timeout so the old one cannot write state.
   const handoffGeneration = useRef(0)
+
+  // The screen has one action, so it starts with focus on it.
+  useEffect(() => {
+    primary.current?.focus()
+  }, [])
 
   useEffect(() => {
     if (!handoff) return undefined
@@ -129,6 +152,13 @@ export function SignInPage({
   }
 
   const startSignIn = async () => {
+    // In a browser the Worker's own sign-in is the whole flow, so nothing is handed off.
+    if (!desktopBridge()) {
+      window.location.assign(browserSignInUrl(redirectTo))
+
+      return
+    }
+
     // Guard before the first await so a second click cannot start a second flow and overwrite
     // this one's nonce and verifier. Cancel and timeout release it through `handoff`.
     setHandoff(true)
@@ -153,43 +183,76 @@ export function SignInPage({
     sessionStorage.setItem(HANDOFF_VERIFIER_KEY, verifier)
     sessionStorage.setItem(HANDOFF_REDIRECT_KEY, RedirectPath.parse(redirectTo))
     setError(null)
-    openSignIn(nonce, challenge)
+
+    const opened = await openSignIn(nonce, challenge)
+
+    if (generation !== handoffGeneration.current) return
+
+    // No browser opened, so waiting would be a ten minute dead end. Retire the attempt and say so.
+    if (!opened) {
+      cancelSignIn()
+      setError("Vex could not open your browser. Open it, then try again.")
+    }
   }
+
+  const inApp = desktopBridge() !== null
 
   return (
     <AuthLayout
       title="Sign in to Vex"
-      description="Your browser opens to sign in, then brings you back here."
-      footer="New to Vex? Sign up in the browser, by invite."
+      description={
+        inApp
+          ? "Your browser opens to sign in, then brings you back here."
+          : "Vex's sign-in page opens here, then brings you back."
+      }
+      footer={
+        inApp ? (
+          "New to Vex? Sign up in the browser, by invite."
+        ) : (
+          <a className="underline underline-offset-4" href="/welcome">
+            Already paid? Get access
+          </a>
+        )
+      }
     >
-      <div className="grid gap-2">
-        <Button size="xl" disabled={finishing || handoff} onClick={() => void startSignIn()}>
+      <form
+        className="grid gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void startSignIn()
+        }}
+      >
+        <Button ref={primary} size="xl" type="submit" disabled={finishing || handoff}>
           {finishing ? (
             <>
               <Loader2 className="animate-spin" aria-hidden="true" /> Signing in…
             </>
-          ) : (
+          ) : inApp ? (
             "Sign in with browser"
+          ) : (
+            "Continue to sign in"
           )}
         </Button>
         <div className="grid min-h-5 content-start justify-items-center">
           {handoff ? (
             <p className="flex items-center gap-2 text-sm text-muted-foreground">
               <output>Waiting for your browser…</output>
-              <button
+              <Button
                 type="button"
-                className="font-medium text-foreground underline underline-offset-4"
+                variant="link"
+                size="chip"
+                className="text-sm text-foreground"
                 onClick={cancelSignIn}
               >
                 Cancel
-              </button>
+              </Button>
             </p>
           ) : null}
-          <p role="alert" aria-live="polite" className="pb-3 text-sm text-destructive">
+          <p role="alert" className="pb-3 text-sm text-destructive">
             {error}
           </p>
         </div>
-      </div>
+      </form>
     </AuthLayout>
   )
 }

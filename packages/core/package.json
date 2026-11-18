@@ -28,6 +28,7 @@
     "./browser/teach-recorder": "./src/browser/teach-recorder.ts",
     "./chat/attempt-failure": "./src/chat/attempt-failure.ts",
     "./chat/cards": "./src/chat/cards.ts",
+    "./chat/reply-text": "./src/chat/reply-text.ts",
     "./chat/changes": "./src/chat/changes.ts",
     "./chat/chat-links": "./src/chat/chat-links.ts",
     "./chat/cold-cache": "./src/chat/cold-cache.ts",
@@ -84,6 +85,8 @@
     "./engines/cli-scope": "./src/engines/cli-scope.ts",
     "./engines/commands-schema": "./src/engines/commands-schema.ts",
     "./engines/commit-messages": "./src/engines/commit-messages.ts",
+    "./engines/connections": "./src/engines/connections.ts",
+    "./engines/custom-provider": "./src/engines/custom-provider.ts",
     "./engines/delivery": "./src/engines/delivery.ts",
     "./engines/effort": "./src/engines/effort.ts",
     "./engines/engine": "./src/engines/engine.ts",
@@ -96,6 +99,7 @@
     "./engines/models-schema": "./src/engines/models-schema.ts",
     "./engines/plan-usage": "./src/engines/plan-usage.ts",
     "./engines/plan-usage-schema": "./src/engines/plan-usage-schema.ts",
+    "./engines/presets": "./src/engines/presets.ts",
     "./engines/status": "./src/engines/status.ts",
     "./engines/turn-budget": "./src/engines/turn-budget.ts",
     "./engines/usage-limits": "./src/engines/usage-limits.ts",
@@ -139,6 +143,7 @@
     "./routines/schema": "./src/routines/schema.ts",
     "./routines/watch": "./src/routines/watch.ts",
     "./rules/auto-200m-2": "./src/rules/auto-200m-2.ts",
+    "./rules/bind": "./src/rules/bind.ts",
     "./rules/auto-200m-2-prompt": "./src/rules/auto-200m-2-prompt.ts",
     "./rules/classify": "./src/rules/classify.ts",
     "./rules/context": "./src/rules/context.ts",
@@ -202,6 +207,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/bun": "^1.3.13"
+    "@types/bun": "^1.3.13",
+    "@vex/test-support": "workspace:*"
   }
 }

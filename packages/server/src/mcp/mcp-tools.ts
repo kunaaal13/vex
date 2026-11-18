@@ -4,10 +4,10 @@ import { z } from "zod"
 
 /**
  * Vex as an MCP server: the tools an MCP client (Claude Code, Cursor, …) gets once the user
- * connects it. The Worker injects `KriyabotApi`, bound to the signed-in user's Durable Objects.
+ * connects it. The Worker injects `VexMcpApi`, bound to the signed-in user's Durable Objects.
  */
 
-/** See bots, rooms, chats and the inbox. Every connection needs it. */
+/** See bots, rooms, chats and the inbox. The wire name is part of existing OAuth grants. */
 export const READ_SCOPE = "kriyabot:read"
 
 /** Message bots and rooms, answer cards, run routines, as the user. */
@@ -16,7 +16,7 @@ export const ACT_SCOPE = "kriyabot:act"
 export const MCP_SCOPES = [READ_SCOPE, ACT_SCOPE] as const
 
 /** What the tools can reach, for one user. */
-export interface KriyabotApi {
+export interface VexMcpApi {
   listBots(): Promise<{ id: number; name: string; role: string; engine: string }[]>
   listRooms(): Promise<{ id: number; name: string; bots: string[] }[]>
   inbox(): Promise<InboxItem[]>
@@ -39,7 +39,7 @@ export interface KriyabotApi {
 type ToolReport =
   | Awaited<
       ReturnType<
-        KriyabotApi[
+        VexMcpApi[
           | "listBots"
           | "listRooms"
           | "inbox"
@@ -57,7 +57,7 @@ const json = (value: ToolReport) => text(JSON.stringify(value, null, 2))
 const failure = (message: string) => ({ ...text(message), isError: true })
 
 /** Finds a bot by id or (case-insensitive) name. */
-async function findBot(api: KriyabotApi, bot: string) {
+async function findBot(api: VexMcpApi, bot: string) {
   const bots = await api.listBots()
   const wanted = bot.trim().toLowerCase()
 
@@ -66,7 +66,7 @@ async function findBot(api: KriyabotApi, bot: string) {
   )
 }
 
-async function findRoom(api: KriyabotApi, room: string) {
+async function findRoom(api: VexMcpApi, room: string) {
   const rooms = await api.listRooms()
   const wanted = room.trim().toLowerCase()
 
@@ -83,7 +83,7 @@ function unknownBot(bot: string) {
 const BotArg = z.string().describe("The bot's name or id, e.g. Scout")
 
 /** The MCP server for one connection: read tools always, act tools when that scope was granted. */
-export function buildMcpServer(api: KriyabotApi, scopes: readonly string[]): McpServer {
+export function buildMcpServer(api: VexMcpApi, scopes: readonly string[]): McpServer {
   const server = new McpServer({ name: "vex", version: "0.1.0" })
 
   server.registerTool(

@@ -1,7 +1,7 @@
 import type { EngineProfile } from "@vex/core/engines/catalog"
 import { generateText } from "ai"
 
-import { modelFor } from "../api/api-models"
+import { type ModelChoice, modelFor } from "../api/api-models"
 import type { EngineDeps } from "../api/engine-deps"
 import { workersAiText } from "./summary-gen"
 
@@ -19,7 +19,7 @@ const NEXT_PROMPT_TOKENS = 600
 export async function generateNextPrompt(
   deps: EngineDeps,
   prompt: string,
-  bot: { profile: EngineProfile; model: string; apiKey: string } | null,
+  bot: (ModelChoice & { profile: EngineProfile; apiKey: string }) | null,
 ): Promise<string> {
   if (!bot) {
     return workersAiText(deps, prompt, {
@@ -28,14 +28,13 @@ export async function generateNextPrompt(
     })
   }
 
+  const { profile, ...choice } = bot
   const { text } = await generateText({
-    model: modelFor(bot.profile, deps, {
-      model: bot.model,
-      apiKey: bot.apiKey,
-      metadata: { purpose: "next-prompt" },
-    }),
+    model: modelFor(profile, deps, { ...choice, metadata: { purpose: "next-prompt" } }),
     prompt,
     maxOutputTokens: NEXT_PROMPT_TOKENS,
+    // A suggestion is a second paid call: one attempt, never an SDK retry of work already accepted.
+    maxRetries: 0,
   })
 
   return text

@@ -61,7 +61,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   },
   {
     to: "/settings/api-keys",
-    label: "API keys",
+    label: "Connections",
     icon: KeyRound,
     group: "Bots run on",
     advancedOnly: true,

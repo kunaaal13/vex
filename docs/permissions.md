@@ -66,30 +66,42 @@ no citable basis becomes an `ask` in chat and a `hard_block` in a background run
 
 ## Standing rules
 
-Plain English for people, structured for the runtime. When a rule is saved, `compileStandingRule`
-derives a category and, when the wording names one, a target (email, domain, URL, path). The row
-stores `tool_pattern` and `target_glob` beside the prose. Matching uses `standingRuleCovers`;
-`general` with no pattern is prose-only and reaches the model instead.
+Plain English for people, structured for the runtime. `bindStandingRule`
+(`packages/core/src/rules/bind.ts`) runs at save time, and a rule that binds to nothing is refused
+with a sentence in the person's own words rather than stored:
 
-A rule that cannot be structured is still enforced by the reviewers. It is weaker: it costs a
-model call per action and depends on the reviewer being up.
+- the words name one tool, meaning every word of that tool's name appears in the rule ("always
+  allow saving skills" is `skill_save`, and "never delete files" is not `file_create`), so the row
+  gets a `tool_pattern`;
+- else the words name a target (email, domain, URL, path), so the row gets a `target_glob`;
+- else a Never rule binds to the category its words are about. An Always rule never gets this
+  shortcut: an allow that cannot be bound is the wildcard this rule exists to prevent.
+
+The matcher is not an input. A caller that sends `toolPattern` or `targetGlob` is refused with a
+sentence, and a `null` from a client written before that refusal still saves: the binding comes
+from the words at save time, and a reworded rule is bound again from its new words. No caller can
+hand the gate a `toolPattern` of `*`. A rule
+scoped to one bot binds against that bot's servers, and a team rule binds against every bot's,
+because a team rule applies to all of them. A row stores `bound = 1` once its words were bound;
+rows written before this binding existed carry `0`.
+
+Matching uses `standingRuleCovers`. A rule that names a tool is decided by that tool alone, since
+some tools take their category from their arguments and the stored category cannot be trusted as a
+matcher. A rule with no pattern or target matches only when it is a Never bound to a category and
+`bound = 1`: a legacy row with a category and no matcher matches nothing, and the reviewers read its
+prose as they did before. A reviewer's reading of the prose is never a grant: `allowBasis` cites a
+rule only when `standingRuleCovers` passes for this exact call, so a rule about saving skills
+cannot authorize creating a bot.
+
+A revocation names the tool, the target or the category the words name, and disables every enabled
+allow rule whose pattern covers that tool.
 
 ## When a reply counts as approval
 
-A reply is read by a classifier, and a classifier may not grant. A reply commits at most one
-thing, and only when exactly one is waiting (`conversationalCommit`):
-
-- one open consent for this chat, unexpired, matching the proposal it was raised for: approved,
-  and the gate still re-checks the hash when the call is retried;
-- one proposed standing allow from a previous turn: accepted, and only then saved.
-
-Two of anything, a consent from another chat, or an expired row means the assistant asks again in
-one line naming what it thinks is being approved. Either way the audit row quotes the message that
-was read, so the history shows what the owner actually said.
-
-A standing allow a reply proposes is **not** a saved rule. It is a `pending_rule_proposals` row
-with a 30 minute deadline, shown to the owner in their own words, and only their acceptance creates
-the rule. Revocations and Never rules still apply straight away: they only take permission away.
+Vex displays its own question for one pending request or proposed standing rule. The latest assistant
+message must contain that question and match the sequence saved on the request. A bare "yes" approves
+the request or saves the rule. A bare "no" closes it. A rule proposal expires after 30 minutes.
+Revocations and Never rules apply immediately.
 
 ## Consent
 
@@ -97,6 +109,20 @@ A pending consent is a row in `pending_consents` bound to `toolName` + `argsHash
 approves at most one named consent; when several are open the assistant must ask which. Consent
 does not survive a changed argument, a different tool, expiry (30 minutes), or a matching Never
 rule, because the rule is checked first.
+
+The accepting turn replays the stored arguments through `runTool` before the model starts. The gate
+claims the pending row directly as consumed and writes the audit. A setup failure leaves no approved
+grant for a later turn. `gateSpeech` tells the owner what happened even if the model fails.
+
+Only Vex tools support this replay. A CLI operation that requires a fresh confirmation stops with
+a reason because the chat cannot answer the runner's original request.
+
+## What a person reads
+
+The gate never shows machine output. Text an engine streams that is one JSON literal, whole or cut
+off mid-call, is dropped before it reaches the chat (`chat/reply-text`); the words after it are
+kept. A failed call's line carries the reason in plain words (`failureReason` in
+`chat/tool-calls.ts`), and a request the person declined reads as one sentence, not a wall of JSON.
 
 ## Guard inference
 
@@ -162,9 +188,13 @@ The two independent reviews of the first cut named these open, and they are the 
 - Rows in the old `rules` table still block and still count as a per-class allow, but nothing in
   Settings can show or remove them: the page manages standing permissions in the UserHub. Until
   they are migrated, that table is a permission the owner cannot inspect.
-- A thread still carries `approval_mode`, and `setChatApprovalMode` still writes it, but nothing
-  decides from it any more. The composer's picker is gone; the column and the RPC are main's and
-  are left for a change that owns the threads schema.
+- A rule saved before this binding existed carries a category and no matcher, and `bound = 0`. It
+  can no longer authorize or block anything by itself, which is what it did before this change as
+  well; the Permissions page lists it, and the way to make it act is to save it again in words that
+  name the tool or the target.
+- A thread still carries an `approval_mode` column, but nothing reads, writes or decides from it.
+  The picker and its RPC are gone. The chat summary still sends `ask` for older clients. The column
+  stays until a change owns the threads schema.
 - A reply that commits a rule still trusts the classifier's reading of its target and scope: the
   owner accepts a rule the assistant restated in their own words, not one they typed. Showing the
   parsed category and target beside the question is the next step, and it belongs in the chat UI.

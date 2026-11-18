@@ -33,6 +33,11 @@ export class Sandbox extends DurableObject<Env> {
     (engineId, files) => this.resealLogins(engineId, files),
   )
 
+  /** Whether this Worker has a CLI image configured, without starting the container. */
+  hasCliBackend(): boolean {
+    return Boolean(this.ctx.container?.images.sandbox)
+  }
+
   /** Starts the container and reports the installed engines. */
   check(): Promise<SandboxCheck> {
     return this.container.check()
@@ -97,7 +102,7 @@ export class Sandbox extends DurableObject<Env> {
     const userId = this.ctx.id.name
     const provider = engineById(engineId)?.keyProvider
 
-    if (isUndefined(userId) || !provider) return
+    if (isUndefined(userId) || (provider !== "codex-auth" && provider !== "claude-auth")) return
 
     for (const file of files.filter((entry) => entry.login)) {
       const content = await this.container.run(["cat", file.path]).catch(() => null)

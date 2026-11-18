@@ -1,43 +1,20 @@
-import { afterEach, expect, test } from "bun:test"
-import { execFile } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { afterAll, expect, test } from "bun:test"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { promisify } from "node:util"
 
 import type { EngineEvent } from "@vex/core/engines/events"
 import { errorMessage } from "@vex/core/utils/errors"
+import { gitSandbox } from "@vex/test-support/git"
 
 import { ensureWorktree, removeWorktree, worktreeFolder } from "./worktree"
 
-const run = promisify(execFile)
+const sandbox = gitSandbox()
+const { exec } = sandbox
 
-/** Plain `git` and friends, as the runner runs them for checkpoints. */
-async function exec(argv: string[]): Promise<string> {
-  const [command = "git", ...args] = argv
-  const { stdout } = await run(command, args)
-
-  return stdout
-}
-
-const made: string[] = []
-
-afterEach(() => {
-  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true })
-})
+afterAll(() => sandbox.close())
 
 /** A repository with one commit. */
-async function repo(): Promise<string> {
-  const dir = mkdtempSync(join(tmpdir(), "kriya-worktree-"))
-
-  made.push(dir)
-  writeFileSync(join(dir, "a.txt"), "a\n")
-  await exec(["git", "-C", dir, "init", "--quiet", "-b", "main"])
-  await exec(["git", "-C", dir, "add", "."])
-  await exec(["git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "a"])
-
-  return dir
-}
+const repo = (): Promise<string> => sandbox.repository("kriya-worktree-")
 
 test("a chat's worktree is made once, with its setup, then removed with its merged branch", async () => {
   const project = await repo()

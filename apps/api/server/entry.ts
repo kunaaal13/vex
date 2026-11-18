@@ -4,7 +4,7 @@ import { FIXED_CLIENT_CALLBACK_PATH } from "@vex/core/connectors/mcp/oauth-clien
 import { MCP_SCOPES, READ_SCOPE } from "@vex/server/mcp/mcp-tools"
 
 import { api } from "./api/app"
-import { pages } from "./pages"
+import { pages, pageMissed } from "./pages"
 import { agentRequest } from "./transport/agents"
 import { mcpSignInCallback } from "./transport/connector-callback"
 import { gateway } from "./transport/gateway"
@@ -24,7 +24,7 @@ export { UserHub } from "./durable-objects/user-hub"
 
 const OAUTH_AUTHORIZE = "/oauth/authorize"
 
-/** Vex's own routes: the gateway, hooks, runners, API, MCP sign-in, agents, then the pages. */
+/** Vex's own routes: the gateway, hooks, runners, API, agents, then pages and the app itself. */
 const app = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url)
@@ -39,15 +39,56 @@ const app = {
 
     if (url.pathname.startsWith("/runner/")) return runner(request, env, url)
 
-    if (url.pathname.startsWith("/api/")) return api.fetch(request, env, ctx)
+    // `/api` without the slash is not a route either, and must not reach the page.
+    if (url.pathname === "/api" || url.pathname.startsWith("/api/"))
+      return api.fetch(request, env, ctx)
 
-    const target = parseAgentPath(new URL(request.url).pathname)
+    const target = parseAgentPath(url.pathname)
 
-    if (!target) return pages.fetch(request, env, ctx)
+    if (target) return agentRequest(request, env, url, target)
 
-    return agentRequest(request, env, url, target)
+    // The server's own pages first: the WorkOS callback, sign-in, download. Everything the router
+    // marks as not its own is the app: the renderer's built files, or its shell for a route.
+    const page = await pages.fetch(request, env, ctx)
+
+    return pageMissed(page) ? servedAsset(request, env) : page
   },
 } satisfies ExportedHandler<Env>
+
+/**
+ * The page a browser reads, with the same three protections the server's own pages set. The page
+ * comes from the assets binding, which sets none of them, and it runs the whole app, so framing,
+ * referrer leakage and a foreign script are worth refusing here too.
+ */
+async function servedAsset(request: Request, env: Env): Promise<Response> {
+  const asset = await env.ASSETS.fetch(request)
+  const response = new Response(asset.body, asset)
+
+  response.headers.set("Content-Security-Policy", APP_CSP)
+  response.headers.set("X-Frame-Options", "DENY")
+  response.headers.set("Referrer-Policy", "no-referrer")
+
+  return response
+}
+
+/**
+ * What the app may load: its own files only, plus inline styles (every component sets a style
+ * attribute) and data or blob images and media (avatars, attachments, voice notes). The sockets go
+ * to this origin, which `connect-src 'self'` allows.
+ */
+const APP_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "media-src 'self' blob:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ")
 
 /**
  * The OAuth server MCP clients sign in through; `/mcp` accepts only its tokens. The resource is the

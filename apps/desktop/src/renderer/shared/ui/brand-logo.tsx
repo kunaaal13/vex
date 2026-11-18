@@ -311,14 +311,50 @@ const ENGINE_MARKS = new Map<string, keyof typeof ENGINE_GLYPHS>([
   ["codex", "openai"],
   ["openai", "openai"],
   ["claude-code", "claude"],
+  ["claude-auth", "claude"],
+  ["codex-auth", "openai"],
   ["anthropic", "claude"],
   ["claude", "claude"],
   ["cursor", "cursor"],
   ["opencode", "opencode"],
+  ["opencode-go", "opencode"],
+  ["opencode-zen", "opencode"],
 ])
 
-/** Engines without an inlined mark: their site's favicon stands in. */
-const ENGINE_SITES = new Map([["openrouter", "https://openrouter.ai"]])
+/** Ids whose own spelling is not the brand's: the mark to look up instead. */
+const BRAND_ALIASES = new Map([
+  ["google", "gemini"],
+  ["workers-ai", "cloudflare"],
+  ["ollama-cloud", "ollama"],
+  ["vercel-gateway", "vercel"],
+  ["cloudflare-gateway", "cloudflare"],
+  ["cloudflare-gateway", "cloudflare"],
+  ["neon-gateway", "neon"],
+  ["copilot", "github"],
+])
+
+/** Engines and connection rows without an inlined mark: their site's favicon stands in. */
+const ENGINE_SITES = new Map([
+  ["openrouter", "https://openrouter.ai"],
+  ["groq", "https://groq.com"],
+  ["xai", "https://x.ai"],
+  ["deepseek", "https://www.deepseek.com"],
+  ["moonshot", "https://www.moonshot.ai"],
+  ["together", "https://www.together.ai"],
+  ["fireworks", "https://fireworks.ai"],
+  ["mistral", "https://mistral.ai"],
+  ["cerebras", "https://www.cerebras.ai"],
+  ["baseten", "https://www.baseten.co"],
+  ["meta", "https://ai.meta.com"],
+  ["nvidia", "https://www.nvidia.com"],
+  ["morph", "https://morphllm.com"],
+  ["zai", "https://z.ai"],
+  ["kimi-code", "https://www.kimi.com"],
+  ["bedrock", "https://aws.amazon.com"],
+  ["ramp-router", "https://ramp.com"],
+  ["supergrok", "https://x.ai"],
+  ["typesafe", "https://typesafe.ai"],
+])
 
 /**
  * The mark for an engine (`codex`, `claude-code`, `openai`, `workers-ai`, …) or a model's
@@ -335,9 +371,7 @@ export function EngineLogo({ engine, className }: { engine: string; className?: 
     return <Glyph className={classes} />
   }
 
-  const mark = findMark(
-    brandKey(key === "workers-ai" ? "cloudflare" : key === "google" ? "gemini" : key),
-  )
+  const mark = findMark(BRAND_ALIASES.get(key) ?? brandKey(key))
 
   if (mark) return <MarkSvg mark={mark} className={classes} />
 

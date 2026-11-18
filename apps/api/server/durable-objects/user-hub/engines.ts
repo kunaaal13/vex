@@ -1,18 +1,31 @@
 import type { AcpCredentials } from "@vex/core/engines/acp-profiles"
-import { ENGINES, type EngineProfile, engineById } from "@vex/core/engines/catalog"
+import {
+  CUSTOM_ENGINE_ID,
+  ENGINES,
+  type EngineProfile,
+  engineById,
+} from "@vex/core/engines/catalog"
 import type { LoginPrompt } from "@vex/core/engines/cli-login"
+import type { CustomProviderSummary } from "@vex/core/engines/custom-provider"
 import type { EngineLoginInput, SubmitEngineLoginInput } from "@vex/core/engines/login-schema"
 import { type EngineLoginStatus } from "@vex/core/engines/login-schema"
+import { toolCallingModels } from "@vex/core/engines/model-catalogs"
 import { modelFacts, withFacts } from "@vex/core/engines/model-facts"
-import type { ListModelsInput, ModelFactsInput } from "@vex/core/engines/models-schema"
+import type {
+  ListModelsInput,
+  ModelFactsInput,
+  WorkersModelInput,
+} from "@vex/core/engines/models-schema"
 import { type ModelFacts, ModelInfo } from "@vex/core/engines/models-schema"
 import type { PlanUsage } from "@vex/core/engines/plan-usage-schema"
+import { presetFor, presetModelsArePublic } from "@vex/core/engines/presets"
 import type { ClearEngineFailuresInput, NoteEngineFailureInput } from "@vex/core/engines/status"
 import { type EngineStatus } from "@vex/core/engines/status"
 import { RunnerEngine } from "@vex/core/protocol/runner"
 import {
   type ApiKeyProvider,
   type ApiKeySummary,
+  CloudflareGatewayCredential,
   type SetApiKeyInput,
 } from "@vex/core/vault/key-schema"
 import type { AcpModel } from "@vex/engines/acp-client"
@@ -34,6 +47,9 @@ interface EngineCapabilities {
   waitUntil(task: Promise<void>): void
   getApiKey(provider: ApiKeyProvider): Promise<string | null>
   setApiKey(input: SetApiKeyInput): Promise<ApiKeySummary>
+  /** The user's own endpoint, when one is stored. */
+  customProvider(): CustomProviderSummary | null
+  customCredential(): Promise<{ baseUrl: string; model: string; apiKey: string } | null>
 }
 
 const MODEL_LIST_TTL_MS = 6 * 60 * 60_000
@@ -67,9 +83,9 @@ export class HubEngines {
     const { status, loginFile } = await this.deps.env.SANDBOX.getByName(
       this.deps.name(),
     ).submitLoginCode(code)
-    const provider = engineById(engineId)?.keyProvider
+    const provider = engineId === "codex" ? "codex-auth" : "claude-auth"
 
-    if (status.state === "done" && loginFile && provider) {
+    if (status.state === "done" && loginFile) {
       await this.deps.setApiKey({ provider, key: loginFile })
     }
 
@@ -82,9 +98,9 @@ export class HubEngines {
     const { status, loginFile } = await this.deps.env.SANDBOX.getByName(
       this.deps.name(),
     ).collectLogin()
-    const provider = engineById(engineId)?.keyProvider
+    const provider = engineId === "codex" ? "codex-auth" : "claude-auth"
 
-    if (status.state === "done" && loginFile && provider) {
+    if (status.state === "done" && loginFile) {
       await this.deps.setApiKey({ provider, key: loginFile })
     }
 
@@ -152,11 +168,18 @@ export class HubEngines {
       ),
     )
 
+    const custom = this.deps.customProvider()
+
     return ENGINES.map((engine) => ({
       engineId: engine.id,
       label: engine.label.split(" (")[0] ?? engine.label,
       kind: engine.kind,
-      signedIn: engine.keyProvider === null || keys.has(engine.keyProvider),
+      signedIn:
+        engine.keyProvider === null
+          ? true
+          : engine.keyProvider === CUSTOM_ENGINE_ID
+            ? custom !== null
+            : keys.has(engine.keyProvider),
       plan: usage.find((reading) => reading.engineId === engine.id) ?? null,
       failures: failures.filter((failure) => failure.engineId === engine.id),
     }))
@@ -189,7 +212,7 @@ export class HubEngines {
   }
 
   /** Asks the provider (or the CLI, in the sandbox) for an engine's models right now. Slow. */
-  private async fetchModels(engine: EngineProfile): Promise<ModelInfo[]> {
+  private async fetchModels(engine: EngineProfile): Promise<ModelInfo[] | null> {
     if (engine.kind === "cli") {
       // A cloud sign-in lists through the sandbox; without one, ask an online runner's CLI.
       const credentials = await this.credentialsFor(engine.id).catch(() => null)
@@ -214,11 +237,69 @@ export class HubEngines {
       return HubEngines.cliModelInfo(listed)
     }
 
-    return listModels(
-      engine,
-      { ai: this.deps.env.AI },
-      engine.keyProvider ? await this.deps.getApiKey(engine.keyProvider) : null,
-    )
+    if (engine.keyProvider === CUSTOM_ENGINE_ID) {
+      const custom = await this.deps.customCredential()
+
+      if (!custom) return null
+
+      // Discovery is optional: the model the user chose when saving is offered either way.
+      const listed = await listModels(
+        engine,
+        { ai: this.deps.env.AI },
+        custom.apiKey,
+        custom.baseUrl,
+      ).catch((): ModelInfo[] => [])
+
+      return listed.some((model) => model.id === custom.model)
+        ? listed
+        : [{ id: custom.model, label: custom.model }, ...listed]
+    }
+
+    if (engine.keyProvider === "cloudflare-gateway") {
+      const stored = await this.deps.getApiKey(engine.keyProvider)
+
+      if (!stored) return null
+
+      const { model } = CloudflareGatewayCredential.parse(JSON.parse(stored))
+
+      return [{ id: model, label: model }]
+    }
+
+    const preset = presetFor(engine.keyProvider)
+    const apiKey =
+      preset && !presetModelsArePublic(preset) ? await this.deps.getApiKey(preset.id) : null
+
+    return listModels(engine, { ai: this.deps.env.AI }, apiKey)
+  }
+
+  /** A sealed row's random IV changes when its credential or settings are replaced. */
+  private modelCredentialVersion(engine: EngineProfile): string | null {
+    if (engine.keyProvider === CUSTOM_ENGINE_ID) {
+      const [row] = this.deps.sql<{
+        revision: string
+      }>`SELECT hex(iv) AS revision FROM custom_provider WHERE id = 1`
+
+      return row?.revision ?? null
+    }
+
+    if (engine.kind !== "api" || !engine.keyProvider) return null
+
+    const [row] = this.deps.sql<{
+      revision: string
+    }>`SELECT hex(iv) AS revision FROM api_keys WHERE provider = ${engine.keyProvider}`
+
+    return row?.revision ?? null
+  }
+
+  private async fetchAndStoreModels(engine: EngineProfile): Promise<ModelInfo[] | null> {
+    const version = this.modelCredentialVersion(engine)
+    const models = await this.fetchModels(engine)
+
+    if (this.modelCredentialVersion(engine) !== version) return null
+
+    if (models && models.length > 0) this.saveModels(engine.id, models)
+
+    return models ?? []
   }
 
   private saveModels(engineId: string, models: readonly ModelInfo[]): void {
@@ -233,8 +314,8 @@ export class HubEngines {
 
     this.refreshing.add(engine.id)
     this.deps.waitUntil(
-      this.fetchModels(engine)
-        .then((models) => this.saveModels(engine.id, models))
+      this.fetchAndStoreModels(engine)
+        .then(() => undefined)
         .catch(() => undefined)
         .finally(() => this.refreshing.delete(engine.id)),
     )
@@ -296,8 +377,51 @@ export class HubEngines {
 
     if (!engine) throw new Error(`Unknown engine: ${engineId}`)
 
+    const models = await this.storedModels(engine)
+
+    // The picker offers what a bot can run a turn on; the stored row keeps every model and its
+    // flag, so the turn gate can still answer for one the picker no longer shows.
+    return HubEngines.attachFacts(
+      engineId,
+      engine.keyProvider === null ? toolCallingModels(models) : models,
+    )
+  }
+
+  /**
+   * Whether a bot's Workers AI model can run a chat, read from the stored catalog row: the model
+   * answers true or false only when that row is fresh and names it, so a model the row omits, and
+   * a row that is missing, stale or unreadable, answer null (unknown) and let the turn run. The
+   * stale case also schedules a refresh, so the next turn has a fresh answer.
+   */
+  async workersModelSupported(input: WorkersModelInput): Promise<boolean | null> {
+    const engine = engineById("workers-ai")
+
+    if (!engine) return null
+
+    try {
+      const [row] = this.deps.sql<{ models: string; fetched_at: number }>`
+        SELECT models, fetched_at FROM model_lists WHERE engine_id = ${engine.id}`
+
+      if (!row || Date.now() - row.fetched_at > MODEL_LIST_TTL_MS) {
+        this.refreshModels(engine)
+
+        return null
+      }
+
+      const found = ModelInfo.array()
+        .parse(JSON.parse(row.models))
+        .find((entry) => entry.id === input.model)
+
+      return found?.toolCalling ?? null
+    } catch {
+      return null
+    }
+  }
+
+  /** An engine's list: the stored copy at once, a stale one refreshed behind the reply. */
+  private async storedModels(engine: EngineProfile): Promise<ModelInfo[]> {
     const [row] = this.deps.sql<{ models: string; fetched_at: number }>`
-      SELECT models, fetched_at FROM model_lists WHERE engine_id = ${engineId}`
+      SELECT models, fetched_at FROM model_lists WHERE engine_id = ${engine.id}`
 
     // Stale-while-revalidate: a saved list comes back at once; an old one is refreshed behind it.
     if (row) {
@@ -309,13 +433,14 @@ export class HubEngines {
 
       if (age > MODEL_LIST_TTL_MS || thin) this.refreshModels(engine)
 
-      return HubEngines.attachFacts(engineId, models)
+      return models
     }
 
-    const models = await this.fetchModels(engine)
+    const models = await this.fetchAndStoreModels(engine)
 
-    this.saveModels(engineId, models)
+    if (models !== null || !engine.keyProvider) return models ?? []
 
-    return HubEngines.attachFacts(engineId, models)
+    // A replacement may have won while discovery was in flight. Read the current connection once.
+    return (await this.fetchAndStoreModels(engine)) ?? []
   }
 }

@@ -44,6 +44,8 @@ export interface EvaluatePermissionInput {
   /** Executor-supplied effect fields (CLI kind and scope, files) folded into the grant hash. */
   binding?: JsonValue
   context: PermissionEvalContext
+  /** Privacy-filtered copy for reviewers, when the caller tracks secrets. */
+  reviewContext?: PermissionEvalContext
   autoReviewers?: Auto200m2Reviewers
   cloudReviewers?: CloudGuardianReviewers
   /** A reviewer lookup failed, so a missing reviewer is unverified rather than absent. */
@@ -508,13 +510,14 @@ export async function evaluatePermission(
   const hasDenyRules = applicableRules.some((rule) => rule.effect === "deny")
   const needsReview = !isCleanRead(descriptor, opts.context, hasDenyRules)
 
+  const reviewContext = opts.reviewContext ?? opts.context
   const [autoOutcome, cloudOutcome] = needsReview
     ? await Promise.all([
         hasAuto
-          ? reviewWithAuto200m2(descriptor, opts.input, opts.context, opts.autoReviewers)
+          ? reviewWithAuto200m2(descriptor, opts.input, reviewContext, opts.autoReviewers)
           : null,
         hasCloud
-          ? runCloudGuardian(descriptor, opts.input, opts.context, opts.cloudReviewers)
+          ? runCloudGuardian(descriptor, opts.input, reviewContext, opts.cloudReviewers)
           : null,
       ])
     : [null, null]
@@ -581,22 +584,13 @@ async function allowBasis(opts: {
   applicableRules: readonly StandingPermission[]
 }): Promise<PermissionBasis | null> {
   if (opts.judgment?.matchesStandingAllow) {
-    // The reviewer read the prose; the server checks that a rule of the owner's about this kind of
-    // action exists and cites it. A rule for something else never authorizes, and one that names a
-    // tool or a target has to name this one.
+    // The reviewer read the prose; the server checks that the owner's rule covers this exact
+    // call. A rule that names nothing, or names something else, never authorizes: the reviewer's
+    // opinion of the words is not a grant the server can stand behind.
     const rule = opts.applicableRules.find(
       (entry) =>
         entry.effect === "allow" &&
-        (entry.category === "general" || entry.category === opts.descriptor.category) &&
-        (!entry.toolPattern && !entry.targetGlob
-          ? true
-          : standingRuleCovers(
-              entry,
-              opts.def.name,
-              opts.input,
-              opts.descriptor.category,
-              "allow",
-            )),
+        standingRuleCovers(entry, opts.def.name, opts.input, opts.descriptor.category, "allow"),
     )
 
     if (!rule) return null

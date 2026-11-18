@@ -2,7 +2,8 @@ import { botAgentName } from "@vex/core/auth/access"
 import { NO_ORBS_MESSAGE, type BotLook, pickTemplateOrb } from "@vex/core/bots/avatars"
 import { type Bot, type CreateBotInput, type UpdateBotInput } from "@vex/core/bots/schema"
 import { type SetBotServersInput } from "@vex/core/connectors/mcp/schema"
-import { engineById } from "@vex/core/engines/catalog"
+import { CUSTOM_ENGINE_ID, engineById } from "@vex/core/engines/catalog"
+import type { CustomProviderSummary } from "@vex/core/engines/custom-provider"
 import { isTimezone } from "@vex/core/routines/schedule"
 import { type SaveSkillInput, type Skill } from "@vex/core/skills/schema"
 import { toSkillMd } from "@vex/core/skills/skill-md"
@@ -53,6 +54,8 @@ export interface UserHubTemplatesDependencies {
   saveSkill: (input: SaveSkillInput, source?: string | null) => Skill
   giveSkillToBot: (botId: number, skillId: number) => void
   setBotServers: (input: SetBotServersInput) => void
+  /** The user's own endpoint, when one is stored. */
+  customProvider: () => CustomProviderSummary | null
 }
 
 /** Engines a gallery bot may start on when the user has no bots yet, best first. */
@@ -129,6 +132,9 @@ export class UserHubTemplates {
     if (!engine) return false
 
     if (!engine.keyProvider) return true
+
+    // The custom endpoint has its own row, not a preset key.
+    if (engine.keyProvider === CUSTOM_ENGINE_ID) return this.dependencies.customProvider() !== null
 
     const [row] = this.dependencies.sql<{ seen: number }>`
       SELECT 1 AS seen FROM api_keys WHERE provider = ${engine.keyProvider}`

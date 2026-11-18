@@ -56,6 +56,8 @@ export interface RoomUpdate {
 export interface VectorDeps {
   /** The user's setup now (Vector left out of `bots`). */
   setup(): Promise<Setup>
+  /** The model stored with the user's own endpoint, when they have one. */
+  customModel(): Promise<string | null>
   createBot(input: CreateBotInput): Promise<Bot>
   updateBot(input: UpdateBotInput): Promise<Bot>
   setBotSkills(botId: number, skillIds: number[]): Promise<void>
@@ -147,7 +149,12 @@ async function createBot(deps: VectorDeps, plan: VectorInput<"bot_create">): Pro
     return fail(`A bot named ${plan.name} already exists. Pick another name or change that bot.`)
   }
 
-  const engine = planEngine(setup.bots, plan.engine, plan.model)
+  const engine = planEngine(setup.bots, plan.engine, plan.model, await deps.customModel())
+
+  // Checked before the bot exists: a bot with no model would fail on its first turn.
+  if (!engine.model.trim())
+    return fail(`${engine.engineId} has no model to run. Set it up in Settings, then try again.`)
+
   const skills = match(plan.skills, setup.skills, (skill) => skill.name)
 
   const services = match(

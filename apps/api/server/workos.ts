@@ -36,11 +36,8 @@ const LoginState = z.object({
 
 type DesktopHandoff = z.infer<typeof DesktopHandoff>
 
-/** Only paths back into the MCP sign-in flow; anything else could send a signed-in user away. */
-const ReturnTo = z
-  .string()
-  .regex(/^\/(?![/\\])[A-Za-z0-9/_?=&%.+-]*$/)
-  .optional()
+/** An app or MCP consent path on this origin. */
+const ReturnTo = z.string().regex(/^\/(?![/\\])[A-Za-z0-9/_?=&%.+#-]*$/)
 
 const stateCookieName = (state: string) => `vex_workos_${state}`
 const secureCookie = (env: WorkosEnv) => new URL(env.VEX_ORIGIN).protocol === "https:"
@@ -49,8 +46,6 @@ const secureCookie = (env: WorkosEnv) => new URL(env.VEX_ORIGIN).protocol === "h
 export interface SignInPages {
   /** Back into the desktop app, with a ticket or the reason sign-in stopped. */
   finishDesktop: (params: Record<string, string>) => Response
-  /** Signed in for an MCP client's consent, which continues in the browser. */
-  finishBrowser: () => Response
   /** The sign-in service did not answer; the page offers a retry. */
   unavailable: () => Response
   failed: () => Response
@@ -68,11 +63,20 @@ async function beginSignIn(c: WorkosContext, pages: SignInPages, desktop?: Deskt
     if (desktop) options.prompt = "login"
 
     const result = await client.userManagement.getAuthorizationUrlWithPKCE(options)
+    const authorization = new URL(result.url)
+    const invitationToken = z.string().min(1).max(512).safeParse(c.req.query("invitation_token"))
+    const returnTo = ReturnTo.safeParse(c.req.query("redirect"))
+
+    // The WorkOS SDK's PKCE helper accepts invitationToken but leaves it out of the URL.
+    if (invitationToken.success && !desktop) {
+      authorization.searchParams.set("invitation_token", invitationToken.data)
+    }
+
     const transaction = {
       codeVerifier: result.codeVerifier,
       expiresAt: Date.now() + SIGN_IN_STATE_SECONDS * 1000,
       desktop,
-      returnTo: ReturnTo.parse(c.req.query("redirect")),
+      returnTo: returnTo.data,
     }
 
     await setSignedCookie(
@@ -91,7 +95,7 @@ async function beginSignIn(c: WorkosContext, pages: SignInPages, desktop?: Deskt
     c.header("Cache-Control", "no-store")
     c.header("Referrer-Policy", "no-referrer")
 
-    return c.redirect(result.url)
+    return c.redirect(authorization.href)
   } catch (error) {
     if (error instanceof WorkosUnavailable) return pages.unavailable()
 
@@ -180,12 +184,10 @@ async function callback(c: WorkosContext, pages: SignInPages) {
     maxAge: WORKOS_SESSION_SECONDS,
   })
 
-  if (!returnTo) return withCookies(c, pages.finishBrowser())
-
   c.header("Cache-Control", "no-store")
   c.header("Referrer-Policy", "no-referrer")
 
-  return c.redirect(returnTo, 303)
+  return c.redirect(returnTo ?? "/", 303)
 }
 
 /** Make the account inert after its identity was deleted at the provider; the data stays. */
@@ -222,7 +224,10 @@ export function workosRoutes(pages: SignInPages) {
       const { WORKOS_WEBHOOK_SECRET } = c.env
       const signature = c.req.header("WorkOS-Signature")
 
-      if (!WORKOS_WEBHOOK_SECRET) return c.notFound()
+      // Not configured yet is a fault on our side, so WorkOS retries the delivery instead of
+      // recording it as refused. A 404 here would also read as "the router does not own this path"
+      // and hand the request to the page.
+      if (!WORKOS_WEBHOOK_SECRET) return c.text("Webhook is not configured", 503)
 
       if (!signature) return c.text("Invalid signature", 400)
 
@@ -246,12 +251,9 @@ export function workosRoutes(pages: SignInPages) {
 
       // A deleted identity must not keep reaching Vex through a grant, a runner or a schedule.
       if (event.event === "user.deleted") {
-        const userId = await vexUserIdForWorkos(c.env, event.data.id)
+        const userId = await revokeWorkosUserSessions(c.env, event.data.id)
 
-        if (userId) {
-          await revokeWorkosUserSessions(c.env, userId)
-          await disableAccount(c.env, userId)
-        }
+        if (userId) await disableAccount(c.env, userId)
       }
 
       return c.body(null, 204)

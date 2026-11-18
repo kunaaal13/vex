@@ -12,11 +12,14 @@ import { ExpandableText } from "./expandable-text"
  */
 export function SectionHeading({
   title,
+  description,
   count,
   tone,
   action,
 }: {
   title: string
+  /** One line under the title, when the heading needs to say what belongs in the group. */
+  description?: string | undefined
   /** Rows in the group; shown after the title when given. */
   count?: number
   tone?: "warning"
@@ -24,20 +27,23 @@ export function SectionHeading({
 }) {
   return (
     <div className="flex min-h-7 items-center justify-between gap-2 px-1">
-      <h2
-        className={cn(
-          "flex items-center gap-2 text-sm font-medium",
-          tone === "warning" ? "text-warning" : "text-foreground",
-        )}
-      >
-        {tone === "warning" ? (
-          <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />
-        ) : null}
-        {title}
-        {count === undefined ? null : (
-          <span className="font-normal tabular-nums opacity-70">{count}</span>
-        )}
-      </h2>
+      <div className="min-w-0 space-y-0.5">
+        <h2
+          className={cn(
+            "flex items-center gap-2 text-sm font-medium",
+            tone === "warning" ? "text-warning" : "text-foreground",
+          )}
+        >
+          {tone === "warning" ? (
+            <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />
+          ) : null}
+          {title}
+          {count === undefined ? null : (
+            <span className="font-normal tabular-nums opacity-70">{count}</span>
+          )}
+        </h2>
+        {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
+      </div>
       {action ? <div className="flex items-center gap-1.5">{action}</div> : null}
     </div>
   )
@@ -46,18 +52,27 @@ export function SectionHeading({
 /** A labelled settings group: the label (with an optional action on its right) over its content. */
 export function SettingsSection({
   title,
+  description,
   action,
   children,
   className,
 }: {
   title: string
+  description?: string | undefined
   action?: ReactNode
   children: ReactNode
   className?: string
 }) {
   return (
-    <section className={cn("flex flex-col gap-1.5 not-first:mt-6", className)}>
-      <SectionHeading title={title} action={action} />
+    <section
+      className={cn(
+        "flex flex-col not-first:mt-6",
+        // A heading that carries a description needs more room under it than the pair inside it.
+        description ? "gap-2.5" : "gap-1.5",
+        className,
+      )}
+    >
+      <SectionHeading title={title} description={description} action={action} />
       {children}
     </section>
   )
