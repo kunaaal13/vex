@@ -5,8 +5,6 @@ import {
   ComposioSession as SessionSchema,
   type ComposioSessionToolkitsPage,
   ComposioSessionToolkitsPage as SessionToolkitsPageSchema,
-  type ComposioToolkitsPage,
-  ComposioToolkitsPage as ToolkitsPageSchema,
 } from "./schema"
 
 /**
@@ -90,17 +88,6 @@ export function sessionToolkitsRequest(
   return get(`/tool_router/session/${encodeURIComponent(sessionId)}/toolkits`, query)
 }
 
-/** `GET /toolkits`: the whole Composio catalog, for the browse surface before a session exists. */
-export function catalogToolkitsRequest(
-  options: { search?: string | undefined; limit?: number | undefined } = {},
-): ComposioRequest {
-  const query: Record<string, string> = { limit: String(options.limit ?? 100) }
-
-  if (options.search) query.search = options.search
-
-  return get("/toolkits", query)
-}
-
 /**
  * `POST /tool_router/session/{id}/link`: a Connect Link for one toolkit. The callback returns the
  * person to `callbackUrl` with `status` and `connected_account_id` appended.
@@ -119,11 +106,6 @@ export function connectLinkRequest(
 /** A session, or an error naming the field Composio left out. */
 export function parseSession(payload: unknown): ComposioSession {
   return SessionSchema.parse(payload)
-}
-
-/** A page of catalog toolkits (the browse surface). */
-export function parseToolkitsPage(payload: unknown): ComposioToolkitsPage {
-  return ToolkitsPageSchema.parse(payload)
 }
 
 /** A page of a session's toolkits, each with its connection state. */

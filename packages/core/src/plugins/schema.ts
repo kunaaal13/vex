@@ -5,26 +5,6 @@ import { z } from "zod"
  * parsed here before the app reads a field, and unknown extra keys are dropped by zod.
  */
 
-/** A toolkit as `GET /api/v3.1/toolkits` lists it in the Composio catalog. */
-export const ComposioCatalogToolkit = z.object({
-  slug: z.string().min(1),
-  name: z.string().min(1),
-  /** Name used to group related toolkits; falls back to the toolkit name. */
-  app: z.string().optional(),
-  description: z.string().optional(),
-  logo: z.string().optional(),
-  app_url: z.string().nullish(),
-  tools_count: z.number().optional(),
-  triggers_count: z.number().optional(),
-  /** True when the toolkit needs no account at all. */
-  no_auth: z.boolean().optional(),
-  /** The auth methods the toolkit accepts, as Composio names them (`OAUTH2`, `API_KEY`, …). */
-  auth_schemes: z.array(z.string()).optional(),
-  composio_managed_auth_schemes: z.array(z.string()).optional(),
-})
-
-export type ComposioCatalogToolkit = z.infer<typeof ComposioCatalogToolkit>
-
 /** The connected account a session reports for a toolkit, when the user already connected one. */
 export const ComposioConnectedAccount = z.object({
   id: z.string().min(1),
@@ -56,15 +36,6 @@ export const ComposioSessionToolkit = z.object({
 
 export type ComposioSessionToolkit = z.infer<typeof ComposioSessionToolkit>
 
-/** One page of the Composio catalog. `next_cursor` is absent on the last page. */
-export const ComposioToolkitsPage = z.object({
-  items: z.array(ComposioCatalogToolkit),
-  next_cursor: z.string().nullish(),
-  total_items: z.number().optional(),
-})
-
-export type ComposioToolkitsPage = z.infer<typeof ComposioToolkitsPage>
-
 /** One page of a session's toolkits, with the connection state each one is in. */
 export const ComposioSessionToolkitsPage = z.object({
   items: z.array(ComposioSessionToolkit),
@@ -86,10 +57,14 @@ export const ComposioSession = z.object({
 
 export type ComposioSession = z.infer<typeof ComposioSession>
 
-/** A Connect Link: the hosted page where a person signs in or pastes a key for one toolkit. */
+/**
+ * A Connect Link: the hosted page where a person signs in or pastes a key for one toolkit. The
+ * renderer opens this URL, so Composio's answer is held to Composio's own https hosts: a `data:`,
+ * `file:` or `javascript:` URL from a hostile response would otherwise run in the app window.
+ */
 export const ComposioConnectLink = z.object({
   link_token: z.string().min(1),
-  redirect_url: z.url(),
+  redirect_url: z.url({ protocol: /^https$/, hostname: /(^|\.)composio\.(dev|ai)$/ }),
   connected_account_id: z.string().min(1),
 })
 
@@ -125,7 +100,6 @@ export const PluginRow = z.object({
   /** The toolkit slug: also the key a Connect Link and a stored attempt use. */
   id: z.string().min(1),
   label: z.string().min(1),
-  vendor: z.string().min(1),
   group: z.enum(["subscription", "coding-plan", "api-key", "custom"]),
   state: PluginState,
   /** What the row promises in one line: what connecting it takes, or why it cannot be. */

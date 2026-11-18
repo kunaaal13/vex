@@ -2,7 +2,6 @@ import { expect, test } from "bun:test"
 
 import {
   COMPOSIO_API_BASE,
-  catalogToolkitsRequest,
   connectLinkRequest,
   isComposioMcpUrl,
   parseConnectLink,
@@ -37,18 +36,6 @@ test("a session's toolkits are one page at a time, with the connection filter wh
 test("a session id can never rewrite the path it is put in", () => {
   expect(sessionToolkitsRequest("../../toolkits").url).toContain(
     "/tool_router/session/..%2F..%2Ftoolkits/toolkits",
-  )
-})
-
-test("the catalog listing is the pinned /toolkits path", () => {
-  expect(catalogToolkitsRequest()).toEqual({
-    method: "GET",
-    url: `${COMPOSIO_API_BASE}/toolkits?limit=100`,
-    body: null,
-  })
-
-  expect(catalogToolkitsRequest({ search: "git hub", limit: 5 }).url).toBe(
-    `${COMPOSIO_API_BASE}/toolkits?limit=5&search=git+hub`,
   )
 })
 
@@ -106,6 +93,24 @@ test("a connect link keeps the redirect the person is sent to", () => {
   expect(link.redirect_url).toBe("https://connect.composio.dev/link/lk_abc123")
   expect(link.connected_account_id).toBe("ca_abc123")
   expect(() => parseConnectLink({ link_token: "lk_1" })).toThrow()
+})
+
+test("a connect link to anywhere but Composio's own https hosts is refused", () => {
+  const link = (redirect_url: string) =>
+    parseConnectLink({ link_token: "lk_1", redirect_url, connected_account_id: "ca_1" })
+
+  for (const refused of [
+    "javascript:alert(document.cookie)",
+    "file:///etc/passwd",
+    "http://connect.composio.dev/link/lk_1",
+    "https://evil.example/link/lk_1",
+    "https://composio.dev.evil.example/link/lk_1",
+    "https://composio.dev@evil.example/link/lk_1",
+  ]) {
+    expect(() => link(refused)).toThrow()
+  }
+
+  expect(link("https://composio.dev/link/lk_1").redirect_url).toBe("https://composio.dev/link/lk_1")
 })
 
 test("a session toolkit page keeps the account state the row reads", () => {
