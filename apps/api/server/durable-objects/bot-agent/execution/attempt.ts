@@ -29,6 +29,7 @@ export async function apiAttempt(
 ): Promise<Attempt> {
   let held = ""
 
+  let streamingText = false
   /** Writes text still held back, unless it turned out to be machine output. */
   const release = () => {
     const rest = held
@@ -43,9 +44,16 @@ export async function apiAttempt(
       const shown = showableText(held, event.delta)
 
       held = shown.held
+      if (streamingText) {
+        log.append(event)
+
+        continue
+      }
+
 
       if (shown.show) log.append({ type: "text", delta: shown.show })
 
+      streamingText = shown.show.trim() !== ""
       continue
     }
 
@@ -53,6 +61,7 @@ export async function apiAttempt(
 
     if (event.type === "error") {
       // What the gate did still happened, so it is said before the failure is: an approval that
+    streamingText = false
       // ran, or a request the person declined, is not hidden by the model falling over after it.
       log.speak()
 
