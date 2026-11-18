@@ -6,8 +6,7 @@ import { isInteger } from "@vex/core/utils/guards"
 import viteReact from "@vitejs/plugin-react"
 import { defineConfig, type Plugin } from "vite"
 
-import { launchProof } from "./src/main/window/launch-proof"
-import { LAUNCH_CHALLENGE_HEADER, LAUNCH_PROOF_HEADER } from "./src/main/window/urls"
+import { proveChallenge } from "./src/main/window/launch-proof"
 
 const renderer = join(import.meta.dirname, "src/renderer")
 
@@ -25,7 +24,7 @@ const port = isInteger(requested) && requested > 0 && requested <= 65_535 ? requ
  */
 const key = process.env["VEX_LAUNCH_KEY"]
 
-function launchProof(): Plugin {
+function signedDevServer(): Plugin {
   return {
     name: "vex-launch-proof",
     // One port for the page and for its socket, or the launch is refused: split listeners mean a
@@ -44,14 +43,7 @@ function launchProof(): Plugin {
       if (!key) return
 
       server.middlewares.use((request, response, next) => {
-        const challenge = request.headers[LAUNCH_CHALLENGE_HEADER]
-        const asked = Array.isArray(challenge) ? challenge[0] : challenge
-
-        if (asked)
-          response.setHeader(
-            LAUNCH_PROOF_HEADER,
-            createHmac("sha256", key).update(asked).digest("hex"),
-          )
+        proveChallenge(request, response, key)
 
         next()
       })
@@ -93,7 +85,7 @@ export default defineConfig({
     ],
   },
   plugins: [
-    launchProof(),
+    signedDevServer(),
     tanstackRouter({
       target: "react",
       autoCodeSplitting: true,
