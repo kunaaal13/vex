@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import type { LoginPrompt } from "@vex/core/engines/cli-login"
 import type { LoginEngineId } from "@vex/core/engines/login-schema"
 import { errorMessage } from "@vex/core/shared/errors"
@@ -10,6 +11,7 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useAbortable } from "@/shared/hooks/use-abortable"
 import { useAsyncPoll } from "@/shared/hooks/use-async-poll"
+import { desktopBridge } from "@/shared/lib/desktop"
 import { formText } from "@/shared/lib/form-data"
 import { EngineLogo } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
@@ -64,6 +66,37 @@ const POLL_MS = 3000
 
 /** Subscription engines: sign in to each CLI inside the user's sandbox, and check the sandbox. */
 export function EnginesPage() {
+  if (!desktopBridge()) {
+    return (
+      <>
+        <SettingsHeader
+          title="Models & Plans"
+          description="Use Workers AI or bring your own model."
+        />
+        <SettingsCard>
+          <SettingsRow
+            title="API keys"
+            description="Add a key for your model provider."
+            control={
+              <Button variant="outline" render={<Link to="/settings/api-keys" />}>
+                Add a key
+              </Button>
+            }
+          />
+          <SettingsRow
+            title="ChatGPT and Claude plans"
+            description="Connect a machine and sign in to Codex or Claude Code on it."
+            control={
+              <Button variant="outline" render={<Link to="/settings/runners" />}>
+                Connect a machine
+              </Button>
+            }
+          />
+        </SettingsCard>
+      </>
+    )
+  }
+
   return (
     <>
       <SettingsHeader

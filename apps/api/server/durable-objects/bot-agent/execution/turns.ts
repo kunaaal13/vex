@@ -50,6 +50,7 @@ import { RunnerEngine, type RunnerTurn } from "@vex/core/protocol/runner"
 import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@vex/core/routines/routine-tools"
 import { pushAllowed } from "@vex/core/routines/run-rules"
 import { isQuietReply } from "@vex/core/routines/watch"
+import { readBareConfirmation } from "@vex/core/rules/conversation"
 import { type SkillDoc, toSkillMd } from "@vex/core/skills/skill-md"
 import { skillIndex } from "@vex/core/skills/skill-prompt"
 import { ASK_USER } from "@vex/core/tools/ask-user"
@@ -96,7 +97,6 @@ import {
 import {
   legacyAllowedActionClasses,
   legacyBlockedActionClasses,
-  recordDisplayedAsk,
 } from "@vex/server/chat/permission-store"
 import { backfillThreadTitles, endTurn, openTurnOf, startTurn } from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
@@ -123,6 +123,7 @@ import { countTurnForReview, promptMemoryOf, settleMemory } from "../memory"
 import {
   resolveConversationalPermissions,
   runApprovedCalls,
+  showPermissionMessages,
   type ApprovedCall,
 } from "../permission-conversation"
 import { extractTrustedUserText, isSyntheticTurnClientId } from "../permissions"
@@ -139,7 +140,7 @@ import { takeDeskAllow } from "./desk-actions"
 import { edgeBlocked } from "./edge-retry"
 import { hitLimit, limitOf, publishLimit } from "./limits"
 import { choiceKey, modelUnsupported, unsupportedModels } from "./model-gate"
-import { drainQueue, watchTurn } from "./queue"
+import { drainQueue, stopForTurn, watchTurn } from "./queue"
 import { publishQueue } from "./queue-state"
 import { finalizeTurn } from "./turn-finalization"
 
@@ -237,11 +238,12 @@ export async function backgroundTurn(
   append(host, threadId, turnId, userMessage)
   publishThreads(host)
 
-  const stuck = input.watched
-    ? await watchTurn(host, threadId, turnId, () =>
-        runTurn(host, threadId, turnId, !input.interactive, input.hops ?? 0),
-      )
-    : (await runTurn(host, threadId, turnId, !input.interactive, input.hops ?? 0), false)
+  const run = () =>
+    runTurn(host, threadId, turnId, {
+      background: !input.interactive,
+      hops: input.hops ?? 0,
+    })
+  const stuck = input.watched ? await watchTurn(host, threadId, turnId, run) : (await run(), false)
 
   // Quiet for too long: one more try, then give up and say so to whoever was waiting.
   if (stuck) {
@@ -321,8 +323,13 @@ async function settleBackgroundTurn(
  * The user's own chat turn (their message, a queued one, carrying on after a limit), then one
  * notice with its final message. The app shows it only when that chat is not in front.
  */
-export async function chatTurn(host: BotHost, threadId: number, turnId: number): Promise<void> {
-  await runTurn(host, threadId, turnId)
+export async function chatTurn(
+  host: BotHost,
+  threadId: number,
+  turnId: number,
+  queued = false,
+): Promise<void> {
+  await runTurn(host, threadId, turnId, { queued })
 
   if (!turnNoticeNeeded({ waiting: delegationsOut(host, turnId), silent: false, capped: false })) {
     return
@@ -583,7 +590,7 @@ export async function runCliTurn(
   const send = async () => {
     // First check before the CLI starts: the sandbox registers its stop key only as it launches,
     // so a stop or disable during setup must be caught here or the process runs unaborted.
-    if (turn.stop.signal.aborted || (await isDisabled(host.env.DB, turn.userId))) {
+    if (turn.stop.signal.aborted || (await isDisabled(host.env, turn.userId))) {
       turn.stop.abort()
 
       throw new Error("Account disabled")
@@ -591,7 +598,7 @@ export async function runCliTurn(
 
     // Re-check just before dispatch: read the signal after the await so a stop or disable during
     // the check still cancels the CLI instead of letting it run unaborted.
-    await checkCliDispatch(turn.stop, () => isDisabled(host.env.DB, turn.userId))
+    await checkCliDispatch(turn.stop, () => isDisabled(host.env, turn.userId))
 
     // On the user's own machine: its logins and files, Vex's tools over the public URL.
     return bot.runnerId && runnerEngine.success
@@ -666,14 +673,16 @@ export async function runTurn(
   host: BotHost,
   threadId: number,
   turnId: number,
-  background = false,
-  hops = 0,
+  { background = false, hops = 0, queued = false } = {},
 ): Promise<void> {
   let outcome: "done" | "error" = "error"
   let engineLabel = "This engine"
   let subscription = false
+  const stop = stopForTurn(host, turnId)
 
   try {
+    stop.signal.throwIfAborted()
+
     const owner = parseBotAgentName(host.name)
 
     if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
@@ -698,14 +707,10 @@ export async function runTurn(
     // A guest answers on the engine it was asked for, so it never falls back.
     const main = { engineId: bot.engineId, model: bot.model }
     const choices = engineCandidates(main, guesting ? [] : bot.fallbacks)
-    const unsupported = await unsupportedModels(
-      hub,
-      choices,
-      host.state.running.get(turnId)?.stop.signal,
-    )
+    const unsupported = await unsupportedModels(hub, choices, stop.signal)
 
     // A stop during the lookup ends here: nothing is refused, recorded or claimed for it.
-    if (host.state.running.get(turnId)?.stop.signal.aborted) throw new Error("The turn was stopped")
+    stop.signal.throwIfAborted()
 
     // The bot's own model is a settings problem, not a provider failure: say so and stop. It goes
     // nowhere near the classifier, so it writes no engine health and no engine switch.
@@ -725,11 +730,16 @@ export async function runTurn(
     // The owner's limits: a turned-off user or one at the monthly cap gets no turn. Claimed after
     // the model check, so a bot that could not run does not spend one of the owner's turns, and
     // before anything this turn would set up or spend.
+    const blockedAtStart = await isDisabled(host.env, owner.userId)
+
+    if (blockedAtStart) throw new Error(refusalText({ reason: "disabled" }))
+
+    stop.signal.throwIfAborted()
     const refused = await claimTurn(host.env.DB, owner.userId, Date.now())
 
     if (refused) throw new Error(refusalText(refused))
 
-    if (host.state.running.get(turnId)?.stop.signal.aborted) throw new Error("The turn was stopped")
+    stop.signal.throwIfAborted()
 
     // A fallback on an unusable model would reproduce the same defect the moment the main engine
     // fails, so the list the turn may dispatch is the one the gate approved.
@@ -780,6 +790,16 @@ export async function runTurn(
         .catch(() => ({ ok: false, key: null })),
       loadStanding(),
     ])
+
+    stop.signal.throwIfAborted()
+
+    const redactor = new SecretRedactor(await secretValues(host))
+
+    if (byokLookup.key) redactor.add(credentialValues(byokLookup.key))
+
+    host.state.redactions.set(turnId, { threadId, redactor, ids: new Map() })
+    stop.signal.throwIfAborted()
+
     let standingPermissions = initialStanding.rules
     let policyUnavailable = !initialStanding.ok
     let trustedPrompt = ""
@@ -800,6 +820,9 @@ export async function runTurn(
 
         trustedPrompt = extracted.trusted ?? ""
 
+        // This reply could have been queued before the question reached the browser.
+        if (queued && readBareConfirmation(trustedPrompt) !== "none") trustedPrompt = ""
+
         if (trustedPrompt) {
           const resolved = await resolveConversationalPermissions(host, {
             botId: owner.botId,
@@ -809,6 +832,7 @@ export async function runTurn(
             turnId,
             userMessage: trustedPrompt,
             standingPermissions,
+            signal: stop.signal,
           }).catch(() => ({ note: "", standingChanged: false, approved: [], gateNote: null }))
 
           permissionNote = resolved.note
@@ -824,6 +848,8 @@ export async function runTurn(
         }
       }
     }
+
+    stop.signal.throwIfAborted()
 
     const offered = [
       ...BUILTIN_TOOLS,
@@ -872,6 +898,7 @@ export async function runTurn(
       untrustedObservations: [],
       standingPermissions,
       policyUnavailable,
+      loadStanding,
       legacyDenied: legacyBlockedActionClasses(host.storage),
       legacyAllowed: legacyAllowedActionClasses(host.storage),
       denialsThisTurn: 0,
@@ -885,7 +912,7 @@ export async function runTurn(
       permissionNote,
       gateNote,
       gatewayCalls: new Map(),
-      stop: new AbortController(),
+      stop,
       cli: null,
       lastActivity: Date.now(),
       lastEventType: null,
@@ -898,22 +925,15 @@ export async function runTurn(
     // Register before starting so a disable during setup can stop this turn. The second read
     // catches a disable between the first read and registration; once registered, disconnectAccount
     // sees the turn in state.running and stops it. Either way, an aborted turn never starts.
-    const disabled = await isDisabled(host.env.DB, owner.userId)
+    const disabled = await isDisabled(host.env, owner.userId)
 
     host.state.running.set(turnId, turn)
 
-    if (disabled || (await isDisabled(host.env.DB, owner.userId))) {
+    if (disabled || (await isDisabled(host.env, owner.userId))) {
       turn.stop.abort()
 
       throw new Error("Account disabled")
     }
-
-    // What this turn knows that must never reach the log or a browser; each engine's key or
-    // login is added as the turn reaches it.
-    const redactor = new SecretRedactor([])
-
-    redactor.add(await secretValues(host))
-    host.state.redactions.set(turnId, { threadId, redactor, ids: new Map() })
 
     // An approval the person just gave is run here, in the same turn, through the same gate: the
     // action happens when they say yes, not if the model happens to repeat the call.
@@ -963,6 +983,8 @@ export async function runTurn(
     outcome = await runAttempts(
       first,
       async (choice) => {
+        stop.signal.throwIfAborted()
+
         const profile = engineById(choice.engineId)
 
         if (!profile) throw new Error("This bot or its engine no longer exists")
@@ -984,6 +1006,8 @@ export async function runTurn(
           }),
         )
 
+        if (attempt.kind === "failed") stop.signal.throwIfAborted()
+
         if (
           attempt.kind === "ended" &&
           attempt.outcome === "done" &&
@@ -1001,10 +1025,10 @@ export async function runTurn(
     // Whatever the engine did, what the gate already did is said before the failure is.
     const live = host.state.running.get(turnId)
 
-    if (live) gateSpeech(host, live)()
+    if (live) showPermissionMessages(host, live)
 
     // Stopped by the user: what was written so far stands as the reply.
-    if (host.state.running.get(turnId)?.stop.signal.aborted) {
+    if (stop.signal.aborted) {
       append(host, threadId, turnId, { type: "done" })
       outcome = "done"
 
@@ -1042,20 +1066,9 @@ export async function runTurn(
 
     append(host, threadId, turnId, { type: "error", message: userErrorText(presentation.error) })
   } finally {
-    const stopped = host.state.running.get(turnId)?.stop.signal.aborted ?? false
+    const stopped = stop.signal.aborted
 
     const endedAt = Date.now()
-
-    // The request the gate paused on is displayed by this turn's last message. Recording it now,
-    // while the person is reading that message, is what a later reply is checked against.
-    const ending = threadMessages(host.storage, threadId)
-    const shownSeq = ending.findLast(
-      (message) => message.turnId === turnId && message.role === "assistant",
-    )?.firstSeq
-
-    if (shownSeq !== undefined) {
-      recordDisplayedAsk(host.storage, { threadId, turnId, seq: shownSeq })
-    }
 
     outcome = finalizeTurn(outcome, outcome === "done" && !stopped && !background, {
       settleMemory: () => settleMemory(host, threadId, turnId, outcome === "done" && !stopped),
@@ -1071,6 +1084,7 @@ export async function runTurn(
       },
       release: () => {
         host.state.running.delete(turnId)
+        host.state.turnStops.delete(turnId)
         host.state.redactions.delete(turnId)
       },
       end: (status) => endTurn(host.storage, turnId, status, endedAt),
@@ -1180,25 +1194,6 @@ function logSwitch(
   })
 }
 
-/**
- * Says in the chat what the gate did in this turn: that an approval ran, or that a declined request
- * was not run. Called just before the reply closes, so the sentence lands inside the reply rather
- * than after it. A person who answers a request always reads the outcome in the same turn.
- */
-function gateSpeech(
-  host: BotHost,
-  turn: { threadId: number; turnId: number; gateNote: string | null },
-): () => void {
-  return () => {
-    const note = turn.gateNote
-
-    if (!note) return
-
-    turn.gateNote = null
-    append(host, turn.threadId, turn.turnId, { type: "text", delta: note })
-  }
-}
-
 /** One engine's go at the turn: `bot` carries that engine and model. */
 async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promise<Attempt> {
   const { host, turn } = setup
@@ -1221,7 +1216,7 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
 
     // Cheap gate before CLI setup: a stop or disable while it runs is caught again just before
     // the dispatch, since the sandbox only registers its stop key as the CLI launches.
-    if (turn.stop.signal.aborted || (await isDisabled(host.env.DB, turn.userId))) {
+    if (turn.stop.signal.aborted || (await isDisabled(host.env, turn.userId))) {
       turn.stop.abort()
 
       throw new Error("Account disabled")
@@ -1242,7 +1237,7 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
 
     return cliAttempt(reply, label, {
       done: () => {
-        gateSpeech(host, turn)()
+        showPermissionMessages(host, turn)
 
         append(host, threadId, turnId, { type: "done" })
       },
@@ -1309,12 +1304,20 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
 
   if (attachments) request.attachments = attachments
 
+  if (profile.keyProvider === "opencode-go" || profile.keyProvider === "opencode-zen") {
+    request.sessionId = await sha256Text(`${host.name}:${threadId}`)
+  }
+
   const key = profile.keyProvider ? await setup.engineKeyOf(profile.keyProvider) : null
 
   if (key) {
     request.apiKey = key.apiKey
 
     if (key.baseUrl) request.baseUrl = key.baseUrl
+
+    if (key.defaultModel) request.defaultModel = key.defaultModel
+
+    if (key.cloudflareGatewayId) request.cloudflareGatewayId = key.cloudflareGatewayId
 
     host.state.redactions.get(turnId)?.redactor.add([key.apiKey])
   }
@@ -1327,7 +1330,8 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
     {
       append: (event) => appendEngineEvent(host, threadId, turnId, event),
       unfinished: (message) => append(host, threadId, turnId, { type: "error", message }),
-      speak: gateSpeech(host, turn),
+      speak: () => showPermissionMessages(host, turn),
     },
+    turn.stop.signal,
   )
 }

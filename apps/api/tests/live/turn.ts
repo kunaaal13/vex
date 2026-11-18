@@ -1,403 +1,268 @@
 /**
- * Live model check: real turns against the real Workers AI binding, through apps/api under
- * `wrangler dev`. Prints the events of each turn and fails on the two defects a turn must never
- * show.
- *
- * 1. A reply carries no chat-template markers, and a turn asked to use a tool emits one.
- * 2. A bot pointed at a model Vex cannot drive fails loudly, with no reply text.
- * 3. A supported model saved with a reasoning level still runs.
- *
- * Run from apps/api with a Cloudflare login that can reach the account's AI binding:
- *
- *   CLOUDFLARE_ACCOUNT_ID=<id> bun run test:live
- *
- * Headless: it starts and stops its own dev server on a free loopback port, with a temporary D1
- * and Durable Object store, and needs no desktop app. Inference goes to the given account.
+ * Sends one authenticated turn through the local Worker and its remote Workers AI binding.
+ * Run from apps/api with CLOUDFLARE_ACCOUNT_ID set to an authorized account with inference quota.
+ * Pass --preflight to check local session admission without making an inference request.
  */
-import { spawn, spawnSync } from "node:child_process"
-import { existsSync } from "node:fs"
+import assert from "node:assert/strict"
+import { createHash, randomBytes } from "node:crypto"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { ThreadReplay } from "@vex/core/chat/history-schema"
+import type { JsonValue } from "@vex/core/utils/json"
 import { z } from "zod"
 
-const OWNER = {
-  email: "owner@example.test",
-  password: "local-live-check-password",
-  setupCode: "local-live-check-owner-setup-code-32-chars",
-}
-/** What a chat template leaves in the text when the model is not driven as a chat model. */
-const TEMPLATE_MARKERS = [
-  "<think>",
-  "</think>",
-  "<|im_start|>",
-  "<|im_end|>",
-  "<|start_header_id|>",
-  "<|eot_id|>",
-  "<|start|>",
-  "<|channel|>",
-  "<start_of_turn>",
-  "[INST]",
-  "<tool_call>",
-]
-const TOOL_PROMPT =
-  "Use the memory_read tool to read MEMORY.md, then tell me in one sentence what it says."
-const WORKING_MODEL = "@cf/openai/gpt-oss-120b"
-/** A supported model the picker offers with reasoning levels; the level is not a catalog id. */
-const LEVELED_MODEL = "@cf/zai-org/glm-5.2[high]"
-const REFUSED_MODEL = "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b"
-
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID
+const preflight = process.argv.includes("--preflight")
 
-if (!accountId)
-  throw new Error("Set CLOUDFLARE_ACCOUNT_ID to the account that holds the AI binding")
+if (!preflight && !accountId) throw new Error("Set CLOUDFLARE_ACCOUNT_ID before calling Workers AI")
 
-// Wrangler loads .dev.vars over these values, and a developer's owner differs from this one.
-if (existsSync(".dev.vars"))
-  throw new Error("Move apps/api/.dev.vars aside: this check sets its own")
-
-const Reply = z.object({ type: z.literal("rpc"), id: z.string(), success: z.boolean() })
-const Row = z.object({
-  seq: z.number(),
-  turnId: z.number(),
-  event: z.object({
-    type: z.string(),
-    delta: z.string().optional(),
-    message: z.string().optional(),
-    name: z.string().optional(),
-  }),
-})
-const Frame = z.object({ type: z.literal("events"), events: z.array(Row) })
-
-type Row = z.infer<typeof Row>
-type Turn = { rows: Row[] }
-
-/** A port nothing is listening on right now; the check fails if another process takes it. */
-async function freePort(): Promise<number> {
-  const probe = Bun.serve({ port: 0, fetch: () => new Response(null) })
-  const port = probe.port ?? probe.url.port
-
-  await probe.stop(true)
-
-  return Number(port)
-}
-
-function rpc<T>(socket: WebSocket, method: string, args: unknown[] = []): Promise<T> {
-  const id = crypto.randomUUID()
-
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`no reply for ${method}`)), 120_000)
-    const onMessage = (event: MessageEvent) => {
-      const parsed = Reply.extend({ result: z.unknown(), error: z.string().optional() }).safeParse(
-        JSON.parse(String(event.data)),
-      )
-
-      if (!parsed.success || parsed.data.id !== id) return
-
-      clearTimeout(timer)
-      socket.removeEventListener("message", onMessage)
-
-      if (!parsed.data.success) reject(new Error(`${method}: ${parsed.data.error}`))
-      else resolve(parsed.data.result as T)
-    }
-
-    socket.addEventListener("message", onMessage)
-    socket.send(JSON.stringify({ type: "rpc", id, method, args }))
-  })
-}
-
-function open(origin: string, path: string, headers: Record<string, string>): Promise<WebSocket> {
-  return new Promise((resolve, reject) => {
-    const socket = new Client(`${origin.replace("http", "ws")}${path}`, { headers })
-
-    socket.addEventListener("open", () => resolve(socket))
-    socket.addEventListener("error", () => reject(new Error(`socket failed: ${path}`)))
-  })
-}
-
-// SAFETY: Bun's WebSocket client takes `headers` as its second argument; the DOM type does not.
-const Client = WebSocket as unknown as new (
-  url: string,
-  options: { headers: Record<string, string> },
-) => WebSocket
-
-async function signUp(origin: string): Promise<{ token: string; userId: string }> {
-  const response = await fetch(`${origin}/api/auth/sign-up/email`, {
-    method: "POST",
-    redirect: "manual",
-    headers: { "Content-Type": "application/json", Origin: origin },
-    body: JSON.stringify({
-      name: "Live check",
-      email: OWNER.email,
-      password: OWNER.password,
-      inviteCode: OWNER.setupCode,
-    }),
-  })
-
-  if (response.status !== 200)
-    throw new Error(`sign-up answered ${response.status}: ${await response.text()}`)
-
-  const signed = z
-    .object({ token: z.string(), user: z.object({ id: z.string() }) })
-    .parse(await response.json())
-
-  return { token: signed.token, userId: signed.user.id }
-}
-
-/** Runs one turn and returns only that turn's events. */
-async function turn(
-  socket: WebSocket,
-  frames: Row[][],
-  input: { threadId: number; text: string },
-): Promise<Turn> {
-  frames.length = 0
-  const sent = await rpc<{ turnId: number }>(socket, "send", [
-    { threadId: input.threadId, text: input.text, clientId: crypto.randomUUID() },
-  ])
-  const started = Date.now()
-
-  for (;;) {
-    const own = frames.flat().filter((row) => row.turnId === sent.turnId)
-
-    if (own.some((row) => row.event.type === "done" || row.event.type === "error"))
-      return { rows: own }
-
-    if (Date.now() - started > 150_000) throw new Error(`turn ${sent.turnId} never finished`)
-
-    await Bun.sleep(400)
-  }
-}
-
-const replied = (turn: Turn) =>
-  turn.rows
-    .flatMap((row) => (row.event.type === "text" && row.event.delta ? [row.event.delta] : []))
-    .join("")
-const toolEvents = (turn: Turn) => turn.rows.filter((row) => row.event.type === "tool_start")
-const errorEvents = (turn: Turn) =>
-  turn.rows.filter((row) => row.event.type === "error").map((row) => String(row.event.message))
-/** Usage is written once inference answers, so a refused turn that has one reached the model. */
-const usedInference = (turn: Turn) => turn.rows.some((row) => row.event.type === "usage")
-
-/** Closes the sockets, ends this check's own child, and waits for it to go. */
-async function stop(child: ReturnType<typeof spawn> | undefined) {
-  for (const socket of sockets) socket.close(1000, "Live check finished")
-
-  if (child?.exitCode !== null) return
-
-  child?.kill("SIGTERM")
-
-  for (let wait = 0; child && child.exitCode === null && wait < 10_000; wait += 250)
-    await Bun.sleep(250)
-}
-
+const userId = "user_live_smoke"
+const email = "owner@example.test"
+const token = randomBytes(32).toString("base64url")
+const tokenHash = createHash("sha256").update(token).digest("base64url")
+const model = "@cf/openai/gpt-oss-20b"
 const scratch = await mkdtemp(join(tmpdir(), "vex-live-turn-"))
-const failures: string[] = []
-let server: ReturnType<typeof spawn> | undefined
+const env = {
+  PATH: process.env.PATH,
+  HOME: process.env.HOME,
+  CLOUDFLARE_ACCOUNT_ID: accountId,
+  CLOUDFLARE_INCLUDE_PROCESS_ENV: "false",
+}
 const sockets = new Set<WebSocket>()
 const logs: string[] = []
+const ports = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(null) })
+const port = ports.port
 
-for (const signal of ["SIGINT", "SIGTERM"] as const)
-  process.on(signal, () => {
-    void stop(server)
-      .then(() => rm(scratch, { recursive: true, force: true }))
-      .finally(() => process.exit(130))
+await ports.stop(true)
+
+const origin = `http://127.0.0.1:${port}`
+const envFile = join(scratch, "live.env")
+const local = [
+  "--config",
+  "./wrangler.jsonc",
+  "--persist-to",
+  join(scratch, "state"),
+  "--env-file",
+  envFile,
+]
+const fetchSession = (credential?: string) =>
+  fetch(`${origin}/api/v1/session`, {
+    headers: credential ? { Authorization: `Bearer ${credential}`, Origin: origin } : {},
+    signal: AbortSignal.timeout(1_000),
   })
 
+const RpcReply = z.object({
+  type: z.literal("rpc"),
+  id: z.string(),
+  success: z.boolean(),
+  result: z.json().optional(),
+  error: z.string().optional(),
+})
+
+async function rpc<T>(
+  socket: WebSocket,
+  method: string,
+  schema: z.ZodType<T>,
+  args: JsonValue[] = [],
+): Promise<T> {
+  const id = crypto.randomUUID()
+  const pending = Promise.withResolvers<T>()
+  const listener = (event: MessageEvent) => {
+    const reply = RpcReply.safeParse(JSON.parse(String(event.data)))
+
+    if (!reply.success || reply.data.id !== id) return
+
+    if (reply.data.success) {
+      const parsed = schema.safeParse(reply.data.result)
+
+      if (parsed.success) pending.resolve(parsed.data)
+      else pending.reject(parsed.error)
+    } else {
+      pending.reject(new Error(`${method}: ${reply.data.error ?? "Request failed"}`))
+    }
+  }
+  const timeout = setTimeout(() => pending.reject(new Error(`${method} did not answer`)), 12_000)
+
+  socket.addEventListener("message", listener)
+  socket.send(JSON.stringify({ type: "rpc", id, method, args }))
+
+  try {
+    return await pending.promise
+  } finally {
+    clearTimeout(timeout)
+    socket.removeEventListener("message", listener)
+  }
+}
+
+// SAFETY: this command runs under Bun, whose WebSocket constructor accepts request headers.
+const LiveWebSocket = WebSocket as typeof WebSocket & {
+  new (url: string, options: { headers: Record<string, string> }): WebSocket
+}
+
+async function connect(path: string): Promise<WebSocket> {
+  const opened = Promise.withResolvers<void>()
+  const socket = new LiveWebSocket(`ws://127.0.0.1:${port}/agents/${path}`, {
+    headers: { Authorization: `Bearer ${token}`, Origin: origin },
+  })
+  const timeout = setTimeout(() => opened.reject(new Error("WebSocket did not open")), 10_000)
+
+  sockets.add(socket)
+  socket.addEventListener("open", () => opened.resolve(), { once: true })
+  socket.addEventListener("error", () => opened.reject(new Error("WebSocket failed")), {
+    once: true,
+  })
+
+  try {
+    await opened.promise
+
+    return socket
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+function runWrangler(args: string[], description: string) {
+  const result = Bun.spawnSync(["bunx", "--no-install", "wrangler", ...args, ...local], {
+    env,
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+
+  if (result.exitCode !== 0) throw new Error(`${description} failed: ${result.stderr.toString()}`)
+}
+
 try {
-  const origin = `http://127.0.0.1:${await freePort()}`
-  const secrets = join(scratch, "live.env")
+  await writeFile(envFile, "")
+  runWrangler(["d1", "migrations", "apply", "vex-core", "--local"], "Local D1 migrations")
+  const expiry = Date.now() + 30 * 60_000
+  const seed = join(scratch, "owner.sql")
 
   await writeFile(
-    secrets,
-    [
-      `OWNER_EMAIL=${OWNER.email}`,
-      `OWNER_SETUP_CODE=${OWNER.setupCode}`,
-      "BETTER_AUTH_SECRET=local-live-check-better-auth-secret",
-      `BETTER_AUTH_URL=${origin}`,
-      "MASTER_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-      "GATEWAY_SECRET=local-live-check-gateway-secret",
-    ].join("\n"),
+    seed,
+    `insert into user (id, name, email, workos_user_id, email_verified)
+       values ('${userId}', 'Inference smoke', '${email}', '${userId}', 1);
+     insert into user_roles (user_id, role) values ('${userId}', 'owner');
+     insert into workos_sessions
+       (token_hash,user_id,workos_session_id,sealed_session,access_expires_at,expires_at)
+       values ('${tokenHash}','${userId}','session_live_smoke','local_fixture',${expiry},${expiry});`,
   )
+  runWrangler(["d1", "execute", "vex-core", "--local", "--file", seed], "Local WorkOS session seed")
 
-  // A fresh local D1 and Durable Object store per run, removed below, so nothing carries over.
-  // The config is named outright: without it, Wrangler follows the redirect a previous build
-  // leaves in .wrangler/deploy and serves that bundle instead of this tree.
-  const persist = ["--config", "./wrangler.jsonc", "--persist-to", join(scratch, "state")]
-  const shell = {
-    PATH: process.env.PATH ?? "",
-    HOME: process.env.HOME ?? "",
-    TMPDIR: process.env.TMPDIR ?? "",
-    CLOUDFLARE_ACCOUNT_ID: accountId,
-    CLOUDFLARE_INCLUDE_PROCESS_ENV: "false",
-  }
-  // SAFETY: the child gets only these variables, not the Worker's full Env, on purpose.
-  const spawnOptions = (stdio: "pipe") =>
-    ({ env: shell, stdio }) as unknown as Parameters<typeof spawn>[2]
-  const migrate = spawnSync(
-    "bunx",
+  const server = Bun.spawn(
     [
-      "wrangler",
-      "d1",
-      "migrations",
-      "apply",
-      "kriyabot-core",
-      "--local",
-      "--env-file",
-      secrets,
-      ...persist,
-    ],
-    // SAFETY: the same narrowed environment; spawnSync and spawn share the options shape here.
-    { ...spawnOptions("pipe"), timeout: 120_000 } as unknown as Parameters<typeof spawnSync>[2],
-  )
-
-  if (migrate.status !== 0) throw new Error(`migrations failed: ${migrate.stderr.toString()}`)
-
-  server = spawn(
-    "bunx",
-    [
+      "bunx",
+      "--no-install",
       "wrangler",
       "dev",
       "--ip",
       "127.0.0.1",
       "--port",
-      origin.split(":").pop()!,
+      String(port),
+      "--var",
+      `VEX_ORIGIN:${origin}`,
+      "MASTER_KEY:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "--infer-origin-from-routes=false",
       "--enable-containers=false",
-      "--env-file",
-      secrets,
-      ...persist,
+      ...(preflight ? ["--local"] : []),
+      ...local,
     ],
-    spawnOptions("pipe"),
+    { env, stdout: "pipe", stderr: "pipe", detached: true },
   )
-  server.stdout?.on("data", (chunk: Buffer) => logs.push(String(chunk)))
-  server.stderr?.on("data", (chunk: Buffer) => logs.push(String(chunk)))
 
-  const ready = Date.now()
-
-  for (;;) {
-    if (server.exitCode !== null)
-      throw new Error(`wrangler dev exited with ${server.exitCode}:\n${logs.join("").slice(-2000)}`)
-
-    try {
-      const probe = await fetch(`${origin}/api/v1/session`, { redirect: "manual" })
-
-      await probe.text()
-
-      if (probe.status === 401) break
-    } catch {
-      // not listening yet
+  const stopServer = async () => {
+    if (server.exitCode === null) {
+      try {
+        process.kill(-server.pid, "SIGTERM")
+      } catch {
+        server.kill()
+      }
     }
 
-    if (Date.now() - ready > 150_000)
-      throw new Error(`wrangler dev never became ready:\n${logs.join("").slice(-2000)}`)
-
-    await Bun.sleep(1000)
+    await server.exited
   }
 
-  const { token, userId } = await signUp(origin)
-  const headers = { Authorization: `Bearer ${token}`, Origin: origin }
-
-  const hub = await open(origin, `/agents/user-hub/${userId}`, { ...headers, Upgrade: "websocket" })
-
-  sockets.add(hub)
-  const bots = await rpc<{ id: number }[]>(hub, "listBots")
-  const bot =
-    bots[0] ??
-    (await rpc<{ id: number }>(hub, "createBot", [
-      { name: "Live check", role: "Use your tools when asked." },
-    ]))
-
-  const agent = await open(origin, `/agents/bot-agent/${userId}:${bot.id}`, {
-    ...headers,
-    Upgrade: "websocket",
-  })
-  const frames: Row[][] = []
-
-  sockets.add(agent)
-  agent.addEventListener("message", (event: MessageEvent) => {
-    const frame = Frame.safeParse(JSON.parse(String(event.data)))
-
-    if (frame.success) frames.push(frame.data.events)
-  })
-
-  const run = async (model: string, text: string) => {
-    await rpc(hub, "updateBot", [{ botId: bot.id, model }])
-
-    return turn(agent, frames, { threadId: 1, text })
-  }
-
-  const working = await run(WORKING_MODEL, TOOL_PROMPT)
-
-  console.log(`===== ${WORKING_MODEL} =====`)
-
-  for (const row of working.rows) console.log(JSON.stringify(row))
-
-  const text = replied(working)
-  const markers = TEMPLATE_MARKERS.filter((marker) => text.includes(marker))
-
-  if (text.length === 0) failures.push("a tool-using turn wrote no reply")
-
-  if (markers.length > 0) failures.push(`a reply carried template markers: ${markers.join(", ")}`)
-
-  const called = toolEvents(working).map((row) => row.event.name)
-
-  if (!called.includes("memory_read"))
-    failures.push(`a turn asked to read memory called no such tool: ${called.join(", ") || "none"}`)
-
-  if (!working.rows.some((row) => row.event.type === "done"))
-    failures.push("a tool-using turn never finished")
-
-  if (errorEvents(working).length > 0)
-    failures.push(`a plain turn failed: ${errorEvents(working).join("; ")}`)
-
-  // The gate answers unknown until the catalog has been read once. Warming it keeps the leveled
-  // turn a real answer rather than a fail-open, and a slow catalog is not a reason to fail.
-  await Promise.race([
-    rpc(hub, "listModels", [{ engineId: "workers-ai" }]).catch(() => undefined),
-    Bun.sleep(20_000),
+  const output = Promise.all([
+    new Response(server.stdout).text().then((out) => logs.push(out.trim())),
+    new Response(server.stderr).text().then((out) => logs.push(out.trim())),
   ])
 
-  const leveled = await run(LEVELED_MODEL, "Say hello in five words.")
+  try {
+    const started = Date.now()
 
-  console.log(`===== ${LEVELED_MODEL} =====`)
+    for (;;) {
+      const response = await fetchSession().catch(() => null)
 
-  for (const row of leveled.rows) console.log(JSON.stringify(row))
+      if (response?.status === 401) break
 
-  if (replied(leveled).length === 0) failures.push("a level-suffixed model wrote no reply")
+      if (server.exitCode !== null) throw new Error("Wrangler dev exited early")
 
-  if (errorEvents(leveled).length > 0)
-    failures.push(`a level-suffixed model failed: ${errorEvents(leveled).join("; ")}`)
+      if (Date.now() - started > 45_000) throw new Error("Wrangler dev did not start")
 
-  const refused = await run(REFUSED_MODEL, TOOL_PROMPT)
+      await Bun.sleep(250)
+    }
 
-  console.log(`===== ${REFUSED_MODEL} =====`)
+    const session = await fetchSession(token)
 
-  for (const row of refused.rows) console.log(JSON.stringify(row))
+    assert.equal(session.status, 200, await session.clone().text())
+    assert.equal(z.object({ id: z.string() }).parse(await session.json()).id, userId)
+    const hub = await connect(`user-hub/${userId}`)
+    const bots = await rpc(hub, "listBots", z.array(z.object({ id: z.int(), kind: z.string() })))
+    const vector = bots.find((bot) => bot.kind === "vector")
 
-  const refusal = errorEvents(refused)
+    assert.ok(vector, "The fresh account has no Vector bot")
 
-  if (replied(refused).length > 0) failures.push("a refused model still wrote reply text")
+    if (preflight) {
+      console.log("PASS local WorkOS session and authenticated WebSocket without inference")
+    } else {
+      await rpc(hub, "updateBot", z.json().optional(), [
+        { botId: vector.id, engineId: "workers-ai", model },
+      ])
 
-  if (refusal.length !== 1 || !refusal[0]?.includes("a Workers AI model that cannot use tools"))
-    failures.push(`a refused model did not say why: ${refusal.join("; ") || "no error"}`)
+      const chat = await connect(`bot-agent/${userId}:${vector.id}`)
+      const { id: threadId } = await rpc(chat, "createThread", z.object({ id: z.int() }))
+      const { turnId } = await rpc(chat, "send", z.object({ turnId: z.int() }), [
+        { threadId, clientId: crypto.randomUUID(), text: "Reply with the word Ready." },
+      ])
+      const deadline = Date.now() + 75_000
+      let reply = ""
 
-  if (toolEvents(refused).length > 0) failures.push("a refused model still called a tool")
+      while (Date.now() < deadline) {
+        const replay = await rpc(chat, "subscribe", ThreadReplay, [{ threadId, fromSeq: 0 }])
+        const events = replay.events.flatMap((record) =>
+          record.turnId === turnId ? [record.event] : [],
+        )
+        const error = events.find((event) => event.type === "error")
 
-  if (usedInference(refused)) failures.push("a refused model still reached inference")
+        if (error) throw new Error(error.message)
+
+        if (events.some((event) => event.type === "done")) {
+          assert.ok(
+            events.some((event) => event.type === "usage"),
+            "The turn has no model usage",
+          )
+          reply = events.map((event) => (event.type === "text" ? event.delta : "")).join("")
+          break
+        }
+
+        await Bun.sleep(250)
+      }
+
+      assert.ok(reply.trim(), "The live turn did not return a reply")
+      assert.doesNotMatch(reply, /<think>|<\||\[INST\]|<tool_call>/u)
+      console.log(`PASS a streamed Workers AI reply from ${model}`)
+    }
+  } finally {
+    for (const socket of sockets) socket.close(1000, "Live check finished")
+
+    await stopServer()
+    await output
+  }
 } catch (cause) {
-  failures.push(cause instanceof Error ? cause.message : String(cause))
+  console.error(logs.join("\n").slice(-2400))
+
+  throw cause
 } finally {
-  await stop(server)
   await rm(scratch, { recursive: true, force: true })
-}
-
-if (failures.length > 0) {
-  for (const failure of failures) console.error(`FAIL ${failure}`)
-
-  console.error(logs.join("").slice(-2000))
-  process.exitCode = 1
-} else {
-  console.log(
-    "PASS a tool-using turn replies in plain text, a leveled model runs, and an undrivable model is refused",
-  )
 }

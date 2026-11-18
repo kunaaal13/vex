@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
+import { PresetProvider } from "@vex/core/vault/key-schema"
+
 import { parseCustomBaseUrl } from "./custom-provider"
 import { PRESETS, presetFor } from "./presets"
 
@@ -35,9 +37,20 @@ describe("provider presets", () => {
     expect(presetFor("groq")?.baseUrl).toBe("https://api.groq.com/openai/v1")
   })
 
-  test("only a public model list carries a separate key check", () => {
+  test("a separate key check stays a path on the preset's own host", () => {
     for (const preset of PRESETS) {
-      expect(preset.keyCheckPath !== undefined).toBe(preset.id === "openrouter")
+      if (preset.keyCheckPath === undefined) continue
+
+      expect(preset.keyCheckPath.startsWith("/")).toBe(true)
+      expect(preset.auth).not.toBe("none")
     }
+
+    // Both list their models without a key, so neither can prove a key at /models.
+    expect(presetFor("openrouter")?.keyCheckPath).toBeDefined()
+    expect(presetFor("vercel-gateway")?.keyCheckPath).toBeDefined()
+  })
+
+  test("every provider that takes a key has its preset", () => {
+    expect(PRESETS.map((preset) => preset.id).toSorted()).toEqual(PresetProvider.options.toSorted())
   })
 })

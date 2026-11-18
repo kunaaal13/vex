@@ -16,6 +16,7 @@ import { cliActionClass } from "@vex/core/engines/cli-scope"
 import { cliTurnKey } from "@vex/core/engines/delivery"
 import type { ToolCallOutcome, ToolCallRequest } from "@vex/core/engines/engine"
 import { redactSecrets } from "@vex/core/memory/rules"
+import type { PendingConsent } from "@vex/core/protocol/permissions"
 import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@vex/core/routines/routine-tools"
 import { SaveRoutineInput } from "@vex/core/routines/schema"
 import { classifyToolCall } from "@vex/core/rules/classify"
@@ -79,6 +80,7 @@ import {
   deskPreApprovalEligible,
   enqueuePermissionCheck,
   evaluateActionPermission,
+  refreshStandingPermissions,
   recordAskConsent,
   policyHoldReason,
   recordTurnObservation,
@@ -463,6 +465,7 @@ export async function runTool(
   host: BotHost,
   turn: TurnTools,
   call: ToolCallRequest,
+  approvedConsent?: PendingConsent,
 ): Promise<ToolCallOutcome> {
   const def = turn.defs.get(call.name)
   const { threadId, turnId } = turn
@@ -538,12 +541,19 @@ export async function runTool(
   turn.calls.push(fingerprint)
 
   const outcome = await toolOutcome(async () => {
-    if (turn.readOnly && def.effect !== "read") {
-      return {
-        ok: false,
-        output: turn.checkId
-          ? "A commitment check only reads and reports. Call commitment_report with what you found."
-          : "This turn only reads. Answer in words instead.",
+    if (turn.readOnly) {
+      // A connector's published read hint cannot override the actual action and arguments.
+      const reads =
+        def.effect === "read" &&
+        (def.origin.kind !== "mcp" || classifyToolCall(def, call.input).category === "read_only")
+
+      if (!reads) {
+        return {
+          ok: false,
+          output: turn.checkId
+            ? "A commitment check only reads and reports. Call commitment_report with what you found."
+            : "This turn only reads. Answer in words instead.",
+        }
       }
     }
 
@@ -564,40 +574,61 @@ export async function runTool(
     // The user tapped this Desk action after seeing its draft: one call runs without re-asking, but
     // only for a benign category. Destructive, financial, publishing and external-send drafts are
     // re-evaluated: seeing a draft is not the same as approving the exact arguments.
-    const preApproved = turn.preApproved === def.name && deskPreApprovalEligible(def, call.input)
+    const preApproved =
+      !approvedConsent && turn.preApproved === def.name && deskPreApprovalEligible(def, call.input)
 
     // The tap covers one call, whichever path the call takes next.
     if (turn.preApproved === def.name) turn.preApproved = null
 
+    const readHold: { release: (() => void) | null } = { release: null }
+
     if (preApproved) {
-      // A Desk tap skips the ask, never the deterministic boundary or the audit trail.
-      const held = policyHoldReason(turn, { def })
+      const blockedReply = await enqueuePermissionCheck(turn, def.effect !== "read", async () => {
+        await refreshStandingPermissions(turn)
+        // A Desk tap skips the ask, never the deterministic boundary or the audit trail.
+        const held = policyHoldReason(turn, { def })
 
-      if (held) {
-        const heldDescriptor = classifyToolCall(def, call.input)
+        if (held) {
+          const heldDescriptor = classifyToolCall(def, call.input)
 
-        recordPermissionAudit(host.storage, {
-          threadId: turn.threadId,
-          turnId: turn.turnId,
-          toolName: def.name,
-          category: heldDescriptor.category,
-          summary: heldDescriptor.summary,
-          verdict: "hard_block",
-          reason: held.reason,
-          reviewer: held.reviewer,
+          recordPermissionAudit(host.storage, {
+            threadId: turn.threadId,
+            turnId: turn.turnId,
+            toolName: def.name,
+            category: heldDescriptor.category,
+            summary: heldDescriptor.summary,
+            verdict: "hard_block",
+            reason: held.reason,
+            reviewer: held.reviewer,
+          })
+
+          return { ok: false, output: `Blocked: ${held.reason}` }
+        }
+
+        const blocked = deterministicBlock({
+          def,
+          input: call.input,
+          standingPermissions: turn.standingPermissions,
+          botId: turn.botId,
         })
 
-        return { ok: false, output: `Blocked: ${held.reason}` }
-      }
+        if (blocked) {
+          const descriptor = classifyToolCall(def, call.input)
 
-      const blocked = deterministicBlock({
-        def,
-        input: call.input,
-        standingPermissions: turn.standingPermissions,
-        botId: turn.botId,
-      })
+          recordPermissionAudit(host.storage, {
+            threadId: turn.threadId,
+            turnId: turn.turnId,
+            toolName: def.name,
+            category: descriptor.category,
+            summary: descriptor.summary,
+            verdict: "hard_block",
+            reason: blocked.reason,
+            reviewer: "invariant",
+          })
 
-      if (blocked) {
+          return { ok: false, output: `Blocked: ${blocked.reason}` }
+        }
+
         const descriptor = classifyToolCall(def, call.input)
 
         recordPermissionAudit(host.storage, {
@@ -606,33 +637,21 @@ export async function runTool(
           toolName: def.name,
           category: descriptor.category,
           summary: descriptor.summary,
-          verdict: "hard_block",
-          reason: blocked.reason,
-          reviewer: "invariant",
+          verdict: "allow",
+          reason: "Confirmed by the user on a Desk draft.",
+          reviewer: "desk",
+          basis: {
+            kind: "classifier",
+            reason: `safe ${descriptor.category.replaceAll("_", " ")} opened from a Desk draft by the owner`,
+          },
         })
+        readHold.release = beginUntrustedRead(turn, def)
 
-        return { ok: false, output: `Blocked: ${blocked.reason}` }
-      }
-
-      const descriptor = classifyToolCall(def, call.input)
-
-      recordPermissionAudit(host.storage, {
-        threadId: turn.threadId,
-        turnId: turn.turnId,
-        toolName: def.name,
-        category: descriptor.category,
-        summary: descriptor.summary,
-        verdict: "allow",
-        reason: "Confirmed by the user on a Desk draft.",
-        reviewer: "desk",
-        basis: {
-          kind: "classifier",
-          reason: `safe ${descriptor.category.replaceAll("_", " ")} opened from a Desk draft by the owner`,
-        },
+        return null
       })
-    }
 
-    const readHold: { release: (() => void) | null } = { release: null }
+      if (blockedReply) return blockedReply
+    }
 
     if (!preApproved) {
       const blockedReply = await enqueuePermissionCheck(turn, def.effect !== "read", async () => {
@@ -651,9 +670,12 @@ export async function runTool(
         const evaluation = await evaluateActionPermission(host, turn, {
           def,
           input: call.input,
+          approvedConsent,
         })
 
         if (evaluation.verdict === "ask") {
+          if (approvedConsent) return { ok: false, output: evaluation.reason }
+
           const consent = recordAskConsent(host, turn, evaluation, {
             toolName: def.name,
             actionClass: def.actionClass,
@@ -684,9 +706,6 @@ export async function runTool(
 
       if (blockedReply) return blockedReply
     }
-
-    // A pre-approved draft still holds its read slot if it reads outside the trust boundary.
-    if (preApproved) readHold.release = beginUntrustedRead(turn, def)
 
     // Stopped by the user, Steer, or a disabled account: no more effects may leave this turn.
     if (turn.stop.signal.aborted) {
@@ -722,6 +741,17 @@ export async function cliPermission(
 ): Promise<boolean> {
   if (turn.stop.signal.aborted) return false
 
+  const inputJson = toJsonValue(ask.input)
+  const binding = { kind: ask.kind, scope: ask.scope, files: ask.diffs.map((diff) => diff.path) }
+  const redactor = host.state.redactions.get(turn.turnId)?.redactor
+  const reviewJson = JSON.stringify({ title: ask.title, input: inputJson, binding })
+
+  if (redactor && redactor.text(reviewJson) !== reviewJson) {
+    host.waitUntil(steerDenialReason(host, turn, "Blocked: this request contains a secret."))
+
+    return false
+  }
+
   // Vex's own tools get evaluated at the gateway; the CLI's ask would double-gate them. Require a
   // non-mutating ask for a tool this turn actually offers: a free-form title proves nothing.
   const gatewayTool = isGatewayToolCall(ask.title)
@@ -740,8 +770,6 @@ export async function cliPermission(
     origin: { kind: "builtin" },
   }
 
-  const inputJson = toJsonValue(ask.input)
-
   // A read-only turn (a commitment check, a guest's second opinion) may only read; the CLI's own
   // edits, commands and mode switches (leaving plan mode) are refused.
   if (turn.readOnly && (def.effect !== "read" || ask.kind === "switch_mode")) return false
@@ -755,26 +783,10 @@ export async function cliPermission(
       def,
       input: inputJson,
       cli: { kind: ask.kind, scope: ask.scope },
-      binding: {
-        kind: ask.kind,
-        scope: ask.scope,
-        files: ask.diffs.map((diff) => diff.path),
-      },
+      binding,
     })
 
-    if (evaluation.verdict === "allow") return true
-
-    if (evaluation.verdict === "ask") {
-      const consent = recordAskConsent(host, turn, evaluation, {
-        toolName: def.name,
-        actionClass: def.actionClass,
-        input: inputJson,
-      })
-
-      host.waitUntil(steerDenialReason(host, turn, conversationalAskMessage(evaluation, consent)))
-
-      return false
-    }
+    if (evaluation.verdict === "allow") return !turn.stop.signal.aborted
 
     if (evaluation.verdict === "deny_with_alternative") {
       turn.denialsThisTurn += 1

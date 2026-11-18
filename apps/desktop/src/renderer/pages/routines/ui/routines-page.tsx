@@ -80,7 +80,7 @@ export function RoutinesPage({ userId }: { userId: string }) {
         ) : null}
         {state.bots === null && !state.error ? (
           <output className="text-md text-muted-foreground">
-            <Delayed>Loading bots…</Delayed>
+            <Delayed>Loading routines…</Delayed>
           </output>
         ) : null}
         {state.bots?.length === 0 ? (

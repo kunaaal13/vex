@@ -21,8 +21,9 @@ export type RuleBinding =
       toolPattern: string | null
       targetGlob: string | null
       /**
-       * The category of the action the rule is about, so a revocation and the audit list can name
-       * it. When a tool carries the rule, the pattern is what narrows it, not this.
+       * The category to display and to revoke by: the tool's own when the words name one, else the
+       * category the words are about. Never read back as a matcher, because a category can depend
+       * on a call's arguments, so the pattern is what narrows a rule about a tool.
        */
       category: ActionCategory
     }
@@ -153,6 +154,6 @@ export function bindStandingRule(
   return {
     ok: false,
     reason:
-      'I could not tell which action this rule is about, so I did not save it. Name the action, like "always allow saving skills" or "never send email to alice@example.com".',
+      'I could not tell which action this rule is about, so I did not save it. Name the action, like "always allow saving skills" or "never send email to alice@example.com". If it names a connector tool, check that the server is connected.',
   }
 }

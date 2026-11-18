@@ -78,4 +78,4 @@ Domain code imports these modules directly. The socket modules own transport env
 | `@vex/core/chat/schema`             | Thread summaries, send/branch/revert/pin inputs   |
 | `@vex/core/chat/queue-schema`       | Queued messages and queue editing                 |
 | `@vex/core/chat/history-schema`     | Replay/history windows and detail queries         |
-| `@vex/core/rules/schema`            | Approval modes, saved rules and answers           |
+| `@vex/core/rules/schema`            | The answer to an open approval card               |

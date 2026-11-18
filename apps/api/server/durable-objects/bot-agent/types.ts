@@ -38,10 +38,11 @@ export interface TurnTools {
   trustedPrompt: string
   /** Untrusted external observations captured earlier in this turn (MCP, browser, web, email). */
   untrustedObservations: string[]
-  /** Active standing permissions for the user's team and this bot, read at turn start. */
+  /** Active standing permissions for the user's team and this bot. */
   standingPermissions: readonly StandingPermission[]
   /** The standing rules could not be read, so anything that changes state is refused. */
   policyUnavailable: boolean
+  loadStanding?: () => Promise<{ rules: StandingPermission[]; ok: boolean }>
   /** Action classes an older saved rule blocks; enforced until those rows are migrated. */
   legacyDenied: Set<string>
   /** Action classes an older saved rule allows; a citable basis, not a pre-gate shortcut. */

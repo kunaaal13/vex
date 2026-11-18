@@ -21,6 +21,17 @@ export const ApiKeyProvider = z.enum([
   "cerebras",
   "ollama",
   "lmstudio",
+  "baseten",
+  "meta",
+  "nvidia",
+  "vercel-gateway",
+  "cloudflare-gateway",
+  "kimi-code",
+  "morph",
+  "ollama-cloud",
+  "opencode-go",
+  "opencode-zen",
+  "zai",
   "typesafe",
   "codex-auth",
   "claude-auth",
@@ -29,14 +40,41 @@ export const ApiKeyProvider = z.enum([
 export type ApiKeyProvider = z.infer<typeof ApiKeyProvider>
 
 /** The providers whose key is sent to an HTTP API, so each one has a pinned preset. */
-export const PresetProvider = ApiKeyProvider.exclude(["typesafe", "codex-auth", "claude-auth"])
+export const PresetProvider = ApiKeyProvider.exclude([
+  "typesafe",
+  "codex-auth",
+  "claude-auth",
+  "cloudflare-gateway",
+])
 
 export type PresetProvider = z.infer<typeof PresetProvider>
 
-export const SetApiKeyInput = z.object({
-  provider: ApiKeyProvider,
-  key: z.string().trim().min(8).max(20_000),
+const KeyValue = z.string().trim().min(8).max(20_000)
+
+/** One account, gateway and model stored with the Cloudflare API token. */
+export const CloudflareGatewayCredential = z.object({
+  accountId: z
+    .string()
+    .trim()
+    .regex(/^[a-f0-9]{32}$/i, "Enter a Cloudflare account ID"),
+  gatewayId: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9][a-z0-9_-]{0,62}$/i, "Enter a Cloudflare gateway ID"),
+  model: z.string().trim().min(1).max(200),
+  key: KeyValue,
 })
+
+/** The supported save inputs: a standalone key or Cloudflare’s account-specific connection. */
+export const SetApiKeyInput = z.discriminatedUnion("provider", [
+  z.object({ provider: ApiKeyProvider.exclude(["cloudflare-gateway"]), key: KeyValue }),
+  CloudflareGatewayCredential.extend({ provider: z.literal("cloudflare-gateway") }),
+])
+
+/** Builds the fixed Cloudflare REST API URL for the validated account. */
+export function cloudflareGatewayBaseUrl(accountId: string): string {
+  return `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1`
+}
 
 export type SetApiKeyInput = z.infer<typeof SetApiKeyInput>
 

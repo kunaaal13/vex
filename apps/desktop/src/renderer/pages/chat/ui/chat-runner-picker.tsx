@@ -34,10 +34,12 @@ export function ChatRunnerPicker({
   bot,
   thread,
   chats,
+  cloud,
 }: {
   bot: Bot
   thread: ThreadSummary
   chats: BotThreads
+  cloud: boolean
 }) {
   const { userId } = useBotAccount()
   const navigate = useNavigate()
@@ -50,7 +52,10 @@ export function ChatRunnerPicker({
   const current = chatRunnerId(thread.runner, bot.runnerId)
   const choices = runnerChoices(runners.data ?? [], desktop.status?.runnerId ?? null)
   const here = choices.find((choice) => choice.id === current)
-  const label = current === null ? "Cloud" : (here?.name ?? "A removed computer")
+  const onCloud = cloud && current === null
+  const unassigned = !cloud && current === null
+  const computerLabel = unassigned ? "Choose a computer" : (here?.name ?? "A removed computer")
+  const label = onCloud ? "Cloud" : computerLabel
   const project = projects.data?.find((item) => item.id === thread.project?.projectId)
   const ownName = choices.find((choice) => choice.id === bot.runnerId)?.name ?? null
 
@@ -82,39 +87,41 @@ export function ChatRunnerPicker({
           <Button
             variant="ghost"
             size="sm"
-            aria-label={`Runs on ${label}; change`}
+            aria-label={unassigned ? label : `Runs on ${label}; change`}
             title="Where this chat runs; fixed once you send the first message"
             disabled={chatRunner.pending}
             className={cn(PILL, "text-muted-foreground hover:text-foreground")}
           />
         }
       >
-        {current === null ? (
+        {onCloud ? (
           <Cloud aria-hidden="true" className="size-3.5 shrink-0" />
         ) : (
           <Laptop aria-hidden="true" className="size-3.5 shrink-0" />
         )}
-        <span className="min-w-0 truncate max-sm:sr-only">{label}</span>
+        <span className={cn("min-w-0 truncate", !unassigned && "max-sm:sr-only")}>{label}</span>
         <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 opacity-60" />
       </PopoverTrigger>
       <PopoverContent side="top" align="start" className="w-72 p-0">
         <Command>
           <CommandList>
             <CommandGroup heading="Run on">
-              <CommandItem
-                value={CLOUD_VALUE}
-                data-checked={current === null}
-                disabled={!botRunsAt(bot, null)}
-                onSelect={() => pick(null)}
-              >
-                <Cloud aria-hidden="true" />
-                <span className="grid min-w-0 flex-1">
-                  <span className="truncate">Cloud</span>
-                  <span className="truncate text-2xs text-muted-foreground">
-                    Your sandbox, no projects
+              {cloud ? (
+                <CommandItem
+                  value={CLOUD_VALUE}
+                  data-checked={current === null}
+                  disabled={!botRunsAt(bot, null)}
+                  onSelect={() => pick(null)}
+                >
+                  <Cloud aria-hidden="true" />
+                  <span className="grid min-w-0 flex-1">
+                    <span className="truncate">Cloud</span>
+                    <span className="truncate text-2xs text-muted-foreground">
+                      Your sandbox, no projects
+                    </span>
                   </span>
-                </span>
-              </CommandItem>
+                </CommandItem>
+              ) : null}
               {choices.map((choice) => (
                 <RunnerItem
                   key={choice.id}

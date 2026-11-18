@@ -1,4 +1,9 @@
-import { FromRunner, RUNNER_PING, ToRunner } from "@vex/core/protocol/runner"
+import {
+  FromRunner,
+  RUNNER_ACCOUNT_DISABLED_CLOSE,
+  RUNNER_PING,
+  ToRunner,
+} from "@vex/core/protocol/runner"
 import { errorMessage } from "@vex/core/utils/errors"
 import { hasKey, isFn, isString } from "@vex/core/utils/guards"
 
@@ -34,6 +39,8 @@ export interface ConnectionHandlers {
   message: (message: Exclude<ToRunner, { type: "welcome" | "pong" }>) => void
   /** The runner was removed in Settings: its token no longer works, so stop for good. */
   removed: () => void
+  /** Stop active work, keeping the runner paired. */
+  disabled?: () => void
   /** The hub welcomed a socket (true) or the socket went away (false). */
   attached?: (attached: boolean) => void
 }
@@ -221,6 +228,9 @@ export class RunnerConnection {
         return
       }
 
+      // The hub will replay a queued start after welcome confirms this connection.
+      if (message.type === "turn.start" && !this.welcomed) return
+
       this.handlers.message(message)
     })
 
@@ -234,6 +244,8 @@ export class RunnerConnection {
 
         return
       }
+
+      if (event.code === RUNNER_ACCOUNT_DISABLED_CLOSE) this.handlers.disabled?.()
 
       retry(`Disconnected (${event.code})`)
     })

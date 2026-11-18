@@ -3,7 +3,7 @@
  * pre-push gate. Bun does not run the root `prepare` script, so `bun run hooks` is a required step
  * once per clone; the help text below says so instead of implying `bun install` is enough.
  */
-import { accessSync, chmodSync, constants, lstatSync, readFileSync } from "node:fs"
+import { accessSync, chmodSync, constants, lstatSync } from "node:fs"
 
 const HOOKS_PATH = ".githooks"
 const HOOK_PATH = `${HOOKS_PATH}/pre-push`
@@ -23,33 +23,30 @@ function hookPath(): string {
 }
 
 /**
- * Everything that makes the hook the wrong file, or null when the tracked gate is where git would
- * look. Three things have to hold: git resolves the path to the tracked hook and nowhere else, that
- * path is a regular file rather than a directory or a symlink to something else, and its bytes are
- * the gate at HEAD rather than a local edit.
- *
- * Setting a mode cannot fix any of this, so the repair asks this first and stops here, which is what
- * keeps it from chmodding a symlink's target on the way to refusing it.
+ * Verifies the tracked directory, file and bytes before changing Git config or file permissions.
  */
 function identityProblem(): string | null {
-  const path = hookPath()
+  const directory = lstatSync(HOOKS_PATH, { throwIfNoEntry: false })
 
-  if (path !== HOOK_PATH) {
-    return `git would run ${path || "no hook"}, not ${HOOK_PATH}. Run \`bun run hooks\` once.`
+  if (!directory?.isDirectory()) {
+    return `${HOOKS_PATH} must be a directory in this checkout.`
   }
 
-  const stat = lstatSync(path, { throwIfNoEntry: false })
+  const stat = lstatSync(HOOK_PATH, { throwIfNoEntry: false })
 
   if (!stat) {
-    return `${path} is missing, so nothing refuses a red push. Restore it with \`git checkout ${path}\`.`
+    return `${HOOK_PATH} is missing. Restore it with \`git checkout ${HOOK_PATH}\`.`
   }
 
   if (!stat.isFile()) {
-    return `${path} is not a regular file, so git may run something other than the tracked gate. Replace it with \`git checkout ${path}\`.`
+    return `${HOOK_PATH} must be a regular file in this checkout.`
   }
 
-  if (readFileSync(path, "utf8").trim() !== git(["show", `HEAD:${HOOK_PATH}`]).out) {
-    return `${path} differs from the gate at HEAD, so what runs is not what was reviewed. Commit the change, or \`git checkout ${path}\`.`
+  const file = git(["hash-object", "--no-filters", "--", HOOK_PATH])
+  const tracked = git(["rev-parse", `HEAD:${HOOK_PATH}`])
+
+  if (!file.ok || !tracked.ok || file.out !== tracked.out) {
+    return `${HOOK_PATH} differs from the gate at HEAD. Restore it with \`git checkout ${HOOK_PATH}\`.`
   }
 
   return null
@@ -62,6 +59,12 @@ function identityProblem(): string | null {
  * volume.
  */
 function hookProblem(): string | null {
+  const path = hookPath()
+
+  if (path !== HOOK_PATH) {
+    return `git would run ${path || "no hook"}, not ${HOOK_PATH}. Run \`bun run hooks\` once.`
+  }
+
   const identity = identityProblem()
 
   if (identity) return identity
@@ -116,15 +119,6 @@ if (process.argv.includes("--check")) {
     process.exit(1)
   }
 
-  if (current === "") {
-    const set = git(["config", "core.hooksPath", HOOKS_PATH])
-
-    if (!set.ok) {
-      process.stderr.write(`install-hooks: git refused core.hooksPath ${HOOKS_PATH}\n`)
-      process.exit(1)
-    }
-  }
-
   const identity = identityProblem()
 
   if (identity) {
@@ -133,6 +127,15 @@ if (process.argv.includes("--check")) {
   }
 
   chmodSync(HOOK_PATH, 0o755)
+
+  if (current === "") {
+    const set = git(["config", "core.hooksPath", HOOKS_PATH])
+
+    if (!set.ok) {
+      process.stderr.write(`install-hooks: git refused core.hooksPath ${HOOKS_PATH}\n`)
+      process.exit(1)
+    }
+  }
 
   const problem = hookProblem()
 

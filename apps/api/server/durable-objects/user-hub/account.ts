@@ -9,7 +9,9 @@ import { roleOf } from "@vex/server/auth/accounts"
 import { pruneCommitmentCommands } from "@vex/server/commitments/store"
 import { pruneNotices } from "@vex/server/notify/outbox"
 import { listPeople, setLimit } from "@vex/server/usage/monthly-turns"
-import { type Agent, getAgentByName } from "agents"
+import { type Agent, type Connection, getAgentByName } from "agents"
+
+import { closeAgentSessions } from "../../transport/agents"
 
 interface AccountCapabilities {
   env: Pick<Env, "DB" | "USER_HUB" | "RUNNER_HUB" | "BOT_AGENT" | "ROOM_AGENT" | "BLOBS">
@@ -17,7 +19,7 @@ interface AccountCapabilities {
   storage: DurableObjectStorage
   sql: Agent<Env>["sql"]
   start(): Promise<void>
-  getConnections(): Iterable<{ close(code: number, reason: string): void }>
+  getConnections(): Iterable<Connection>
   listBots(): { id: number }[]
   listRooms(): { id: number }[]
   getSchedules(): { callback: string }[]
@@ -31,13 +33,13 @@ export class HubAccount {
   constructor(private readonly deps: AccountCapabilities) {}
 
   /**
-   * Closes the account's open sockets after its session ended, so each device reconnects on the
-   * credential it holds now. Running turns, runners and the account itself are left alone.
+   * Closes the sockets for one ended credential, or closes every socket after account-wide events.
+   * Running turns and runners continue.
    */
-  async disconnectSessions(): Promise<void> {
+  async disconnectSessions(tokenHash?: string): Promise<void> {
     await this.deps.start()
 
-    for (const connection of this.deps.getConnections()) connection.close(1008, "Session ended")
+    closeAgentSessions(this.deps.getConnections(), tokenHash)
 
     await Promise.all([
       ...this.deps
@@ -45,14 +47,14 @@ export class HubAccount {
         .map(async (bot) =>
           (
             await getAgentByName(this.deps.env.BOT_AGENT, botAgentName(this.deps.name(), bot.id))
-          ).disconnectSessions(),
+          ).disconnectSessions(tokenHash),
         ),
       ...this.deps
         .listRooms()
         .map(async (room) =>
           (
             await getAgentByName(this.deps.env.ROOM_AGENT, roomAgentName(this.deps.name(), room.id))
-          ).disconnectSessions(),
+          ).disconnectSessions(tokenHash),
         ),
     ])
   }
