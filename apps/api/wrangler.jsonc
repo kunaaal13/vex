@@ -3,6 +3,8 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "vex-api",
+  "workers_dev": false,
+  "preview_urls": false,
   // No account_id here: when your Cloudflare login has more than one account, set
   // CLOUDFLARE_ACCOUNT_ID in apps/api/.env (gitignored).
   "compatibility_date": "2026-11-04",
