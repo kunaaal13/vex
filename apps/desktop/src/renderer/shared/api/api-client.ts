@@ -3,17 +3,12 @@ import { ApiFailure, SessionExpiredError } from "@vex/core/shared/failure"
 import { hasKey, isString } from "@vex/core/shared/guards"
 import { hc } from "hono/client"
 
+import { returnTo } from "@/shared/lib/return-to"
+
 /** The typed client for Vex's `/api` (same origin; the session cookie rides along). */
 export const api = hc<ApiType>("/", { init: { credentials: "include" } }).api
 
 const REFUSED = "Vex could not do that. Try again."
-
-/** Where to return to after signing in: this page, so the profile survives the round trip. */
-function returnTo(): string {
-  const { pathname, search } = window.location
-
-  return pathname === "/sign-in" ? "/" : `${pathname}${search}`
-}
 
 /**
  * The JSON body of an API response. A 401 throws `SessionExpiredError` carrying this page, so

@@ -9,6 +9,7 @@ import { describeFailure } from "@vex/core/shared/failure"
 import { isString, isUndefined } from "@vex/core/shared/guards"
 
 import { useLatest } from "@/shared/hooks/use-latest"
+import { returnTo } from "@/shared/lib/return-to"
 import { toast } from "@/shared/ui/toast"
 
 /** A cache entry a write changes before it lands; restored if the write fails. */
@@ -120,8 +121,7 @@ export function useActionMutation<TData = unknown, TVariables = void, TCache = u
     ...mutation
   } = options
 
-  const signIn = () =>
-    void navigate({ to: "/sign-in", search: { redirect: window.location.pathname } })
+  const signIn = () => void navigate({ to: "/sign-in", search: { redirect: returnTo() } })
 
   const write = useMutation<TData, Error, TVariables, OptimisticResult>({
     ...mutation,

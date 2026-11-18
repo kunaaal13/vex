@@ -7,6 +7,7 @@ import { describeFailure } from "@vex/core/shared/failure"
 import { useDesktopNavigation } from "@/shared/hooks/use-desktop-navigation"
 import { useThemeSync } from "@/shared/hooks/use-theme-sync"
 import { useWindowGlass } from "@/shared/hooks/use-window-glass"
+import { returnTo } from "@/shared/lib/return-to"
 import { Button } from "@/shared/ui/button"
 import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
 import { TooltipProvider } from "@/shared/ui/tooltip"
@@ -39,7 +40,9 @@ export function RootError({ error, reset }: { error: unknown; reset: () => void 
         />
         <div className="flex flex-wrap justify-center gap-2">
           {failure.signIn ? (
-            <Button render={<Link to="/sign-in" />}>Sign in</Button>
+            <Button render={<Link to="/sign-in" search={{ redirect: returnTo() }} />}>
+              Sign in
+            </Button>
           ) : (
             <Button onClick={reset}>Try again</Button>
           )}
