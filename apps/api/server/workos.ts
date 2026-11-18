@@ -63,7 +63,14 @@ async function beginSignIn(c: WorkosContext, pages: SignInPages, desktop?: Deskt
     if (desktop) options.prompt = "login"
 
     const result = await client.userManagement.getAuthorizationUrlWithPKCE(options)
+    const authorization = new URL(result.url)
+    const invitationToken = z.string().min(1).max(512).safeParse(c.req.query("invitation_token"))
     const returnTo = ReturnTo.safeParse(c.req.query("redirect"))
+
+    // The WorkOS SDK's PKCE helper accepts invitationToken but leaves it out of the URL.
+    if (invitationToken.success && !desktop) {
+      authorization.searchParams.set("invitation_token", invitationToken.data)
+    }
 
     const transaction = {
       codeVerifier: result.codeVerifier,
@@ -88,7 +95,7 @@ async function beginSignIn(c: WorkosContext, pages: SignInPages, desktop?: Deskt
     c.header("Cache-Control", "no-store")
     c.header("Referrer-Policy", "no-referrer")
 
-    return c.redirect(result.url)
+    return c.redirect(authorization.href)
   } catch (error) {
     if (error instanceof WorkosUnavailable) return pages.unavailable()
 
