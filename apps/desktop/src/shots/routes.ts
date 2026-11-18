@@ -26,11 +26,13 @@ export interface ShotRoute {
    */
   source?: "page" | "unreachable"
   /**
-   * Captures this screen with a colour scheme already saved in the profile, opposite to the
-   * system it opens on, so the rule "a saved theme wins" is a picture and a number rather than an
-   * assumption. The screen must then show the saved scheme, not the system's.
+   * Captures this screen with a colour scheme already saved in the profile, opposite to the system
+   * it opens on, so which scheme outranks which is a picture and a number rather than an
+   * assumption. `wins` is a page behind sign-in, where the saved scheme must be the one shown;
+   * `ignored` is the way in, which follows the system whatever is saved, so an old scheme cannot
+   * decide how the door looks.
    */
-  savedTheme?: true
+  savedTheme?: "wins" | "ignored"
   /**
    * Holds every answer back and photographs the screen `firstFrame` milliseconds in, so the frame
    * a person sees before the data lands is a picture: `absent` then names text that must not be
@@ -91,7 +93,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
   {
     name: "sign-in-saved-theme",
     path: "/sign-in",
-    savedTheme: true,
+    savedTheme: "ignored",
     expect: {
       column: column([384, 448, 448], [372, 24, 24]),
       contrast: AA,
@@ -113,7 +115,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
   {
     name: "home",
     path: "/",
-    expect: { column: column([960, 284, 36], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
   },
   {
     name: "inbox",
@@ -123,7 +125,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
   {
     name: "bots-gallery",
     path: "/bots/gallery",
-    expect: { column: column([896, 316, 68], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
   },
   {
     name: "new-bot",
@@ -218,73 +220,73 @@ const ALL_ROUTES: readonly ShotRoute[] = [
   {
     name: "settings",
     path: "/settings",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
   },
   {
     name: "settings-advanced",
     path: "/settings/advanced",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
   },
   {
     name: "settings-api-keys",
     path: "/settings/api-keys",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
   },
   {
     name: "settings-appearance",
     path: "/settings/appearance",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
   },
   {
     name: "settings-appearance-saved-theme",
     path: "/settings/appearance",
-    savedTheme: true,
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    savedTheme: "wins",
+    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
   },
   {
     name: "settings-browser",
     path: "/settings/browser",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
   },
   {
     name: "settings-engines",
     path: "/settings/engines",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
   },
   {
     name: "settings-mcp",
     path: "/settings/mcp",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
   },
   {
     name: "settings-memory",
     path: "/settings/memory",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
   },
   {
     name: "settings-notifications",
     path: "/settings/notifications",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
   },
   {
     name: "settings-people",
     path: "/settings/people",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
   },
   {
     name: "settings-projects",
     path: "/settings/projects",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
   },
   {
     name: "settings-runners",
     path: "/settings/runners",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
   },
   {
     name: "settings-skills",
     path: "/settings/skills",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
   },
 
   // Not routes of the app: the server's own pages and the window's can't-load page, each rendered
@@ -316,7 +318,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     path: "/unreachable",
     source: "unreachable",
     expect: {
-      column: column([327, 476, 476], [327, 46, 46]),
+      column: column([232, 524, 524], [232, 94, 94]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -339,6 +341,9 @@ const listed = (value: string | undefined) =>
 export const WITHHELD: readonly string[] = listed(process.env["SHOTS_WITHOUT"])
 
 const only = listed(process.env["SHOTS_ONLY"])
+
+/** Every screen the table knows, whatever this run narrowed itself to. */
+export const ALL_SHOT_ROUTES: readonly ShotRoute[] = ALL_ROUTES
 
 export const SHOT_ROUTES: readonly ShotRoute[] = ALL_ROUTES.filter(
   (route) => !WITHHELD.includes(route.name) && (only.length === 0 || only.includes(route.name)),

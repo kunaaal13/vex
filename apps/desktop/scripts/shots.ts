@@ -12,7 +12,7 @@
  * `report.json` and `measurements.json` hold what changed per screen.
  */
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 
 import { electronBinary } from "./electron-binary"
 
@@ -58,6 +58,41 @@ function nodeModulesFolders(base: string, prefix = ""): string[] {
   return found
 }
 
+/**
+ * Gives a revision this checkout's dependencies without a second install. Bun's dependencies are
+ * symlinks relative to the checkout they were installed in, so each folder is mirrored beside the
+ * worktree; the workspace's own `@vex/*` links are not copied but pointed at the revision's own
+ * packages, since that is the code being built.
+ */
+function shareDependencies(worktree: string) {
+  for (const folder of nodeModulesFolders(repo)) {
+    const source = join(repo, folder)
+    const target = join(worktree, folder)
+
+    if (!existsSync(source) || existsSync(target)) continue
+
+    mkdirSync(target, { recursive: true })
+
+    for (const entry of readdirSync(source)) {
+      if (entry !== "@vex") symlinkSync(join(source, entry), join(target, entry))
+    }
+
+    const scope = join(source, "@vex")
+
+    if (!existsSync(scope)) continue
+
+    mkdirSync(join(target, "@vex"), { recursive: true })
+
+    for (const entry of readdirSync(scope)) {
+      const own = [join(worktree, "packages", entry), join(worktree, "apps", entry)].find((path) =>
+        existsSync(path),
+      )
+
+      symlinkSync(own ?? join(scope, entry), join(target, "@vex", entry))
+    }
+  }
+}
+
 /** Builds a revision's page and preload, in place for the working tree or in a temporary worktree. */
 async function buildRevision(
   ref: string,
@@ -81,18 +116,7 @@ async function buildRevision(
   await Bun.$`git worktree prune`.cwd(root).quiet()
   await Bun.$`git worktree add --detach ${worktree} ${ref}`.cwd(root).quiet()
 
-  // Bun's dependencies are symlinks relative to the checkout they were installed in; sharing each
-  // package's folder keeps its layout valid without a second install, including the ones the
-  // harness reaches for its own reads (the server's pages).
-  for (const folder of nodeModulesFolders(repo)) {
-    const source = join(repo, folder)
-    const target = join(worktree, folder)
-
-    if (existsSync(source) && !existsSync(target)) {
-      mkdirSync(dirname(target), { recursive: true })
-      symlinkSync(source, target, "dir")
-    }
-  }
+  shareDependencies(worktree)
 
   await Bun.$`bun ${join(worktree, "apps", "desktop", "scripts", "build.ts")}`.cwd(worktree)
 
@@ -177,7 +201,9 @@ try {
       }),
     ),
   )
-  const failed = codes.find((code) => code !== 0) ?? 0
+  // The head decides the run: the other side is the picture of what changed, so its own failures
+  // are printed above and counted in the composed report, never as this run's verdict.
+  const failed = codes[labels.indexOf("after")] ?? 0
 
   // A failed screen never costs the run its sheets: those images are the evidence of what broke.
   // Compose refuses by itself when a side left no manifest, and says which one.

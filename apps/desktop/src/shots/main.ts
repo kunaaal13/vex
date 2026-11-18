@@ -27,7 +27,7 @@ import { handlePageProtocol, registerPageScheme } from "../main/window/app-proto
 import { PAGE_ORIGIN } from "../main/window/urls"
 import { startFixtureApi, type FixtureApi } from "./fixture-api"
 import { clickByText, MEASURE } from "./measure"
-import { SHOT_ROUTES, WITHHELD, type ShotRoute } from "./routes"
+import { ALL_SHOT_ROUTES, SHOT_ROUTES, WITHHELD, type ShotRoute } from "./routes"
 import { Reading, Shot, VIEWPORTS, type Viewport } from "./shot"
 
 /** The two appearances every route is captured in, as `nativeTheme.themeSource` values. */
@@ -76,7 +76,9 @@ const MOVED_LIMIT = 6
  */
 const STAMP = createHash("sha256")
   .update(MEASURE)
-  .update(SHOT_ROUTES.map((route) => `${route.name}:${route.path}`).join("|"))
+  // Every screen the table knows, not the ones this run was narrowed to: a side that declared a
+  // screen gone would otherwise be stamped differently from the pair it belongs to.
+  .update(ALL_SHOT_ROUTES.map((route) => `${route.name}:${route.path}`).join("|"))
   .digest("hex")
   .slice(0, 12)
 
@@ -148,7 +150,7 @@ function offlinePage(route: ShotRoute, sourceDir: string): string {
          if (!answer.ok) { console.error(answer.status); process.exit(1) }
          process.stdout.write(await answer.text())`
       : `const { unreachablePageUrl } = await import(${JSON.stringify(join(sourceDir, "apps", "desktop", "src", "main", "window", "unreachable-page.ts"))})
-         process.stdout.write(unreachablePageUrl("/"))`
+         process.stdout.write(unreachablePageUrl({ detail: "The window could not load its page." }))`
 
   const html = execFileSync("bun", ["--eval", program], {
     cwd: sourceDir,
@@ -452,7 +454,8 @@ async function capture(
     // An offscreen window can answer with the frame it drew before the last load or resize: one
     // appearance behind, or blank. The expected pixels are known, so a frame that kept the old
     // scheme is reloaded once rather than reported as a screen that ignores its theme.
-    const expected = route.savedTheme ? (appearance === "light" ? "dark" : "light") : appearance
+    const opposite = appearance === "light" ? "dark" : "light"
+    const expected = route.savedTheme === "wins" ? opposite : appearance
     const shotFrame = async () => {
       const picture = await window.webContents.capturePage()
 
@@ -640,8 +643,13 @@ async function runCapture(): Promise<void> {
     )}\n`,
   )
 
+  // The declared numbers belong to the head. The other side is the before picture, so a screen that
+  // misses them there is a difference to read, not a failure of this revision.
+  const lean = side.label !== "after"
+
   for (const shot of shots) {
-    const state = shot.failures.length === 0 ? "ok" : `FAIL ${shot.failures.join("; ")}`
+    const state =
+      shot.failures.length === 0 ? "ok" : `${lean ? "DIFFERS" : "FAIL"} ${shot.failures.join("; ")}`
     const column = shot.column ? ` column ${shot.column.width}/${shot.column.gutterLeft}` : ""
     const scheme =
       shot.scheme === shot.system ? "" : ` shows ${shot.scheme}, asked for ${shot.system}`
@@ -651,7 +659,9 @@ async function runCapture(): Promise<void> {
 
   const failed = shots.filter((shot) => shot.failures.length > 0).length
 
-  console.log(`${side.label}: ${shots.length - failed}/${shots.length} screens captured`)
+  console.log(
+    `${side.label}: ${shots.length - failed}/${shots.length} screens captured${lean && failed > 0 ? `, ${failed} differ from the head's numbers` : ""}`,
+  )
 
   app.exit(failed === 0 ? 0 : 1)
 }
@@ -984,13 +994,19 @@ async function runCompose(): Promise<void> {
     )
   }
 
-  const failed = [...before, ...after].filter((shot) => shot.failures.length > 0).length
+  const head = after.filter((shot) => shot.failures.length > 0).length
+  const changed = before.filter((shot) => shot.failures.length > 0).length
 
   for (const problem of problems) console.log(problem)
 
-  console.log(`${failed === 0 ? "no" : failed} failed captures; sheets and report in ${out}`)
+  // The declared numbers describe the head: the revision this run is asking about. The other side
+  // is the picture of what changed, so a screen that misses them there is reported, not fatal.
+  if (changed > 0)
+    console.log(`before: ${changed} screens miss the head's numbers, shown as differences`)
 
-  app.exit(failed === 0 && problems.length === 0 ? 0 : 1)
+  console.log(`${head === 0 ? "no" : head} failed captures; sheets and report in ${out}`)
+
+  app.exit(head === 0 && problems.length === 0 ? 0 : 1)
 }
 
 /**
