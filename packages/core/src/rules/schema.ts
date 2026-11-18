@@ -1,7 +1,6 @@
 import { z } from "zod"
 
 import { DenyReason, MAX_REPLY_LENGTH } from "../chat/events"
-import { ThreadId } from "../chat/ids"
 
 /**
  * Settle an open approval card. `reason` goes with a denial only, as the user's words. `turn`
@@ -16,15 +15,3 @@ export const AnswerInput = z.object({
 })
 
 export type AnswerInput = z.input<typeof AnswerInput>
-
-/**
- * How much a chat asks before its bot acts (the composer's mode): `ask` follows the rules,
- * `edits` also lets a CLI change files in the bot's folder without a card, `full` turns every
- * ask into allow. Saved blocks and background turns are never relaxed.
- */
-export const ApprovalMode = z.enum(["ask", "edits", "full"])
-
-export type ApprovalMode = z.infer<typeof ApprovalMode>
-export const SetApprovalModeInput = z.object({ threadId: ThreadId, mode: ApprovalMode })
-
-export type SetApprovalModeInput = z.infer<typeof SetApprovalModeInput>
