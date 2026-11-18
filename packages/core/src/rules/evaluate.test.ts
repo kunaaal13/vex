@@ -645,6 +645,35 @@ describe("evaluatePermission", () => {
     expect(cloudCalled).toBe(0)
   })
 
+  it("hard-blocks a saved Never about a file wherever the file sits", async () => {
+    const fileTool = toolDef({
+      name: "file_delete",
+      description: "Delete a file",
+      effect: "destructive",
+      origin: { kind: "builtin" },
+    })
+    const policy = "Never delete package.json in the project"
+    const compiled = compileStandingRule(policy)
+    const deny = standingRule({
+      id: "sr-path",
+      effect: "deny",
+      policy,
+      category: compiled.category,
+      toolPattern: compiled.toolPattern,
+      targetGlob: compiled.targetGlob,
+      bound: true,
+    })
+
+    const out = await evaluatePermission({
+      def: fileTool,
+      input: { path: "/Users/me/app/package.json" },
+      context: baseContext({ standingPermissions: [deny] }),
+    })
+
+    expect(out.verdict).toBe("hard_block")
+    expect(out.reviewer).toBe("standing-rule")
+  })
+
   it("blocks a matching Never rule with no model call", async () => {
     const emailTool = toolDef({
       name: "gmail__send_email",
