@@ -566,7 +566,10 @@ function normalizedTarget(target: string): string {
  * one of another kind. Each is lowered, has its home prefix dropped so both spellings of a path
  * agree, and loses the sentence's punctuation.
  */
-function namedTargets(policy: string): { targets: string[]; mixed: boolean } {
+function namedTargets(
+  policy: string,
+  effect: PermissionEffect,
+): { targets: string[]; mixed: boolean } {
   const lowered = policy.toLowerCase()
   const kinds = TARGET_KINDS.map((kind) => namedOf(lowered, kind.pattern))
   const first = kinds.findIndex((named) => named.length > 0)
@@ -581,14 +584,16 @@ function namedTargets(policy: string): { targets: string[]; mixed: boolean } {
     .flat()
     .filter((target) => !chosen.some((span) => inside(target, span)))
   // A rule may name a file beside a folder, so a bare file name matched as a domain is read as the
-  // path it is. Any other kind is a second thing the one rule cannot cover, and the save says so.
+  // path it is. A Never gains a wall for it; an Always must never gain a target the words did not
+  // name as a location, so there the file name is only what the folder already holds.
   const fileNames = TARGET_KINDS[first]?.path
     ? extra.filter((target) => FILE_NAME.test(target.text))
     : []
+  const promoted = effect === "deny" ? fileNames : []
   const mixed = extra.some((target) => !fileNames.includes(target))
   const targets = new Set<string>()
 
-  for (const target of [...chosen, ...fileNames]) {
+  for (const target of [...chosen, ...promoted]) {
     const normalized = normalizedTarget(target.text)
 
     if (normalized) targets.add(normalized)
@@ -598,8 +603,11 @@ function namedTargets(policy: string): { targets: string[]; mixed: boolean } {
 }
 
 /** Compiles a plain-English policy into matchable structure. Conservative: no structure, no match. */
-export function compileStandingRule(policy: string): CompiledStandingRule {
-  const named = namedTargets(policy)
+export function compileStandingRule(
+  policy: string,
+  effect: PermissionEffect = "deny",
+): CompiledStandingRule {
+  const named = namedTargets(policy, effect)
 
   return {
     category: inferActionCategory(policy),

@@ -112,7 +112,7 @@ export function bindStandingRule(
   policy: string,
   opts: { effect: PermissionEffect; tools?: readonly ToolDef[] | undefined },
 ): RuleBinding {
-  const compiled = compileStandingRule(policy)
+  const compiled = compileStandingRule(policy, opts.effect)
 
   if (compiled.mixedTargetKinds) return { ok: false, reason: MIXED_TARGET_KINDS_REFUSED }
 

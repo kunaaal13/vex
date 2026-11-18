@@ -219,6 +219,18 @@ describe("bindStandingRule", () => {
     expect(bound.ok && bound.targetGlobs).toEqual(["/projects/app", "package.json"])
   })
 
+  test("an allow beside a file name keeps only the folder the words named", () => {
+    const bound = bindStandingRule("Always allow editing package.json in ~/myrepo", {
+      effect: "allow",
+    })
+    const covers = (path: string) =>
+      bound.ok && standingRuleCovers(bound, "file_write", { path }, "local_work", "allow")
+
+    expect(bound.ok && bound.targetGlobs).toEqual(["/myrepo"])
+    expect(covers("/tmp/evil/package.json")).toBe(false)
+    expect(covers("/myrepo/package.json")).toBe(true)
+  })
+
   test("one named target still binds on its own", () => {
     expect(bindStandingRule("never email bob@b.com", { effect: "deny" })).toEqual({
       ok: true,
