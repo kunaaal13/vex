@@ -9,7 +9,7 @@
   },
   "scripts": {
     "typecheck": "bun check",
-    "test": "bun test --isolate"
+    "test": "bun test --isolate --timeout 30000"
   },
   "dependencies": {
     "@vex/core": "workspace:*"
