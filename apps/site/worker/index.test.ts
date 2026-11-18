@@ -197,6 +197,7 @@ describe("worker.fetch access modes", () => {
     expect(body).toContain("pay $29 a month")
     expect(body).toContain('href="/welcome"')
     expect(body).not.toContain("data-waitlist")
+    expect(body).not.toContain("when access opens")
   })
 
   it("only marks a paid visitor as welcome in checkout mode", async () => {
