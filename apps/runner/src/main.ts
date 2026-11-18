@@ -8,7 +8,8 @@
  *   bun run runner install [--root ~/vex-workspace]   # start at login (launchd / systemd)
  *   bun run runner uninstall
  */
-import { existsSync, mkdirSync, writeFileSync } from "node:fs"
+import { randomUUID } from "node:crypto"
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { hostname } from "node:os"
 import { dirname, resolve as resolvePath } from "node:path"
 
@@ -34,10 +35,11 @@ function defaultRoot(): string {
 const VERSION = "0.3.0"
 
 async function pair(args: string[]): Promise<void> {
-  const pairToken = args[0]
+  const fromStdin = args[0] === "--stdin"
+  const pairToken = fromStdin ? (await Bun.stdin.text()).trim() : args[0]
 
   if (!pairToken) {
-    console.error("Usage: bun run runner pair <token> [--url URL] [--name NAME]")
+    console.error("Usage: bun run runner pair <token|--stdin> [--url URL] [--name NAME]")
     process.exit(1)
   }
 
@@ -50,16 +52,24 @@ async function pair(args: string[]): Promise<void> {
       name,
     })
 
-    mkdirSync(dirname(CONFIG_FILE), { recursive: true })
-    writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2), { mode: 0o600 })
+    const temporary = `${CONFIG_FILE}.${randomUUID()}.tmp`
+
+    mkdirSync(dirname(CONFIG_FILE), { recursive: true, mode: 0o700 })
+
+    try {
+      writeFileSync(temporary, JSON.stringify(config, null, 2), { flag: "wx", mode: 0o600 })
+      renameSync(temporary, CONFIG_FILE)
+    } finally {
+      rmSync(temporary, { force: true })
+    }
   } catch (cause) {
     console.error(errorMessage(cause, "Pairing failed"))
     process.exit(1)
   }
 
-  console.log(
-    `Paired as "${name}". Start it with: bun run runner (or keep it running: bun run runner install)`,
-  )
+  console.log(`Paired as "${name}".`)
+
+  if (!fromStdin) console.log("Start it with bun run runner or bun run runner install.")
 }
 
 const [command, ...rest] = process.argv.slice(2)
@@ -69,6 +79,13 @@ const root = resolvePath(flag(args, "root") ?? defaultRoot())
 if (command === "pair") {
   await pair(rest)
 } else if (command === "install") {
+  const url = flag(args, "url")
+
+  if (url && new URL(readConfig().url).origin !== url) {
+    console.error("This computer is paired with another Vex server.")
+    process.exit(1)
+  }
+
   installService(root)
 } else if (command === "uninstall") {
   uninstallService()
