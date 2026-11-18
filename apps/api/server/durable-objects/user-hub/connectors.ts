@@ -193,7 +193,7 @@ export class HubConnectors {
         url: nativeUrl(native.connector),
         state: signedIn ? "ready" : grant?.auth_url ? "authenticating" : "failed",
         authUrl: signedIn ? null : (grant?.auth_url ?? null),
-        error: signedIn || grant?.auth_url ? null : "Sign in again from Settings → Connectors",
+        error: signedIn || grant?.auth_url ? null : "Sign in again from Settings → Connected apps",
       }
 
       for (const tool of NATIVE_CONNECTORS[native.connector].tools) {
@@ -393,7 +393,7 @@ export class HubConnectors {
     if (native) {
       const token = await this.grantAccessToken(call.serverId)
 
-      if (!token) throw new Error(`Sign in to ${native.name} again in Settings → Connectors`)
+      if (!token) throw new Error(`Sign in to ${native.name} again in Settings → Connected apps`)
 
       return runNativeTool(native.connector, call.toolName, JSON.parse(call.argsJson), token)
     }
@@ -500,7 +500,7 @@ export class HubConnectors {
     if (Date.now() - (row.started_at ?? 0) > SIGN_IN_WINDOW_MS) {
       await this.startGrant(parsed.serverId, parsed.nonce)
 
-      throw new Error("This sign-in took too long. Sign in again from Settings → Connectors.")
+      throw new Error("This sign-in took too long. Sign in again from Settings → Connected apps.")
     }
 
     const issuer = OAuthClientIssuer.parse(row.issuer)

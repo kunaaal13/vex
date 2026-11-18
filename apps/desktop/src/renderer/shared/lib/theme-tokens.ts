@@ -251,7 +251,9 @@ function variantTheme(stored: StoredVariantTheme | null, variant: ThemeVariant):
 
   const known = presetsFor(variant).some((preset) => preset.id === stored.preset)
   const preset = known ? stored.preset : DEFAULT_PRESET.id
-  const colors = stored.colors ? stored.colors : null
+  const colors = stored.colors
+    ? { ...stored.colors, ink: readableInk(stored.colors, variant) }
+    : null
 
   return { preset, colors, custom: knownEdits(stored.custom, variant) }
 }
@@ -421,12 +423,18 @@ export type ThemeVariables = ReturnType<typeof deriveVariables>
  *   text clears AA (4.5:1) on every fill it can land on, at both sizes
  *   every line that draws a control's boundary, and the focus ring, clear 3:1
  *
+ * The page's own text and background are the exception a person types themselves, so that pair is
+ * lifted to AA here rather than only in the editor (`readableInk`).
+ *
  * Surfaces are solid colours, not alpha, so a card or a menu stays opaque over the ambient texture.
  * States (hover, selection) stay washes, because they stack over whatever fill they sit on.
  */
 export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
   const surface = parseHex(colors.surface)
-  const ink = parseHex(colors.ink)
+  // The pair a person reads is typed into a text field, so the ink is lifted to clear AA on the
+  // page before anything derives from it: a theme can never hide the settings that would fix it.
+  const foreground = readableInk(colors, variant)
+  const ink = parseHex(foreground)
   const light = variant === "light"
   const strengths = WASH[variant]
   const scale = washScale(colors.contrast)
@@ -445,7 +453,7 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
   const popover = light ? colors.surface : fill(strengths.popover)
 
   // Every surface a body-size label can sit on. Text is measured against all of them.
-  const textFills = [surface, parseHex(raised), parseHex(muted), parseHex(popover)]
+  const textFills = bodyFills(surface, ink, variant, colors.contrast)
   // A little over AA, so a rounded hex value cannot land a hair under it.
   const textSecondary = readableWash(surface, ink, strengths.text, 4.55, textFills)
 
@@ -479,16 +487,16 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
 
   return {
     "--background": colors.surface,
-    "--foreground": colors.ink,
+    "--foreground": foreground,
 
     // Raised surfaces. Solid, so content keeps a stable backdrop over the ambient texture.
     "--card": raised,
-    "--card-foreground": colors.ink,
+    "--card-foreground": foreground,
     "--secondary": raised,
-    "--secondary-foreground": colors.ink,
+    "--secondary-foreground": foreground,
     "--control": raised,
     "--popover": popover,
-    "--popover-foreground": colors.ink,
+    "--popover-foreground": foreground,
     "--muted": muted,
     "--track": track,
 
@@ -496,7 +504,7 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
     "--muted-foreground": textSecondary,
 
     // Actions.
-    "--primary": colors.ink,
+    "--primary": foreground,
     "--primary-foreground": colors.surface,
     "--destructive": destructive,
     "--destructive-foreground": onFill(parseHex(destructive)),
@@ -508,9 +516,9 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
     "--selection-hover": layer(0.2),
     "--selection-emphasis": layer(0.26),
     "--accent": layer(strengths.selected),
-    "--accent-foreground": colors.ink,
+    "--accent-foreground": foreground,
     "--sidebar-accent": layer(strengths.hover),
-    "--sidebar-accent-foreground": colors.ink,
+    "--sidebar-accent-foreground": foreground,
     "--sidebar-selected": layer(strengths.selected),
     "--user-message": layer(strengths.hover),
     "--chat-code-surface": layer(strengths.hover),
@@ -533,7 +541,6 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
     "--warning-text": warningText,
     "--warning-foreground": onFill(parseHex(warning)),
     "--info": info,
-    "--info-foreground": info,
     "--info-on-fill": onFill(parseHex(info)),
     "--link": info,
     "--skill": skill,
@@ -551,8 +558,8 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
     "--app-shell": colors.surface,
     "--app-content": colors.surface,
     "--sidebar": colors.surface,
-    "--sidebar-foreground": colors.ink,
-    "--sidebar-primary": colors.ink,
+    "--sidebar-foreground": foreground,
+    "--sidebar-primary": foreground,
     "--sidebar-primary-foreground": colors.surface,
     "--composer-surface": colors.surface,
 
@@ -611,6 +618,55 @@ export function contrastRatio(a: Rgb, b: Rgb): number {
   const second = luminance(b)
 
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05)
+}
+
+/** The WCAG contrast ratio between two `#rrggbb` colours. */
+export function hexContrast(a: string, b: string): number {
+  return contrastRatio(parseHex(a), parseHex(b))
+}
+
+/**
+ * The ink a theme's colours read with: `ink` itself when it clears `minimum` on every fill body
+ * text lands on, otherwise moved toward the clearer extreme. Text on the page is the one pair a
+ * person edits by hand, so it is held to the floor the derivation promises instead of being
+ * written through at 1:1.
+ */
+export function readableInk(colors: ChromeTheme, variant: ThemeVariant, minimum = 4.55): string {
+  const surface = parseHex(colors.surface)
+  const ink = parseHex(colors.ink)
+  const clears = (candidate: Rgb) =>
+    bodyFills(surface, candidate, variant, colors.contrast).every(
+      (fill) => contrastRatio(candidate, fill) >= minimum,
+    )
+
+  if (clears(ink)) return colors.ink
+
+  const target = contrastRatio(BLACK, surface) >= contrastRatio(WHITE, surface) ? BLACK : WHITE
+  let low = 0
+  let high = 1
+
+  for (let step = 0; step < 24; step++) {
+    const middle = (low + high) / 2
+
+    if (clears(mix(ink, target, middle))) high = middle
+    else low = middle
+  }
+
+  return formatHex(mix(ink, target, high))
+}
+
+/** Every surface a body-size label can sit on: the page, and the solid fills raised from it. */
+function bodyFills(surface: Rgb, ink: Rgb, variant: ThemeVariant, contrast: number): Rgb[] {
+  const strengths = WASH[variant]
+  const scale = washScale(contrast)
+  const fill = (alpha: number) => parseHex(formatHex(mix(surface, ink, Math.min(1, alpha * scale))))
+
+  return [
+    surface,
+    fill(strengths.surface),
+    fill(strengths.muted),
+    variant === "light" ? surface : fill(strengths.popover),
+  ]
 }
 
 /** Choose ink by the fill, not by the page behind it. */

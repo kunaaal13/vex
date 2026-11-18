@@ -51,7 +51,7 @@ function TemplateDetails({ template }: { template: TemplateListing }) {
       ) : null}
 
       {template.servers.length > 0 ? (
-        <DetailSection title="Connectors it uses">
+        <DetailSection title="Connected apps it uses">
           {template.servers.map((server) => (
             <SettingsRow
               key={server.id}

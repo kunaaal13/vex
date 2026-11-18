@@ -183,7 +183,6 @@
   --warning-text: #865900;
   --warning-foreground: #ffffff;
   --info: #0964b3;
-  --info-foreground: #0964b3;
   --info-on-fill: #ffffff;
   --link: #0964b3;
   --skill: #7e620d;
@@ -269,7 +268,6 @@
     --warning-text: #d29922;
     --warning-foreground: #000000;
     --info: #7dd3fc;
-    --info-foreground: #7dd3fc;
     --info-on-fill: #000000;
     --link: #7dd3fc;
     --skill: #e8c547;
@@ -380,7 +378,6 @@
   --color-warning-text: var(--warning-text);
   --color-warning-foreground: var(--warning-foreground);
   --color-info: var(--info);
-  --color-info-foreground: var(--info-foreground);
   --color-info-on-fill: var(--info-on-fill);
   --color-skill: var(--skill);
   --color-status-success: var(--status-success);

@@ -6,8 +6,10 @@ import { shownVariant } from "@/shared/lib/theme"
 import {
   ALL_PRESETS,
   type ChromeTheme,
+  hexContrast,
   isHexColor,
   parseThemeShareString,
+  readableInk,
   themeShareString,
   type ThemeVariant,
   variantColors,
@@ -49,6 +51,37 @@ const SEMANTIC_ROWS: readonly { key: SemanticKey; title: string; description: st
   { key: "diffRemoved", title: "Error", description: "Failures, removals and destructive actions" },
   { key: "skill", title: "Skill", description: "Skill tags and mentions" },
 ]
+
+/** A colour pair as it will be written, and what had to move for the page text to stay readable. */
+interface Lifted {
+  /** What was typed or imported: the value the field's owner meant. */
+  typed: string
+  surface: string
+  /** The ink actually written, at the floor. */
+  ink: string
+  /** How far apart the typed pair was, which is why it moved. */
+  ratio: number
+}
+
+/** The pair a person reads, held to AA the way `readableInk` holds the derivation to it. */
+function liftInk(
+  colors: ChromeTheme,
+  variant: ThemeVariant,
+): { colors: ChromeTheme; lifted: Lifted | null } {
+  const ink = readableInk(colors, variant)
+
+  if (ink === colors.ink) return { colors, lifted: null }
+
+  return {
+    colors: { ...colors, ink },
+    lifted: {
+      typed: colors.ink,
+      surface: colors.surface,
+      ink,
+      ratio: hexContrast(colors.ink, colors.surface),
+    },
+  }
+}
 
 /** A colour picker beside its hex value; a typed value applies once it is a full `#rrggbb`. */
 function ColorField({
@@ -163,6 +196,7 @@ export function ThemeColorsEditor() {
 
   const [variant, setVariant] = useState<ThemeVariant>(() => shownVariant(theme))
   const [importing, setImporting] = useState(false)
+  const [lifted, setLifted] = useState<Lifted | null>(null)
 
   const choice = colors[variant]
   const shown = variantColors(choice, variant)
@@ -176,8 +210,11 @@ export function ThemeColorsEditor() {
 
   /** An edit stays with the look it was made under, so another look does not lose it. */
   function edit(patch: Partial<ChromeTheme>) {
+    const next = liftInk({ ...shown, ...patch }, variant)
+
+    setLifted(next.lifted)
     update(variant, {
-      ...withColors(choice.preset, { ...shown, ...patch }, variant),
+      ...withColors(choice.preset, next.colors, variant),
       custom: choice.custom,
     })
   }
@@ -186,6 +223,7 @@ export function ThemeColorsEditor() {
     const custom = { ...choice.custom }
 
     delete custom[choice.preset]
+    setLifted(null)
     update(variant, { preset: choice.preset, colors: null, custom })
   }
 
@@ -204,7 +242,14 @@ export function ThemeColorsEditor() {
   }
 
   function imported(importedVariant: ThemeVariant, next: VariantTheme) {
-    update(importedVariant, { ...next, custom: colors[importedVariant].custom })
+    const lifted = liftInk(variantColors(next, importedVariant), importedVariant)
+
+    setLifted(lifted.lifted)
+    update(importedVariant, {
+      ...next,
+      colors: lifted.lifted ? lifted.colors : next.colors,
+      custom: colors[importedVariant].custom,
+    })
     setVariant(importedVariant)
     toast.success(`${VARIANT_NAMES[importedVariant]} theme imported`)
   }
@@ -317,6 +362,12 @@ export function ThemeColorsEditor() {
           />
         ))}
       </SettingsCard>
+      {lifted ? (
+        <output className="block px-1 text-xs text-muted-foreground">
+          Text moved to <code className="font-mono">{lifted.ink}</code>: {lifted.typed} on{" "}
+          {lifted.surface} reads at {lifted.ratio.toFixed(2)}:1, and text needs 4.5:1.
+        </output>
+      ) : null}
       {offScreen ? (
         <p className="px-1 text-xs text-muted-foreground">
           You are editing the {variant} theme; choose {VARIANT_NAMES[variant]} above to see it.

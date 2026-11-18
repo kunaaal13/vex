@@ -21,7 +21,7 @@ const badgeVariants = cva(
         error: "bg-destructive/8 text-destructive dark:bg-destructive/16",
         success: "bg-success/8 text-success dark:bg-success/16",
         warning: "bg-warning/8 text-warning-text dark:bg-warning/16",
-        info: "bg-info/8 text-info-foreground dark:bg-info/16",
+        info: "bg-info/8 text-info dark:bg-info/16",
       },
       size: {
         sm: "h-5 min-w-5 rounded-sm px-[calc(--spacing(1)-1px)] text-2xs sm:h-4 sm:min-w-4 sm:text-3xs",

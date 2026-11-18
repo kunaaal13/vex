@@ -50,7 +50,7 @@ function verdictIcon(verdict: PermissionVerdict) {
     case "allow":
       return <CircleCheck className="text-success" aria-hidden="true" />
     case "ask":
-      return <ShieldQuestion className="text-info-foreground" aria-hidden="true" />
+      return <ShieldQuestion className="text-info" aria-hidden="true" />
     case "deny_with_alternative":
       return <TriangleAlert className="text-warning-text" aria-hidden="true" />
     default:

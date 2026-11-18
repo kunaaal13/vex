@@ -3,7 +3,7 @@
 Runs a user's Codex and Claude Code turns on their own computer, with its CLI logins and files, for bots set to "Runs on: <this runner>". This is the terminal front end of `@vex/runner`; the desktop app (`apps/desktop`) runs the same runner without a terminal. Design: [Local execution constraints](../../docs/constraints.md#desktop-and-local-execution).
 
 ```sh
-bun run runner pair <token> --url https://<vex-host>   # token from Settings → Runners → Add runner
+bun run runner pair <token> --url https://<vex-host>   # token from Settings → Computers → Add computer
 bun run runner [--root ~/vex-workspace]                      # keep it running
 ```
 
@@ -24,7 +24,7 @@ From the repository root with workspace dependencies installed, run this in `sh`
   env -i PATH="$PATH" HOME="$tmp" "$(command -v bun)" apps/runner/src/main.ts \
     --root "$tmp/work" >"$tmp/output" 2>&1 || rc=$?
   test "$rc" = 1
-  grep -Fx 'Not paired yet. In Vex: Settings → Runners → Add runner.' "$tmp/output"
+  grep -Fx 'Not paired yet. In Vex: Settings → Computers → Add computer.' "$tmp/output"
   test ! -e "$tmp/.vex"
   test ! -e "$tmp/work"
 )
@@ -73,7 +73,7 @@ If Vex reports an unconfirmed turn, stop the runner on the machine, remove its p
 
 ## Updating
 
-`git pull && bun install` in the Vex folder, then restart the runner (or `bun run runner install` again for the service). Settings → Runners shows each runner's version; a runner too old for the server is marked "Update needed", and its turns fail with the same hint.
+`git pull && bun install` in the Vex folder, then restart the runner (or `bun run runner install` again for the service). Settings → Computers shows each computer's version; one too old for the server is marked "Update needed", and its turns fail with the same hint.
 
 ## Connection
 

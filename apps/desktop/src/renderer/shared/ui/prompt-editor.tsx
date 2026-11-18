@@ -422,7 +422,7 @@ const TRIGGER_KINDS = new Map<string, readonly Tag["kind"][]>([
 const GROUP_TITLE: Record<Exclude<Tag["kind"], "command">, string> = {
   bot: "Bots",
   skill: "Skills",
-  server: "Connectors",
+  server: "Connected apps",
 }
 
 /** A row's group heading: actions under "Chat", CLI commands under their CLI's name. */

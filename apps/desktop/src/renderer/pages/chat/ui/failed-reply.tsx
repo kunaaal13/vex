@@ -14,7 +14,7 @@ const SETTINGS_FIX: Partial<
 > = {
   signin: { to: "/settings/engines", label: "Sign in again" },
   key: { to: "/settings/api-keys", label: "Open connections" },
-  runner: { to: "/settings/runners", label: "Open runners" },
+  runner: { to: "/settings/runners", label: "Open computers" },
 }
 
 /** Kinds where sending the same message again is the fix. */

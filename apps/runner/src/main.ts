@@ -37,7 +37,7 @@ function defaultRoot(): string {
   return LEGACY_DEFAULT_ROOT
 }
 
-/** This runner's version, shown in Settings → Runners. */
+/** This runner's version, shown in Settings → Computers. */
 const VERSION = "0.3.0"
 
 function saveConfig(config: RunnerConfig): void {
