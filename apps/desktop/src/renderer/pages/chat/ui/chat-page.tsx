@@ -142,6 +142,7 @@ import { ContextRing } from "./context-ring"
 import { FailedReplyNote } from "./failed-reply"
 import { QueuePanel } from "./queue-panel"
 import { QuoteSelection } from "./quote-selection"
+import { ReplyAnnouncement } from "./reply-announcement"
 import { RevertFilesDialog } from "./revert-files-dialog"
 import { SecondOpinionDialog } from "./second-opinion-dialog"
 import { ConclusionsMessage, GuestMessage } from "./second-opinion-messages"
@@ -1527,6 +1528,7 @@ function Conversation({
       <div className="flex min-h-0 min-w-0 flex-1">
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col" {...files.dropProps}>
           <input {...files.inputProps} />
+          <ReplyAnnouncement messages={messages} name={bot.name} />
           {files.dragging ? (
             <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-brand/60 bg-background/80 text-md font-medium backdrop-blur-sm">
               Drop files to attach them

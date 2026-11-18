@@ -61,7 +61,7 @@ async function twoScreens() {
   })
   const bare = createRoute({
     getParentRoute: () => root,
-    path: "/bare",
+    path: "/sign-up",
     component: () => <main>Nothing titled here</main>,
   })
   const router = createRouter({
@@ -101,7 +101,7 @@ test("a route change names the window after the new screen", async () => {
 test("a screen without a heading focuses its main landmark and keeps the app's own title", async () => {
   const router = await twoScreens()
 
-  await act(() => router.navigate({ to: "/bare" }))
+  await act(() => router.navigate({ to: "/sign-up" }))
   await settle()
 
   expect(document.activeElement).toBe(document.querySelector("main"))
