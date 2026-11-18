@@ -240,11 +240,8 @@ export async function nextPrompt(host: BotHost, input: NextPromptInput): Promise
 
   if (!prompt) return none
 
-  const text = await suggest(host, prompt).catch((cause: unknown) => {
-    console.warn(`Next prompt for chat ${threadId} failed: ${errorMessage(cause, "unknown")}`)
-
-    return null
-  })
+  // The failure text comes from the provider, so it is not logged: the suggestion is optional.
+  const text = await suggest(host, prompt).catch(() => null)
 
   const result: NextPrompt = { turnId, text }
 
