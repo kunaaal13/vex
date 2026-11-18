@@ -52,7 +52,7 @@ On the server, use a non-root account with Bash, Bun, Node.js 22 or later, Git a
 
 Open **Settings → Computers → Add computer** in Vex. Run its install command and paste the pairing code when prompted. The installer verifies the runner archive, installs pinned adapters, and starts `vex-runner.service` for your user. Enable lingering for this account if the server stops user services when you sign out. When the computer is online in Vex, select it for a CLI bot or a new chat.
 
-The web command requests a new pairing even if this Linux user previously paired a runner. To upgrade and keep the current pairing, run the same command without `--pair`. Without a terminal, download the script first and then pass the code from your secret store on stdin:
+Run the same command to upgrade. It keeps the current pairing and workspace. If you removed this runner from Vex, add `--pair` to pair it again as a new computer. To install without a terminal, download the script first and pass the code from your secret store on stdin:
 
 ```sh
 curl -fsS https://app.tryvex.cc/runner/install.sh -o ./vex-runner-install.sh

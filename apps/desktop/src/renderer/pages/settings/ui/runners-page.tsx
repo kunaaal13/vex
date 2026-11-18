@@ -201,7 +201,7 @@ function PairDialog({
   const origin = new URL(apiOrigin()).origin.replaceAll("'", "'\\''")
   const install = fromCheckout
     ? `read -rs code && printf '%s\\n' "$code" | bun run runner pair --stdin --url '${origin}'`
-    : `curl -fsS '${origin}/runner/install.sh' | bash -s -- '${origin}' --pair`
+    : `curl -fsS '${origin}/runner/install.sh' | bash -s -- '${origin}'`
   const steps = [{ label: fromCheckout ? "Pair in the Vex checkout" : "Install", value: install }]
 
   if (pairing) steps.push({ label: "Pairing code", value: pairing.pairToken })
@@ -231,6 +231,12 @@ function PairDialog({
               ? "Run the pair command, then paste the code and press Enter."
               : "Run the command on your Linux computer, then paste the code when asked. Use the account where you sign in to Codex or Claude."}
             {" The code expires in 10 minutes."}
+            {fromCheckout ? null : (
+              <>
+                {" "}
+                If you removed this computer from Vex, add <code>--pair</code> to the command.
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
         <ol className="grid gap-3">

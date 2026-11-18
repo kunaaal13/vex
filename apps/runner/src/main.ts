@@ -15,11 +15,12 @@ import { dirname, resolve as resolvePath } from "node:path"
 
 import { errorMessage } from "@vex/core/utils/errors"
 import { scriptLauncher } from "@vex/runner/adapter"
+import type { RunnerConfig } from "@vex/runner/config"
 import { pairRunner } from "@vex/runner/pair"
 import { startRunner } from "@vex/runner/runner"
 
 import { CONFIG_FILE, DEFAULT_ROOT, LEGACY_DEFAULT_ROOT, flag, readConfig } from "./config"
-import { installService, uninstallService } from "./service"
+import { installService, savedLinuxRoot, uninstallService } from "./service"
 
 /**
  * The folder to work in when `--root` is not given: the new default, unless the pre-rename folder
@@ -33,6 +34,19 @@ function defaultRoot(): string {
 
 /** This runner's version, shown in Settings → Runners. */
 const VERSION = "0.3.0"
+
+function saveConfig(config: RunnerConfig): void {
+  const temporary = `${CONFIG_FILE}.${randomUUID()}.tmp`
+
+  mkdirSync(dirname(CONFIG_FILE), { recursive: true, mode: 0o700 })
+
+  try {
+    writeFileSync(temporary, JSON.stringify(config, null, 2), { flag: "wx", mode: 0o600 })
+    renameSync(temporary, CONFIG_FILE)
+  } finally {
+    rmSync(temporary, { force: true })
+  }
+}
 
 async function pair(args: string[]): Promise<void> {
   const fromStdin = args[0] === "--stdin"
@@ -52,16 +66,7 @@ async function pair(args: string[]): Promise<void> {
       name,
     })
 
-    const temporary = `${CONFIG_FILE}.${randomUUID()}.tmp`
-
-    mkdirSync(dirname(CONFIG_FILE), { recursive: true, mode: 0o700 })
-
-    try {
-      writeFileSync(temporary, JSON.stringify(config, null, 2), { flag: "wx", mode: 0o600 })
-      renameSync(temporary, CONFIG_FILE)
-    } finally {
-      rmSync(temporary, { force: true })
-    }
+    saveConfig(config)
   } catch (cause) {
     console.error(errorMessage(cause, "Pairing failed"))
     process.exit(1)
@@ -74,25 +79,44 @@ async function pair(args: string[]): Promise<void> {
 
 const [command, ...rest] = process.argv.slice(2)
 const args = command ? [command, ...rest] : rest
-const root = resolvePath(flag(args, "root") ?? defaultRoot())
+const root = flag(args, "root")
 
 if (command === "pair") {
   await pair(rest)
 } else if (command === "install") {
-  const url = flag(args, "url")
+  try {
+    const workspace = resolvePath(root ?? savedLinuxRoot() ?? defaultRoot())
+    const url = flag(args, "url")
 
-  if (url && new URL(readConfig().url).origin !== url) {
-    console.error("This computer is paired with another Vex server.")
+    if (url) {
+      const origin = new URL(url).origin
+      const config = readConfig()
+      const current = new URL(config.url).origin
+
+      if (current !== origin) {
+        // The old Workers hostname and the app domain served the same runner registry.
+        if (
+          current !== "https://vex-api.kartik-9f9.workers.dev" ||
+          origin !== "https://app.tryvex.cc"
+        ) {
+          throw new Error("This computer is paired with another Vex server.")
+        }
+
+        saveConfig({ ...config, url: origin })
+      }
+    }
+
+    installService(workspace)
+  } catch (cause) {
+    console.error(errorMessage(cause, "Could not install the runner"))
     process.exit(1)
   }
-
-  installService(root)
 } else if (command === "uninstall") {
   uninstallService()
 } else {
   const runner = startRunner({
     config: readConfig(),
-    root,
+    root: resolvePath(root ?? defaultRoot()),
     version: VERSION,
     launch: scriptLauncher(),
     onRemoved: () => process.exit(1),

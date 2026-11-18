@@ -37,9 +37,10 @@ main() {
   exec 9>"$runner_home/install.lock"
   flock -n 9 || fail 'A Vex runner install is already in progress.'
 
+  staging=$(mktemp -d "$runner_home/.install.XXXXXXXX")
+  trap 'rm -rf -- "$staging"' EXIT
+
   if [[ ! -d $release ]]; then
-    staging=$(mktemp -d "$runner_home/.install.XXXXXXXX")
-    trap 'rm -rf -- "$staging"' EXIT
     curl --proto '=https,http' -fsS --retry 2 -o "$staging/runner.tar.gz" \
       "$origin/runner/vex-runner.tar.gz"
     (cd "$staging" && printf '%s  runner.tar.gz\n' "$digest" | sha256sum --check --status) ||
@@ -51,7 +52,21 @@ main() {
     mv -- "$staging/release" "$release"
   fi
 
-  if [[ $pairing_mode == --pair || ( ! -f $HOME/.vex/runner.json && ! -f $HOME/.kriyabot/runner.json ) ]]; then
+  local config="$HOME/.vex/runner.json"
+  local active_unit=''
+  local unit state
+  for unit in vex-runner.service kriya-runner.service; do
+    state=$(systemctl --user show --property=ActiveState --value "$unit" 2>/dev/null || true)
+    case "$state" in
+      active|activating)
+        active_unit=$unit
+        break
+        ;;
+    esac
+  done
+  if [[ -f $config ]]; then cp -- "$config" "$staging/previous-pairing"; fi
+
+  if [[ $pairing_mode == --pair || ( ! -f $config && ! -f $HOME/.kriyabot/runner.json ) ]]; then
     printf 'Paste the pairing code from Vex: ' >&2
 
     if ( : </dev/tty ) 2>/dev/null; then
@@ -64,7 +79,18 @@ main() {
     printf '%s\n' "$pairing_code" | bun --no-env-file "$release/main.js" pair --stdin --url "$origin"
   fi
 
-  bun --no-env-file "$release/main.js" install --url "$origin"
+  if ! bun --no-env-file "$release/main.js" install --url "$origin"; then
+    local restored=false
+    if [[ -f $staging/previous-pairing ]] && ! cmp -s "$staging/previous-pairing" "$config"; then
+      mv -- "$staging/previous-pairing" "$config"
+      restored=true
+    elif [[ ! -f $staging/previous-pairing && -f $config ]]; then
+      rm -f -- "$config"
+      restored=true
+    fi
+    if [[ $restored == true && -n $active_unit ]]; then systemctl --user restart "$active_unit"; fi
+    fail 'The runner install failed.'
+  fi
 }
 
 main "$@"
