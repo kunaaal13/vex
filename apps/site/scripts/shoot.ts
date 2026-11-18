@@ -320,4 +320,4 @@ for (const width of [390, 1280]) {
 writeFileSync(join(out, "measurements.json"), JSON.stringify(shots, null, 2))
 socket.close()
 chrome.kill()
-server.stop()
+void server.stop()
