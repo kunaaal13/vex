@@ -2,7 +2,7 @@ import { and, eq, gt, isNull, or, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
 import { whopBuyers } from "../database/d1/auth"
-import { type WhopEnv, type WhopPurchase, whopPaidUntil } from "./whop"
+import { type WhopEnv, type WhopPurchase, type WhopSend, whopPaidUntil } from "./whop"
 
 /** Whop access is checked only for accounts with purchase provenance. */
 export interface BuyerEnv extends WhopEnv {
@@ -82,6 +82,7 @@ export async function buyerGrantLive(
   env: BuyerEnv,
   grant: BuyerGrant,
   refresh = false,
+  send?: WhopSend,
 ): Promise<boolean | null> {
   const now = Date.now()
 
@@ -91,7 +92,7 @@ export async function buyerGrantLive(
     if (grant.paidUntil === 0) return false
   }
 
-  const current = await whopPaidUntil(env, grant.memberId, now)
+  const current = await whopPaidUntil(env, grant.memberId, now, send)
 
   if (current === null) return null
 
@@ -116,6 +117,7 @@ export async function buyerAccessLive(
   env: BuyerEnv,
   userId: string,
   refresh = false,
+  send?: WhopSend,
 ): Promise<boolean | null> {
   const grant = await drizzle(env.DB)
     .select()
@@ -123,5 +125,5 @@ export async function buyerAccessLive(
     .where(eq(whopBuyers.userId, userId))
     .get()
 
-  return grant ? buyerGrantLive(env, grant, refresh) : true
+  return grant ? buyerGrantLive(env, grant, refresh, send) : true
 }
