@@ -318,7 +318,17 @@ const ENGINE_MARKS = new Map<string, keyof typeof ENGINE_GLYPHS>([
 ])
 
 /** Engines without an inlined mark: their site's favicon stands in. */
-const ENGINE_SITES = new Map([["openrouter", "https://openrouter.ai"]])
+const ENGINE_SITES = new Map([
+  ["openrouter", "https://openrouter.ai"],
+  ["groq", "https://groq.com"],
+  ["xai", "https://x.ai"],
+  ["deepseek", "https://www.deepseek.com"],
+  ["moonshot", "https://www.moonshot.ai"],
+  ["together", "https://www.together.ai"],
+  ["fireworks", "https://fireworks.ai"],
+  ["mistral", "https://mistral.ai"],
+  ["cerebras", "https://www.cerebras.ai"],
+])
 
 /**
  * The mark for an engine (`codex`, `claude-code`, `openai`, `workers-ai`, …) or a model's
