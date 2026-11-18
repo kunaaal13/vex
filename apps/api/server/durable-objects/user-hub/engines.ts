@@ -300,22 +300,43 @@ export class HubEngines {
   }
 
   /**
-   * Whether a bot's Workers AI model can run a chat. The stored list keeps only the models the
-   * catalog marks function-calling, so a bot pointed at anything else is refused before it runs
-   * rather than answering with its own template text. Null when the catalog is out of reach.
+   * Whether a bot's Workers AI model can run a chat. Only a fresh, complete list may say no, and
+   * a turn never waits on the catalog for it: a missing, stale or thin list marks a refresh and
+   * answers null (unknown), which lets the turn run.
    */
   async workersModelSupported(model: string): Promise<boolean | null> {
     const engine = engineById("workers-ai")
 
-    if (!engine) return null
+    if (!engine || typeof model !== "string" || model.length === 0) return null
 
     try {
-      const models = await this.storedModels(engine)
+      const [row] = this.deps.sql<{ models: string; fetched_at: number }>`
+        SELECT models, fetched_at FROM model_lists WHERE engine_id = ${engine.id}`
 
-      return models.some((entry) => entry.id === model)
+      if (!row || Date.now() - row.fetched_at > MODEL_LIST_TTL_MS) {
+        this.refreshModels(engine)
+
+        return null
+      }
+
+      const models = HubEngines.drivable(engine, ModelInfo.array().parse(JSON.parse(row.models)))
+
+      // A snapshot with a handful of entries can be a truncated answer, and it is not evidence
+      // that any omitted model is unusable.
+      return models.length > 1 ? models.some((entry) => entry.id === model) : null
     } catch {
       return null
     }
+  }
+
+  /**
+   * The models a bot can run on. A Workers AI row saved before the parser filtered by capability
+   * still holds its models with the flag they had, so the filter runs on the way out as well.
+   */
+  private static drivable(engine: EngineProfile, models: readonly ModelInfo[]): ModelInfo[] {
+    return engine.keyProvider === null
+      ? models.filter((model) => model.toolCalling !== false)
+      : [...models]
   }
 
   /** An engine's list: the stored copy at once, a stale one refreshed behind the reply. */
@@ -333,13 +354,13 @@ export class HubEngines {
 
       if (age > MODEL_LIST_TTL_MS || thin) this.refreshModels(engine)
 
-      return models
+      return HubEngines.drivable(engine, models)
     }
 
     const models = await this.fetchModels(engine)
 
     this.saveModels(engine.id, models)
 
-    return models
+    return HubEngines.drivable(engine, models)
   }
 }

@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { workersAiModels } from "./model-catalogs"
 
 /** A trimmed capture of `env.AI.models({ task: "Text Generation" })` from 2026-11-18. */
-const entry = (name: string, task = "Text Generation", functionCalling?: boolean) => ({
+const entry = (name: string, functionCalling?: unknown, task = "Text Generation") => ({
   name,
   task: { name: task },
   properties:
@@ -13,16 +13,13 @@ const entry = (name: string, task = "Text Generation", functionCalling?: boolean
 })
 
 const CAPTURE = [
-  entry("@cf/openai/gpt-oss-120b", "Text Generation", true),
-  entry("@cf/meta/llama-3.3-70b-instruct-fp8-fast", "Text Generation", true),
-  entry("@cf/google/gemma-2b-it-lora", "Text Generation", true),
+  entry("@cf/openai/gpt-oss-120b", "true"),
+  entry("@cf/meta/llama-3.3-70b-instruct-fp8-fast", "true"),
+  entry("@cf/meta/llama-3.2-3b-instruct", "false"),
+  entry("@cf/google/gemma-2b-it-lora", "true"),
   entry("@cf/deepseek-ai/deepseek-r1-distill-qwen-32b"),
-  entry("@cf/qwen/qwq-32b"),
-  entry("@cf/qwen/qwen2.5-coder-32b-instruct"),
-  entry("@cf/meta/llama-guard-3-8b"),
   entry("@cf/cloudflare/clef"),
-  entry("@cf/cloudflare/clairic"),
-  entry("@cf/baai/bge-m3", "Text Embeddings", true),
+  entry("@cf/baai/bge-m3", "true", "Text Embeddings"),
 ]
 
 describe("Workers AI catalog", () => {
@@ -33,15 +30,13 @@ describe("Workers AI catalog", () => {
     ])
   })
 
-  test("a model without the function-calling flag is not offered", () => {
-    const ids = workersAiModels(CAPTURE).map((model) => model.id)
+  test("a flag that is absent or false keeps the model out, and a boolean true keeps it in", () => {
+    const ids = workersAiModels([
+      entry("@cf/absent"),
+      entry("@cf/false", "false"),
+      entry("@cf/boolean", true),
+    ]).map((model) => model.id)
 
-    for (const refused of [
-      "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b",
-      "@cf/qwen/qwq-32b",
-      "@cf/cloudflare/clef",
-    ]) {
-      expect(ids).not.toContain(refused)
-    }
+    expect(ids).toEqual(["@cf/boolean"])
   })
 })

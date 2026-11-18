@@ -1,15 +1,18 @@
 /**
- * Live model check: one real turn against the real Workers AI binding, through apps/api under
- * `wrangler dev`. Prints every raw turn event and fails on the two defects a turn must never show.
+ * Live model check: real turns against the real Workers AI binding, through apps/api under
+ * `wrangler dev`. Prints the events of each turn and fails on the two defects a turn must never
+ * show.
  *
  * 1. A reply carries no chat-template markers, and a turn asked to use a tool emits one.
  * 2. A bot pointed at a model Vex cannot drive fails loudly, with no reply text.
+ * 3. A supported model saved with a reasoning level still runs.
  *
  * Run from apps/api with a Cloudflare login that can reach the account's AI binding:
  *
  *   CLOUDFLARE_ACCOUNT_ID=<id> bun run test:live
  *
- * Headless: it starts and stops its own dev server and needs no desktop app.
+ * Headless: it starts and stops its own dev server on a free loopback port, with a temporary D1
+ * and Durable Object store, and needs no desktop app. Inference goes to the given account.
  */
 import { spawn, spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
@@ -19,8 +22,6 @@ import { join } from "node:path"
 
 import { z } from "zod"
 
-const PORT = 8788
-const ORIGIN = `http://localhost:${PORT}`
 const OWNER = {
   email: "owner@example.test",
   password: "local-live-check-password",
@@ -28,8 +29,8 @@ const OWNER = {
 }
 /** What a chat template leaves in the text when the model is not driven as a chat model. */
 const TEMPLATE_MARKERS = [
-  " thinking",
-  "</think>",
+  "<​think>",
+  "<​/think>",
   "<|im_start|>",
   "<|im_end|>",
   "<|start_header_id|>",
@@ -42,9 +43,10 @@ const TEMPLATE_MARKERS = [
 ]
 const TOOL_PROMPT =
   "Use the memory_read tool to read MEMORY.md, then tell me in one sentence what it says."
-const REFUSED_MODEL = "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b"
+const WORKING_MODEL = "@cf/openai/gpt-oss-120b"
 /** A supported model the picker offers with reasoning levels; the level is not a catalog id. */
 const LEVELED_MODEL = "@cf/zai-org/glm-5.2[high]"
+const REFUSED_MODEL = "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b"
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID
 
@@ -68,6 +70,17 @@ const Row = z.object({
 const Frame = z.object({ type: z.literal("events"), events: z.array(Row) })
 
 type Row = z.infer<typeof Row>
+type Turn = { rows: Row[] }
+
+/** A port nothing is listening on right now; the check fails if another process takes it. */
+async function freePort(): Promise<number> {
+  const probe = Bun.serve({ port: 0, fetch: () => new Response(null) })
+  const port = probe.port ?? probe.url.port
+
+  await probe.stop(true)
+
+  return Number(port)
+}
 
 function rpc<T>(socket: WebSocket, method: string, args: unknown[] = []): Promise<T> {
   const id = crypto.randomUUID()
@@ -93,140 +106,151 @@ function rpc<T>(socket: WebSocket, method: string, args: unknown[] = []): Promis
   })
 }
 
-// SAFETY: Bun's WebSocket client takes `headers` as its second argument; the DOM type does not.
-const Client = WebSocket as unknown as new (
-  url: string,
-  options: { headers: Record<string, string> },
-) => WebSocket
-
-function open(path: string, headers: Record<string, string>): Promise<WebSocket> {
+function open(origin: string, path: string, headers: Record<string, string>): Promise<WebSocket> {
   return new Promise((resolve, reject) => {
-    const socket = new Client(`${ORIGIN.replace("http", "ws")}${path}`, { headers })
+    const socket = new Client(`${origin.replace("http", "ws")}${path}`, { headers })
 
     socket.addEventListener("open", () => resolve(socket))
     socket.addEventListener("error", () => reject(new Error(`socket failed: ${path}`)))
   })
 }
 
-async function session(): Promise<{ token: string; userId: string }> {
-  const body = {
-    name: "Live check",
-    email: OWNER.email,
-    password: OWNER.password,
-    inviteCode: OWNER.setupCode,
-  }
-  const signUp = await fetch(`${ORIGIN}/api/auth/sign-up/email`, {
+// SAFETY: Bun's WebSocket client takes `headers` as its second argument; the DOM type does not.
+const Client = WebSocket as unknown as new (
+  url: string,
+  options: { headers: Record<string, string> },
+) => WebSocket
+
+async function signUp(origin: string): Promise<{ token: string; userId: string }> {
+  const response = await fetch(`${origin}/api/auth/sign-up/email`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Origin: ORIGIN },
-    body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json", Origin: origin },
+    body: JSON.stringify({
+      name: "Live check",
+      email: OWNER.email,
+      password: OWNER.password,
+      inviteCode: OWNER.setupCode,
+    }),
   })
+
+  if (response.status !== 200)
+    throw new Error(`sign-up answered ${response.status}: ${await response.text()}`)
+
   const signed = z
     .object({ token: z.string(), user: z.object({ id: z.string() }) })
-    .safeParse(await signUp.json())
+    .parse(await response.json())
 
-  if (signed.success) return { token: signed.data.token, userId: signed.data.user.id }
-
-  const signIn = await fetch(`${ORIGIN}/api/auth/sign-in/email`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Origin: ORIGIN },
-    body: JSON.stringify({ email: OWNER.email, password: OWNER.password }),
-  })
-  const existing = z
-    .object({ token: z.string(), user: z.object({ id: z.string() }) })
-    .parse(await signIn.json())
-
-  return { token: existing.token, userId: existing.user.id }
+  return { token: signed.token, userId: signed.user.id }
 }
 
-/** Runs one turn and returns every event it wrote. */
+/** Runs one turn and returns only that turn's events. */
 async function turn(
-  agent: WebSocket,
+  socket: WebSocket,
   frames: Row[][],
   input: { threadId: number; text: string },
-): Promise<Row[]> {
+): Promise<Turn> {
   frames.length = 0
-  const sent = await rpc<{ turnId: number }>(agent, "send", [
+  const sent = await rpc<{ turnId: number }>(socket, "send", [
     { threadId: input.threadId, text: input.text, clientId: crypto.randomUUID() },
   ])
   const started = Date.now()
 
-  while (Date.now() - started < 150_000) {
+  for (;;) {
     const own = frames.flat().filter((row) => row.turnId === sent.turnId)
 
     if (own.some((row) => row.event.type === "done" || row.event.type === "error"))
-      return frames.flat()
+      return { rows: own }
+
+    if (Date.now() - started > 150_000) throw new Error(`turn ${sent.turnId} never finished`)
 
     await Bun.sleep(400)
   }
-
-  throw new Error(`turn ${sent.turnId} never finished`)
 }
 
-const replied = (events: Row[]) =>
-  events
+const replied = (turn: Turn) =>
+  turn.rows
     .filter((row) => row.event.type === "text")
     .map((row) => String(row.event.delta))
     .join("")
-const toolEvents = (events: Row[]) => events.filter((row) => row.event.type === "tool_start")
-const errorEvents = (events: Row[]) =>
-  events.filter((row) => row.event.type === "error").map((row) => String(row.event.message))
+const toolEvents = (turn: Turn) => turn.rows.filter((row) => row.event.type === "tool_start")
+const errorEvents = (turn: Turn) =>
+  turn.rows.filter((row) => row.event.type === "error").map((row) => String(row.event.message))
+/** Usage is written once inference answers, so a refused turn that has one reached the model. */
+const usedInference = (turn: Turn) => turn.rows.some((row) => row.event.type === "usage")
 
 const scratch = await mkdtemp(join(tmpdir(), "vex-live-turn-"))
-const secrets = join(scratch, "live.env")
-
-await writeFile(
-  secrets,
-  [
-    `OWNER_EMAIL=${OWNER.email}`,
-    `OWNER_SETUP_CODE=${OWNER.setupCode}`,
-    "BETTER_AUTH_SECRET=local-live-check-better-auth-secret",
-    `BETTER_AUTH_URL=${ORIGIN}`,
-    "MASTER_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-    "GATEWAY_SECRET=local-live-check-gateway-secret",
-  ].join("\n"),
-)
-
-// A fresh local D1 and Durable Object store per run, removed below, so nothing carries over.
-// Wrangler would otherwise serve the bundle a previous run left in .wrangler/tmp.
-await rm(".wrangler/tmp", { recursive: true, force: true })
-
-const persist = ["--persist-to", join(scratch, "state")]
-const migrate = spawnSync(
-  "bunx",
-  ["wrangler", "d1", "migrations", "apply", "kriyabot-core", "--local", ...persist],
-  { env: process.env, stdio: "pipe" },
-)
-
-if (migrate.status !== 0) throw new Error(migrate.stderr.toString())
-
-const server = spawn(
-  "bunx",
-  [
-    "wrangler",
-    "dev",
-    "--port",
-    String(PORT),
-    "--enable-containers=false",
-    "--env-file",
-    secrets,
-    ...persist,
-  ],
-  { env: { ...process.env, CLOUDFLARE_ACCOUNT_ID: accountId }, stdio: ["ignore", "pipe", "pipe"] },
-)
-const output: string[] = []
-
-server.stdout.on("data", (chunk: Buffer) => output.push(String(chunk)))
-server.stderr.on("data", (chunk: Buffer) => output.push(String(chunk)))
-
 const failures: string[] = []
-let failed = true
+let server: ReturnType<typeof spawn> | undefined
+const sockets = new Set<WebSocket>()
+const logs: string[] = []
 
 try {
+  const origin = `http://localhost:${await freePort()}`
+  const secrets = join(scratch, "live.env")
+
+  await writeFile(
+    secrets,
+    [
+      `OWNER_EMAIL=${OWNER.email}`,
+      `OWNER_SETUP_CODE=${OWNER.setupCode}`,
+      "BETTER_AUTH_SECRET=local-live-check-better-auth-secret",
+      `BETTER_AUTH_URL=${origin}`,
+      "MASTER_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "GATEWAY_SECRET=local-live-check-gateway-secret",
+    ].join("\n"),
+  )
+
+  // A fresh local D1 and Durable Object store per run, removed below, so nothing carries over.
+  // A previous build leaves the served bundle and a redirect to it here; the check runs the
+  // source it was started from, not whatever `bun run build` last wrote.
+  await rm(".wrangler/tmp", { recursive: true, force: true })
+  await rm(".wrangler/deploy", { recursive: true, force: true })
+
+  const persist = ["--persist-to", join(scratch, "state")]
+  const shell = {
+    PATH: process.env.PATH ?? "",
+    HOME: process.env.HOME ?? "",
+    TMPDIR: process.env.TMPDIR ?? "",
+    CLOUDFLARE_ACCOUNT_ID: accountId,
+    CLOUDFLARE_INCLUDE_PROCESS_ENV: "false",
+  }
+  // SAFETY: the child gets only these variables, not the Worker's full Env, on purpose.
+  const spawnOptions = (stdio: "pipe") =>
+    ({ env: shell, stdio }) as unknown as Parameters<typeof spawn>[2]
+  const migrate = spawnSync(
+    "bunx",
+    ["wrangler", "d1", "migrations", "apply", "kriyabot-core", "--local", ...persist],
+    // SAFETY: the same narrowed environment; spawnSync and spawn share the options shape here.
+    spawnOptions("pipe") as unknown as Parameters<typeof spawnSync>[2],
+  )
+
+  if (migrate.status !== 0) throw new Error(`migrations failed: ${migrate.stderr.toString()}`)
+
+  server = spawn(
+    "bunx",
+    [
+      "wrangler",
+      "dev",
+      "--port",
+      origin.split(":").pop()!,
+      "--enable-containers=false",
+      "--env-file",
+      secrets,
+      ...persist,
+    ],
+    spawnOptions("pipe"),
+  )
+  server.stdout?.on("data", (chunk: Buffer) => logs.push(String(chunk)))
+  server.stderr?.on("data", (chunk: Buffer) => logs.push(String(chunk)))
+
   const ready = Date.now()
 
   for (;;) {
+    if (server.exitCode !== null)
+      throw new Error(`wrangler dev exited with ${server.exitCode}:\n${logs.join("").slice(-2000)}`)
+
     try {
-      const probe = await fetch(`${ORIGIN}/api/v1/session`)
+      const probe = await fetch(`${origin}/api/v1/session`)
 
       await probe.text()
 
@@ -236,95 +260,103 @@ try {
     }
 
     if (Date.now() - ready > 150_000)
-      throw new Error(`wrangler dev never became ready:\n${output.join("")}`)
+      throw new Error(`wrangler dev never became ready:\n${logs.join("").slice(-2000)}`)
 
     await Bun.sleep(1000)
   }
 
-  const { token, userId } = await session()
-  const headers = { Authorization: `Bearer ${token}`, Origin: ORIGIN }
+  const { token, userId } = await signUp(origin)
+  const headers = { Authorization: `Bearer ${token}`, Origin: origin }
 
-  const hub = await open(`/agents/user-hub/${userId}`, { ...headers, Upgrade: "websocket" })
-  const bots = await rpc<{ id: number; kind: string }[]>(hub, "listBots")
+  const hub = await open(origin, `/agents/user-hub/${userId}`, { ...headers, Upgrade: "websocket" })
+
+  sockets.add(hub)
+  const bots = await rpc<{ id: number }[]>(hub, "listBots")
   const bot =
     bots[0] ??
     (await rpc<{ id: number }>(hub, "createBot", [
       { name: "Live check", role: "Use your tools when asked." },
     ]))
 
-  const agent = await open(`/agents/bot-agent/${userId}:${bot.id}`, {
+  const agent = await open(origin, `/agents/bot-agent/${userId}:${bot.id}`, {
     ...headers,
     Upgrade: "websocket",
   })
   const frames: Row[][] = []
 
+  sockets.add(agent)
   agent.addEventListener("message", (event: MessageEvent) => {
     const frame = Frame.safeParse(JSON.parse(String(event.data)))
 
     if (frame.success) frames.push(frame.data.events)
   })
 
-  await rpc(hub, "updateBot", [{ botId: bot.id, model: "@cf/openai/gpt-oss-120b" }])
-  const toolTurn = await turn(agent, frames, { threadId: 1, text: TOOL_PROMPT })
+  const run = async (model: string, text: string) => {
+    await rpc(hub, "updateBot", [{ botId: bot.id, model }])
 
-  console.log("===== turn 1, @cf/openai/gpt-oss-120b =====")
+    return turn(agent, frames, { threadId: 1, text })
+  }
 
-  for (const row of toolTurn) console.log(JSON.stringify(row))
+  const working = await run(WORKING_MODEL, TOOL_PROMPT)
 
-  const text = replied(toolTurn)
+  console.log(`===== ${WORKING_MODEL} =====`)
+
+  for (const row of working.rows) console.log(JSON.stringify(row))
+
+  const text = replied(working)
   const markers = TEMPLATE_MARKERS.filter((marker) => text.includes(marker))
+
+  if (text.length === 0) failures.push("a tool-using turn wrote no reply")
 
   if (markers.length > 0) failures.push(`a reply carried template markers: ${markers.join(", ")}`)
 
-  if (toolEvents(toolTurn).length === 0)
+  if (toolEvents(working).length === 0)
     failures.push("a turn asked to use a tool emitted no tool event")
 
-  if (errorEvents(toolTurn).length > 0)
-    failures.push(`a plain turn failed: ${errorEvents(toolTurn).join("; ")}`)
+  if (errorEvents(working).length > 0)
+    failures.push(`a plain turn failed: ${errorEvents(working).join("; ")}`)
 
-  await rpc(hub, "updateBot", [{ botId: bot.id, model: LEVELED_MODEL }])
-  const leveledTurn = await turn(agent, frames, { threadId: 1, text: "Say hello in five words." })
+  const leveled = await run(LEVELED_MODEL, "Say hello in five words.")
 
-  console.log(`===== turn 2, ${LEVELED_MODEL} =====`)
+  console.log(`===== ${LEVELED_MODEL} =====`)
 
-  for (const row of leveledTurn) console.log(JSON.stringify(row))
+  for (const row of leveled.rows) console.log(JSON.stringify(row))
 
-  if (replied(leveledTurn).length === 0) failures.push("a level-suffixed model wrote no reply")
+  if (replied(leveled).length === 0) failures.push("a level-suffixed model wrote no reply")
 
-  if (errorEvents(leveledTurn).length > 0)
-    failures.push(`a level-suffixed model failed: ${errorEvents(leveledTurn).join("; ")}`)
+  if (errorEvents(leveled).length > 0)
+    failures.push(`a level-suffixed model failed: ${errorEvents(leveled).join("; ")}`)
 
-  await rpc(hub, "updateBot", [{ botId: bot.id, model: REFUSED_MODEL }])
-  const refusedTurn = await turn(agent, frames, { threadId: 1, text: TOOL_PROMPT })
+  const refused = await run(REFUSED_MODEL, TOOL_PROMPT)
 
-  console.log(`===== turn 3, ${REFUSED_MODEL} =====`)
+  console.log(`===== ${REFUSED_MODEL} =====`)
 
-  for (const row of refusedTurn) console.log(JSON.stringify(row))
+  for (const row of refused.rows) console.log(JSON.stringify(row))
 
-  const refusal = errorEvents(refusedTurn)
+  const refusal = errorEvents(refused)
 
-  if (replied(refusedTurn).length > 0) failures.push("a refused model still wrote reply text")
+  if (replied(refused).length > 0) failures.push("a refused model still wrote reply text")
 
-  if (!refusal.some((message) => message.includes("deepseek-r1-distill-qwen-32b")))
+  if (!refusal.some((message) => message.includes("cannot run a chat in Vex")))
     failures.push(`a refused model did not say why: ${refusal.join("; ") || "no error"}`)
 
-  hub.close()
-  agent.close()
-  failed = false
+  if (usedInference(refused)) failures.push("a refused model still reached inference")
 } catch (cause) {
   failures.push(cause instanceof Error ? cause.message : String(cause))
 } finally {
-  server.kill("SIGTERM")
+  for (const socket of sockets) socket.close(1000, "Live check finished")
+
+  server?.kill("SIGTERM")
   await rm(scratch, { recursive: true, force: true })
+}
 
-  if (failures.length > 0) {
-    for (const failure of failures) console.error(`FAIL ${failure}`)
+if (failures.length > 0) {
+  for (const failure of failures) console.error(`FAIL ${failure}`)
 
-    console.error(output.join("").slice(-4000))
-    process.exitCode = 1
-  } else if (!failed) {
-    console.log(
-      "PASS a tool-using turn replies in plain text, a leveled model runs, and an undrivable model is refused",
-    )
-  }
+  console.error(logs.join("").slice(-2000))
+  process.exitCode = 1
+} else {
+  console.log(
+    "PASS a tool-using turn replies in plain text, a leveled model runs, and an undrivable model is refused",
+  )
 }
