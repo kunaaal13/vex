@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test"
 import { compileStandingRule } from "@vex/core/protocol/permissions"
 import type { StandingPermission } from "@vex/core/protocol/permissions"
 import type { ToolDef } from "@vex/core/tools/schema"
+import type { JsonValue } from "@vex/core/utils/json"
 import { pendingConsent, standingRule } from "@vex/test-support/permissions"
 
 import { argsHash, type PermissionEvalContext } from "./context"
@@ -765,7 +766,7 @@ describe("evaluatePermission", () => {
       targetGlobs: [...compiled.targetGlobs],
       bound: true,
     })
-    const verdictFor = async (input: unknown) =>
+    const verdictFor = async (input: JsonValue) =>
       (
         await evaluatePermission({
           def: emailTool,
