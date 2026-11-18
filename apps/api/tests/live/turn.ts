@@ -125,6 +125,7 @@ const Client = WebSocket as unknown as new (
 async function signUp(origin: string): Promise<{ token: string; userId: string }> {
   const response = await fetch(`${origin}/api/auth/sign-up/email`, {
     method: "POST",
+    redirect: "manual",
     headers: { "Content-Type": "application/json", Origin: origin },
     body: JSON.stringify({
       name: "Live check",
@@ -204,7 +205,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
   })
 
 try {
-  const origin = `http://localhost:${await freePort()}`
+  const origin = `http://127.0.0.1:${await freePort()}`
   const secrets = join(scratch, "live.env")
 
   await writeFile(
@@ -278,7 +279,7 @@ try {
       throw new Error(`wrangler dev exited with ${server.exitCode}:\n${logs.join("").slice(-2000)}`)
 
     try {
-      const probe = await fetch(`${origin}/api/v1/session`)
+      const probe = await fetch(`${origin}/api/v1/session`, { redirect: "manual" })
 
       await probe.text()
 
@@ -386,9 +387,7 @@ try {
 } catch (cause) {
   failures.push(cause instanceof Error ? cause.message : String(cause))
 } finally {
-  for (const socket of sockets) socket.close(1000, "Live check finished")
-
-  server?.kill("SIGTERM")
+  await stop(server)
   await rm(scratch, { recursive: true, force: true })
 }
 
