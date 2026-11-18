@@ -20,7 +20,7 @@ const NO_KEY = "local"
  * `preconnect`; the provider only ever calls it as a request.
  */
 const noRedirect = ((input: Parameters<typeof fetch>[0], init?: RequestInit) =>
-  fetch(input, { ...init, redirect: "error" })) as typeof fetch
+  fetch(input, { ...init, redirect: "manual" })) as typeof fetch
 
 /** The vendor's own SDK model, at the preset's pinned URL. */
 function vendorModel(

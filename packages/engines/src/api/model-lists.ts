@@ -24,7 +24,7 @@ async function getJson<T>(
   // No redirects: the key goes to the preset's own URL or nowhere.
   const response = await fetch(url, {
     headers,
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(15_000),
   })
 
@@ -122,7 +122,7 @@ export async function checkKey(provider: ApiKeyProvider, apiKey: string): Promis
   try {
     const response = await fetch(`${preset.baseUrl}${preset.keyCheckPath ?? preset.modelsPath}`, {
       headers: authHeaders(preset, apiKey),
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(15_000),
     })
 
@@ -144,7 +144,7 @@ export async function checkCustomKey(baseUrl: string, apiKey: string): Promise<s
   try {
     const response = await fetch(`${baseUrl}/models`, {
       headers: { Authorization: `Bearer ${apiKey}` },
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(15_000),
     })
 
