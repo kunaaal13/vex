@@ -72,7 +72,7 @@ import type {
   SetRoutinePausedInput,
 } from "@vex/core/routines/schema"
 import { type Routine } from "@vex/core/routines/schema"
-import type { AnswerInput, SetApprovalModeInput } from "@vex/core/rules/schema"
+import type { AnswerInput } from "@vex/core/rules/schema"
 import type { LinkEventInput, LinkEventResult } from "@vex/core/triggers/item-events"
 import type {
   CreateWebhookInput,
@@ -151,7 +151,6 @@ import {
   messageTrail,
   newChat,
   renameChat,
-  setChatApprovalMode,
   send,
   staleChats,
   subscribe,
@@ -563,12 +562,6 @@ export class BotAgent extends Agent<Env> {
   @callable()
   renameThread(input: RenameThreadInput): void {
     return renameChat(this.host, input)
-  }
-
-  /** The composer's approval mode for one chat (ask first, accept edits, don't ask). */
-  @callable()
-  setApprovalMode(input: SetApprovalModeInput): void {
-    return setChatApprovalMode(this.host, input)
   }
 
   /**

@@ -216,7 +216,6 @@ export const THREADS = ThreadSummary.array().parse([
     title: "Settings column is on the chat width",
     createdAt: minutesAgo(120),
     lastAt: minutesAgo(74),
-    approvalMode: "ask",
     project: {
       projectId: 1,
       environment: "checkout",
@@ -231,7 +230,6 @@ export const THREADS = ThreadSummary.array().parse([
     title: "Cut 0.4 for the mac build",
     createdAt: minutesAgo(60 * 6),
     lastAt: minutesAgo(6),
-    approvalMode: "edits",
     project: {
       projectId: 1,
       environment: "worktree",
