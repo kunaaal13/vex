@@ -325,7 +325,7 @@ if (pscale) {
   console.log(
     `  plan:\n${pscale.plan
       .split("\n")
-      .map((line) => `    ${line}`)
+      .map((line: string) => `    ${line}`)
       .join("\n")}`,
   )
 } else {

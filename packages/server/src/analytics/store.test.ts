@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { ACTIVITY_MAX_DAYS, instanceActivity } from "./activity"
-import { type ActivityRow, appendTurnParams, APPEND_TURN_SQL } from "./ledger"
+import { type ActivityRow, appendTurnParams, APPEND_TURN_SQL, dayOf } from "./ledger"
 import { analyticsStore, type AnalyticsStore, ledgerWriteFailures, recordTurn } from "./store"
 
 const NOW = Date.UTC(2026, 10, 19, 6, 0, 0)
@@ -16,7 +16,7 @@ function fakeStore(): AnalyticsStore & { rows: Map<string, Map<string, FakeRow>>
   return {
     rows,
     async appendTurn(turn) {
-      const day = new Date(turn.at).toISOString().slice(0, 10)
+      const day = dayOf(turn.at)
       const key = `${turn.botId}:${turn.turnId}`
       const row = rows.get(day) ?? new Map()
       const existing = row.get(key)
@@ -123,9 +123,9 @@ describe("instanceActivity", () => {
 
     expect(report.available).toBe(true)
     expect(report.days.map((day) => day.day)).toEqual([
-      new Date(NOW - 2 * DAY).toISOString().slice(0, 10),
-      new Date(NOW - DAY).toISOString().slice(0, 10),
-      new Date(NOW).toISOString().slice(0, 10),
+      dayOf(NOW - 2 * DAY),
+      dayOf(NOW - DAY),
+      dayOf(NOW),
     ])
     expect(report.days.at(-1)).toMatchObject({ turns: 1, inputTokens: 100, outputTokens: 10 })
     expect(report.people).toEqual([

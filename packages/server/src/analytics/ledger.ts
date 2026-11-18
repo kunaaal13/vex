@@ -62,9 +62,9 @@ export function appendTurnParams(turn: TurnUsage): (string | number)[] {
 export const ACTIVITY_SQL = `SELECT
     to_char(to_timestamp(settled_at / 1000.0) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
     user_id,
-    count(*)::int AS turns,
-    coalesce(sum(input_tokens), 0)::int AS input_tokens,
-    coalesce(sum(output_tokens), 0)::int AS output_tokens
+    count(*)::bigint AS turns,
+    coalesce(sum(input_tokens), 0)::bigint AS input_tokens,
+    coalesce(sum(output_tokens), 0)::bigint AS output_tokens
   FROM turn_ledger
   WHERE settled_at >= $1 AND settled_at < $2
   GROUP BY 1, 2

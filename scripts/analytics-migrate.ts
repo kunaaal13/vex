@@ -4,9 +4,12 @@
  *
  *   ANALYTICS_DATABASE_URL=postgresql://… bun scripts/analytics-migrate.ts
  *
- * A dev branch's URL comes from `pscale role create <db> <branch> <name> --inherited-roles postgres`
- * (`database_url` in its `--format json` output). PlanetScale's production branch needs its own
- * role before a deploy can use this store.
+ * A dev branch's URL comes from `pscale role create <db> <branch> <name> --inherited-roles postgres
+ * --format json`, whose output carries the parts rather than a `database_url`:
+ * `postgresql://<username>:<password>@<host>:5432/<database>` from the role's username
+ * (`<role>.<branch_id>`), its `pscale_pw_…` password, the branch host (`….horizon.psdb.cloud`) and
+ * the database name. PlanetScale's production branch needs its own role before a deploy can use
+ * this store.
  */
 import { readdir, readFile } from "node:fs/promises"
 import { URL } from "node:url"
@@ -24,35 +27,50 @@ if (!url) {
 
 const sql = new SQL({ url, max: 1 })
 
+/** One number, used nowhere else: two runs started together serialise on it instead of colliding. */
+const MIGRATION_LOCK = 72_700_001
+
 await sql`
   CREATE TABLE IF NOT EXISTS schema_migrations (
     version text PRIMARY KEY,
     applied_at bigint NOT NULL
   )`
 
-const applied = new Set(
-  (await sql`SELECT version FROM schema_migrations`).map((row: { version: string }) => row.version),
-)
+// The lock is session level, so a second run waits here rather than reading `schema_migrations`
+// before the first has committed and then failing on CREATE TABLE. It releases on close.
+await sql`SELECT pg_advisory_lock(${MIGRATION_LOCK}::bigint)`
 
-const files = (await readdir(MIGRATIONS)).filter((name) => name.endsWith(".sql")).toSorted()
+let applied = 0
 
-for (const file of files) {
-  if (applied.has(file)) continue
+try {
+  const recorded = new Set(
+    (await sql`SELECT version FROM schema_migrations`).map(
+      (row: { version: string }) => row.version,
+    ),
+  )
+  const files = (await readdir(MIGRATIONS)).filter((name) => name.endsWith(".sql")).toSorted()
 
-  const source = await readFile(new URL(file, MIGRATIONS), "utf8")
-  const statements = source
-    .split("--> statement-breakpoint")
-    .map((statement) => statement.trim())
-    .filter((statement) => statement !== "")
+  for (const file of files) {
+    if (recorded.has(file)) continue
 
-  await sql.begin(async (tx) => {
-    for (const statement of statements) await tx.unsafe(statement)
+    const source = await readFile(new URL(file, MIGRATIONS), "utf8")
+    const statements = source
+      .split("--> statement-breakpoint")
+      .map((statement) => statement.trim())
+      .filter((statement) => statement !== "")
 
-    await tx`INSERT INTO schema_migrations (version, applied_at) VALUES (${file}, ${Date.now()})`
-  })
+    await sql.begin(async (tx) => {
+      for (const statement of statements) await tx.unsafe(statement)
 
-  console.log(`applied ${file}`)
+      await tx`INSERT INTO schema_migrations (version, applied_at) VALUES (${file}, ${Date.now()})`
+    })
+
+    applied += 1
+    console.log(`applied ${file}`)
+  }
+
+  console.log(`${files.length} migrations, ${applied} applied now`)
+} finally {
+  await sql`SELECT pg_advisory_unlock(${MIGRATION_LOCK}::bigint)`
+  await sql.close()
 }
-
-await sql.close()
-console.log(`${files.length} migrations, ${files.length - applied.size} applied now`)
