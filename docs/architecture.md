@@ -30,6 +30,7 @@ The public waitlist is separate from the app backend: `apps/site` builds the sit
 
 | Changing | Start here |
 | Request routing, auth, MCP entry or browser handoff | [Worker entry](../apps/api/server/entry.ts), [API registration](../apps/api/server/api/app.ts), [HTTP transports](../apps/api/server/transport), [route domains](../apps/api/server/api/routes), [server pages](../apps/api/server/pages.ts), [auth](../packages/server/docs/auth.md) |
+| Buying in, purchase checks or the welcome page | [welcome page](../apps/api/server/welcome.ts), [Whop entitlement](../packages/server/src/entitlement/whop.ts), [auth](../packages/server/docs/auth.md) |
 | Schemas, migrations or deployment bindings | [Database](../packages/server/docs/database.md), [Wrangler](../apps/api/wrangler.jsonc) |
 | Turns, queues, replay, memory or collaboration | [BotAgent orchestration](../apps/api/server/durable-objects/bot-agent), [chat](../packages/server/docs/chat.md) |
 | Provider presets, pinned base URLs or a new provider | [providers](providers.md), [presets](../packages/core/src/engines/presets.ts), [custom endpoint](../packages/core/src/engines/custom-provider.ts) |

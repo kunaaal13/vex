@@ -35,6 +35,7 @@
     "./database/user-hub": "./src/database/user-hub.ts",
     "./desk/store": "./src/desk/store.ts",
     "./engines/session-store": "./src/engines/session-store.ts",
+    "./entitlement/whop": "./src/entitlement/whop.ts",
     "./inbox/bot-projection": "./src/inbox/bot-projection.ts",
     "./jev/budget-store": "./src/jev/budget-store.ts",
     "./jev/utilities": "./src/jev/utilities.ts",

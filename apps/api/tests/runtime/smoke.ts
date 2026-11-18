@@ -22,6 +22,23 @@ try {
   await anonymous.text()
   console.log("PASS anonymous auth gate through the actual Worker")
 
+  const welcome = await worker.fetch(`${FIXTURE.origin}/welcome`, { redirect: "manual" })
+
+  assert.equal(welcome.status, 200)
+  assert.match(await welcome.text(), /name="email"/)
+  const welcomePost = await worker.fetch(`${FIXTURE.origin}/welcome`, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: FIXTURE.origin },
+    body: "email=buyer%40example.test",
+  })
+
+  assert.equal(welcomePost.status, 503)
+  assert.match(await welcomePost.text(), /The payment check did not answer/)
+  console.log(
+    "PASS welcome page renders, and without a Whop key it stops before any purchase check",
+  )
+
   const token = await seedOwnerSession(db, {
     userId: "user_smoke_owner",
     email: FIXTURE.email,

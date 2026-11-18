@@ -26,11 +26,21 @@ Dashboard settings the code depends on:
 
 ## Local setup
 
-1. Copy `apps/api/.dev.vars.example` to `apps/api/.dev.vars` and fill it. `WORKOS_CLIENT_ID` and `WORKOS_API_KEY` come from the Staging application's API keys page, `WORKOS_COOKIE_PASSWORD` is `openssl rand -hex 32`, and `VEX_ORIGIN` is `http://localhost:3000`.
+1. Copy `apps/api/.dev.vars.example` to `apps/api/.dev.vars` and fill it. `WORKOS_CLIENT_ID` and `WORKOS_API_KEY` come from the Staging application's API keys page, `WORKOS_COOKIE_PASSWORD` is `openssl rand -hex 32`, and `VEX_ORIGIN` is `http://localhost:3000`. `WHOP_API_KEY` and `WHOP_PLAN_ID` are optional and only make `/welcome` able to check a purchase.
 2. `bun run db:migrate:local` from `apps/api`, then `bun run dev` and `bun run desktop` against the same origin.
 3. Set `OWNER_EMAIL` to the address you will sign in with. That first sign-in creates the owner; later accounts need an invitation.
 
 For a local WorkOS emulator instead of Staging, set `WORKOS_DEV_PORT` to its port and use its test key. The Worker accepts that binding only for an HTTP loopback `VEX_ORIGIN` and an `sk_test_` key.
+
+## Buying in
+
+Vex is sold through Whop, and the buyer has to get in without a person in the middle. The Worker serves `/welcome`, Whop's post-purchase redirect points at it, and the page turns the address that paid into the invitation that opens an account.
+
+- Plan: `plan_YddLZ7vnfOv41` (`Vex Beta`, $29 monthly) in account `biz_pJYgbSR7jjfhce`. Checkout: <https://whop.com/checkout/plan_YddLZ7vnfOv41>.
+- Redirect after checkout, set on the plan in the Whop dashboard: `https://vex-api.kartik-9f9.workers.dev/welcome`. The Worker has no custom domain, so the `workers.dev` origin is the one Whop must send buyers to.
+- Bindings, both Worker secrets: `WHOP_API_KEY` is an account API key from <https://whop.com/dashboard/developer> with `member:basic:read` and `member:email:read`, and `WHOP_PLAN_ID` is the plan above. Until both are set, `/welcome` answers that it cannot check a purchase and logs which name is missing.
+- The check is `GET https://api.whop.com/api/v1/members` filtered to `membership_status=active` on that plan, queried by the submitted address. A member must come back with that exact address, so a name match, an address on another product in the same account, or a lapsed membership all refuse. A Whop outage refuses too, and says to try again.
+- Nothing else stands between the page and an invitation: no invoice number, no signed token from the checkout redirect. What stops a stranger is that the check only passes for a live subscription, and the invitation is mailed to the address that holds it, so filling the form in for a buyer's address sends that buyer mail and gives the sender nothing.
 
 ## Production
 
