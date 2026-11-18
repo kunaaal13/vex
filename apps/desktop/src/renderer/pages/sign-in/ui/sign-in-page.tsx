@@ -160,7 +160,7 @@ export function SignInPage({
     <AuthLayout
       title="Sign in to Vex"
       description="Your browser opens to sign in, then brings you back here."
-      footer="New to Vex? An invite email gets you in."
+      footer="New to Vex? Signing up happens in your browser. An invite email gets you in."
     >
       <div className="grid gap-2">
         <Button size="xl" disabled={finishing || handoff} onClick={() => void startSignIn()}>
@@ -172,7 +172,7 @@ export function SignInPage({
             "Sign in with browser"
           )}
         </Button>
-        <div className="grid min-h-5 place-items-center">
+        <div className="grid min-h-5 content-start justify-items-center">
           {handoff ? (
             <p className="flex items-center gap-2 text-sm text-muted-foreground">
               <output>Waiting for your browser…</output>
