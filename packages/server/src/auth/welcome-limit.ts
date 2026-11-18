@@ -27,9 +27,10 @@ async function callerSubject(caller: string): Promise<string> {
  */
 export async function recordWelcomeAttempt(
   db: D1Database,
-  input: { email: string; caller: string | null },
+  input: { email: string; caller: string | null; caps?: Record<"address" | "caller", number> },
   now: number,
 ): Promise<WelcomeThrottle> {
+  const caps = input.caps ?? WELCOME_CAPS
   const address = `address:${input.email.trim().toLowerCase()}`
   const caller = input.caller ? await callerSubject(input.caller) : null
   const subjects = caller ? [address, caller] : [address]
@@ -53,9 +54,9 @@ export async function recordWelcomeAttempt(
   const attemptsOf = (subject: string) =>
     counts.find((row) => row.subject === subject)?.attempts ?? 0
 
-  if (attemptsOf(address) > WELCOME_CAPS.address) return "address"
+  if (attemptsOf(address) > caps.address) return "address"
 
-  if (caller && attemptsOf(caller) > WELCOME_CAPS.caller) return "caller"
+  if (caller && attemptsOf(caller) > caps.caller) return "caller"
 
   return null
 }

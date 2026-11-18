@@ -25,7 +25,10 @@ export type WhopSend = (url: URL, init: { headers: Record<string, string> }) => 
 
 const MEMBERS_URL = "https://api.whop.com/api/v1/members"
 
-const Members = z.object({ data: z.array(z.object({ email: z.string().nullable() })) })
+const Members = z.object({
+  data: z.array(z.object({ email: z.string().nullable() })),
+  page_info: z.object({ has_next_page: z.boolean() }),
+})
 
 /** The Whop setting names this environment is missing, so a failure can name the one to set. */
 export function missingWhopSettings(env: WhopEnv): string[] {
@@ -58,7 +61,7 @@ export function whopEntitlement(env: WhopEnv, send: WhopSend = sendRequest): Ent
       url.searchParams.set("query", address)
       url.searchParams.set("membership_status", "active")
       url.searchParams.append("variant_ids", WHOP_PLAN_ID)
-      url.searchParams.set("first", "10")
+      url.searchParams.set("first", "100")
 
       const response = await send(url, {
         headers: { Authorization: `Bearer ${WHOP_API_KEY}` },
@@ -69,6 +72,9 @@ export function whopEntitlement(env: WhopEnv, send: WhopSend = sendRequest): Ent
       const parsed = Members.safeParse(await response.json().catch(() => null))
 
       if (!parsed.success) return "unknown"
+
+      // A truncated page cannot say this address was not in it.
+      if (parsed.data.page_info.has_next_page) return "unknown"
 
       // The query also matches names, so the address itself has to come back.
       const found = parsed.data.data.some(

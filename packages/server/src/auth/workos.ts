@@ -508,9 +508,18 @@ export async function vexUserIdForWorkos(env: WorkosEnv, workosUserId: string) {
   return match?.id ?? null
 }
 
+/** The WorkOS calls an invitation makes, named so a test can answer in their place. */
+export interface InvitationClient {
+  listUsers(input: { email: string; limit: number }): Promise<{ data: { email: string }[] }>
+  listInvitations(input: {
+    email: string
+    limit: number
+  }): Promise<{ data: { organizationId: string | null; state: string }[] }>
+  sendInvitation(input: { email: string }): Promise<unknown>
+}
+
 /** One invitation per address: asking twice must not mail twice or stack up codes. */
-async function inviteOnce(env: WorkosEnv, address: string): Promise<void> {
-  const client = workosClient(env).userManagement
+async function inviteOnce(client: InvitationClient, address: string): Promise<void> {
   const open = await client.listInvitations({ email: address, limit: 1 }).catch(() => {
     throw new WorkosUnavailable()
   })
@@ -520,6 +529,11 @@ async function inviteOnce(env: WorkosEnv, address: string): Promise<void> {
   await client.sendInvitation({ email: address }).catch(() => {
     throw new WorkosUnavailable()
   })
+}
+
+/** The WorkOS User Management client an invitation runs against, or the one a test passed in. */
+function invitationClient(env: WorkosEnv, client?: InvitationClient): InvitationClient {
+  return client ?? workosClient(env).userManagement
 }
 
 /** Owners and admins invite people by email, through WorkOS. */
@@ -532,7 +546,7 @@ export async function sendWorkosInvite(
 
   if (role !== "owner" && role !== "admin") return false
 
-  await inviteOnce(env, email.trim().toLowerCase())
+  await inviteOnce(invitationClient(env), email.trim().toLowerCase())
 
   return true
 }
@@ -545,7 +559,11 @@ export type BuyerInvite = "sent" | "existing"
  * first, and WorkOS mails the address it was given, so nobody else can accept it. An address that
  * already has a WorkOS identity cannot be invited, and says so rather than failing as an outage.
  */
-export async function inviteBuyer(env: WorkosEnv, email: string): Promise<BuyerInvite> {
+export async function inviteBuyer(
+  env: WorkosEnv,
+  email: string,
+  client?: InvitationClient,
+): Promise<BuyerInvite> {
   const missing = missingWorkosSettings(env)
 
   if (missing.length > 0) {
@@ -555,14 +573,14 @@ export async function inviteBuyer(env: WorkosEnv, email: string): Promise<BuyerI
   }
 
   const address = email.trim().toLowerCase()
-  const client = workosClient(env).userManagement
-  const users = await client.listUsers({ email: address, limit: 1 }).catch(() => {
+  const workos = invitationClient(env, client)
+  const users = await workos.listUsers({ email: address, limit: 1 }).catch(() => {
     throw new WorkosUnavailable()
   })
 
   if (users.data.some((user) => user.email.trim().toLowerCase() === address)) return "existing"
 
-  await inviteOnce(env, address)
+  await inviteOnce(workos, address)
 
   return "sent"
 }
