@@ -32,6 +32,7 @@ export function McpServersPage() {
   const [draft, setDraft] = useState<CustomDraft>(null)
 
   const busyId = connection.isPending ? connection.variables.name : null
+  const ownServers = (servers.data ?? []).filter((server) => !server.plugin)
   const connectedUrls = new Set(servers.data?.map((server) => server.url))
 
   async function connect(input: ConnectMcpServerInput) {
@@ -82,7 +83,10 @@ export function McpServersPage() {
           </p>
         ) : null}
         <PluginList rows={plugins.data ?? []} onConnect={actions.connectPlugin} />
-        <ConnectedList servers={servers.data ?? null} onRemove={actions.disconnectMcpServer} />
+        <ConnectedList
+          servers={servers.data ? ownServers : null}
+          onRemove={actions.disconnectMcpServer}
+        />
         <Directory connectedUrls={connectedUrls} busyId={busyId} onPick={onPick} />
       </div>
       <details className="mt-8 px-1">

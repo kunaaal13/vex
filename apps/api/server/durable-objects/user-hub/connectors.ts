@@ -277,6 +277,12 @@ export class HubConnectors {
   async disconnectMcpServer(input: DisconnectMcpServerInput): Promise<void> {
     const { serverId } = input
 
+    // The plugin session's server is not a connection: removing it would drop every bot's opt-in
+    // and the next turn would register it again under a new id, with nothing left pointing at it.
+    if (this.connectorState().servers[serverId]?.name === COMPOSIO_SERVER_NAME) {
+      throw new Error("Plugins are managed by their own sign-in, not by disconnecting this server")
+    }
+
     if (this.nativeConnectors().has(serverId)) {
       this.deps.sql`DELETE FROM native_connectors WHERE id = ${serverId}`
       this.deps.sql`DELETE FROM mcp_grants WHERE server_id = ${serverId}`
@@ -290,26 +296,26 @@ export class HubConnectors {
   }
 
   /**
-   * The servers the Plugins screen lists for this person. The plugin session's own server is left
-   * out: Vex registered it, no person added it, and disconnecting it would drop every bot's opt-in.
+   * The servers a bot may opt in to, and the ones the connection list shows. The plugin session's
+   * own server is marked `plugin`: Vex registered it, no person added it, and its row belongs to
+   * the Plugins screen's app list rather than to the connections.
    */
   listMcpServers(): McpServerSummary[] {
     const state = this.connectorState()
 
-    return Object.entries(state.servers)
-      .filter(([, server]) => server.name !== COMPOSIO_SERVER_NAME)
-      .map(([id, server]) => ({
-        id,
-        name: server.name,
-        url: server.url,
-        state: server.state,
-        authUrl: server.authUrl,
-        error: server.error,
-        toolCount: state.tools.filter((tool) => tool.serverId === id).length,
-        tools: state.tools.flatMap((tool) =>
-          tool.serverId === id ? [{ name: tool.name, description: tool.description ?? "" }] : [],
-        ),
-      }))
+    return Object.entries(state.servers).map(([id, server]) => ({
+      id,
+      name: server.name,
+      url: server.url,
+      state: server.state,
+      authUrl: server.authUrl,
+      error: server.error,
+      toolCount: state.tools.filter((tool) => tool.serverId === id).length,
+      tools: state.tools.flatMap((tool) =>
+        tool.serverId === id ? [{ name: tool.name, description: tool.description ?? "" }] : [],
+      ),
+      plugin: server.name === COMPOSIO_SERVER_NAME,
+    }))
   }
 
   /** Replaces the set of MCP servers a bot may use. */

@@ -456,6 +456,7 @@ export const MCP_SERVERS = McpServerSummary.array().parse([
       { name: "create_issue", description: "File an issue in a team's backlog." },
       { name: "update_issue", description: "Change an issue's state or assignee." },
     ],
+    plugin: false,
   },
   {
     id: "sentry",
@@ -469,6 +470,7 @@ export const MCP_SERVERS = McpServerSummary.array().parse([
       { name: "search_issues", description: "Search issues by query." },
       { name: "delete_issue", description: "Delete an issue and its events." },
     ],
+    plugin: false,
   },
 ])
 

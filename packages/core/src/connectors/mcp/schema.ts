@@ -33,6 +33,11 @@ export const McpServerSummary = z.object({
   toolCount: z.int().nonnegative(),
   /** The server's tools, for per-bot switches. */
   tools: z.array(z.object({ name: z.string(), description: z.string() })),
+  /**
+   * True for the server Vex registers for this person's plugin session. A bot may opt in to it like
+   * any server; it is not a connection the person made, so the connection list never offers it.
+   */
+  plugin: z.boolean(),
 })
 
 export type McpServerSummary = z.infer<typeof McpServerSummary>
