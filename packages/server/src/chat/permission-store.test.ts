@@ -123,8 +123,27 @@ describe("standing_permissions store", () => {
 })
 
 describe("binding a rule", () => {
-  test("a matcher handed in by the caller is dropped: only the words decide", () => {
+  test("a matcher handed in by the caller is refused, never stored, and null is still accepted", () => {
     const storage = setupUserHub()
+
+    expect(() =>
+      saveStandingPermission(
+        storage,
+        {
+          scope: "team",
+          botId: null,
+          effect: "allow",
+          policy: "Always allow saving skills",
+          // A caller from before binding existed, handing the gate the wildcard it must never hold.
+          toolPattern: "*",
+          source: "settings",
+        } as unknown as AddStandingPermissionInput,
+        1000,
+      ),
+    ).toThrow(/takes no tool pattern or target/)
+    expect(standingPermissionsOf(storage)).toEqual([])
+
+    // A client written before the field was refused sends null, and that still saves the words.
     const saved = saveStandingPermission(
       storage,
       {
@@ -132,15 +151,13 @@ describe("binding a rule", () => {
         botId: null,
         effect: "allow",
         policy: "Always allow saving skills",
-        // A caller from before binding existed, handing the gate the wildcard it must never hold.
-        toolPattern: "*",
+        toolPattern: null,
         source: "settings",
       } as unknown as AddStandingPermissionInput,
-      1000,
+      2000,
     )
 
     expect(saved.toolPattern).toBe("skill_save")
-    expect(standingPermissionsOf(storage)[0]?.toolPattern).toBe("skill_save")
     expect(saved.bound).toBe(true)
   })
 

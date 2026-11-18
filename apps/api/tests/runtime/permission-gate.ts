@@ -273,6 +273,13 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
 
     assert.equal(refused.success, false)
     assert.match(String(refused.error), /did not save it/)
+
+    const wildcard = await callSocket(socket, crypto.randomUUID(), "addStandingPermission", [
+      { effect: "allow", policy: "Always allow everything I ask for", toolPattern: "*" },
+    ])
+
+    assert.equal(wildcard.success, false)
+    assert.match(String(wildcard.error), /takes no tool pattern or target/)
   } finally {
     socket.close(1000, "Permission gate finished")
   }

@@ -27,7 +27,7 @@ export function callSocket(
   args: (
     | { body: string | number }
     | { threadId: number; text?: string; clientId?: string; fromSeq?: number }
-    | { effect: "allow" | "deny"; policy: string }
+    | { effect: "allow" | "deny"; policy: string; toolPattern?: string }
   )[] = [],
 ): Promise<z.infer<typeof Reply>> {
   return new Promise((resolve, reject) => {

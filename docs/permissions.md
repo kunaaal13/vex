@@ -77,9 +77,10 @@ with a sentence in the person's own words rather than stored:
 - else a Never rule binds to the category its words are about. An Always rule never gets this
   shortcut: an allow that cannot be bound is the wildcard this rule exists to prevent.
 
-The matcher is not an input. `AddStandingPermissionInput` and `UpdateStandingPermissionInput` carry
-the words and the effect only, so no caller can hand the gate a `toolPattern` of `*`: the binding
-comes from the words at save time, and a reworded rule is bound again from its new words. A rule
+The matcher is not an input. A caller that sends `toolPattern` or `targetGlob` is refused with a
+sentence, and a `null` from a client written before that refusal still saves: the binding comes
+from the words at save time, and a reworded rule is bound again from its new words. No caller can
+hand the gate a `toolPattern` of `*`. A rule
 scoped to one bot binds against that bot's servers, and a team rule binds against every bot's,
 because a team rule applies to all of them. A row stores `bound = 1` once its words were bound;
 rows written before this binding existed carry `0`.
