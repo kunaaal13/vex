@@ -29,13 +29,21 @@ function signedDevServer(): Plugin {
     name: "vex-launch-proof",
     // One port for the page and for its socket, or the launch is refused: split listeners mean a
     // launch that loads the page and then fails hot reload, or the reverse. `--port` cannot move
-    // one without the other.
+    // one without the other. `strictPort` is part of the same promise: `--no-strictPort` would let
+    // Vite move the listener to another port while the socket stayed on this one, so it is
+    // required, not merely configured.
     configResolved(config) {
-      const socket = config.server.ws
-
-      if (config.server.port !== port || (socket && socket.port !== port)) {
+      if (config.command === "serve" && config.server.strictPort !== true) {
         throw new Error(
-          `Vex's dev server must serve the page and its hot reload on one port: asked for ${config.server.port} and ${socket?.port}, configured for ${port}. Start it with bun run desktop.`,
+          "Vex's dev server must fail when its port is taken, not move to another one: set strictPort back to true. Start it with bun run desktop.",
+        )
+      }
+
+      const socketPort = config.server.ws ? config.server.ws.port : null
+
+      if (config.server.port !== port || (socketPort !== null && socketPort !== port)) {
+        throw new Error(
+          `Vex's dev server must serve the page and its hot reload on one port: asked for ${config.server.port} and ${socketPort ?? "no socket"}, configured for ${port}. Start it with bun run desktop.`,
         )
       }
     },

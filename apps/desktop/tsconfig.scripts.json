@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["scripts"],
+  "include": ["scripts", "vite.config.ts"],
   "exclude": [],
   "compilerOptions": {
     "types": ["node", "bun"]
