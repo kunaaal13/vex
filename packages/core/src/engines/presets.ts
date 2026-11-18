@@ -45,12 +45,6 @@ export interface ProviderPreset {
   models: PresetModelList
   /** The model a bot starts on when it switches to this provider; the picker lists the rest. */
   defaultModel: string
-  /**
-   * `endpoint`: this URL answered an unauthenticated request on 2026-11-18, so host and both paths
-   * are real. It does not prove a chat completion. `documented`: from the provider's docs, never
-   * called.
-   */
-  verified: "endpoint" | "documented"
   /** The server runs on this machine, so the address is loopback and no key is sent. */
   local?: true
 }
@@ -66,7 +60,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "x-api-key",
     models: "anthropic",
     defaultModel: "claude-sonnet-5-5",
-    verified: "endpoint",
   },
   {
     id: "openai",
@@ -78,7 +71,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "openai-chat",
     defaultModel: "gpt-5.5",
-    verified: "endpoint",
   },
   {
     id: "google",
@@ -90,7 +82,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "x-goog-api-key",
     models: "google",
     defaultModel: "gemini-2.5-flash",
-    verified: "endpoint",
   },
   {
     id: "openrouter",
@@ -104,7 +95,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "openrouter",
     defaultModel: "openrouter/auto",
-    verified: "endpoint",
   },
   {
     id: "groq",
@@ -116,7 +106,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "openai-any",
     defaultModel: "openai/gpt-oss-120b",
-    verified: "endpoint",
   },
   {
     id: "xai",
@@ -128,7 +117,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "openai-any",
     defaultModel: "grok-4.7",
-    verified: "endpoint",
   },
   {
     id: "deepseek",
@@ -140,7 +128,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "openai-any",
     defaultModel: "deepseek-v4-pro",
-    verified: "endpoint",
   },
   {
     id: "moonshot",
@@ -152,7 +139,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "openai-any",
     defaultModel: "kimi-k3.1-pro",
-    verified: "endpoint",
   },
   {
     id: "together",
@@ -164,7 +150,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "openai-any",
     defaultModel: "deepseek-ai/DeepSeek-V4.1-Flash",
-    verified: "endpoint",
   },
   {
     id: "fireworks",
@@ -176,7 +161,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "openai-any",
     defaultModel: "accounts/fireworks/models/kimi-k3p1-pro",
-    verified: "endpoint",
   },
   {
     id: "mistral",
@@ -188,7 +172,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "openai-any",
     defaultModel: "mistral-large-latest",
-    verified: "endpoint",
   },
   {
     id: "cerebras",
@@ -200,7 +183,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "openai-any",
     defaultModel: "gpt-oss-120b",
-    verified: "endpoint",
   },
   {
     id: "ollama",
@@ -212,7 +194,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "none",
     models: "openai-any",
     defaultModel: "llama3.2",
-    verified: "documented",
     local: true,
   },
   {
@@ -225,7 +206,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "none",
     models: "openai-any",
     defaultModel: "openai/gpt-oss-20b",
-    verified: "documented",
     local: true,
   },
   {
@@ -238,7 +218,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "openai-any",
     defaultModel: "deepseek-ai/DeepSeek-V4.1-Flash",
-    verified: "endpoint",
   },
   {
     id: "meta",
@@ -250,7 +229,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "openai-any",
     defaultModel: "muse-spark-1.3",
-    verified: "endpoint",
   },
   {
     id: "nvidia",
@@ -263,7 +241,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "openai-any",
     defaultModel: "moonshotai/kimi-k3.1-pro",
-    verified: "endpoint",
   },
   {
     id: "vercel-gateway",
@@ -277,7 +254,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "openai-any",
     defaultModel: "moonshotai/kimi-k3.1-pro",
-    verified: "endpoint",
   },
   {
     id: "kimi-code",
@@ -289,7 +265,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "openai-any",
     defaultModel: "k3.1-pro",
-    verified: "endpoint",
   },
   {
     id: "morph",
@@ -301,7 +276,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "openai-any",
     defaultModel: "auto",
-    verified: "endpoint",
   },
   {
     id: "ollama-cloud",
@@ -314,7 +288,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "openai-any",
     defaultModel: "kimi-k3.1-pro",
-    verified: "endpoint",
   },
   {
     id: "opencode-go",
@@ -328,7 +301,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "opencode-go",
     defaultModel: "qwen4-max",
-    verified: "endpoint",
   },
   {
     id: "opencode-zen",
@@ -342,7 +314,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "opencode-zen",
     defaultModel: "gpt-6.2-sol",
-    verified: "documented",
   },
   {
     id: "zai",
@@ -354,7 +325,6 @@ export const PRESETS: readonly ProviderPreset[] = [
     auth: "bearer",
     models: "openai-any",
     defaultModel: "glm-5.3",
-    verified: "endpoint",
   },
 ]
 
