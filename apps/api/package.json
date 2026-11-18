@@ -11,7 +11,7 @@
   "scripts": {
     "dev": "vite dev --port 3000",
     "build": "bun scripts/build-web.ts && vite build && bun scripts/deploy-config.ts",
-    "preview": "bun run build && vite preview",
+    "preview": "bun run build && wrangler dev --local --infer-origin-from-routes=false",
     "deploy": "bun run build && wrangler deploy",
     "cf-typegen": "wrangler types",
     "typecheck": "bun check -p tsconfig.production.json && bun check && bun check -p tsconfig.tools.json",
