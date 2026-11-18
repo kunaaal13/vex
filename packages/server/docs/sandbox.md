@@ -59,7 +59,7 @@ The policy is checked in this order and returns exactly one answer:
 | suspended rate is not below the running rate       | keep-running                |
 | anything else quiet                                | suspend                     |
 
-Quiet time is not a clock on the box. The caller leases the box for the length of a job (`busyUntilMs`) and records a job exit (`finishedAtMs`), and an exit counts only when it is newer than the newest lease: an exit that predates a lease describes a job that is no longer the current one. A lease that lapses without an exit after it leaves the box in "nobody knows", which keeps it running. Quiet time is then measured from the exit, never further back than the box's own age, so a caller that reports a missing last use as zero cannot destroy a young box.
+Quiet time is not a clock on the box. The caller leases the box for a job (`lease.sinceMs` to `lease.untilMs`) and records a job exit (`finishedAtMs`); the exit is compared against the lease start, so a job that finishes inside its own lease is the ordinary case and is reclaimed on schedule. An exit older than the newest lease began describes a job that is no longer the current one and is not trusted, which keeps the box running. Quiet time is measured from the exit, never further back than the box's own age, so a caller that reports a missing last use as zero cannot destroy a young box.
 
 A destroy needs two positive facts: a job exit newer than the newest lease, and the box observed suspended. The second one is why an InstaBox box that goes quiet past its destroy window keeps running: InstaBox publishes no paused rate, so nothing proves the box can be suspended, so nothing proves it can be destroyed either. That is deliberate. A box that costs money is the cheap side of this mistake; a batch job killed mid-flight is the expensive side.
 
@@ -71,7 +71,7 @@ On Orble a suspended box costs nothing to compute and keeps billing $0.05 per Gi
 
 ## Calls that have to converge
 
-`create` takes an idempotency key and sends it as a header. A create that times out is repeated once with the same key, so a box the provider accepted while our timer fired is adopted by its key instead of billing with no name; a second timeout throws naming the key. `resume` and `suspend` read the box back and fail when it did not move, so a no-op cannot report a saving. `destroy` and `status` treat a box the provider no longer has as gone rather than as an error. Ids are encoded into their path segment, and a provider base is refused unless it is the provider's own host or a loopback fake server.
+`create` takes an idempotency key and sends it as a header. A create that times out is repeated once with the same key, and a provider that already made a box for that key answers 409, which the adapter adopts as the box it asked for; a second timeout throws naming the key. `resume` and `suspend` read the box back and fail when it did not move, so a no-op cannot report a saving: `suspend` accepts a box that is already gone, and `resume` does not, because there is nothing to wake. `destroy` and `status` treat a box the provider no longer has as gone rather than as an error. Ids are encoded into their path segment, and a provider base is refused unless it is the provider's own host or a loopback fake server.
 
 ## Not built here
 

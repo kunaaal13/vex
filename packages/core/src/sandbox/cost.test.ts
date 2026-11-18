@@ -26,7 +26,7 @@ function base(over: Partial<CostFacts>): CostFacts {
     boxClass: "interactive",
     nowMs: NOW,
     createdAtMs: NOW - 2 * HOUR,
-    busyUntilMs: null,
+    lease: null,
     finishedAtMs: NOW - MINUTE,
     state: "running",
     diskGb: 20,
@@ -81,16 +81,16 @@ const CASES: Case[] = [
     name: "a job holding a lease keeps the box running",
     facts: base({
       boxClass: "batch",
-      busyUntilMs: NOW + 30 * MINUTE,
+      lease: { sinceMs: NOW - 30 * MINUTE, untilMs: NOW + 30 * MINUTE },
       finishedAtMs: NOW - 4 * HOUR,
     }),
     action: "keep-running",
   },
   {
-    name: "a lease that lapsed without an exit after it keeps the box running",
+    name: "a lease whose job has no exit after it began keeps the box running",
     facts: base({
       boxClass: "batch",
-      busyUntilMs: NOW - 30 * MINUTE,
+      lease: { sinceMs: NOW - 30 * MINUTE, untilMs: NOW - 5 * MINUTE },
       finishedAtMs: NOW - 2 * HOUR,
     }),
     action: "keep-running",
@@ -165,15 +165,39 @@ describe("costDecision", () => {
     expect(decided.map((decision) => decision.action)).toEqual(["suspend", "suspend", "destroy"])
   })
 
-  test("a job exit only counts when it is newer than the newest lease", () => {
+  test("a job exit counts when it is newer than the lease began, not when it is newer than it ends", () => {
+    const exit = NOW - 2 * HOUR
     const decided = [
-      base({ boxClass: "batch", finishedAtMs: NOW - 2 * HOUR }),
-      base({ boxClass: "batch", finishedAtMs: NOW - 2 * HOUR, busyUntilMs: NOW - 3 * HOUR }),
-      base({ boxClass: "batch", finishedAtMs: NOW - 2 * HOUR, busyUntilMs: NOW - 1 * HOUR }),
-      base({ boxClass: "batch", finishedAtMs: NOW - 2 * HOUR, busyUntilMs: NOW + HOUR }),
+      base({ boxClass: "batch", finishedAtMs: exit }),
+      base({
+        boxClass: "batch",
+        finishedAtMs: exit,
+        lease: { sinceMs: NOW - 3 * HOUR, untilMs: exit },
+      }),
+      base({
+        boxClass: "batch",
+        finishedAtMs: exit,
+        lease: { sinceMs: NOW - HOUR, untilMs: NOW - 30 * MINUTE },
+      }),
+      base({
+        boxClass: "batch",
+        finishedAtMs: exit,
+        lease: { sinceMs: NOW - 3 * HOUR, untilMs: NOW + HOUR },
+      }),
     ].map((facts) => costDecision(facts).action)
 
     expect(decided).toEqual(["suspend", "suspend", "keep-running", "keep-running"])
+  })
+
+  test("a job that finishes inside its own lease is reclaimed on schedule", () => {
+    const finished = base({
+      boxClass: "batch",
+      lease: { sinceMs: NOW - 2 * HOUR, untilMs: NOW - 30 * MINUTE },
+      finishedAtMs: NOW - 90 * MINUTE,
+    })
+
+    expect(costDecision(finished).action).toBe("suspend")
+    expect(costDecision({ ...finished, state: "suspended" }).action).toBe("destroy")
   })
 
   test("a suspend names what it saves per hour", () => {

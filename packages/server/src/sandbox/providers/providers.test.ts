@@ -93,14 +93,24 @@ describe("orbleProvider", () => {
     })
   })
 
-  test("a create that times out is retried with the same key and adopts the box", async () => {
-    let calls = 0
-    const server = fakeServer(() => {
-      calls += 1
+  test("a create that times out adopts the box the provider already made for the key", async () => {
+    const boxes = new Map<string, string>()
+    let answered = false
+    const server = fakeServer((seen) => {
+      const key = seen.idempotency ?? ""
+      const existing = boxes.get(key)
+      const id = existing ?? `bx_${boxes.size + 1}`
 
-      return calls === 1
-        ? Bun.sleep(150).then(() => json({ box: { id: "never_read", state: "starting" } }))
-        : json({ box: { id: "bx_1", state: "starting" } })
+      boxes.set(key, id)
+
+      const answer = () =>
+        json({ box: { id, state: "starting" } }, existing === undefined ? 201 : 409)
+
+      if (answered) return answer()
+
+      answered = true
+
+      return Bun.sleep(150).then(answer)
     })
     const provider = orbleProvider({ token: "tok", base: server.base, timeoutMs: 50 })
 
@@ -108,6 +118,36 @@ describe("orbleProvider", () => {
     expect(server.seen).toHaveLength(2)
     expect(server.seen[0]?.idempotency).toBe("key-1")
     expect(server.seen[1]?.idempotency).toBe("key-1")
+  })
+
+  test("a second create with the same key adopts the box instead of making another", async () => {
+    const boxes = new Map<string, string>()
+    const server = fakeServer((seen) => {
+      const key = seen.idempotency ?? ""
+      const existing = boxes.get(key)
+
+      if (existing !== undefined) return json({ box: { id: existing, state: "starting" } }, 409)
+
+      const id = `bx_${boxes.size + 1}`
+
+      boxes.set(key, id)
+
+      return json({ box: { id, state: "starting" } })
+    })
+    const provider = orbleProvider({ token: "tok", base: server.base })
+
+    expect(await provider.create(SPEC, "key-1")).toBe("bx_1")
+    expect(await provider.create(SPEC, "key-1")).toBe("bx_1")
+    expect(boxes.size).toBe(1)
+  })
+
+  test("a resume refuses a box that is gone instead of reporting it awake", async () => {
+    const server = fakeServer(() => new Response("no such box", { status: 404 }))
+    const provider = orbleProvider({ token: "tok", base: server.base })
+
+    expect(await rejection(provider.resume("bx_9"))).toContain(
+      "left box bx_9 gone after asking for running",
+    )
   })
 
   test("status maps each of Orble's states", async () => {

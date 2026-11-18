@@ -229,8 +229,9 @@ export async function callVoid(
 }
 
 /**
- * Creates once, and on a timeout repeats with the same idempotency key, so a box the provider
- * accepted while our timer fired is adopted by its key instead of billing with no name.
+ * Creates once, and on a timeout repeats with the same idempotency key. A box the provider already
+ * made for that key comes back as a 409 and is adopted, so a create that outlived our timer still
+ * has a name instead of billing on its own.
  */
 export async function createJson<T>(
   http: ProviderHttp,
@@ -241,31 +242,58 @@ export async function createJson<T>(
 ): Promise<T> {
   const options: CallOptions = { body, headers: { "idempotency-key": idempotencyKey } }
 
-  try {
-    return await callJson(http, "POST", path, schema, options)
-  } catch (cause) {
-    if (!isTimeout(cause)) throw cause
+  async function attempt(): Promise<Answer | null> {
+    try {
+      return await request(http, "POST", path, options)
+    } catch (cause) {
+      if (isTimeout(cause)) return null
+
+      throw cause
+    }
   }
 
-  try {
-    return await callJson(http, "POST", path, schema, options)
-  } catch (cause) {
-    if (!isTimeout(cause)) throw cause
+  function adopt(answer: Answer): T | null {
+    if (answer.status === 409 || succeeded(answer))
+      return parseAnswer(http, "POST", path, schema, answer.text)
 
+    return null
+  }
+
+  const first = await attempt()
+
+  if (first !== null) {
+    const adopted = adopt(first)
+
+    if (adopted !== null) return adopted
+
+    throw failure(http, "POST", path, first)
+  }
+
+  const second = await attempt()
+
+  if (second === null)
     throw new Error(
       `${http.provider} did not answer the create twice; a box may exist under idempotency key ${idempotencyKey}`,
     )
-  }
+
+  const adopted = adopt(second)
+
+  if (adopted === null) throw failure(http, "POST", path, second)
+
+  return adopted
 }
 
-/** Refuses a lifecycle call the provider did not carry out, so a no-op cannot read as a saving. */
+/**
+ * Refuses a lifecycle call the provider did not carry out, so a no-op cannot read as a saving. A
+ * gone box counts as suspended, because there is nothing left to put down, but never as running.
+ */
 export function requireState(
   http: ProviderHttp,
   boxId: string,
   status: BoxStatus,
   wanted: "running" | "suspended",
 ): BoxStatus {
-  if (status.state === wanted || status.state === "gone") return status
+  if (status.state === wanted || (wanted === "suspended" && status.state === "gone")) return status
 
   throw new Error(`${http.provider} left box ${boxId} ${status.state} after asking for ${wanted}`)
 }

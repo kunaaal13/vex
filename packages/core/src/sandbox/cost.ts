@@ -3,7 +3,7 @@
  * Pure: the caller supplies the clock readings, its leases on the box and the provider's card, so
  * a table of cases covers every path. Suspension is the default for anything quiet, because a
  * running idle box bills while a suspended one usually does not. Reclaiming a box is not: it needs
- * a job exit that outlives the newest lease, and a box already observed suspended.
+ * a job exit newer than the newest lease began, and a box already observed suspended.
  */
 
 import { idlePolicy, type BoxClass, type BoxState } from "./spec"
@@ -21,6 +21,12 @@ export interface RateCard {
 /** What to do with a box. */
 export type BoxAction = "keep-running" | "suspend" | "destroy"
 
+/** A job's claim on the box: it began at `sinceMs` and ends at `untilMs` unless the caller renews it. */
+export interface Lease {
+  sinceMs: number
+  untilMs: number
+}
+
 /** One decision and the fact that produced it. */
 export interface CostDecision {
   action: BoxAction
@@ -35,14 +41,14 @@ export interface CostFacts {
   /** Epoch milliseconds the box was created. */
   createdAtMs: number
   /**
-   * Epoch milliseconds the newest lease on the box ends, or null when no work was ever started in
-   * it. A lease in flight keeps the box running; a lease that lapsed is not evidence of anything.
+   * The newest lease on the box, or null when no work was ever started in it. A lease still running
+   * keeps the box; a lease that lapsed is not evidence of anything on its own.
    */
-  busyUntilMs: number | null
+  lease: Lease | null
   /**
    * Epoch milliseconds a job in the box was last seen to exit, or null when none was. This is the
    * only positive signal that nothing is running, and it counts only when it is newer than the
-   * newest lease: an exit that predates a lease describes a job that is no longer the current one.
+   * start of the newest lease: an exit from an earlier job says nothing about this one.
    */
   finishedAtMs: number | null
   /** What the provider says the box is doing now. A destroy needs it suspended. */
@@ -73,11 +79,15 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max)
 }
 
-/** When the box last became known to be doing nothing, or null when nothing proves it is. */
+/**
+ * When the box last became known to be doing nothing, or null when nothing proves it is. A job that
+ * exits inside its own lease is the normal case, so the exit is compared against the lease start
+ * and never its end.
+ */
 function quietSinceMs(facts: CostFacts): number | null {
-  if (facts.finishedAtMs === null) return facts.busyUntilMs === null ? facts.createdAtMs : null
+  if (facts.finishedAtMs === null) return facts.lease === null ? facts.createdAtMs : null
 
-  if (facts.busyUntilMs !== null && facts.finishedAtMs < facts.busyUntilMs) return null
+  if (facts.lease !== null && facts.finishedAtMs < facts.lease.sinceMs) return null
 
   return facts.finishedAtMs
 }
@@ -105,10 +115,10 @@ export function costDecision(facts: CostFacts): CostDecision {
       reason: `Box is ${minutes(ageMs)} old, inside the startup grace.`,
     }
 
-  if (facts.busyUntilMs !== null && facts.nowMs < facts.busyUntilMs)
+  if (facts.lease !== null && facts.nowMs < facts.lease.untilMs)
     return {
       action: "keep-running",
-      reason: `A job holds a lease on the box until ${new Date(facts.busyUntilMs).toISOString()}.`,
+      reason: `A job holds a lease on the box until ${new Date(facts.lease.untilMs).toISOString()}.`,
     }
 
   const quietSince = quietSinceMs(facts)
@@ -116,7 +126,7 @@ export function costDecision(facts: CostFacts): CostDecision {
   if (quietSince === null)
     return {
       action: "keep-running",
-      reason: "A lease lapsed without a job exit after it, so nothing proves the box is idle.",
+      reason: "The newest lease has no job exit after it began, so nothing proves the box is idle.",
     }
 
   const quietMs = clamp(facts.nowMs - quietSince, 0, ageMs)
