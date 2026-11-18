@@ -328,7 +328,6 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     return spawnAdapter(command, cwd, log, env)
   }
 
-  /** Checks a bot's view with the app's previewer and answers with what it saw, or why it could not. */
   /** Scores one formatted prompt with the local `auto-200m-2` model, failing closed on error. */
   async function reviewGuard(requestId: string, prompt: string): Promise<void> {
     if (!options.guard) {
@@ -352,6 +351,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     }
   }
 
+  /** Checks a bot's view with the app's previewer and answers with what it saw, or why it could not. */
   async function previewView(
     requestId: string,
     html: string,
