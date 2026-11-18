@@ -91,9 +91,14 @@ export function CatalogCard({
   )
 }
 
-/** Where a skill came from, as a card subtitle: the host of its import link, or null. */
+/** Source labels stored by current and older releases for the skills Vex provides. */
+const BUNDLED_SOURCES = new Set(["Kriya", "Kriyabot", "Vex"])
+
+/** Where a skill came from, as a card subtitle. */
 export function skillOrigin(source: string | null): string | null {
   if (!source) return null
+
+  if (BUNDLED_SOURCES.has(source)) return "From Vex"
 
   return `From ${hostnameOf(source) ?? source}`
 }
