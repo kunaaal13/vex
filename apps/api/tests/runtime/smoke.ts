@@ -1,8 +1,12 @@
 import assert from "node:assert/strict"
+import { mkdtemp } from "node:fs/promises"
+import { join } from "node:path"
 
 import { z } from "zod"
 
+import { checkConnections } from "./connections"
 import { checkNormalSend } from "./normal-send"
+import { checkPaidBuyer } from "./paid-buyer"
 import { checkPermissionGate } from "./permission-gate"
 import { checkRecovery } from "./recovery"
 import { callSocket, type RuntimeSocket } from "./socket"
@@ -11,6 +15,9 @@ import { FIXTURE, seedOwnerSession, startWorker, tokenHash } from "./worker-harn
 const directory = process.env.VEX_RUNTIME_DIRECTORY
 
 if (!directory) throw new Error("Run this smoke test through bun run test:runtime")
+
+await checkPaidBuyer(await mkdtemp(join(directory, "buyer-")))
+await checkConnections(await mkdtemp(join(directory, "connections-")))
 
 const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory)
 const sockets = new Set<RuntimeSocket>()
@@ -22,18 +29,55 @@ try {
   await anonymous.text()
   console.log("PASS anonymous auth gate through the actual Worker")
 
+  const frame = await worker.fetch(`${FIXTURE.origin}/view-frame`, { redirect: "manual" })
+
+  assert.equal(frame.status, 200)
+  assert.match(frame.headers.get("Content-Security-Policy") ?? "", /sandbox allow-scripts/)
+  assert.match(await frame.text(), /postMessage/)
+  console.log("PASS html attachment frame is served with an opaque origin")
+
+  const welcomePost = await worker.fetch(`${FIXTURE.origin}/welcome`, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: FIXTURE.origin },
+    body: "email=buyer%40example.test",
+  })
+
+  assert.equal(welcomePost.status, 503)
+  assert.match(await welcomePost.text(), /The payment check did not answer/)
+  assert.deepEqual(outbound, [], "Invalid welcome configuration must stop before contacting Whop")
+  console.log("PASS welcome reports unavailable when the paid WorkOS invitation issuer is missing")
+
   const token = await seedOwnerSession(db, {
     userId: "user_smoke_owner",
     email: FIXTURE.email,
     token: FIXTURE.token,
   })
   const headers = { Authorization: `Bearer ${token}`, Origin: FIXTURE.origin }
+  const foreignSocket = await worker.fetch(`${FIXTURE.origin}/agents/user-hub/user_smoke_owner`, {
+    headers: {
+      Upgrade: "websocket",
+      Origin: "https://example.test",
+      Cookie: `vex_session=${token}`,
+    },
+    redirect: "manual",
+  })
+
+  assert.equal(foreignSocket.status, 403)
+  await foreignSocket.text()
+  console.log("PASS a foreign origin cannot open a socket with a browser session cookie")
+
   const session = await worker.fetch(`${FIXTURE.origin}/api/v1/session`, {
     headers,
     redirect: "manual",
   })
   const identity = z
-    .object({ id: z.string(), email: z.string(), role: z.string() })
+    .object({
+      id: z.string(),
+      email: z.string(),
+      role: z.string(),
+      cloudCliAvailable: z.literal(false),
+    })
     .parse(await session.json())
 
   assert.equal(session.status, 200)
@@ -176,43 +220,115 @@ try {
     .run()
   await checkNormalSend(mf, botName, headers.Authorization)
 
-  // A revocation must stop a session that is already running, not only the next one.
-  await db.prepare("DELETE FROM workos_sessions WHERE user_id = ?").bind(identity.id).run()
-
-  const closedWith = new Promise<number>((resolve) =>
-    reopenedSocket.addEventListener("close", (event) => resolve((event as CloseEvent).code)),
+  const otherToken = "second-session-token-0123456789abcdefghijkl"
+  const shortToken = "shorter-session-token-0123456789abcdefghijk"
+  const otherHeaders = { Authorization: `Bearer ${otherToken}`, Origin: FIXTURE.origin }
+  const firstHash = await tokenHash(token)
+  const otherHash = await tokenHash(otherToken)
+  const shortHash = await tokenHash(shortToken)
+  const addSession = db.prepare(
+    "INSERT INTO workos_sessions (token_hash, user_id, workos_session_id, sealed_session, access_expires_at, expires_at) VALUES (?, ?, ?, 'sealed_smoke', ?, ?)",
   )
+  const now = Date.now()
+  const shortExpiry = now + 2000
 
-  reopenedSocket.send(
-    JSON.stringify({ type: "rpc", id: "revoked-session", method: "listBots", args: [] }),
-  )
-
-  assert.equal(await closedWith, 1008)
-  console.log("PASS a revoked credential closes a socket that was already running")
-
-  await db
-    .prepare(
-      "INSERT INTO workos_sessions (token_hash, user_id, workos_session_id, sealed_session, access_expires_at, expires_at) VALUES (?, ?, 'session_smoke', 'sealed_smoke', ?, ?)",
-    )
-    .bind(
-      await tokenHash(FIXTURE.token),
+  await db.batch([
+    addSession.bind(
+      otherHash,
       identity.id,
-      Date.now() + 60 * 60 * 1000,
-      Date.now() + 7 * 24 * 60 * 60 * 1000,
-    )
+      "other_session_smoke",
+      now + 3_600_000,
+      now + 86_400_000,
+    ),
+    addSession.bind(shortHash, identity.id, "short_session_smoke", now + 3_600_000, shortExpiry),
+  ])
+
+  const openAdditionalSocket = async (credential: string) => {
+    const response = await worker.fetch(`${FIXTURE.origin}/agents/user-hub/${identity.id}`, {
+      headers: {
+        Authorization: `Bearer ${credential}`,
+        Origin: FIXTURE.origin,
+        Upgrade: "websocket",
+      },
+      redirect: "manual",
+    })
+
+    assert.equal(response.status, 101)
+    const additional = response.webSocket
+
+    assert.ok(additional)
+    sockets.add(additional)
+    additional.accept()
+
+    return additional
+  }
+
+  const otherSocket = await openAdditionalSocket(otherToken)
+  const expiring = await openAdditionalSocket(shortToken)
+  const beforeExpiry = await callSocket(expiring, "before-expiry", "listBots")
+
+  assert.equal(beforeExpiry.success, true)
+  const expired = Promise.withResolvers<number>()
+  const liveUpdate = Promise.withResolvers<void>()
+  const permissionUpdate = '{"type":"permissions-changed"}'
+  const expiredUpdates: string[] = []
+
+  expiring.addEventListener("close", (event) => expired.resolve(event.code), { once: true })
+  expiring.addEventListener("message", (event) => {
+    if (event.data === permissionUpdate) expiredUpdates.push(event.data)
+  })
+  otherSocket.addEventListener("message", (event) => {
+    if (event.data === permissionUpdate) liveUpdate.resolve()
+  })
+  await mf.unsafeEvictDurableObject(FIXTURE.worker, "UserHub", {
+    name: identity.id,
+    webSockets: "hibernate",
+  })
+  await Bun.sleep(Math.max(0, shortExpiry - Date.now() + 25))
+
+  const update = await callSocket(otherSocket, "broadcast-after-expiry", "addStandingPermission", [
+    { effect: "allow", policy: "Always allow saving skills" },
+  ])
+
+  assert.equal(update.success, true, update.error ?? "The permission change did not broadcast")
+  assert.equal(await Promise.race([liveUpdate.promise.then(() => true), Bun.sleep(1000)]), true)
+  assert.equal(await Promise.race([expired.promise, Bun.sleep(1000).then(() => 0)]), 1008)
+  assert.deepEqual(expiredUpdates, [])
+  console.log(
+    "PASS a passive hibernating socket receives no account broadcast after its fixed expiry",
+  )
+
+  const invalidated = Promise.withResolvers<number>()
+
+  reopenedSocket.addEventListener("close", (event) => invalidated.resolve(event.code), {
+    once: true,
+  })
+  await db
+    .prepare("UPDATE workos_sessions SET access_expires_at = 0 WHERE token_hash = ?")
+    .bind(firstHash)
     .run()
+  const failedRefresh = await worker.fetch(`${FIXTURE.origin}/api/v1/session`, { headers })
+
+  assert.equal(failedRefresh.status, 401, await failedRefresh.text())
+  assert.equal(await Promise.race([invalidated.promise, Bun.sleep(1000).then(() => 0)]), 1008)
+  const otherAfterRefresh = await callSocket(otherSocket, "other-after-refresh", "listBots")
+
+  assert.equal(otherAfterRefresh.success, true)
+  console.log(
+    "PASS a terminal session refresh closes its idle socket and keeps the other session live",
+  )
 
   await db.prepare("UPDATE user_limits SET disabled = 1 WHERE user_id = ?").bind(identity.id).run()
 
   const disabled = await worker.fetch(`${FIXTURE.origin}/api/v1/session`, {
-    headers,
+    headers: otherHeaders,
     redirect: "manual",
   })
 
   assert.equal(disabled.status, 401)
   await disabled.text()
   const disabledSocket = await worker.fetch(`${FIXTURE.origin}/agents/user-hub/${identity.id}`, {
-    headers: { ...headers, Upgrade: "websocket" },
+    headers: { ...otherHeaders, Upgrade: "websocket" },
     redirect: "manual",
   })
 

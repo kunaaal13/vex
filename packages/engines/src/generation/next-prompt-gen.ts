@@ -19,7 +19,7 @@ const NEXT_PROMPT_TOKENS = 600
 export async function generateNextPrompt(
   deps: EngineDeps,
   prompt: string,
-  bot: { profile: EngineProfile; model: string; apiKey: string; baseUrl?: string } | null,
+  bot: (ModelChoice & { profile: EngineProfile; apiKey: string }) | null,
 ): Promise<string> {
   if (!bot) {
     return workersAiText(deps, prompt, {
@@ -28,12 +28,9 @@ export async function generateNextPrompt(
     })
   }
 
-  const choice: ModelChoice = { model: bot.model, apiKey: bot.apiKey }
-
-  if (bot.baseUrl) choice.baseUrl = bot.baseUrl
-
+  const { profile, ...choice } = bot
   const { text } = await generateText({
-    model: modelFor(bot.profile, deps, { ...choice, metadata: { purpose: "next-prompt" } }),
+    model: modelFor(profile, deps, { ...choice, metadata: { purpose: "next-prompt" } }),
     prompt,
     maxOutputTokens: NEXT_PROMPT_TOKENS,
     // A suggestion is a second paid call: one attempt, never an SDK retry of work already accepted.

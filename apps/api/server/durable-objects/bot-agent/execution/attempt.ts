@@ -13,7 +13,7 @@ export type Attempt =
 interface StreamLog {
   append: (event: EngineEvent) => void
   unfinished: (message: string) => void
-  /** Says in the chat what the gate did in this turn, before the reply closes. */
+  /** Says what the gate did, showing a pending question only in the terminal reply. */
   speak: () => void
 }
 
@@ -26,8 +26,10 @@ export async function apiAttempt(
   stream: EngineStream,
   engine: FailedEngine,
   log: StreamLog,
+  signal?: AbortSignal,
 ): Promise<Attempt> {
   let held = ""
+  let streamingText = false
 
   /** Writes text still held back, unless it turned out to be machine output. */
   const release = () => {
@@ -39,10 +41,19 @@ export async function apiAttempt(
   }
 
   for await (const event of stream) {
+    signal?.throwIfAborted()
+
     if (event.type === "text") {
+      if (streamingText) {
+        log.append(event)
+
+        continue
+      }
+
       const shown = showableText(held, event.delta)
 
       held = shown.held
+      streamingText = shown.show.trim() !== ""
 
       if (shown.show) log.append({ type: "text", delta: shown.show })
 
@@ -50,16 +61,15 @@ export async function apiAttempt(
     }
 
     release()
+    streamingText = false
 
     if (event.type === "error") {
-      // What the gate did still happened, so it is said before the failure is: an approval that
-      // ran, or a request the person declined, is not hidden by the model falling over after it.
-      log.speak()
-
       return {
         kind: "failed",
         failure: classifyAttemptFailure(event.message, engine, Date.now()),
         settle: async () => {
+          // Only show a pending question in the final reply. A fallback may still answer this one.
+          log.speak()
           log.append(event)
 
           return "error"
@@ -77,8 +87,12 @@ export async function apiAttempt(
     log.append(event)
   }
 
+  signal?.throwIfAborted()
   release()
 
+  // The stream ended without saying it was done. What the gate did still happened, so it is said
+  // here too, before the error that closes the reply.
+  log.speak()
   log.unfinished("The engine stopped without finishing")
 
   return { kind: "ended", outcome: "error" }

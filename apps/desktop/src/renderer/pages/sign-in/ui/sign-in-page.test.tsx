@@ -33,7 +33,7 @@ void mock.module("@/shared/auth/auth-client", () => ({
   newHandoffNonce: () => `nonce-${++nonceCalls}`,
 }))
 
-const { SignInPage } = await import("./sign-in-page")
+const { SignInPage, browserSignInUrl } = await import("./sign-in-page")
 
 /** Puts a property back exactly as it was, including when it was not there at all. */
 function restore(target: object, key: string, descriptor: PropertyDescriptor | undefined) {
@@ -305,4 +305,20 @@ test("a failure carrying another attempt's nonce changes nothing", async () => {
 
   expect(view.getByRole("alert").textContent).toBe("")
   expect(sessionStorage.getItem(HANDOFF_KEY)).toBe("n".repeat(32))
+})
+
+test("outside the app there is no ticket to hand back, so sign-in is one navigation", () => {
+  expect(browserSignInUrl(undefined)).toBe("http://localhost:3000/sign-in?redirect=%2F")
+  expect(browserSignInUrl("/bots/3")).toBe("http://localhost:3000/sign-in?redirect=%2Fbots%2F3")
+})
+
+test("outside the app the screen says it stays here instead of opening a browser", async () => {
+  Reflect.deleteProperty(window, "kriyabotDesktop")
+
+  const view = await renderSignIn()
+
+  expect(view.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual([
+    "Continue to sign in",
+  ])
+  expect(view.getByText("Vex's sign-in page opens here, then brings you back.")).toBeDefined()
 })

@@ -67,7 +67,7 @@ Chat logic shared by the BotAgent and the browser: how log events become chat bu
 
 | Module                              | Responsibility                                                                               |
 | ----------------------------------- | -------------------------------------------------------------------------------------------- |
-| `@vex/server/chat/thread-store`     | Thread existence/CRUD, turn start/end, approval mode and title updates                       |
+| `@vex/server/chat/thread-store`     | Thread existence/CRUD, turn start/end and title updates                                      |
 | `@vex/server/chat/history-store`    | Event/message/window/tool history, change references and activity reads                      |
 | `@vex/server/chat/card-queries`     | Card lookup, open-card reads and approval streaks; projections are still written with events |
 | `@vex/server/rules/store`           | Saved approval rules                                                                         |

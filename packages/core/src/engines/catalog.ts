@@ -24,6 +24,8 @@ export const CUSTOM_ENGINE_ID = "custom"
 export interface EngineKey {
   apiKey: string
   baseUrl?: string
+  cloudflareGatewayId?: string
+  defaultModel?: string
 }
 
 export interface EngineProfile {
@@ -81,6 +83,16 @@ export const CUSTOM_ENGINE: EngineProfile = {
   defaultModel: "",
 }
 
+const CLOUDFLARE_GATEWAY: EngineProfile = {
+  id: "cloudflare-gateway",
+  kind: "api",
+  protocol: "ai-sdk",
+  label: "Cloudflare AI Gateway (your key)",
+  vendor: "Cloudflare",
+  keyProvider: "cloudflare-gateway",
+  defaultModel: "default",
+}
+
 const CLI_ENGINES: readonly EngineProfile[] = [
   {
     id: "codex",
@@ -116,6 +128,7 @@ const CLI_ENGINES: readonly EngineProfile[] = [
 export const ENGINES: readonly EngineProfile[] = [
   WORKERS_AI,
   ...PRESETS.filter((preset) => !preset.local).map(presetEngine),
+  CLOUDFLARE_GATEWAY,
   CUSTOM_ENGINE,
   ...CLI_ENGINES,
 ]

@@ -1,3 +1,4 @@
+import type { JsonValue } from "@vex/core/utils/json"
 import type { MessageEvent as RuntimeMessageEvent, Response as RuntimeResponse } from "miniflare"
 import { z } from "zod"
 
@@ -19,16 +20,19 @@ export function callSocket(
   method:
     | "listBots"
     | "setUserMemory"
+    | "createThread"
     | "subscribe"
     | "send"
+    | "stop"
     | "listQueue"
     | "resumeQueue"
-    | "addStandingPermission",
-  args: (
-    | { body: string | number }
-    | { threadId: number; text?: string; clientId?: string; fromSeq?: number }
-    | { effect: "allow" | "deny"; policy: string }
-  )[] = [],
+    | "addStandingPermission"
+    | "listModels"
+    | "setApiKey"
+    | "removeApiKey"
+    | "setCustomProvider"
+    | "updateBot",
+  args: JsonValue[] = [],
 ): Promise<z.infer<typeof Reply>> {
   return new Promise((resolve, reject) => {
     const cleanup = () => {

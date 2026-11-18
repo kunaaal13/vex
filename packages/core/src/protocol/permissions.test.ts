@@ -39,10 +39,19 @@ describe("compileStandingRule", () => {
     expect(compileStandingRule("never delete ~/Projects/keep").targetGlob).toBe("/projects/keep")
   })
 
-  test("a rule with no structure never allows, and a Never covers exactly its category", () => {
+  test("a bound Never covers exactly its category, and a legacy row matches nothing", () => {
     const compiled = compileStandingRule("Never delete files")
 
     expect(compiled.targetGlob).toBeNull()
+    expect(
+      standingRuleCovers(
+        { ...compiled, bound: true },
+        "delete_file",
+        { path: "notes.md" },
+        "destructive_or_irreversible",
+        "deny",
+      ),
+    ).toBe(true)
     expect(
       standingRuleCovers(
         compiled,
@@ -51,7 +60,7 @@ describe("compileStandingRule", () => {
         "destructive_or_irreversible",
         "deny",
       ),
-    ).toBe(true)
+    ).toBe(false)
     expect(
       standingRuleCovers(compiled, "read_file", { path: "notes.md" }, "read_only", "deny"),
     ).toBe(false)
@@ -95,6 +104,34 @@ describe("standingRuleCovers", () => {
     expect(
       standingRuleCovers(rule, "read_file", { path: "alice@example.com" }, "read_only", "deny"),
     ).toBe(false)
+  })
+
+  test("a rule bound to a tool ignores the category it was saved with, which arguments can change", () => {
+    const scoped = { category: "read_only" as const, toolPattern: "secret_fetch", targetGlob: null }
+
+    // secret_fetch classifies as read_only with empty arguments and as a credential write once it is
+    // given one: the tool pattern is the binding, so the stale category must not veto the call.
+    expect(
+      standingRuleCovers(
+        scoped,
+        "secret_fetch",
+        { key: "OPENAI_API_KEY" },
+        "system_or_credentials",
+        "deny",
+      ),
+    ).toBe(true)
+    expect(
+      standingRuleCovers(
+        scoped,
+        "secret_fetch",
+        { key: "OPENAI_API_KEY" },
+        "system_or_credentials",
+        "allow",
+      ),
+    ).toBe(true)
+    expect(standingRuleCovers(scoped, "file_read", { path: "a.md" }, "read_only", "deny")).toBe(
+      false,
+    )
   })
 
   test("a tool pattern must match the tool name it was written for", () => {

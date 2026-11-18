@@ -3,6 +3,8 @@ import { getAttachment } from "@vex/server/attachments/store"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
 import { z } from "zod"
 
+import { readBody } from "./read-body"
+
 /** `POST /runner/pair`'s body. */
 const PairRunnerRequest = z.object({
   pairToken: z.string().min(8).max(200),
@@ -23,7 +25,7 @@ async function runnerAttachment(request: Request, env: Env, id: string): Promise
 
   if (!valid) return new Response("Unauthorized", { status: 401 })
 
-  if (await isDisabled(env.DB, userId)) return new Response("Unauthorized", { status: 401 })
+  if (await isDisabled(env, userId)) return new Response("Unauthorized", { status: 401 })
 
   const attachmentId = AttachmentId.safeParse(id)
 
@@ -42,24 +44,53 @@ async function runnerAttachment(request: Request, env: Env, id: string): Promise
 }
 
 /**
- * `/runner/...`: the local runner. `POST /runner/pair` spends a pairing token from Settings
+ * `/runner/...`: the headless installer, runner pairing and authenticated runner traffic.
+ * `POST /runner/pair` spends a pairing token from Settings
  * (`<userId>.<code>`) and returns the runner's credentials; `/runner/connect` is its WebSocket,
  * authorised by `Bearer <userId>.<runnerId>.<secret>`; `/runner/attachments/<id>` serves files.
  */
 export async function runner(request: Request, env: Env, url: URL): Promise<Response> {
+  const installer = url.pathname === "/runner/install.sh"
+
+  if (installer || url.pathname === "/runner/vex-runner.tar.gz") {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } })
+    }
+
+    const asset = await env.ASSETS?.fetch(request)
+
+    if (!asset?.ok || asset.headers.get("Content-Type")?.startsWith("text/html")) {
+      return new Response("Runner download not found", { status: 404 })
+    }
+
+    const response = new Response(asset.body, asset)
+
+    response.headers.set(
+      "Content-Type",
+      installer ? "text/plain; charset=utf-8" : "application/gzip",
+    )
+    response.headers.set("X-Content-Type-Options", "nosniff")
+    response.headers.set("Cache-Control", "no-store")
+
+    return response
+  }
+
   const attachment = /^\/runner\/attachments\/([^/]+)$/.exec(url.pathname)?.[1]
 
   if (attachment && request.method === "GET") return runnerAttachment(request, env, attachment)
 
   if (url.pathname === "/runner/pair" && request.method === "POST") {
-    const body = PairRunnerRequest.safeParse(await request.json().catch(() => null))
+    const payload = await readBody(request.body, 2_048)
+    const body = PairRunnerRequest.safeParse(
+      payload ? await new Response(payload).json().catch(() => null) : null,
+    )
 
     if (!body.success)
       return Response.json({ error: "Send a pairing code and a name" }, { status: 400 })
 
     const [userId = "", code = ""] = body.data.pairToken.split(".")
 
-    if (userId && (await isDisabled(env.DB, userId))) {
+    if (userId && (await isDisabled(env, userId))) {
       return Response.json({ error: "That pairing code is wrong or expired" }, { status: 401 })
     }
 
@@ -68,7 +99,10 @@ export async function runner(request: Request, env: Env, url: URL): Promise<Resp
     if (!paired)
       return Response.json({ error: "That pairing code is wrong or expired" }, { status: 401 })
 
-    return Response.json({ userId, runnerId: paired.runnerId, secret: paired.secret })
+    return Response.json(
+      { userId, runnerId: paired.runnerId, secret: paired.secret },
+      { headers: { "Cache-Control": "no-store" } },
+    )
   }
 
   if (url.pathname === "/runner/connect") {
