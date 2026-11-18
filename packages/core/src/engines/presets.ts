@@ -12,11 +12,18 @@ export type PresetAuth = "bearer" | "x-api-key" | "x-goog-api-key" | "none"
 /** Which response parser reads the provider's model list. */
 export type PresetModelList = "openai-chat" | "openai-any" | "openrouter" | "anthropic" | "google"
 
+/**
+ * How a preset is sold: a metered key billed by use, or a coding plan's subscription that also
+ * hands over an API key. A plan someone signs into instead of a key they paste is not a preset.
+ */
+export type PresetGroup = "api-key" | "coding-plan"
+
 export interface ProviderPreset {
   /** The engine id and the vault key id: one provider, one row. */
   id: PresetProvider
   label: string
   vendor: string
+  group: PresetGroup
   /** Pinned request root, the AI SDK's baseURL. */
   baseUrl: string
   /** GET `baseUrl + modelsPath` lists the models and, when the list needs a key, proves it. */
@@ -40,6 +47,7 @@ export interface ProviderPreset {
 export const PRESETS: readonly ProviderPreset[] = [
   {
     id: "anthropic",
+    group: "api-key",
     label: "Anthropic",
     vendor: "Anthropic",
     baseUrl: "https://api.anthropic.com/v1",
@@ -51,6 +59,7 @@ export const PRESETS: readonly ProviderPreset[] = [
   },
   {
     id: "openai",
+    group: "api-key",
     label: "OpenAI",
     vendor: "OpenAI",
     baseUrl: "https://api.openai.com/v1",
@@ -62,6 +71,7 @@ export const PRESETS: readonly ProviderPreset[] = [
   },
   {
     id: "google",
+    group: "api-key",
     label: "Google AI",
     vendor: "Google AI",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta",
@@ -73,6 +83,7 @@ export const PRESETS: readonly ProviderPreset[] = [
   },
   {
     id: "openrouter",
+    group: "api-key",
     label: "OpenRouter",
     vendor: "OpenRouter",
     baseUrl: "https://openrouter.ai/api/v1",
@@ -86,6 +97,7 @@ export const PRESETS: readonly ProviderPreset[] = [
   },
   {
     id: "groq",
+    group: "api-key",
     label: "Groq",
     vendor: "Groq",
     baseUrl: "https://api.groq.com/openai/v1",
@@ -97,6 +109,7 @@ export const PRESETS: readonly ProviderPreset[] = [
   },
   {
     id: "xai",
+    group: "api-key",
     label: "xAI",
     vendor: "xAI",
     baseUrl: "https://api.x.ai/v1",
@@ -108,6 +121,7 @@ export const PRESETS: readonly ProviderPreset[] = [
   },
   {
     id: "deepseek",
+    group: "api-key",
     label: "DeepSeek",
     vendor: "DeepSeek",
     baseUrl: "https://api.deepseek.com",
@@ -119,6 +133,7 @@ export const PRESETS: readonly ProviderPreset[] = [
   },
   {
     id: "moonshot",
+    group: "api-key",
     label: "Moonshot",
     vendor: "Moonshot",
     baseUrl: "https://api.moonshot.ai/v1",
@@ -130,6 +145,7 @@ export const PRESETS: readonly ProviderPreset[] = [
   },
   {
     id: "together",
+    group: "api-key",
     label: "Together",
     vendor: "Together",
     baseUrl: "https://api.together.xyz/v1",
@@ -141,6 +157,7 @@ export const PRESETS: readonly ProviderPreset[] = [
   },
   {
     id: "fireworks",
+    group: "api-key",
     label: "Fireworks",
     vendor: "Fireworks",
     baseUrl: "https://api.fireworks.ai/inference/v1",
@@ -152,6 +169,7 @@ export const PRESETS: readonly ProviderPreset[] = [
   },
   {
     id: "mistral",
+    group: "api-key",
     label: "Mistral",
     vendor: "Mistral",
     baseUrl: "https://api.mistral.ai/v1",
@@ -163,6 +181,7 @@ export const PRESETS: readonly ProviderPreset[] = [
   },
   {
     id: "cerebras",
+    group: "api-key",
     label: "Cerebras",
     vendor: "Cerebras",
     baseUrl: "https://api.cerebras.ai/v1",
@@ -174,6 +193,7 @@ export const PRESETS: readonly ProviderPreset[] = [
   },
   {
     id: "ollama",
+    group: "api-key",
     label: "Ollama",
     vendor: "Ollama",
     baseUrl: "http://127.0.0.1:11434/v1",
@@ -186,6 +206,7 @@ export const PRESETS: readonly ProviderPreset[] = [
   },
   {
     id: "lmstudio",
+    group: "api-key",
     label: "LM Studio",
     vendor: "LM Studio",
     baseUrl: "http://127.0.0.1:1234/v1",
@@ -195,6 +216,118 @@ export const PRESETS: readonly ProviderPreset[] = [
     defaultModel: "openai/gpt-oss-20b",
     verified: "documented",
     local: true,
+  },
+  {
+    id: "baseten",
+    group: "api-key",
+    label: "Baseten",
+    vendor: "Baseten",
+    baseUrl: "https://inference.baseten.co/v1",
+    modelsPath: "/models",
+    auth: "bearer",
+    models: "openai-any",
+    defaultModel: "deepseek-ai/DeepSeek-V4.1-Flash",
+    verified: "endpoint",
+  },
+  {
+    id: "meta",
+    group: "api-key",
+    label: "Meta Model API",
+    vendor: "Meta",
+    baseUrl: "https://api.meta.ai/v1",
+    modelsPath: "/models",
+    auth: "bearer",
+    models: "openai-any",
+    defaultModel: "muse-spark-1.3",
+    verified: "endpoint",
+  },
+  {
+    id: "nvidia",
+    group: "api-key",
+    label: "NVIDIA",
+    vendor: "NVIDIA",
+    baseUrl: "https://integrate.api.nvidia.com/v1",
+    // /models is public, and NVIDIA publishes no endpoint that answers for a key alone.
+    modelsPath: "/models",
+    auth: "bearer",
+    models: "openai-any",
+    defaultModel: "moonshotai/kimi-k3.1-pro",
+    verified: "endpoint",
+  },
+  {
+    id: "vercel-gateway",
+    group: "api-key",
+    label: "Vercel AI Gateway",
+    vendor: "Vercel",
+    baseUrl: "https://ai-gateway.vercel.sh/v1",
+    modelsPath: "/models",
+    // /models is public, so only /credits answers for a key.
+    keyCheckPath: "/credits",
+    auth: "bearer",
+    models: "openai-any",
+    defaultModel: "anthropic/claude-sonnet-5.5",
+    verified: "endpoint",
+  },
+  {
+    id: "kimi-code",
+    group: "coding-plan",
+    label: "Kimi Code",
+    vendor: "Moonshot",
+    baseUrl: "https://api.kimi.ai/coding/v1",
+    modelsPath: "/models",
+    auth: "bearer",
+    models: "openai-any",
+    defaultModel: "k3.1-pro",
+    verified: "endpoint",
+  },
+  {
+    id: "morph",
+    group: "coding-plan",
+    label: "Morph Ultra",
+    vendor: "Morph",
+    baseUrl: "https://api.morphllm.com/v1",
+    modelsPath: "/models",
+    auth: "bearer",
+    models: "openai-any",
+    defaultModel: "auto",
+    verified: "endpoint",
+  },
+  {
+    id: "ollama-cloud",
+    group: "coding-plan",
+    label: "Ollama Cloud",
+    vendor: "Ollama",
+    baseUrl: "https://ollama.com/v1",
+    modelsPath: "/models",
+    // The hosted service, not the loopback `ollama` row above; its model list is public too.
+    auth: "bearer",
+    models: "openai-any",
+    defaultModel: "kimi-k3.1-pro",
+    verified: "endpoint",
+  },
+  {
+    id: "opencode-go",
+    group: "coding-plan",
+    label: "OpenCode Go",
+    vendor: "OpenCode",
+    baseUrl: "https://opencode.ai/inference/go/openai/v1",
+    modelsPath: "/models",
+    auth: "bearer",
+    models: "openai-any",
+    defaultModel: "qwen4-max",
+    verified: "endpoint",
+  },
+  {
+    id: "zai",
+    group: "coding-plan",
+    label: "GLM Coding Plan",
+    vendor: "Z.ai",
+    baseUrl: "https://api.z.ai/api/coding/paas/v4",
+    modelsPath: "/models",
+    auth: "bearer",
+    models: "openai-any",
+    defaultModel: "glm-5.3",
+    verified: "endpoint",
   },
 ]
 

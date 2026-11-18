@@ -85,6 +85,7 @@
     "./engines/cli-scope": "./src/engines/cli-scope.ts",
     "./engines/commands-schema": "./src/engines/commands-schema.ts",
     "./engines/commit-messages": "./src/engines/commit-messages.ts",
+    "./engines/connections": "./src/engines/connections.ts",
     "./engines/custom-provider": "./src/engines/custom-provider.ts",
     "./engines/delivery": "./src/engines/delivery.ts",
     "./engines/effort": "./src/engines/effort.ts",
