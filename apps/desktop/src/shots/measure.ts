@@ -47,6 +47,13 @@ export const MEASURE = `(() => {
   const hex = (colour) =>
     "#" + [colour.r, colour.g, colour.b].map((part) => Math.round(part).toString(16).padStart(2, "0")).join("")
 
+  /** The opacity an element is actually painted at, its ancestors included. */
+  const opacityOf = (element) => {
+    let open = 1
+    for (let node = element; node; node = node.parentElement) open *= Number(getComputedStyle(node).opacity)
+    return open
+  }
+
   const transparent = (value) => value === "rgba(0, 0, 0, 0)" || value === "transparent"
 
   /** The fills behind an element, outermost first, ending at the page's own paper. */
@@ -64,6 +71,7 @@ export const MEASURE = `(() => {
 
   const seen = new Set()
   const failures = []
+  const inkBoxes = []
   let checked = 0
   let worst = { ratio: 99, text: "" }
 
@@ -90,6 +98,32 @@ export const MEASURE = `(() => {
     const ratio = ratioOf(ink, back)
     const text = (element.innerText || "").replace(/\\s+/g, " ").trim().slice(0, 48)
     if (ratio < worst.ratio) worst = { ratio: Number(ratio.toFixed(2)), text }
+    // A panel folded shut paints nothing on purpose; the number is about text that is on its way
+    // in, so the opacity inherited from anything above it has to be open first.
+    const inside =
+      rect.x >= 0 &&
+      rect.y >= 0 &&
+      rect.right <= window.innerWidth + 1 &&
+      rect.bottom <= window.innerHeight + 1
+
+    if (
+      inkBoxes.length < 60 &&
+      text.length > 0 &&
+      inside &&
+      rect.width > 8 &&
+      rect.height > 8 &&
+      opacityOf(element) >= 0.1
+    ) {
+      inkBoxes.push({
+        text,
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+        ink: Number((luminance(back) - luminance(ink)).toFixed(4)),
+        back: Number(luminance(back).toFixed(4)),
+      })
+    }
     if (ratio + 0.005 < (large ? 3 : 4.5)) {
       const key = hex(ink) + "|" + hex(back) + "|" + Math.round(size) + "|" + weight
       if (seen.has(key)) continue
@@ -223,6 +257,9 @@ export const MEASURE = `(() => {
     clipped,
     scroll,
     contrast: { checked, failures, worst: worst.ratio === 99 ? null : worst },
+    // A frame caught mid entrance is a picture of a transition, not of the screen, so the count
+    // has to be zero and the text has to paint the ink its own colour promises.
+    ink: inkBoxes,
     boxes,
     text: document.body.innerText.replace(/\\s+/g, " ").trim().slice(0, 200),
   }
