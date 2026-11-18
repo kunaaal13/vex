@@ -37,4 +37,6 @@ GATEWAY_SECRET=
 # ledger is off. Create a branch's role with:
 #   pscale role create vex-analytics <branch> <name> --inherited-roles postgres --format json
 # and apply the schema with `bun scripts/analytics-migrate.ts`. See docs/data.md.
+# The role must be able to insert into turn_ledger: `pg_read_all_data` is the read role, so it
+# serves the report and refuses every write, which shows up as a non-zero `dropped` on it.
 # ANALYTICS_DATABASE_URL=
