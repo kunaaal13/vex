@@ -194,6 +194,14 @@ void main() {
 }`
 
 export interface Mark {
+  /** The WebGL surface, for the caller to layer or sample. */
+  canvas: HTMLCanvasElement
+  /** Seconds on the mark's own clock for the frame currently painted. */
+  readonly time: number
+  /** Paint one frame at `seconds` without starting the loop, for a caller driving the clock. */
+  paintAt(seconds: number): void
+  /** Resume or pause the self-driven loop; a paused mark keeps painting its frozen frame. */
+  setActive(active: boolean): void
   destroy(): void
 }
 
@@ -281,6 +289,8 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
   let frame = 0
   let visible = true
   let started = 0
+  let last = 0
+  let active = true
   let destroyed = false
 
   canvas.className = "mark-canvas"
@@ -292,6 +302,8 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
     if (!width) return
 
     const pixels = Math.round(width * Math.min(devicePixelRatio || 1, 2))
+
+    last = seconds
 
     if (canvas.width !== pixels) {
       canvas.width = pixels
@@ -310,7 +322,7 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
   }
 
   function still() {
-    paint(STILL_SECONDS)
+    paint(last || STILL_SECONDS)
   }
 
   function tick(time: number) {
@@ -330,7 +342,7 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
 
     if (destroyed) return
 
-    if (reduced.matches || !visible || document.hidden || !document.hasFocus()) {
+    if (reduced.matches || !active || !visible || document.hidden || !document.hasFocus()) {
       still()
 
       return
@@ -385,5 +397,19 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
   reduced.addEventListener("change", sync)
   sync()
 
-  return { destroy }
+  return {
+    canvas,
+    get time() {
+      return last
+    },
+    paintAt(seconds: number) {
+      paint(seconds)
+      started = performance.now() - seconds * 1000
+    },
+    setActive(next: boolean) {
+      active = next
+      sync()
+    },
+    destroy,
+  }
 }

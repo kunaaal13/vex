@@ -1,35 +1,25 @@
 import "./style.css"
+import { startHero } from "./hero"
 
 const root = document.documentElement
 
 root.classList.add("js")
 
 const mark = document.querySelector<HTMLElement>("[data-mark]")
-const drawOrb = async (host: HTMLElement) => {
-  const { startOrb } = await import("./orb")
-
-  if (startOrb(host)) host.classList.add("is-live")
-}
-
-if (mark) {
-  const host = mark
-
-  void import("./mark")
-    .then(({ startMark }) => {
-      const applied = startMark(host, { onFail: () => void drawOrb(host) })
-
-      if (applied) host.classList.add("is-live")
-      else void drawOrb(host)
-    })
-    .catch(() => void drawOrb(host))
-}
+const hero = mark ? startHero(mark) : null
 
 const form = document.querySelector<HTMLFormElement>("[data-waitlist]")
 const status = form?.querySelector<HTMLElement>(".status")
 const button = form?.querySelector<HTMLButtonElement>('button[type="submit"]')
 const email = form?.querySelector<HTMLInputElement>("#email")
 
-if (form && status && button && email) {
+if (form && status && button && email && hero) {
+  const syncMark = () => {
+    const state = form.dataset.state
+
+    hero.setMetal(document.activeElement === email || state === "sending")
+  }
+
   const submit = async (event: SubmitEvent) => {
     event.preventDefault()
 
@@ -41,6 +31,7 @@ if (form && status && button && email) {
     email.readOnly = true
     form.dataset.state = "sending"
     status.textContent = "joining…"
+    syncMark()
 
     try {
       const response = await fetch(form.action, {
@@ -78,8 +69,12 @@ if (form && status && button && email) {
       button.removeAttribute("aria-disabled")
       email.readOnly = false
     }
+
+    syncMark()
   }
 
+  email.addEventListener("focus", syncMark)
+  email.addEventListener("blur", syncMark)
   form.addEventListener("submit", (event) => {
     void submit(event)
   })

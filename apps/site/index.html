@@ -87,15 +87,17 @@
           <form id="waitlist" class="join" action="/api/waitlist" method="post" data-waitlist>
             <label class="sr-only" for="email">email address</label>
             <div class="join-frame">
-              <input
-                id="email"
-                name="email"
-                type="email"
-                autocomplete="email"
-                placeholder="your email address"
-                required
-                maxlength="254"
-              />
+              <div class="field">
+                <input
+                  id="email"
+                  name="email"
+                  type="email"
+                  autocomplete="email"
+                  placeholder="your email address"
+                  required
+                  maxlength="254"
+                />
+              </div>
               <div class="trap" aria-hidden="true">
                 <label for="hp_note">leave this empty</label
                 ><input id="hp_note" name="hp_note" tabindex="-1" autocomplete="off" />
