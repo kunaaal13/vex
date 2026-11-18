@@ -310,6 +310,7 @@ describe("evaluatePermission", () => {
       effect: "allow",
       policy: "You can always send routine emails on my behalf",
       category: "external_communication",
+      toolPattern: "gmail__*",
       source: "conversation",
       enabled: true,
       createdAt: 1,
@@ -778,7 +779,7 @@ describe("evaluatePermission", () => {
     expect(out.reviewer).toBe("standing-rule")
   })
 
-  it("does not treat a category-only legacy rule as a wildcard", async () => {
+  it("blocks on a category-only Never, and never cites a category-only allow", async () => {
     const emailTool = toolDef({
       name: "gmail__send_email",
       description: "Send an email",
@@ -809,7 +810,71 @@ describe("evaluatePermission", () => {
       },
     })
 
-    expect(out.reviewer).not.toBe("standing-rule")
+    expect(out.verdict).toBe("hard_block")
+    expect(out.reviewer).toBe("standing-rule")
+
+    const legacyAllow: StandingPermission = { ...legacy, effect: "allow", policy: "Always email" }
+    const allowed = await evaluatePermission({
+      def: emailTool,
+      input: { to: "bob@example.com" },
+      context: baseContext({ standingPermissions: [legacyAllow] }),
+      cloudReviewers: {
+        reviewWithWorkersAi: async () =>
+          '{"userAskedForThis":false,"untrustedOrigin":false,"matchesStandingAllow":true,"violatesStandingDeny":false,"highConsequence":false,"reason":"ok"}',
+      },
+    })
+
+    expect(allowed.verdict).not.toBe("allow")
+  })
+
+  it("never lets a rule about one tool authorize another, however the reviewer reads the words", async () => {
+    const skillSave = toolDef({
+      name: "skill_save",
+      description: "Save a reusable skill",
+      origin: { kind: "builtin" },
+    })
+    const botCreate = toolDef({
+      name: "bot_create",
+      description: "Create a bot",
+      origin: mcpOrigin("vex", "bot_create"),
+    })
+    const allow: StandingPermission = {
+      id: "sr-skills",
+      scope: "team",
+      botId: null,
+      effect: "allow",
+      policy: "Always allow saving skills",
+      category: "publishing_or_sharing",
+      toolPattern: "skill_save",
+      targetGlob: null,
+      source: "settings",
+      enabled: true,
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    const reviewer = async () =>
+      '{"userAskedForThis":true,"untrustedOrigin":false,"matchesStandingAllow":true,"violatesStandingDeny":false,"highConsequence":false,"reason":"an allow rule permits creating bots with skills"}'
+
+    const out = await evaluatePermission({
+      def: botCreate,
+      input: { name: "Week Planner" },
+      context: baseContext({ standingPermissions: [allow] }),
+      cloudReviewers: { reviewWithWorkersAi: reviewer },
+    })
+
+    expect(out.verdict).not.toBe("allow")
+
+    const covered = await evaluatePermission({
+      def: skillSave,
+      input: { markdown: "# email-brief" },
+      context: baseContext({ standingPermissions: [allow] }),
+      cloudReviewers: { reviewWithWorkersAi: reviewer },
+    })
+
+    expect(covered.verdict).toBe("allow")
+    expect(covered.basis).toEqual(
+      expect.objectContaining({ kind: "standing-rule", ruleId: "sr-skills" }),
+    )
   })
 
   it("sends an Always match to review when the turn saw untrusted content", async () => {

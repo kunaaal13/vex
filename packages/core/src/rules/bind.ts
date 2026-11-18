@@ -1,0 +1,158 @@
+import {
+  compileStandingRule,
+  type ActionCategory,
+  type PermissionEffect,
+} from "@vex/core/protocol/permissions"
+import { classifyToolCall } from "@vex/core/rules/classify"
+import { RULE_TOOLS } from "@vex/core/tools/builtin-catalog"
+import type { ToolDef } from "@vex/core/tools/schema"
+
+/**
+ * Binds a plain-English rule to something the gate can check on its own: the tool the words name,
+ * or a target (an address, a URL, a path), or, for a Never rule only, a category. A rule that binds
+ * to none of these is prose the gate cannot enforce, so it is refused rather than saved.
+ */
+
+/** What a rule was bound to, or the plain sentence explaining why it cannot be saved. */
+export type RuleBinding =
+  | {
+      ok: true
+      /** The one tool the rule is about, when its words name one. */
+      toolPattern: string | null
+      targetGlob: string | null
+      /**
+       * The category of the action the rule is about, so a revocation and the audit list can name
+       * it. When a tool carries the rule, the pattern is what narrows it, not this.
+       */
+      category: ActionCategory
+    }
+  | { ok: false; reason: string }
+
+/** Words that describe the rule rather than the action it is about. */
+const SKIP_WORDS = new Set([
+  "a",
+  "all",
+  "allow",
+  "allowed",
+  "always",
+  "an",
+  "and",
+  "any",
+  "ask",
+  "block",
+  "can",
+  "do",
+  "for",
+  "i",
+  "in",
+  "is",
+  "it",
+  "let",
+  "me",
+  "my",
+  "never",
+  "of",
+  "on",
+  "or",
+  "please",
+  "the",
+  "to",
+  "you",
+])
+
+/** Crude but symmetric: "saving", "saves" and "save" all become "sav". */
+function stem(word: string): string {
+  return word.replace(/(ing|ed|es|s|e)$/u, "")
+}
+
+function stemsOf(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/u)
+    .filter((word) => word.length > 1 && !SKIP_WORDS.has(word))
+    .map(stem)
+}
+
+/**
+ * One tool the words could mean, with how well its description backs them up. A tool is a candidate
+ * only when every word of its own name appears in the rule: "saving skills" names `skill_save`, and
+ * "deleting files" does not name `file_create`, however much the two share the word for files.
+ */
+interface Candidate {
+  def: ToolDef
+  score: number
+}
+
+function scoreTool(def: ToolDef, tokens: readonly string[]): Candidate | null {
+  const name = stemsOf(def.name)
+
+  if (!name.every((word) => tokens.includes(word))) return null
+
+  const rest = new Set(stemsOf(def.description))
+  let score = name.length * 2
+
+  for (const token of tokens) {
+    if (!name.includes(token) && rest.has(token)) score += 1
+  }
+
+  return { def, score }
+}
+
+/**
+ * Binds one plain-English rule to a tool, a target or (for a Never) a category. Returns the reason
+ * it cannot be bound when nothing the gate holds matches the words. Pure.
+ */
+export function bindStandingRule(
+  policy: string,
+  opts: { effect: PermissionEffect; tools?: readonly ToolDef[] | undefined },
+): RuleBinding {
+  const compiled = compileStandingRule(policy)
+  const tokens = [...new Set(stemsOf(policy))]
+  const ranked = (opts.tools ?? RULE_TOOLS)
+    .map((def) => scoreTool(def, tokens))
+    .filter((candidate): candidate is Candidate => candidate !== null)
+    .sort((left, right) => right.score - left.score)
+
+  const best = ranked[0]
+
+  if (best) {
+    const tied = ranked.filter((candidate) => candidate.score === best.score)
+
+    if (tied.length > 1) {
+      const names = tied.map((candidate) => candidate.def.name).join(", ")
+
+      return {
+        ok: false,
+        reason: `That could mean any of ${names}, so I did not save it. Name the one action you mean.`,
+      }
+    }
+
+    return {
+      ok: true,
+      toolPattern: best.def.name,
+      targetGlob: compiled.targetGlob,
+      category: classifyToolCall(best.def, {}).category,
+    }
+  }
+
+  if (compiled.targetGlob) {
+    return {
+      ok: true,
+      toolPattern: null,
+      targetGlob: compiled.targetGlob,
+      category: compiled.category,
+    }
+  }
+
+  // A Never rule is safe to bind by category: the worst case is that it blocks more than the
+  // person meant, which takes permission away. An Always rule never gets this shortcut.
+  if (opts.effect === "deny" && compiled.category !== "general") {
+    return { ok: true, toolPattern: null, targetGlob: null, category: compiled.category }
+  }
+
+  return {
+    ok: false,
+    reason:
+      'I could not tell which action this rule is about, so I did not save it. Name the action, like "always allow saving skills" or "never send email to alice@example.com".',
+  }
+}

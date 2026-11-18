@@ -1,7 +1,6 @@
 import {
   AddStandingPermissionInput,
   type ActionCategory,
-  compileStandingRule,
   type PendingConsent,
   type PendingRuleProposal,
   type PermissionAudit,
@@ -12,7 +11,10 @@ import {
   StandingRuleDraft,
   UpdateStandingPermissionInput,
 } from "@vex/core/protocol/permissions"
+import { bindStandingRule } from "@vex/core/rules/bind"
 import { canonicalJson } from "@vex/core/rules/context"
+import { RULE_TOOLS } from "@vex/core/tools/builtin-catalog"
+import type { ToolDef } from "@vex/core/tools/schema"
 import {
   PendingConsentRow,
   PendingRuleProposalRow,
@@ -117,17 +119,28 @@ export function standingPermissionsOf(
 }
 
 /** Saves a new team-wide or bot-specific standing permission into UserHub SQLite. */
+/**
+ * Saves a rule only once its words are bound to something the gate can check: the tool they name,
+ * a target they name, or (for a Never) the category they are about. Throws in the person's words
+ * when nothing in `opts.tools` matches, because a rule the gate cannot match must not exist.
+ */
 export function saveStandingPermission(
   storage: DurableObjectStorage,
   rawInput: AddStandingPermissionInput,
   now = Date.now(),
+  tools: readonly ToolDef[] = RULE_TOOLS,
 ): StandingPermission {
   const input = AddStandingPermissionInput.parse(rawInput)
-  const compiled = compileStandingRule(input.policy)
+  const binding = bindStandingRule(input.policy, { effect: input.effect, tools })
+
+  if (!binding.ok) throw new Error(binding.reason)
+
   const id = crypto.randomUUID()
-  const category = input.category === "general" ? compiled.category : input.category
-  const toolPattern = input.toolPattern ?? compiled.toolPattern
-  const targetGlob = input.targetGlob ?? compiled.targetGlob
+  // A matcher the caller supplied is the narrowest statement of intent and wins over the derived
+  // one; otherwise the derivation decides, and a target the words name stays part of the rule.
+  const toolPattern = input.toolPattern ?? binding.toolPattern
+  const targetGlob = input.targetGlob ?? binding.targetGlob
+  const category = binding.category
 
   storage.sql.exec(
     `INSERT INTO standing_permissions (
@@ -184,21 +197,31 @@ export function updateStandingPermission(
   const nextEnabled = input.enabled === undefined ? current.enabled : input.enabled ? 1 : 0
   const nextPolicy = input.policy ?? current.policy
   const nextEffect = input.effect ?? current.effect
-  const recompiled = input.policy === undefined ? null : compileStandingRule(nextPolicy)
-  const nextCategory = recompiled?.category ?? current.category
+  // Reworded rules are bound again from their new words, and refused when the new words bind to
+  // nothing: a rule the gate cannot match must never exist, however it was edited.
+  const rebound =
+    input.policy === undefined ? null : bindStandingRule(nextPolicy, { effect: nextEffect })
+
+  if (rebound && !rebound.ok) throw new Error(rebound.reason)
+
+  const nextCategory = rebound?.ok
+    ? rebound.toolPattern
+      ? "general"
+      : rebound.category
+    : current.category
   // An explicit value wins, `null` clears a matcher, and an update that supplies no policy keeps
   // the stored matcher: toggling a rule must not quietly widen a targeted Never.
   const nextToolPattern =
     input.toolPattern !== undefined
       ? input.toolPattern
-      : recompiled
-        ? recompiled.toolPattern
+      : rebound?.ok
+        ? rebound.toolPattern
         : current.tool_pattern
   const nextTargetGlob =
     input.targetGlob !== undefined
       ? input.targetGlob
-      : recompiled
-        ? recompiled.targetGlob
+      : rebound?.ok
+        ? rebound.targetGlob
         : current.target_glob
 
   storage.sql.exec(
@@ -236,9 +259,19 @@ export function deleteStandingPermission(storage: DurableObjectStorage, id: stri
 }
 
 /** Disables matching enabled `allow` rules when a user revokes permission conversationally. */
+/**
+ * Turns off the enabled allow rules a revocation names: the rule about one tool, the one about one
+ * target, or, when the words name neither, the rules about that category.
+ */
 export function revokeMatchingStandingAllow(
   storage: DurableObjectStorage,
-  opts: { botId: number; category: ActionCategory; now?: number },
+  opts: {
+    botId: number
+    category: ActionCategory
+    toolPattern?: string | null | undefined
+    targetGlob?: string | null | undefined
+    now?: number | undefined
+  },
 ): StandingPermission[] {
   const now = opts.now ?? Date.now()
   const rows = storage.sql
@@ -246,16 +279,23 @@ export function revokeMatchingStandingAllow(
       `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source,
               enabled, created_at, updated_at
          FROM standing_permissions
-         WHERE enabled = 1 AND effect = 'allow' AND category = ? AND (scope = 'team' OR bot_id = ?)`,
-      opts.category,
+         WHERE enabled = 1 AND effect = 'allow' AND (scope = 'team' OR bot_id = ?)`,
       opts.botId,
     )
     .toArray()
+
+  const named = opts.toolPattern
+    ? (row: StandingPermissionRow) => row.tool_pattern === opts.toolPattern
+    : opts.targetGlob
+      ? (row: StandingPermissionRow) => row.target_glob === opts.targetGlob
+      : (row: StandingPermissionRow) => row.category === opts.category
 
   const disabled: StandingPermission[] = []
 
   for (const raw of rows) {
     const row = StandingPermissionRow.parse(raw)
+
+    if (!named(row)) continue
 
     storage.sql.exec(
       "UPDATE standing_permissions SET enabled = 0, updated_at = ? WHERE id = ?",

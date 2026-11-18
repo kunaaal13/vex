@@ -581,22 +581,13 @@ async function allowBasis(opts: {
   applicableRules: readonly StandingPermission[]
 }): Promise<PermissionBasis | null> {
   if (opts.judgment?.matchesStandingAllow) {
-    // The reviewer read the prose; the server checks that a rule of the owner's about this kind of
-    // action exists and cites it. A rule for something else never authorizes, and one that names a
-    // tool or a target has to name this one.
+    // The reviewer read the prose; the server checks that the owner's rule covers this exact
+    // call. A rule that names nothing, or names something else, never authorizes: the reviewer's
+    // opinion of the words is not a grant the server can stand behind.
     const rule = opts.applicableRules.find(
       (entry) =>
         entry.effect === "allow" &&
-        (entry.category === "general" || entry.category === opts.descriptor.category) &&
-        (!entry.toolPattern && !entry.targetGlob
-          ? true
-          : standingRuleCovers(
-              entry,
-              opts.def.name,
-              opts.input,
-              opts.descriptor.category,
-              "allow",
-            )),
+        standingRuleCovers(entry, opts.def.name, opts.input, opts.descriptor.category, "allow"),
     )
 
     if (!rule) return null

@@ -39,7 +39,7 @@ describe("compileStandingRule", () => {
     expect(compileStandingRule("never delete ~/Projects/keep").targetGlob).toBe("/projects/keep")
   })
 
-  test("a rule with no structure stays prose so the reviewers read it", () => {
+  test("a rule with no structure never allows, and a Never covers exactly its category", () => {
     const compiled = compileStandingRule("Never delete files")
 
     expect(compiled.targetGlob).toBeNull()
@@ -50,6 +50,18 @@ describe("compileStandingRule", () => {
         { path: "notes.md" },
         "destructive_or_irreversible",
         "deny",
+      ),
+    ).toBe(true)
+    expect(
+      standingRuleCovers(compiled, "read_file", { path: "notes.md" }, "read_only", "deny"),
+    ).toBe(false)
+    expect(
+      standingRuleCovers(
+        compiled,
+        "delete_file",
+        { path: "notes.md" },
+        "destructive_or_irreversible",
+        "allow",
       ),
     ).toBe(false)
   })

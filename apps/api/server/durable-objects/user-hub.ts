@@ -112,6 +112,7 @@ import {
   RoomIdInput,
   UpdateRoomInput,
 } from "@vex/core/rooms/schema"
+import { bindStandingRule } from "@vex/core/rules/bind"
 import {
   SetBotSkillsInput,
   SetSkillGlobalInput,
@@ -131,8 +132,11 @@ import {
   TemplateIdInput,
   type TemplateListing,
 } from "@vex/core/templates/template-schema"
+import { RULE_TOOLS } from "@vex/core/tools/builtin-catalog"
+import { ToolDef } from "@vex/core/tools/schema"
 import { type Person } from "@vex/core/usage/schema"
 import { SetPersonLimitInput } from "@vex/core/usage/schema"
+import { errorMessage } from "@vex/core/utils/errors"
 import {
   type ApiKeyProvider,
   type ApiKeySummary,
@@ -172,6 +176,15 @@ import { HubSkills } from "./user-hub/skills"
 import { UserHubTemplates } from "./user-hub/templates"
 
 /** Per-user Durable Object facade: validates RPC inputs and composes owner-local workflows. */
+/** What applying a rule from a chat did: the rule it saved, or the reason it saved nothing. */
+export interface AppliedStandingRule {
+  saved: StandingPermission | null
+  revoked: StandingPermission[]
+  note: string
+  /** Why no rule exists, in the person's words, when the wording could not be bound. */
+  refused: string | null
+}
+
 export class UserHub extends Agent<Env> {
   private notificationsInstance: HubNotifications | undefined
   private get notifications(): HubNotifications {
@@ -1440,14 +1453,37 @@ export class UserHub extends Agent<Env> {
     return standingPermissionsOf(this.ctx.storage)
   }
 
-  /** Adds a team-wide (the default) or bot-specific standing permission and refreshes open tabs. */
+  /**
+   * Adds a team-wide (the default) or bot-specific standing permission and refreshes open tabs.
+   * Throws in plain words when the rule's wording binds to no action the gate can check, because a
+   * rule it cannot match would be a permission the person believes they have and does not.
+   */
   @callable()
-  addStandingPermission(input: AddStandingPermissionInput): StandingPermission {
-    const saved = saveStandingPermission(this.ctx.storage, AddStandingPermissionInput.parse(input))
+  async addStandingPermission(input: AddStandingPermissionInput): Promise<StandingPermission> {
+    const parsed = AddStandingPermissionInput.parse(input)
+    const saved = saveStandingPermission(
+      this.ctx.storage,
+      parsed,
+      Date.now(),
+      await this.ruleToolsFor(parsed.botId),
+    )
 
     this.broadcastPermissionsChanged()
 
     return saved
+  }
+
+  /** The tools a saved rule may be bound to: the built-ins, plus a bot's own servers when scoped. */
+  private async ruleToolsFor(botId: number | null): Promise<ToolDef[]> {
+    if (botId === null) return [...RULE_TOOLS]
+
+    // A bot whose servers cannot be read still binds rules to its built-ins: a rule about a tool
+    // that is briefly unreachable is refused in words, not saved as prose.
+    const own = await this.toolsForBot(botId)
+      .then((json) => ToolDef.array().parse(JSON.parse(json)))
+      .catch(() => [])
+
+    return [...RULE_TOOLS, ...own]
   }
 
   /** Toggles, rewords, or flips the effect of an existing standing permission. */
@@ -1481,11 +1517,10 @@ export class UserHub extends Agent<Env> {
   }
 
   /** Applies a standing rule grant or revocation parsed from a chat message, over DO RPC. */
-  applyStandingRuleDraft(input: { botId: number; draft: StandingRuleDraft }): {
-    saved: StandingPermission | null
-    revoked: StandingPermission[]
-    note: string
-  } {
+  async applyStandingRuleDraft(input: {
+    botId: number
+    draft: StandingRuleDraft
+  }): Promise<AppliedStandingRule> {
     const botId = BotId.parse(input.botId)
     const draft = StandingRuleDraft.parse(input.draft)
     const bots = this.listBots()
@@ -1496,10 +1531,16 @@ export class UserHub extends Agent<Env> {
     const targetBotId = draft.scope === "bot" ? (namedTarget?.id ?? botId) : null
     const scope = targetBotId === null ? "team" : "bot"
 
+    const tools = await this.ruleToolsFor(targetBotId)
+
     if (draft.action === "revoke") {
+      // A revocation names the same thing the rule did: one tool, one target, or a category.
+      const binding = bindStandingRule(draft.policy, { effect: "allow", tools })
       const revoked = revokeMatchingStandingAllow(this.ctx.storage, {
         botId: targetBotId ?? botId,
         category: draft.category,
+        toolPattern: binding.ok ? binding.toolPattern : null,
+        targetGlob: binding.ok ? binding.targetGlob : null,
       })
 
       if (revoked.length > 0) this.broadcastPermissionsChanged()
@@ -1509,17 +1550,30 @@ export class UserHub extends Agent<Env> {
           ? `[Standing permission updated: turned off ${revoked.length} auto-allow rule(s) matching ${draft.category.replaceAll("_", " ")}. Acknowledge briefly.]`
           : "[No matching auto-allow rule was active to remove.]"
 
-      return { saved: null, revoked, note }
+      return { saved: null, revoked, note, refused: null }
     }
 
-    const saved = saveStandingPermission(this.ctx.storage, {
-      scope,
-      botId: targetBotId,
-      effect: draft.effect,
-      policy: draft.policy,
-      category: draft.category,
-      source: "conversation",
-    })
+    let saved: StandingPermission
+
+    try {
+      saved = saveStandingPermission(
+        this.ctx.storage,
+        {
+          scope,
+          botId: targetBotId,
+          effect: draft.effect,
+          policy: draft.policy,
+          source: "conversation",
+        },
+        Date.now(),
+        tools,
+      )
+    } catch (cause) {
+      // The rule cannot be bound, so it is not saved and the chat says why in the same words.
+      const refused = errorMessage(cause, "The rule could not be saved.")
+
+      return { saved: null, revoked: [], refused, note: `[Rule not saved: ${refused}]` }
+    }
 
     this.broadcastPermissionsChanged()
 
@@ -1529,6 +1583,7 @@ export class UserHub extends Agent<Env> {
     return {
       saved,
       revoked: [],
+      refused: null,
       note: `[Standing permission saved for ${who} (${kindLabel}): "${saved.policy}". Acknowledge this briefly in your reply.]`,
     }
   }

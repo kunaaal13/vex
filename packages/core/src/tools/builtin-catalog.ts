@@ -390,3 +390,20 @@ export function messageBotTool(others: readonly { name: string; role: string }[]
     origin: { kind: "builtin" },
   }
 }
+
+/**
+ * The tools a saved rule can be bound to: the always-offered built-ins plus the library, memory
+ * and skill tools a turn adds beside them. A person writes rules about these; a rule the gate
+ * cannot bind to one of them is refused instead of saved as prose.
+ */
+export const RULE_TOOLS: readonly ToolDef[] = [
+  ...BUILTIN_TOOLS,
+  HISTORY_SEARCH,
+  HISTORY_READ,
+  SKILL_READ,
+  SKILL_SAVE,
+  USER_MEMORY_WRITE,
+  FILE_CREATE,
+  RENDER_HTML,
+  HTML_PREVIEW,
+]

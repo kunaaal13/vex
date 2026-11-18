@@ -70,8 +70,7 @@ describe("standing_permissions store", () => {
         scope: "team",
         botId: null,
         effect: "allow",
-        policy: "Always allow sending emails on my behalf",
-        category: "external_communication",
+        policy: "Always allow sending email to bob@example.com",
         source: "conversation",
       },
       1000,
@@ -83,7 +82,6 @@ describe("standing_permissions store", () => {
         botId: 2,
         effect: "deny",
         policy: "Never delete files without asking",
-        category: "destructive_or_irreversible",
         source: "settings",
       },
       2000,
@@ -447,7 +445,6 @@ describe("pending_consents and permission_audits stores", () => {
       botId: null,
       effect: "deny",
       policy: "Never email alice@example.com",
-      category: "general",
       source: "settings",
     })
 
@@ -459,7 +456,6 @@ describe("pending_consents and permission_audits stores", () => {
         botId: null,
         effect: "deny",
         policy: "Never delete files",
-        category: "general",
         source: "settings",
       }).category,
     ).toBe("destructive_or_irreversible")
@@ -472,7 +468,6 @@ describe("pending_consents and permission_audits stores", () => {
       botId: null,
       effect: "deny",
       policy: "Never email alice@example.com",
-      category: "general",
       source: "settings",
     })
 
@@ -493,7 +488,6 @@ describe("pending_consents and permission_audits stores", () => {
       botId: null,
       effect: "deny",
       policy: "Never email alice@example.com",
-      category: "general",
       source: "settings",
     })
 

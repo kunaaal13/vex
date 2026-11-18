@@ -66,13 +66,21 @@ no citable basis becomes an `ask` in chat and a `hard_block` in a background run
 
 ## Standing rules
 
-Plain English for people, structured for the runtime. When a rule is saved, `compileStandingRule`
-derives a category and, when the wording names one, a target (email, domain, URL, path). The row
-stores `tool_pattern` and `target_glob` beside the prose. Matching uses `standingRuleCovers`;
-`general` with no pattern is prose-only and reaches the model instead.
+Plain English for people, structured for the runtime. `bindStandingRule`
+(`packages/core/src/rules/bind.ts`) runs at save time, and a rule that binds to nothing is refused
+with a sentence in the person's own words rather than stored:
 
-A rule that cannot be structured is still enforced by the reviewers. It is weaker: it costs a
-model call per action and depends on the reviewer being up.
+- the words name one tool, meaning every word of that tool's name appears in the rule ("always
+  allow saving skills" is `skill_save`, and "never delete files" is not `file_create`), so the row
+  gets a `tool_pattern`;
+- else the words name a target (email, domain, URL, path), so the row gets a `target_glob`;
+- else a Never rule binds to the category its words are about. An Always rule never gets this
+  shortcut: an allow that cannot be bound is the wildcard this rule exists to prevent.
+
+Matching uses `standingRuleCovers`, which refuses any rule with no pattern or target unless it is a
+Never bound to a category. A reviewer's reading of the prose is never a grant: `allowBasis` cites a
+rule only when `standingRuleCovers` passes for this exact call, so a rule about saving skills
+cannot authorize creating a bot.
 
 ## When a reply counts as approval
 
@@ -80,7 +88,9 @@ A reply is read by a classifier, and a classifier may not grant. A reply commits
 thing, and only when exactly one is waiting (`conversationalCommit`):
 
 - one open consent for this chat, unexpired, matching the proposal it was raised for: approved,
-  and the gate still re-checks the hash when the call is retried;
+  and the turn then runs that exact call itself, through the same gate, before the model starts. A
+  call this chat cannot run is reported in the chat and the consent is settled as expired, so an
+  approval that reached nothing leaves no grant behind;
 - one proposed standing allow from a previous turn: accepted, and only then saved.
 
 Two of anything, a consent from another chat, or an expired row means the assistant asks again in
@@ -97,6 +107,20 @@ A pending consent is a row in `pending_consents` bound to `toolName` + `argsHash
 approves at most one named consent; when several are open the assistant must ask which. Consent
 does not survive a changed argument, a different tool, expiry (30 minutes), or a matching Never
 rule, because the rule is checked first.
+
+Approving and acting are one step (`runApprovedCalls` in `bot-agent/permission-conversation.ts`),
+not two: the approval is settled, the stored arguments are replayed through `runTool`, and the
+audit row is written by the gate when the call runs. The chat also says what the gate did in the
+same turn, in the gate's own sentence, whether the reply ran or the person declined it
+(`gateSpeech` in `execution/turns.ts`). It is said before the reply closes and before a failure,
+so a model that says nothing, or falls over, cannot hide it.
+
+## What a person reads
+
+The gate never shows machine output. Text an engine streams that is one JSON literal, whole or cut
+off mid-call, is dropped before it reaches the chat (`chat/reply-text`); the words after it are
+kept. A failed call's line carries the reason in plain words (`failureReason` in
+`chat/tool-calls.ts`), and a request the person declined reads as one sentence, not a wall of JSON.
 
 ## Guard inference
 
@@ -162,6 +186,9 @@ The two independent reviews of the first cut named these open, and they are the 
 - Rows in the old `rules` table still block and still count as a per-class allow, but nothing in
   Settings can show or remove them: the page manages standing permissions in the UserHub. Until
   they are migrated, that table is a permission the owner cannot inspect.
+- A rule saved before this binding existed may still carry a category and no matcher. It can no
+  longer authorize or block anything by itself; the Permissions page lists it, and the way to make
+  it work is to save it again in words that name the tool or the target.
 - A thread still carries `approval_mode`, and `setChatApprovalMode` still writes it, but nothing
   decides from it any more. The composer's picker is gone; the column and the RPC are main's and
   are left for a change that owns the threads schema.

@@ -69,14 +69,16 @@ export const StandingPermission = z.object({
 
 export type StandingPermission = z.infer<typeof StandingPermission>
 
-/** Creates a standing permission (team-wide by default, or scoped to one bot). */
+/**
+ * Creates a standing permission (team-wide by default, or scoped to one bot). The category and the
+ * matcher are not inputs: both come from the words, so a rule is always bound to what it names.
+ */
 export const AddStandingPermissionInput = z
   .object({
     scope: PermissionScope.default("team"),
     botId: BotId.nullable().default(null),
     effect: PermissionEffect,
     policy: z.string().trim().min(2).max(400),
-    category: ActionCategory.default("general"),
     toolPattern: z.string().trim().max(120).nullable().default(null),
     targetGlob: z.string().trim().max(200).nullable().default(null),
     source: StandingPermissionSource.default("settings"),
@@ -472,7 +474,10 @@ export function standingRuleCovers(
     if (mode === "allow" ? !targets.every(covers) : !targets.some(covers)) return false
   }
 
-  // A rule with no pattern at all is prose only: the model reads it, not this function. That keeps
-  // rows saved before structured rules existed from turning into category-wide wildcards.
-  return Boolean(rule.toolPattern) || Boolean(rule.targetGlob)
+  // A rule has to name a tool or a target to be matched deterministically. The one exception is a
+  // Never rule bound to a category: blocking more than the person meant only takes permission
+  // away, while an Always rule with no binding is prose that would turn into a category wildcard.
+  if (rule.toolPattern || rule.targetGlob) return true
+
+  return mode === "deny" && rule.category !== "general"
 }
