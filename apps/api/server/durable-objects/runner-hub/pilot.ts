@@ -22,12 +22,6 @@ const STOPPED = "The InstaBox turn was stopped before the runner was ready."
 const START_TIMEOUT =
   "The InstaBox computer did not come back in time. Start it from InstaBox, then send this again."
 
-/** The turn the hub is starting on the pilot machine, kept only so it can be stopped. */
-interface PilotTurn {
-  stopKey: string
-  stop: AbortController
-}
-
 /** Everything one pilot turn touches, so the lifecycle can be tested without a Durable Object. */
 export interface PilotDeps {
   /** Where the machine's one live turn is claimed, durably: see {@link PilotReservation}. */
@@ -61,7 +55,8 @@ export interface PilotDeps {
  * The claim is durable and time-bounded, so a hub that dies mid-turn leaves nothing stranded.
  */
 export class PilotTurns {
-  private current: PilotTurn | null = null
+  /** Every turn still being started, by its own key: an attempt that loses the claim must not hide another's. */
+  private readonly starting = new Map<string, AbortController>()
 
   constructor(
     private readonly pilot: PilotMachine,
@@ -95,7 +90,7 @@ export class PilotTurns {
     const held = claimedAt + this.patienceMs + LEASE_MS + RESERVATION_GRACE_MS
 
     // Set before the first await, so a stop that lands during the claim still reaches this turn.
-    this.current = { stopKey, stop }
+    this.starting.set(stopKey, stop)
 
     let claimed = false
     let leaseAttempted = false
@@ -156,19 +151,19 @@ export class PilotTurns {
         // A delivery that never settled may still be running: its claim expires on its own.
         if (claimed && !inFlight) await reservation.release(leaseId).catch(() => undefined)
       } finally {
-        if (this.current?.stop === stop) this.current = null
+        if (this.starting.get(stopKey) === stop) this.starting.delete(stopKey)
       }
     }
   }
 
   /** Ends the turn being started, if it is the one with this key. */
   stop(stopKey: string): void {
-    if (this.current?.stopKey === stopKey) this.current.stop.abort(new Error(STOPPED))
+    this.starting.get(stopKey)?.abort(new Error(STOPPED))
   }
 
   /** Ends any turn being started: the account was turned off or its runner removed. */
   cancel(): void {
-    this.current?.stop.abort(new Error(STOPPED))
+    for (const stop of this.starting.values()) stop.abort(new Error(STOPPED))
   }
 
   /** Drops the machine's claim: its runner is no longer paired, so no turn of its can be live. */

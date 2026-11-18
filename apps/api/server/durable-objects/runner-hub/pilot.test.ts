@@ -62,7 +62,7 @@ function fakeMachine(): PilotMachine {
   }
 }
 
-function harness(options: { ready?: boolean; run?: PilotDeps["run"] } = {}) {
+function harness(options: { ready?: boolean; run?: PilotDeps["run"]; patienceMs?: number } = {}) {
   const { data, storage } = memoryStorage()
   const calls = { checks: 0, wakes: 0, releases: [] as string[], runs: 0 }
   let now = 1_000_000
@@ -106,7 +106,7 @@ function harness(options: { ready?: boolean; run?: PilotDeps["run"] } = {}) {
         signal.addEventListener("abort", () => reject(signal.reason))
       }),
     now: () => now,
-    patienceMs: 20,
+    patienceMs: options.patienceMs ?? 20,
   })
 
   return {
@@ -120,6 +120,22 @@ function harness(options: { ready?: boolean; run?: PilotDeps["run"] } = {}) {
       ready = value
     },
   }
+}
+
+/** Starts a turn the way a Durable Object does, and lets a second attempt race it mid-claim. */
+async function racedTurn(options: { ready?: boolean } = {}) {
+  const run = harness({ ...options, patienceMs: 120 })
+  const first = run.turns.run(turn, bridge, "stop-first")
+
+  await Bun.sleep(10)
+
+  const lost = await run.turns
+    .run(turn, bridge, "stop-second")
+    .catch((cause: Error) => cause.message)
+
+  expect(lost).toContain("still finishing its last turn")
+
+  return { run, first }
 }
 
 test("a turn that never reported back does not block the machine past its lease", async () => {
@@ -211,6 +227,40 @@ test("a stop while the machine is starting ends the turn and its claim", async (
     "The InstaBox turn was stopped before the runner was ready.",
   )
   expect(run.data.size).toBe(0)
+})
+
+test("a stop reaches the starting turn after a second attempt has lost the claim", async () => {
+  const { run, first } = await racedTurn({ ready: false })
+
+  run.turns.stop("stop-first")
+
+  expect(await first.catch((cause: Error) => cause.message)).toBe(
+    "The InstaBox turn was stopped before the runner was ready.",
+  )
+  expect(run.data.size).toBe(0)
+})
+
+test("a cancel reaches the starting turn after a second attempt has lost the claim", async () => {
+  const { run, first } = await racedTurn({ ready: false })
+
+  run.turns.cancel()
+
+  expect(await first.catch((cause: Error) => cause.message)).toBe(
+    "The InstaBox turn was stopped before the runner was ready.",
+  )
+  expect(run.data.size).toBe(0)
+})
+
+test("a starting turn that was stopped never dispatches", async () => {
+  const { run, first } = await racedTurn({ ready: false })
+
+  run.turns.stop("stop-first")
+  run.setReady(true)
+
+  expect(await first.catch((cause: Error) => cause.message)).toBe(
+    "The InstaBox turn was stopped before the runner was ready.",
+  )
+  expect(run.calls.runs).toBe(0)
 })
 
 test("an unpaired runner is refused before anything is woken", async () => {
