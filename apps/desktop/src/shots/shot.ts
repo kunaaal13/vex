@@ -22,7 +22,9 @@ export const Reading = z.object({
   overflow: z.boolean(),
   /** Elements whose content is cut off inside a hidden or clipped box. */
   clipped: z.array(z.string()),
-  /** The page's visible text, to tell a rendered screen from an error page. */
+  /** Whether the router's error or not-found page rendered. */
+  error: z.boolean(),
+  /** The page's visible text, for the log line that says which screen this was. */
   text: z.string(),
 })
 
@@ -33,7 +35,7 @@ export const Shot = z.object({
   route: z.string(),
   name: z.string(),
   appearance: z.enum(["light", "dark"]),
-  file: z.string(),
+  file: z.string().regex(/^[a-zA-Z0-9-]+\.png$/),
   /** The appearance the image shows, from its pixels. */
   scheme: z.enum(["light", "dark"]),
   /** The appearance the page asked for. They differ when a screen ignores the system. */

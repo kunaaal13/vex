@@ -13,9 +13,19 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { pathToFileURL } from "node:url"
 
+import { DESKTOP_API_ARG } from "@vex/core/protocol/desktop"
 import type { RunnerLog } from "@vex/runner/log"
-import { app, BrowserWindow, ipcMain, type NativeImage, nativeImage, nativeTheme } from "electron"
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  type NativeImage,
+  nativeImage,
+  nativeTheme,
+  session,
+} from "electron"
 import { z } from "zod"
 
 import { SessionToken } from "../main/credentials/session-token"
@@ -48,7 +58,7 @@ const TILE = { width: 620, height: 436 }
 
 /** Keeps the app's own page, sandbox and preload; only the appearance and size are the harness's. */
 function shotWindow(apiOrigin: string | null, preload: string | null): BrowserWindow {
-  return new BrowserWindow({
+  const window = new BrowserWindow({
     ...VIEWPORT,
     show: false,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#101010" : "#ffffff",
@@ -62,9 +72,16 @@ function shotWindow(apiOrigin: string | null, preload: string | null): BrowserWi
       spellcheck: false,
       // A hidden window is backgrounded by Chromium; a route that animates would not settle.
       backgroundThrottling: false,
-      ...(apiOrigin ? { additionalArguments: [`--kriyabot-api=${apiOrigin}`] } : {}),
+      ...(apiOrigin ? { additionalArguments: [`${DESKTOP_API_ARG}${apiOrigin}`] } : {}),
     },
   })
+
+  // A capture must never put anything else on screen: no popups, no navigation away, no webviews.
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
+  window.webContents.on("will-navigate", (event) => event.preventDefault())
+  window.webContents.on("will-attach-webview", (event) => event.preventDefault())
+
+  return window
 }
 
 /** The preload's bridge, answered as the app answers it; no runner, plan or updater is involved. */
@@ -112,6 +129,7 @@ const MEASURE = `(() => {
   }
   return {
     system: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
+    error: !!document.querySelector("[data-error-page]"),
     column: rect
       ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height, maxWidth: Number.isNaN(cap) ? null : cap }
       : null,
@@ -126,9 +144,14 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 /** Runs the measuring script, or null when the page never answered it. */
 async function read(window: BrowserWindow): Promise<Reading | null> {
   const script = window.webContents.executeJavaScript(MEASURE).catch(() => null)
+  let timer: ReturnType<typeof setTimeout> | undefined
 
-  const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), MEASURE_MS))
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), MEASURE_MS)
+  })
   const measured = await Promise.race([script, timeout])
+
+  clearTimeout(timer)
 
   if (measured === null) return null
 
@@ -157,7 +180,7 @@ function shownScheme(image: NativeImage): "light" | "dark" {
   let brightness = 0
 
   for (let index = 0; index < bitmap.length; index += 4) {
-    brightness += bitmap[index] ?? 0
+    brightness += ((bitmap[index] ?? 0) + (bitmap[index + 1] ?? 0) + (bitmap[index + 2] ?? 0)) / 3
   }
 
   return brightness / (bitmap.length / 4) < 128 ? "dark" : "light"
@@ -241,13 +264,11 @@ async function capture(
 
     if (isBlank(image)) failures.push("the capture is one flat colour")
 
-    if (!landed.startsWith(`${PAGE_ORIGIN}${route.path}`)) {
-      failures.push(`landed on ${landed.replace(PAGE_ORIGIN, "") || "/"}`)
-    }
+    const pathname = URL.canParse(landed) ? new URL(landed).pathname : ""
 
-    if (reading && /Something went wrong|Page not found/.test(reading.text)) {
-      failures.push("the route rendered its error page")
-    }
+    if (pathname !== route.path) failures.push(`landed on ${pathname || "/"}`)
+
+    if (reading?.error) failures.push("the route rendered its error page")
 
     failures.push(...errors)
 
@@ -297,28 +318,34 @@ async function runCapture(): Promise<void> {
     log,
   })
   answerBridge()
+  // The page is not allowed to ask this machine for anything (no microphone, no notifications).
+  session.defaultSession.setPermissionCheckHandler(() => false)
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) =>
+    callback(false),
+  )
   mkdirSync(out, { recursive: true })
 
   const window = shotWindow(fixture.origin, side.preload)
-  const shots: Shot[] = []
+  const captured: { route: ShotRoute; shot: Shot }[] = []
 
   for (const appearance of APPEARANCES) {
     for (const route of SHOT_ROUTES) {
-      shots.push((await capture(window, route, appearance, out, side.label)).shot)
+      captured.push({
+        route,
+        shot: (await capture(window, route, appearance, out, side.label)).shot,
+      })
     }
   }
 
   // The same screens again, unwritten: an animated screen never matches itself, so this pass is
   // the floor a before and after difference has to beat to mean anything.
-  for (const [index, shot] of shots.entries()) {
-    const route = SHOT_ROUTES[index % SHOT_ROUTES.length]
-
-    if (!route) continue
-
+  for (const { route, shot } of captured) {
     const again = await capture(window, route, shot.appearance, null, side.label)
 
     shot.noise = changedShare(nativeImageFromFile(join(out, shot.file)), again.image)
   }
+
+  const shots = captured.map((entry) => entry.shot)
 
   window.destroy()
   await fixture.stop()
@@ -337,7 +364,7 @@ async function runCapture(): Promise<void> {
 
   console.log(`${side.label}: ${shots.length - failed}/${shots.length} screens captured`)
 
-  app.exit(failed === 0 ? 0 : 1)
+  finish(failed === 0 ? 0 : 1)
 }
 
 /** The one pair's contact sheet: before and after down, light and dark across. */
@@ -370,11 +397,17 @@ async function writeSheet(
   if (tiles.length !== 4 || tiles.some((tile) => !existsSync(tile.file))) return null
 
   const file = join(out, `sheet-${name}.png`)
+  const page = join(out, `sheet-${name}.html`)
 
-  await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(sheetHtml(tiles))}`)
-  await wait(SETTLE_MS)
+  writeFileSync(page, sheetHtml(tiles))
 
-  writeFileSync(file, (await window.webContents.capturePage()).toPNG())
+  try {
+    await window.loadURL(pathToFileURL(page).toString())
+    await wait(SETTLE_MS)
+    writeFileSync(file, (await window.webContents.capturePage()).toPNG())
+  } finally {
+    rmSync(page, { force: true })
+  }
 
   return file
 }
@@ -471,9 +504,17 @@ async function runCompose(): Promise<void> {
       }
     }
 
+    let sheet: string | null = null
+
+    try {
+      sheet = await writeSheet(window, out, route.name, tiles)
+    } catch (cause) {
+      console.error(`${route.name}: the contact sheet failed: ${String(cause)}`)
+    }
+
     screens.push({
       route: route.name,
-      sheet: await writeSheet(window, out, route.name, tiles),
+      sheet,
       differences: differences(out, route.name, before, after),
     })
   }
@@ -489,11 +530,19 @@ async function runCompose(): Promise<void> {
     console.log(`${screen.route}: ${screen.differences.join("; ") || "no difference"}`)
   }
 
-  const failed = [...before, ...after].filter((shot) => shot.failures.length > 0).length
+  const failed =
+    [...before, ...after].filter((shot) => shot.failures.length > 0).length +
+    screens.filter((screen) => screen.sheet === null).length
 
   console.log(`${failed === 0 ? "no" : failed} failed captures; sheets and report in ${out}`)
 
-  app.exit(failed === 0 ? 0 : 1)
+  finish(failed === 0 ? 0 : 1)
+}
+
+/** Ends the run, removing the temporary profile the window was opened with. */
+function finish(code: number): void {
+  rmSync(app.getPath("userData"), { recursive: true, force: true })
+  app.exit(code)
 }
 
 registerPageScheme()

@@ -15,13 +15,19 @@ export interface FixtureApi {
   stop: () => Promise<void>
 }
 
-/** The JSON body for a page read. Every list is empty: the screens show their first-run state. */
+/** Reads that answer with an object rather than a list. */
+const OBJECTS: Record<string, unknown> = {
+  "/api/v1/notifications/settings": { timezone: "UTC", quietHours: null },
+  "/api/v1/user-memory": { body: "", updatedAt: null },
+}
+
+/** The JSON body for a page read, or null for a path the fixture does not answer. */
 function answer(pathname: string): unknown {
   if (pathname === "/api/v1/session") return SESSION
 
-  if (pathname.startsWith("/api/")) return []
+  if (pathname in OBJECTS) return OBJECTS[pathname]
 
-  return { error: "Not found." }
+  return pathname.startsWith("/api/v1/") ? [] : null
 }
 
 /**
@@ -34,9 +40,8 @@ export async function startFixtureApi(): Promise<FixtureApi> {
   const server: Server = createServer((request, response) => {
     const body = answer(new URL(request.url ?? "/", "http://fixture").pathname)
 
-    response.writeHead(200, { "Content-Type": "application/json" })
-
-    response.end(JSON.stringify(body))
+    response.writeHead(body === null ? 404 : 200, { "Content-Type": "application/json" })
+    response.end(JSON.stringify(body ?? { error: "The fixture API does not answer this path." }))
   })
 
   server.on("upgrade", (request, socket: Socket) => {
@@ -66,7 +71,10 @@ export async function startFixtureApi(): Promise<FixtureApi> {
     )
   })
 
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject)
+    server.listen(0, "127.0.0.1", resolve)
+  })
 
   const address = server.address()
 
