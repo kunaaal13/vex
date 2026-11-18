@@ -41,13 +41,27 @@ function memoryStorage() {
     delete: async (key: string) => data.delete(key),
   }
 
+  // Durable Object storage runs transactions one after another, never interleaved.
+  let queued: Promise<unknown> = Promise.resolve()
+
+  const transaction = <T>(body: (t: typeof txn) => Promise<T>): Promise<T> => {
+    const run = queued.then(() => body(txn))
+
+    queued = run.then(
+      () => undefined,
+      () => undefined,
+    )
+
+    return run
+  }
+
   return {
     data,
     storage: {
       get: read,
       put: txn.put,
       delete: txn.delete,
-      transaction: async <T>(body: (t: typeof txn) => Promise<T>) => body(txn),
+      transaction,
       // SAFETY: the fake implements the four members PilotDeps.storage names, in Map form.
     } as unknown as PilotDeps["storage"],
   }
@@ -297,4 +311,40 @@ test("a claim lasts the lease it was made for and the grace after it", async () 
 
   await reservation.release("lease-1")
   expect(await reservation.claim("lease-2", start + LEASE_MS * 4, start + LEASE_MS * 2)).toBe(true)
+})
+
+test("two turns claiming at once cannot both win", async () => {
+  const { storage } = memoryStorage()
+  const reservation = new PilotReservation(storage, "runner-1")
+  const start = 1_000_000
+
+  const won = await Promise.all([
+    reservation.claim("lease-1", start + LEASE_MS, start),
+    reservation.claim("lease-2", start + LEASE_MS, start),
+  ])
+
+  expect(won.filter(Boolean)).toHaveLength(1)
+})
+
+test("a turn that lost the machine cannot extend its claim back over the new one", async () => {
+  const { data, storage } = memoryStorage()
+  const reservation = new PilotReservation(storage, "runner-1")
+  const start = 1_000_000
+
+  await reservation.claim("lease-1", start + 10, start)
+
+  // The first claim expires, the next turn takes the machine, and the old turn extends while
+  // that takeover is still in flight.
+  const takeover = reservation.claim("lease-2", start + LEASE_MS, start + 20)
+
+  await Promise.resolve()
+
+  const extension = reservation.extend("lease-1", start + LEASE_MS)
+
+  expect(await takeover).toBe(true)
+  await extension
+  expect(data.get("instabox-turn:runner-1")).toEqual({
+    leaseId: "lease-2",
+    expiresAt: start + LEASE_MS,
+  })
 })

@@ -39,11 +39,13 @@ export class PilotReservation {
 
   /** Moves the claim's end to the lease InstaBox confirmed, for the turn that holds it. */
   async extend(leaseId: string, expiresAt: number): Promise<void> {
-    const held = Reservation.safeParse(await this.storage.get(this.key))
+    await this.storage.transaction(async (txn) => {
+      const held = Reservation.safeParse(await txn.get(this.key))
 
-    if (!held.success || held.data.leaseId !== leaseId) return
+      if (!held.success || held.data.leaseId !== leaseId) return
 
-    await this.storage.put(this.key, { leaseId, expiresAt })
+      await txn.put(this.key, { leaseId, expiresAt })
+    })
   }
 
   /** Drops the claim this turn made, leaving a claim that is not its own alone. */
