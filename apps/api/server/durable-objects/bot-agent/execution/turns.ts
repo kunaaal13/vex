@@ -793,6 +793,13 @@ export async function runTurn(
 
     stop.signal.throwIfAborted()
 
+    const redactor = new SecretRedactor(await secretValues(host))
+
+    if (byokLookup.key) redactor.add(credentialValues(byokLookup.key))
+
+    host.state.redactions.set(turnId, { threadId, redactor, ids: new Map() })
+    stop.signal.throwIfAborted()
+
     let standingPermissions = initialStanding.rules
     let policyUnavailable = !initialStanding.ok
     let trustedPrompt = ""
@@ -891,6 +898,7 @@ export async function runTurn(
       untrustedObservations: [],
       standingPermissions,
       policyUnavailable,
+      loadStanding,
       legacyDenied: legacyBlockedActionClasses(host.storage),
       legacyAllowed: legacyAllowedActionClasses(host.storage),
       denialsThisTurn: 0,
@@ -926,14 +934,6 @@ export async function runTurn(
 
       throw new Error("Account disabled")
     }
-
-    // What this turn knows that must never reach the log or a browser; each engine's key or
-    // login is added as the turn reaches it.
-    const redactor = new SecretRedactor([])
-
-    redactor.add(await secretValues(host))
-    host.state.redactions.set(turnId, { threadId, redactor, ids: new Map() })
-    stop.signal.throwIfAborted()
 
     // An approval the person just gave is run here, in the same turn, through the same gate: the
     // action happens when they say yes, not if the model happens to repeat the call.

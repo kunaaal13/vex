@@ -215,6 +215,7 @@ export async function resolveConversationalPermissions(
   const classifier = createConversationClassifier({
     engineDeps: { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID },
   })
+  const redactor = host.state.redactions.get(opts.turnId)?.redactor
   const resolution = await resolveConversationalMessage({
     userMessage: opts.userMessage,
     botName: opts.botName,
@@ -222,7 +223,7 @@ export async function resolveConversationalPermissions(
     pendingConsents: openConsents,
     pendingRulePolicy: openProposals.length === 1 ? openProposals[0]?.draft.policy : undefined,
     standingPermissions: opts.standingPermissions,
-    classifyWithModel: classifier,
+    classifyWithModel: (prompt) => classifier(redactor?.text(prompt) ?? prompt),
   })
 
   opts.signal.throwIfAborted()

@@ -2,6 +2,7 @@ import {
   ListPermissionAuditsInput,
   type PendingConsent,
   type PermissionAudit,
+  type PermissionBasis,
   type StandingPermission,
 } from "@vex/core/protocol/permissions"
 import { classifyToolCall, type CliClassificationHint } from "@vex/core/rules/classify"
@@ -217,9 +218,11 @@ export function beginUntrustedRead(turn: TurnTools, def: ToolDef): (() => void) 
 
 /** Builds the trusted-vs-untrusted evaluation context for one proposed action. */
 export function buildPermissionEvalContext(
-  host: Pick<BotHost, "storage">,
+  host: Pick<BotHost, "storage"> & Partial<Pick<BotHost, "state">>,
   turn: TurnTools,
 ): PermissionEvalContext {
+  const redactor = host.state?.redactions.get(turn.turnId)?.redactor
+  const safe = (text: string) => redactor?.text(text) ?? text
   const messages = threadMessages(host.storage, turn.threadId)
   const trustedUserMessages: string[] = []
   const untrustedObservations: string[] = [...turn.untrustedObservations]
@@ -264,15 +267,19 @@ export function buildPermissionEvalContext(
 
   return {
     botId: turn.botId,
-    botName: turn.botName,
+    botName: safe(turn.botName),
     threadId: turn.threadId,
     turnId: turn.turnId,
     channel: turn.background ? "background" : "chat",
     background: turn.background,
-    trustedUserMessages,
-    currentInstruction: turn.trustedPrompt,
-    untrustedObservations,
-    history,
+    trustedUserMessages: trustedUserMessages.map(safe),
+    currentInstruction: safe(turn.trustedPrompt),
+    untrustedObservations: untrustedObservations.map(safe),
+    history: history.map((entry) => ({
+      ...entry,
+      text: safe(entry.text),
+      ...(entry.toolName ? { toolName: safe(entry.toolName) } : {}),
+    })),
     standingPermissions: turn.standingPermissions,
     ownerAllowedClasses: turn.legacyAllowed,
     pendingConsents: [],
@@ -360,6 +367,24 @@ export function policyHoldReason(
   return null
 }
 
+/** Updates the gate's policy and discards cached allows if the rules changed. */
+export async function refreshStandingPermissions(turn: TurnTools): Promise<boolean> {
+  if (!turn.loadStanding) return false
+
+  const { rules, ok } = await turn.loadStanding()
+  const changed =
+    turn.policyUnavailable !== !ok ||
+    JSON.stringify(turn.standingPermissions) !== JSON.stringify(rules)
+
+  if (changed) {
+    turn.policyUnavailable = !ok
+    turn.standingPermissions = rules
+    turn.turnRuleAllows.clear()
+  }
+
+  return changed
+}
+
 /** Evaluates a proposed built-in, MCP, browser, or CLI action, logging an audit entry and handling consents. */
 export async function evaluateActionPermission(
   host: BotHost,
@@ -372,6 +397,18 @@ export async function evaluateActionPermission(
     approvedConsent?: PendingConsent | undefined
   },
 ): Promise<PermissionEvaluation> {
+  const redactor = host.state?.redactions.get(turn.turnId)?.redactor
+  const safe = (text: string) => redactor?.text(text) ?? text
+  const safeBasis = (basis: PermissionBasis): PermissionBasis => {
+    switch (basis.kind) {
+      case "standing-rule":
+        return { ...basis, policy: safe(basis.policy) }
+      case "owner-instruction":
+        return { ...basis, excerpt: safe(basis.excerpt) }
+      default:
+        return basis
+    }
+  }
   const preDescriptor = classifyToolCall(opts.def, opts.input, opts.cli)
   const observationCount = turn.untrustedObservations.length
   // Cache only an identical proposal: one verified allow never covers sibling tools or new args.
@@ -379,15 +416,16 @@ export async function evaluateActionPermission(
   const proposalHash = await argsHash(opts.def.name, proposalInput(opts.input, opts.binding))
   const cacheKey = `${opts.def.name}:${opts.cli?.scope ?? ""}:${proposalHash}`
 
+  await refreshStandingPermissions(turn)
   const held = policyHoldReason(turn, opts)
 
   if (held) {
     recordPermissionAudit(host.storage, {
       threadId: turn.threadId,
       turnId: turn.turnId,
-      toolName: opts.def.name,
+      toolName: safe(opts.def.name),
       category: preDescriptor.category,
-      summary: preDescriptor.summary,
+      summary: safe(preDescriptor.summary),
       verdict: "hard_block",
       reason: held.reason,
       reviewer: held.reviewer,
@@ -421,13 +459,13 @@ export async function evaluateActionPermission(
     recordPermissionAudit(host.storage, {
       threadId: turn.threadId,
       turnId: turn.turnId,
-      toolName: opts.def.name,
+      toolName: safe(opts.def.name),
       category: preDescriptor.category,
-      summary: preDescriptor.summary,
+      summary: safe(preDescriptor.summary),
       verdict: "allow",
-      reason,
+      reason: safe(reason),
       reviewer: "standing-rule",
-      basis: cached.basis,
+      basis: safeBasis(cached.basis),
     })
 
     return {
@@ -443,6 +481,7 @@ export async function evaluateActionPermission(
   }
 
   const context = buildPermissionEvalContext(host, turn)
+  const policyUnavailable = turn.policyUnavailable
   const consent = opts.approvedConsent
 
   if (consent?.threadId === turn.threadId && consent.argsHash === proposalHash) {
@@ -492,6 +531,18 @@ export async function evaluateActionPermission(
     autoReviewers,
   }
 
+  if (redactor?.active) {
+    evalInput.reviewContext = {
+      ...context,
+      standingPermissions: context.standingPermissions.map((rule) => ({
+        ...rule,
+        policy: safe(rule.policy),
+        ...(rule.toolPattern ? { toolPattern: safe(rule.toolPattern) } : {}),
+        ...(rule.targetGlob ? { targetGlob: safe(rule.targetGlob) } : {}),
+      })),
+    }
+  }
+
   if (cloudReviewers) evalInput.cloudReviewers = cloudReviewers
 
   if (opts.cli) evalInput.cli = opts.cli
@@ -504,7 +555,22 @@ export async function evaluateActionPermission(
 
   let settled = evaluation
 
-  if (consent && evaluation.verdict === "allow") {
+  if (evaluation.verdict === "allow") await refreshStandingPermissions(turn)
+
+  if (
+    evaluation.verdict === "allow" &&
+    (turn.standingPermissions !== context.standingPermissions ||
+      turn.policyUnavailable !== policyUnavailable)
+  ) {
+    settled = {
+      ...evaluation,
+      verdict: "hard_block",
+      basis: undefined,
+      consumedConsentId: undefined,
+      reason: "Permission rules changed during review. Ask for the action again.",
+      reviewer: "fail-closed",
+    }
+  } else if (consent && evaluation.verdict === "allow") {
     const claimed =
       evaluation.consumedConsentId === consent.id &&
       consumePendingConsent(host.storage, consent.id, Date.now(), "pending")
@@ -538,17 +604,17 @@ export async function evaluateActionPermission(
   const audit = {
     threadId: turn.threadId,
     turnId: turn.turnId,
-    toolName: opts.def.name,
+    toolName: safe(opts.def.name),
     category: settled.descriptor.category,
-    summary: settled.descriptor.summary,
-    reason: settled.reason,
+    summary: safe(settled.descriptor.summary),
+    reason: safe(settled.reason),
     reviewer: settled.reviewer,
   }
 
   recordPermissionAudit(
     host.storage,
     settled.verdict === "allow"
-      ? { ...audit, verdict: "allow", basis: settled.basis }
+      ? { ...audit, verdict: "allow", basis: safeBasis(settled.basis) }
       : { ...audit, verdict: settled.verdict },
   )
 
