@@ -64,10 +64,8 @@ function curlExample(url: string, signingSecret: string | null): string {
     `sig=$(printf '%s.%s.%s' "$ts" "$id" "$body" | openssl dgst -sha256 -hmac '${signingSecret}' | sed 's/^.* //')`,
     `curl -X POST '${url}' \\`,
     "  -H 'Content-Type: application/json' \\",
-    // Both header families, with the same values: a backend rolled back to the release before the
-    // rename verifies the X-Kriya-* names, and one on the new release reads either.
-    `  -H "X-Vex-Timestamp: $ts" -H "X-Kriya-Timestamp: $ts" -H "X-Delivery-Id: $id" \\`,
-    `  -H "X-Vex-Signature: sha256=$sig" -H "X-Kriya-Signature: sha256=$sig" \\`,
+    `  -H "X-Vex-Timestamp: $ts" -H "X-Delivery-Id: $id" \\`,
+    `  -H "X-Vex-Signature: sha256=$sig" \\`,
     `  -d "$body"`,
   ].join("\n")
 }
@@ -248,8 +246,7 @@ function CustomSteps({ url, secret }: { url: string | null; secret: string | nul
             <code>X-Delivery-Id</code>), and sign <code>timestamp.id.body</code> with HMAC-SHA256 as{" "}
             <code>X-Vex-Signature: sha256=&lt;hex&gt;</code>. Deliveries more than 5 minutes old are
             turned away, and an id is run once in 7 days. Without a timestamp, sign the body alone
-            (no replay window). The older <code>X-Kriya-*</code> names are still accepted, so a
-            sender set up before the rename keeps working.
+            (no replay window).
           </p>
         </>
       ) : null}
