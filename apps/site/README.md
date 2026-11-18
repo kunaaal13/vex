@@ -13,9 +13,11 @@ bun run --filter @vex/site build
 
 The button on `index.html` points at the Whop checkout link for the Vex Beta plan, `https://whop.com/checkout/plan_YddLZ7vnfOv41`: $29 a month on a 30 day billing period, on the existing Whop business, with the product page at `https://whop.com/vex-beta`. The link has the shape `https://whop.com/checkout/<plan_id>/`, where the id starts `plan_`, and `index.html` is the only place it is written.
 
-Link to `https://tryvex.cc/welcome` from checkout or the receipt. The site forwards that path to the product Worker, which checks the email used at checkout and sends a WorkOS invitation. See [buying in](../../docs/workos.md#buying-in).
+Use `https://app.tryvex.cc/welcome` for checkout and receipt links. The site's `/welcome` route also forwards buyers there.
 
 ## Deploy
+
+Before publishing the buy button, confirm that `app.tryvex.cc` serves `vex-api` and that the additive D1 migrations are applied. Set the Whop checkout redirect to `https://app.tryvex.cc/welcome` and configure the dedicated WorkOS invitation issuer and required MFA. Use an approved checkout to verify that the buyer gets the invitation, signs in, and receives a real reply. See [buying in](../../docs/workos.md#buying-in) for the app setup.
 
 From this directory, in order:
 
