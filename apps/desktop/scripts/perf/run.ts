@@ -12,6 +12,14 @@
  * - `stream` streams a reply at `DELTAS_PER_SECOND` while the page records frame intervals and long
  *   tasks, so a regression in the per-token path shows as dropped frames.
  * - `typing` types into the composer of that long thread and reports key-to-paint latency.
+ * - `boot` opens a chat from cold and reports the requests, the bytes they carry and how long the
+ *   first message takes to reach the screen.
+ * - `scroll-back` drags a long thread to its first message and reports the frames it drops, the
+ *   rows that are drawn at the top and whether the true first message got there.
+ * - `jump` opens a chat at a message deep in its history and reports whether that message is what
+ *   the reader sees.
+ * - `hold` streams a reply while the reader is up in the history and reports how far the reading
+ *   position moved.
  */
 
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
@@ -326,7 +334,9 @@ function report(label: string, metrics: PageMetrics, loadMs: number, droppedAfte
 async function openChat(page: Page, origin: string): Promise<number> {
   const started = performance.now()
 
-  await page.send("Page.navigate", { url: `${origin}/bots/1` })
+  // The thread the fixtures' events belong to, named in the address: a live stream reaches only
+  // the thread the page has open, and the chat list's newest thread is a different one.
+  await page.send("Page.navigate", { url: `${origin}/bots/1?thread=1` })
   await page.waitFor(`document.querySelectorAll("[data-message-seq]").length > 0`, 20_000)
 
   return performance.now() - started
@@ -554,6 +564,11 @@ const scenarios = {
   stream,
   profile,
   typing,
+  boot,
+  "scroll-back": scrollBack,
+  jump,
+  hold,
+  find,
   "profile-typing": profileTyping,
   "profile-idle": profileIdle,
   "metrics-typing": metricsTyping,
@@ -745,6 +760,429 @@ async function metricsTyping(fixture: FixtureApi) {
   return { scenario: "metrics-typing", loadMs: Math.round(loadMs), ...result }
 }
 
+/** The transcript's scroller, wherever a scenario needs to speak to it. */
+const SCROLLER = `document.querySelector('section[aria-label="Conversation"]')`
+
+/** What the page knows about the rows it drew: how many, and which one is first. */
+const DRAWN = `(() => {
+  const scroller = ${SCROLLER}
+  const rows = [...document.querySelectorAll("[data-message-seq]")]
+  const top = scroller ? scroller.getBoundingClientRect().top : 0
+  const shown = rows.find((row) => row.getBoundingClientRect().bottom > top)
+
+  return {
+    mounted: document.querySelectorAll("[data-row-key]").length,
+    messages: rows.length,
+    first: shown ? Number(shown.getAttribute("data-message-seq")) : null,
+    scrollTop: scroller ? Math.round(scroller.scrollTop) : 0,
+    scrollHeight: scroller ? Math.round(scroller.scrollHeight) : 0,
+  }
+})()`
+
+interface Drawn {
+  mounted: number
+  messages: number
+  first: number | null
+  scrollTop: number
+  scrollHeight: number
+}
+
+/** What a cold open costs the browser and the network before the first message shows. */
+async function boot(fixture: FixtureApi) {
+  fixture.setEvents(longTranscript().slice(-12))
+
+  const dir = mkdtempSync(join(tmpdir(), "vex-perf-"))
+
+  await launchChrome(dir)
+
+  const page = await openPage(fixture.origin)
+  const before = fixture.requests.length
+  const loadMs = await openChat(page, fixture.origin)
+  const rows = await page.evaluate<{ first: number; count: number }>(`window.__perfRows`)
+  const media = await page.evaluate<{
+    requests: number
+    bytes: number
+    scripts: number
+    scriptBytes: number
+    fcp: number
+  }>(`(() => {
+    const resources = performance.getEntriesByType("resource")
+    const scripts = resources.filter((entry) => entry.name.endsWith(".js"))
+    const paint = performance.getEntriesByName("first-contentful-paint")[0]
+
+    return {
+      requests: resources.length,
+      bytes: resources.reduce((total, entry) => total + entry.decodedBodySize, 0),
+      scripts: scripts.length,
+      scriptBytes: scripts.reduce((total, entry) => total + entry.decodedBodySize, 0),
+      fcp: paint ? Math.round(paint.startTime) : 0,
+    }
+  })()`)
+
+  page.close()
+  rmSync(dir, { recursive: true, force: true })
+  await Bun.sleep(200)
+
+  const reads = fixture.requests.length - before
+  const result = {
+    scenario: "boot",
+    ttmf: Math.round(rows.first),
+    loadMs: Math.round(loadMs),
+    fcp: media.fcp,
+    requests: media.requests,
+    scriptRequests: media.scripts,
+    bytes: media.bytes,
+    scriptBytes: media.scriptBytes,
+    apiReads: reads,
+  }
+
+  console.log(
+    `boot: firstMessage=${result.ttmf}ms load=${result.loadMs}ms (pacp ${result.fcp}ms) ` +
+      `requests=${result.requests} (${result.scriptRequests} scripts, ${result.apiReads} API) ` +
+      `bytes=${Math.round(result.bytes / 1024)}kB (${Math.round(result.scriptBytes / 1024)}kB js)`,
+  )
+
+  return result
+}
+
+/** Dragging a long thread back to its first message: the frames it drops and where it lands. */
+async function scrollBack(fixture: FixtureApi) {
+  fixture.setEvents(longTranscript())
+
+  const dir = mkdtempSync(join(tmpdir(), "vex-perf-"))
+
+  await launchChrome(dir)
+
+  const page = await openPage(fixture.origin)
+  const loadMs = await openChat(page, fixture.origin)
+
+  await sleep(500)
+  const atEnd = await page.evaluate<Drawn>(DRAWN)
+
+  await page.evaluate(`window.__perfStart()`)
+  // A drag: 60 frames of it, from wherever the open left the reader to the very top.
+  await page.evaluate(`new Promise((resolve) => {
+    const scroller = ${SCROLLER}
+    const from = scroller.scrollTop
+    let step = 0
+
+    const tick = () => {
+      step += 1
+      scroller.scrollTop = Math.max(0, from * (1 - step / 60))
+
+      if (step < 60) return requestAnimationFrame(tick)
+
+      scroller.scrollTop = 0
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))
+    }
+
+    requestAnimationFrame(tick)
+  })`)
+
+  await sleep(400)
+  const metrics = await page.evaluate<PageMetrics>(`window.__perfStop()`)
+  const atTop = await page.evaluate<Drawn>(DRAWN)
+  const reachedTop = await page.evaluate<{
+    present: boolean
+    top: number
+    composerInView: boolean
+    ascending: boolean
+  }>(
+    `(() => {
+      const row = document.querySelector('[data-message-seq="1"]')
+      const scroller = ${SCROLLER}
+      const composer = document.querySelector('[contenteditable="true"]')
+      const box = composer ? composer.getBoundingClientRect() : null
+      const seqs = [...document.querySelectorAll("[data-message-seq]")].map((node) =>
+        Number(node.getAttribute("data-message-seq")),
+      )
+
+      return {
+        present: row !== null,
+        top: row ? Math.round(row.getBoundingClientRect().top - scroller.getBoundingClientRect().top) : -1,
+        composerInView: box !== null && box.top >= 0 && box.bottom <= window.innerHeight,
+        ascending: seqs.every((seq, index) => index === 0 || seq > seqs[index - 1]),
+      }
+    })()`,
+  )
+
+  page.close()
+  rmSync(dir, { recursive: true, force: true })
+  await Bun.sleep(200)
+
+  const frames = report("scroll-back", metrics, loadMs)
+  const result = {
+    scenario: "scroll-back",
+    loadMs: Math.round(loadMs),
+    mountedAtEnd: atEnd.mounted,
+    mountedAtTop: atTop.mounted,
+    firstSeqAtTop: atTop.first,
+    firstMessageShown: reachedTop.present && reachedTop.top >= -1 && reachedTop.top < 120,
+    firstMessageTop: reachedTop.top,
+    composerInView: reachedTop.composerInView,
+    inOrder: reachedTop.ascending,
+    dropped: frames.dropped,
+    longTaskMs: frames.longTaskMs,
+  }
+
+  console.log(
+    `scroll-back: mounted=${result.mountedAtEnd}→${result.mountedAtTop} ` +
+      `firstMessageShown=${result.firstMessageShown} (top=${result.firstMessageTop}px) ` +
+      `composerInView=${result.composerInView} inOrder=${result.inOrder} ` +
+      `dropped=${result.dropped} longTaskMs=${result.longTaskMs}`,
+  )
+
+  return result
+}
+
+/** A deep link to a message the open did not draw: does the reader land on it? */
+async function jump(fixture: FixtureApi) {
+  fixture.setEvents(longTranscript())
+
+  const dir = mkdtempSync(join(tmpdir(), "vex-perf-"))
+
+  await launchChrome(dir)
+
+  const page = await openPage(fixture.origin)
+  // The middle turn's question: far enough back that a windowed list is not drawing it.
+  const target = Math.max(1, Math.floor(LONG_TURNS / 2)) * 3 - 2
+  const started = performance.now()
+
+  await page.send("Page.navigate", { url: `${fixture.origin}/bots/1?thread=1&at=${target}` })
+  await page.waitFor(`document.querySelector('[data-message-seq="${target}"]') !== null`, 20_000)
+  const loadMs = performance.now() - started
+
+  await sleep(400)
+  const landed = await page.evaluate<{ top: number; drawn: Drawn }>(
+    `(() => {
+      const row = document.querySelector('[data-message-seq="${target}"]')
+      const scroller = ${SCROLLER}
+      const drawn = ${DRAWN}
+
+      return {
+        top: row ? Math.round(row.getBoundingClientRect().top - scroller.getBoundingClientRect().top) : -1,
+        drawn,
+      }
+    })()`,
+  )
+
+  page.close()
+  rmSync(dir, { recursive: true, force: true })
+  await Bun.sleep(200)
+
+  const result = {
+    scenario: "jump",
+    loadMs: Math.round(loadMs),
+    target,
+    landedTop: landed.top,
+    visible: landed.top >= 0 && landed.top < 600,
+    mounted: landed.drawn.mounted,
+  }
+
+  console.log(
+    `jump: target=${target} load=${result.loadMs}ms landedTop=${result.landedTop}px ` +
+      `visible=${result.visible} mounted=${result.mounted}`,
+  )
+
+  return result
+}
+
+/** A reply streaming in while the reader is up in the history: how far the reading position moved. */
+async function hold(fixture: FixtureApi) {
+  fixture.setEvents(longTranscript())
+
+  const dir = mkdtempSync(join(tmpdir(), "vex-perf-"))
+
+  await launchChrome(dir)
+
+  const page = await openPage(fixture.origin)
+  const loadMs = await openChat(page, fixture.origin)
+
+  await sleep(400)
+  // Read somewhere in the middle: neither at the end nor at the top.
+  await page.evaluate(`(() => {
+    const scroller = ${SCROLLER}
+    scroller.scrollTop = Math.round(scroller.scrollHeight * 0.45)
+  })()`)
+  await sleep(500)
+
+  const before = await page.evaluate<Drawn>(DRAWN)
+  const turn = LONG_TURNS + 1
+  let seq = LONG_TURNS * 3
+
+  fixture.push([
+    {
+      seq,
+      threadId: 1,
+      turnId: turn,
+      at: Date.now(),
+      event: { type: "user_msg", text: "Go on.", clientId: "perf-hold" },
+    },
+  ])
+
+  const reply = replyText(turn, 0)
+
+  for (let index = 0; index < Math.ceil(REPLY_CHARS / 6); index += 1) {
+    seq += 1
+    fixture.push([
+      {
+        seq,
+        threadId: 1,
+        turnId: turn,
+        at: Date.now(),
+        event: { type: "text", delta: reply.slice(index * 6, index * 6 + 6) },
+      },
+    ])
+    await sleep(8)
+  }
+
+  seq += 1
+  fixture.push([{ seq, threadId: 1, turnId: turn, at: Date.now(), event: { type: "done" } }])
+
+  await sleep(600)
+  const after = await page.evaluate<Drawn>(DRAWN)
+
+  page.close()
+  rmSync(dir, { recursive: true, force: true })
+  await Bun.sleep(200)
+
+  const result = {
+    scenario: "hold",
+    loadMs: Math.round(loadMs),
+    driftPx: Math.abs(after.scrollTop - before.scrollTop),
+    sameFirstRow: after.first === before.first,
+    heightGrowth: after.scrollHeight - before.scrollHeight,
+    beforeFirst: before.first,
+    afterFirst: after.first,
+  }
+
+  console.log(
+    `hold: load=${result.loadMs}ms drift=${result.driftPx}px sameFirstRow=${result.sameFirstRow} ` +
+      `growth=${result.heightGrowth}px (row ${result.beforeFirst}→${result.afterFirst})`,
+  )
+
+  return result
+}
+
+/**
+ * Find in thread: Chromium's find reaches only text in the document, so the bar has to draw every
+ * row again. This opens the bar over a long chat and asks whether a message far up the history can
+ * be found while it is up.
+ */
+async function find(fixture: FixtureApi) {
+  fixture.setEvents(longTranscript())
+
+  const dir = mkdtempSync(join(tmpdir(), "vex-perf-"))
+
+  await launchChrome(dir)
+
+  const page = await openPage(fixture.origin)
+
+  // The bar is the desktop app's: a browser leaves Cmd+F to the browser, so the page is given the
+  // one part of the desktop bridge it reads.
+  await page.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `
+      window.kriyabotDesktop = {
+        platform: "darwin",
+        version: "0.0.0-perf",
+        apiOrigin: window.location.origin,
+        setTheme: async () => undefined,
+        setBadge: async () => undefined,
+        setWindowBlur: async () => undefined,
+        planUsage: async () => [],
+        pickFolder: async () => null,
+        openExternal: async () => false,
+        notify: async () => undefined,
+        onNavigate: () => () => undefined,
+        runner: {
+          status: async () => null,
+          pair: async () => null,
+          unpair: async () => null,
+          onStatus: () => () => undefined,
+        },
+        update: {
+          ready: async () => null,
+          onReady: () => () => undefined,
+          restart: async () => undefined,
+        },
+        find: {
+          start: async (input) => { window.__found = input.text },
+          stop: async () => undefined,
+          onResult: (listener) => {
+            listener({ matches: 1, activeMatchOrdinal: 1 })
+
+            return () => undefined
+          },
+        },
+      }
+    `,
+  })
+
+  await openChat(page, fixture.origin)
+  await sleep(500)
+
+  const before = await page.evaluate<Drawn>(DRAWN)
+
+  // Cmd+F, then a question from the top of the history that the open is not drawing.
+  await page.send("Input.dispatchKeyEvent", {
+    type: "keyDown",
+    key: "f",
+    code: "KeyF",
+    windowsVirtualKeyCode: 70,
+    modifiers: 4,
+  })
+  await page.waitFor(`document.querySelector('[aria-label="Find in chat"]') !== null`, 5_000)
+  await sleep(600)
+
+  const open = await page.evaluate<{ drawn: Drawn; total: number; findable: boolean }>(
+    `(() => {
+      const text = document.body.textContent || ""
+
+      return {
+        drawn: ${DRAWN},
+        total: document.querySelectorAll("[data-row-key]").length,
+        findable: text.includes("Question 1: why does the chat slow down?"),
+      }
+    })()`,
+  )
+
+  await page.send("Input.dispatchKeyEvent", {
+    type: "keyDown",
+    key: "Escape",
+    code: "Escape",
+    windowsVirtualKeyCode: 27,
+  })
+  await sleep(600)
+
+  const closed = await page.evaluate<Drawn>(DRAWN)
+
+  await page.send("Input.dispatchKeyEvent", {
+    type: "keyDown",
+    key: "Escape",
+    code: "Escape",
+    windowsVirtualKeyCode: 27,
+  })
+
+  page.close()
+  rmSync(dir, { recursive: true, force: true })
+  await Bun.sleep(200)
+
+  const result = {
+    scenario: "find",
+    windowedRows: before.mounted,
+    drawnWhileFinding: open.total,
+    topMessageFindable: open.findable,
+    windowedAgain: closed.mounted,
+  }
+
+  console.log(
+    `find: windowed=${result.windowedRows} rows while finding=${result.drawnWhileFinding} ` +
+      `topMessageFindable=${result.topMessageFindable} windowedAgain=${result.windowedAgain}`,
+  )
+
+  return result
+}
+
 /** Scenarios that report in their own shape. */
 const custom = new Set<Scenario>([
   "profile",
@@ -752,6 +1190,11 @@ const custom = new Set<Scenario>([
   "profile-idle",
   "metrics-typing",
   "metrics-idle",
+  "boot",
+  "scroll-back",
+  "jump",
+  "hold",
+  "find",
 ])
 
 type Scenario = keyof typeof scenarios
