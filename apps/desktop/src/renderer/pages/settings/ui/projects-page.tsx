@@ -98,7 +98,7 @@ export function ProjectsPage() {
           </section>
         ) : null}
         {projects.error ? (
-          <p className="text-sm text-destructive" role="alert">
+          <p className="text-md text-destructive" role="alert">
             {errorMessage(projects.error, "Could not load projects. Try again.")}
           </p>
         ) : null}

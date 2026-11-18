@@ -28,7 +28,7 @@ export function MemoryPage() {
         description="What every bot knows about you, and adds to after asking."
       />
       {memory.error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-md text-destructive">
           {errorMessage(memory.error, "Could not load memory. Try again.")}
         </p>
       ) : null}

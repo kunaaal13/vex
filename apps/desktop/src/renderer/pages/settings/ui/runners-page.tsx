@@ -168,7 +168,7 @@ export function RunnersPage() {
           </ul>
         ) : null}
         {error ? (
-          <p className="text-sm text-destructive" role="alert">
+          <p className="text-md text-destructive" role="alert">
             {error}
           </p>
         ) : null}

@@ -6,6 +6,7 @@ import { errorMessage } from "@vex/core/shared/errors"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Button } from "@/shared/ui/button"
+import { Delayed } from "@/shared/ui/delayed"
 import { Dialog } from "@/shared/ui/dialog"
 import { ClipboardList } from "@/shared/ui/icons"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
@@ -76,7 +77,7 @@ export function Commitments({ view }: { view: "all" | "needs" | "commitments" })
       </div>
       {list === null ? (
         <output className="grid gap-2 px-2 text-xs text-muted-foreground">
-          {error ?? "Loading commitments…"}
+          {error ?? <Delayed>Loading commitments…</Delayed>}
           {error ? (
             <Button variant="outline" size="sm" onClick={() => void commitments.refetch()}>
               Try again
