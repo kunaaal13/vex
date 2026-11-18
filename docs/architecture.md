@@ -4,7 +4,7 @@ A map of ownership and code entry points. Read [constraints](constraints.md) for
 
 ## Runtime and ownership
 
-The Electron app hosts the React renderer and local runner. One Cloudflare Worker serves the Hono API, agent sockets, MCP and browser handoff pages. Pure domain code and shared contracts live in `packages/core`; persistence and server effects live in `packages/server`. `packages/engines` and `packages/runner` own execution adapters; `packages/test-support` is development-only. Worker routes and Durable Objects compose these modules. Domain schemas live beside their policies; `core/protocol` holds transport envelopes. Durable Object facades retain their RPC and scheduled callback names, with owner-local workflows beneath them.
+The Electron app hosts the React renderer and local runner, and the same renderer is built to static files that the Cloudflare Worker serves, so the product runs in a browser as well as in a window. One Cloudflare Worker serves that page, the Hono API, agent sockets, MCP and browser handoff pages, all on one origin. Pure domain code and shared contracts live in `packages/core`; persistence and server effects live in `packages/server`. `packages/engines` and `packages/runner` own execution adapters; `packages/test-support` is development-only. Worker routes and Durable Objects compose these modules. Domain schemas live beside their policies; `core/protocol` holds transport envelopes. Durable Object facades retain their RPC and scheduled callback names, with owner-local workflows beneath them.
 
 | Owner                           | Authoritative responsibility                                                                                                                                                 |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -24,23 +24,25 @@ Indexes and executor copies are not new authoritative owners. The bot event log 
 
 Domain-independent primitives live in `packages/core/src/utils`; reusable Worker storage infrastructure lives in `packages/server/src/lib/sqlite`. Domain schemas and migration histories stay with their existing owners. The frontend keeps its current `shared/lib` organization; its existing core guard/error imports remain supported.
 
-The public waitlist is separate from the app backend: `apps/site` builds the site served by Worker `vex-site`, with its own D1 `vex-waitlist`. Worker `vex-retired` handles the retired app/API hosts. [Site setup and deployment](../apps/site/README.md) owns route, migration, privacy and rollback details; [site Worker](../apps/site/worker/index.ts) owns request handling.
+`vex-site` serves the public site from `apps/site`. `vex-api` serves the product on `app.tryvex.cc`. `vex-retired` answers the former API host. See [site setup and deployment](../apps/site/README.md).
 
 ## Sources for changes
 
 | Changing | Start here |
 | Request routing, auth, MCP entry or browser handoff | [Worker entry](../apps/api/server/entry.ts), [API registration](../apps/api/server/api/app.ts), [HTTP transports](../apps/api/server/transport), [route domains](../apps/api/server/api/routes), [server pages](../apps/api/server/pages.ts), [auth](../packages/server/docs/auth.md) |
+| The page the Worker serves, or what a deploy ships | [Web build](../apps/api/scripts/build-web.ts), [deploy config](../apps/api/scripts/deploy-config.ts), [Wrangler assets](../apps/api/wrangler.jsonc), [WorkOS host and deploy](../docs/workos.md) |
 | Buying in, purchase checks or the welcome page | [welcome page](../apps/api/server/welcome.ts), [Whop entitlement](../packages/server/src/entitlement/whop.ts), [auth](../packages/server/docs/auth.md) |
 | Schemas, migrations or deployment bindings | [Database](../packages/server/docs/database.md), [Wrangler](../apps/api/wrangler.jsonc) |
 | Turns, queues, replay, memory or collaboration | [BotAgent orchestration](../apps/api/server/durable-objects/bot-agent), [chat](../packages/server/docs/chat.md) |
 | Provider presets, pinned base URLs or a new provider | [providers](providers.md), [presets](../packages/core/src/engines/presets.ts), [custom endpoint](../packages/core/src/engines/custom-provider.ts) |
 | API/CLI engine dispatch | [Turn dispatch and fallback selection](../apps/api/server/durable-objects/bot-agent/execution/turns.ts), [attempt outcomes](../apps/api/server/durable-objects/bot-agent/execution/attempt.ts), [engines](../packages/engines/README.md) |
-| Tools, approvals, connectors or browser | [Tool dispatch](../apps/api/server/durable-objects/bot-agent/tools/dispatch.ts), [tools](../packages/server/docs/tools.md), [rules](../packages/core/docs/rules.md), [browser](../packages/server/docs/browser.md) |
 | Tools, permissions, connectors or browser | [Tool dispatch](../apps/api/server/durable-objects/bot-agent/tools/dispatch.ts), [bot permissions](../apps/api/server/durable-objects/bot-agent/permissions.ts), [tools](../packages/server/docs/tools.md), [rules](../packages/core/docs/rules.md), [browser](../packages/server/docs/browser.md) |
 | User-wide configuration, skills, commitments or notices | [UserHub facade](../apps/api/server/durable-objects/user-hub.ts), [account workflows](../apps/api/server/durable-objects/user-hub), [skills](../packages/server/docs/skills.md), [commitments](../packages/server/docs/commitments.md), [notify](../packages/server/docs/notify.md) |
 | Files, credentials or frame isolation | [Attachments](../packages/server/docs/attachments.md), [vault](../packages/server/docs/vault.md) |
 | Background work | [Routines](../packages/server/docs/routines.md), [triggers](../packages/server/docs/triggers.md) |
 | Cloud execution or runner/project behavior | [Sandbox runtime](../apps/api/server/durable-objects/sandbox), [RunnerHub runtime](../apps/api/server/durable-objects/runner-hub), [runner](../packages/runner/README.md), [projects](../packages/server/docs/projects.md) |
+| Pairing and installing a computer | [Runner CLI and Linux installer](../apps/runner/README.md), [Worker runner routes](../apps/api/server/transport/runner.ts) |
+| Private InstaBox pilot | [RunnerHub wake and task lease](../apps/api/server/durable-objects/runner-hub.ts), [pilot setup](../apps/runner/README.md#private-instabox-pilot) |
 | Permission model, consent and invariants | [permissions](permissions.md) |
 | Cross-process messages | [Protocol](../packages/core/docs/protocol.md) |
 | Jev decision calls or key policy | [engines](../packages/engines/README.md), [UserHub bot utilities](../apps/api/server/durable-objects/user-hub/bots.ts) |

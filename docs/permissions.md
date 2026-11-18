@@ -77,9 +77,10 @@ with a sentence in the person's own words rather than stored:
 - else a Never rule binds to the category its words are about. An Always rule never gets this
   shortcut: an allow that cannot be bound is the wildcard this rule exists to prevent.
 
-The matcher is not an input. `AddStandingPermissionInput` and `UpdateStandingPermissionInput` carry
-the words and the effect only, so no caller can hand the gate a `toolPattern` of `*`: the binding
-comes from the words at save time, and a reworded rule is bound again from its new words. A rule
+The matcher is not an input. A caller that sends `toolPattern` or `targetGlob` is refused with a
+sentence, and a `null` from a client written before that refusal still saves: the binding comes
+from the words at save time, and a reworded rule is bound again from its new words. No caller can
+hand the gate a `toolPattern` of `*`. A rule
 scoped to one bot binds against that bot's servers, and a team rule binds against every bot's,
 because a team rule applies to all of them. A row stores `bound = 1` once its words were bound;
 rows written before this binding existed carry `0`.
@@ -97,22 +98,10 @@ allow rule whose pattern covers that tool.
 
 ## When a reply counts as approval
 
-A reply is read by a classifier, and a classifier may not grant. A reply commits at most one
-thing, and only when exactly one is waiting (`conversationalCommit`):
-
-- one open consent for this chat, unexpired, matching the proposal it was raised for: approved,
-  and the turn then runs that exact call itself, through the same gate, before the model starts. A
-  call this chat cannot run is reported in the chat and the consent is settled as expired, so an
-  approval that reached nothing leaves no grant behind;
-- one proposed standing allow from a previous turn: accepted, and only then saved.
-
-Two of anything, a consent from another chat, or an expired row means the assistant asks again in
-one line naming what it thinks is being approved. Either way the audit row quotes the message that
-was read, so the history shows what the owner actually said.
-
-A standing allow a reply proposes is **not** a saved rule. It is a `pending_rule_proposals` row
-with a 30 minute deadline, shown to the owner in their own words, and only their acceptance creates
-the rule. Revocations and Never rules still apply straight away: they only take permission away.
+Vex displays its own question for one pending request or proposed standing rule. The latest assistant
+message must contain that question and match the sequence saved on the request. A bare "yes" approves
+the request or saves the rule. A bare "no" closes it. A rule proposal expires after 30 minutes.
+Revocations and Never rules apply immediately.
 
 ## Consent
 
@@ -121,12 +110,12 @@ approves at most one named consent; when several are open the assistant must ask
 does not survive a changed argument, a different tool, expiry (30 minutes), or a matching Never
 rule, because the rule is checked first.
 
-Approving and acting are one step (`runApprovedCalls` in `bot-agent/permission-conversation.ts`),
-not two: the approval is settled, the stored arguments are replayed through `runTool`, and the
-audit row is written by the gate when the call runs. The chat also says what the gate did in the
-same turn, in the gate's own sentence, whether the reply ran or the person declined it
-(`gateSpeech` in `execution/turns.ts`). It is said before the reply closes and before a failure,
-so a model that says nothing, or falls over, cannot hide it.
+The accepting turn replays the stored arguments through `runTool` before the model starts. The gate
+claims the pending row directly as consumed and writes the audit. A setup failure leaves no approved
+grant for a later turn. `gateSpeech` tells the owner what happened even if the model fails.
+
+Only Vex tools support this replay. A CLI operation that requires a fresh confirmation stops with
+a reason because the chat cannot answer the runner's original request.
 
 ## What a person reads
 
@@ -203,9 +192,9 @@ The two independent reviews of the first cut named these open, and they are the 
   can no longer authorize or block anything by itself, which is what it did before this change as
   well; the Permissions page lists it, and the way to make it act is to save it again in words that
   name the tool or the target.
-- A thread still carries `approval_mode`, and `setChatApprovalMode` still writes it, but nothing
-  decides from it any more. The composer's picker is gone; the column and the RPC are main's and
-  are left for a change that owns the threads schema.
+- A thread still carries an `approval_mode` column, but nothing reads, writes or decides from it.
+  The picker and its RPC are gone. The chat summary still sends `ask` for older clients. The column
+  stays until a change owns the threads schema.
 - A reply that commits a rule still trusts the classifier's reading of its target and scope: the
   owner accepts a rule the assistant restated in their own words, not one they typed. Showing the
   parsed category and target beside the question is the next step, and it belongs in the chat UI.

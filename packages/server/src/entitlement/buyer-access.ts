@@ -1,0 +1,127 @@
+import { and, eq, gt, isNull, or, sql } from "drizzle-orm"
+import { drizzle } from "drizzle-orm/d1"
+
+import { whopBuyers } from "../database/d1/auth"
+import { type WhopEnv, type WhopPurchase, whopPaidUntil } from "./whop"
+
+/** Whop access is checked only for accounts with purchase provenance. */
+export interface BuyerEnv extends WhopEnv {
+  DB: D1Database
+}
+
+const REFUND_CHECK_MS = 30_000
+const INVITE_RESERVATION_MS = 120_000
+
+/** A purchase invitation awaiting a verified WorkOS user, or a linked buyer's grant. */
+export type BuyerGrant = typeof whopBuyers.$inferSelect
+
+/** Find an invitation reservation during account creation. */
+export function buyerInvite(db: D1Database, email: string): Promise<BuyerGrant | undefined> {
+  return drizzle(db).select().from(whopBuyers).where(eq(whopBuyers.email, email)).get()
+}
+
+/** Reserve billing provenance before WorkOS sends an invitation. */
+export async function reserveBuyerInvite(
+  database: D1Database,
+  email: string,
+  purchase: WhopPurchase,
+): Promise<number | null> {
+  const checkedAt = Date.now()
+  const grant = { ...purchase, email, checkedAt, invitationId: null }
+  const reserved = await drizzle(database)
+    .insert(whopBuyers)
+    .values(grant)
+    .onConflictDoUpdate({
+      target: whopBuyers.email,
+      set: grant,
+      setWhere: sql`${whopBuyers.userId} is null and ${whopBuyers.checkedAt} < ${checkedAt - INVITE_RESERVATION_MS}`,
+    })
+    .returning({ email: whopBuyers.email })
+    .get()
+
+  return reserved ? checkedAt : null
+}
+
+/** Match only the invitation issued by the exact reservation. */
+export async function recordBuyerInvite(
+  db: D1Database,
+  email: string,
+  reservedAt: number,
+  invitationId: string,
+) {
+  const recorded = await drizzle(db)
+    .update(whopBuyers)
+    .set({ invitationId })
+    .where(and(eq(whopBuyers.email, email), eq(whopBuyers.checkedAt, reservedAt)))
+    .returning({ invitationId: whopBuyers.invitationId })
+    .get()
+
+  if (!recorded) throw new Error("Could not link the Whop invitation")
+}
+
+/** Claim a paid invitation before creating the user. Retrying the same identity is safe. */
+export async function claimBuyerInvite(db: D1Database, invitationId: string, userId: string) {
+  const claim = await drizzle(db)
+    .update(whopBuyers)
+    .set({ userId })
+    .where(
+      and(
+        eq(whopBuyers.invitationId, invitationId),
+        gt(whopBuyers.paidUntil, Date.now()),
+        or(isNull(whopBuyers.userId), eq(whopBuyers.userId, userId)),
+      ),
+    )
+    .returning({ userId: whopBuyers.userId })
+    .get()
+
+  return Boolean(claim)
+}
+
+/** Use a short checked period for active requests and never cache beyond the paid boundary. */
+export async function buyerGrantLive(
+  env: BuyerEnv,
+  grant: BuyerGrant,
+  refresh = false,
+): Promise<boolean | null> {
+  const now = Date.now()
+
+  if (!refresh && now - grant.checkedAt < REFUND_CHECK_MS) {
+    if (grant.paidUntil > now) return true
+
+    if (grant.paidUntil === 0) return false
+  }
+
+  const current = await whopPaidUntil(env, grant.memberId, now)
+
+  if (current === null) return null
+
+  const checked = await drizzle(env.DB)
+    .update(whopBuyers)
+    .set({ paidUntil: current, checkedAt: now })
+    .where(and(eq(whopBuyers.email, grant.email), eq(whopBuyers.checkedAt, grant.checkedAt)))
+    .returning({ paidUntil: whopBuyers.paidUntil })
+    .get()
+
+  if (checked) return checked.paidUntil > Date.now()
+
+  const latest = await buyerInvite(env.DB, grant.email)
+
+  return Boolean(
+    latest && latest.paidUntil > Date.now() && Date.now() - latest.checkedAt < REFUND_CHECK_MS,
+  )
+}
+
+/** Manual grants have no Whop row and never make a Whop request. */
+export async function buyerAccessLive(
+  env: BuyerEnv,
+  userId: string,
+  refresh = false,
+): Promise<boolean | null> {
+  const grant = await drizzle(env.DB)
+    .select()
+    .from(whopBuyers)
+    .where(eq(whopBuyers.userId, userId))
+    .get()
+
+  return grant ? buyerGrantLive(env, grant, refresh) : true
+}

@@ -85,6 +85,7 @@
     "./engines/cli-scope": "./src/engines/cli-scope.ts",
     "./engines/commands-schema": "./src/engines/commands-schema.ts",
     "./engines/commit-messages": "./src/engines/commit-messages.ts",
+    "./engines/connections": "./src/engines/connections.ts",
     "./engines/custom-provider": "./src/engines/custom-provider.ts",
     "./engines/delivery": "./src/engines/delivery.ts",
     "./engines/effort": "./src/engines/effort.ts",
@@ -206,6 +207,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/bun": "^1.3.13"
+    "@types/bun": "^1.3.13",
+    "@vex/test-support": "workspace:*"
   }
 }

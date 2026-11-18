@@ -357,6 +357,26 @@ export function openPendingConsents(
   return parseRows(rows, (row) => toPendingConsent(PendingConsentRow.parse(row)))
 }
 
+/** Reads the exact arguments for a consent that is still pending in this chat. */
+export function pendingConsentArgs(
+  storage: DurableObjectStorage,
+  threadId: number,
+  id: string,
+  now = Date.now(),
+): string | null {
+  const [row] = storage.sql
+    .exec<{ args_json: string }>(
+      `SELECT args_json FROM pending_consents
+        WHERE id = ? AND thread_id = ? AND status = 'pending' AND expires_at > ?`,
+      id,
+      threadId,
+      now,
+    )
+    .toArray()
+
+  return row?.args_json ?? null
+}
+
 /** Saves (or refreshes if identical `tool_name` + `args_hash`) a proposal-bound pending consent. */
 export function savePendingConsent(
   storage: DurableObjectStorage,
@@ -643,17 +663,19 @@ export function legacyAllowedActionClasses(storage: DurableObjectStorage): strin
     .map((row) => row.action_class)
 }
 
-/** Marks one approved consent as consumed so it cannot be replayed twice. Reports whether it won. */
+/** Claims a consent once; a live reply can claim it directly from its pending state. */
 export function consumePendingConsent(
   storage: DurableObjectStorage,
   id: string,
   now = Date.now(),
+  status: "approved" | "pending" = "approved",
 ): boolean {
   const cursor = storage.sql.exec(
     `UPDATE pending_consents SET status = 'consumed', settled_at = ?
-      WHERE id = ? AND status = 'approved' AND expires_at > ?`,
+      WHERE id = ? AND status = ? AND expires_at > ?`,
     now,
     id,
+    status,
     now,
   )
 

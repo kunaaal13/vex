@@ -49,7 +49,7 @@ const attempt = (
   caller: string | null,
   now: number,
   caps: Record<"address" | "caller", number> = CAPS,
-) => recordWelcomeAttempt(db, { caps, caller, email }, now)
+) => recordWelcomeAttempt(db, { caps, caller, email, secret: "welcome-limit-test-secret" }, now)
 
 test("the caps production runs with are the ones the page documents", () => {
   expect(WELCOME_CAPS).toEqual({ address: 10, caller: 30 })

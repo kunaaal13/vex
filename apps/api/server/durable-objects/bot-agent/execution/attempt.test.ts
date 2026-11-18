@@ -59,13 +59,23 @@ test("a stream that ends without a terminal event still says what the gate did",
   })
 })
 
-test("what the gate did is said before a failed attempt's error", async () => {
+test("what the gate did is said before the final failure", async () => {
   const spoken: string[] = []
-  const log = { ...journal(), speak: () => spoken.push("gate") }
+  const log = {
+    ...journal(),
+    append: (event: EngineEvent) => spoken.push(event.type),
+    speak: () => spoken.push("gate"),
+  }
 
-  await apiAttempt(stream({ type: "error", message: "503 overloaded" }), api, log)
+  const failed = await apiAttempt(stream({ type: "error", message: "503 overloaded" }), api, log)
 
-  expect(spoken).toEqual(["gate"])
+  expect(spoken).toEqual([])
+
+  if (failed.kind !== "failed") throw new Error("Expected a fallback candidate")
+
+  await failed.settle()
+
+  expect(spoken).toEqual(["gate", "error"])
 })
 
 const primary = { engineId: "primary", model: "first" }

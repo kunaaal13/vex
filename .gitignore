@@ -34,3 +34,6 @@ GEMINI.md
 # Local review scratch (codex briefs and plans)
 .review/
 .perch/
+
+# The renderer build the Worker serves (apps/api/scripts/build-web.ts)
+apps/api/web/

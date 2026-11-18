@@ -63,7 +63,7 @@ test("a purchase sends one invitation and lands on the sent page", async () => {
   expect(invited).toEqual(["buyer@example.com"])
 })
 
-test("no purchase sends nothing and says so", async () => {
+test("no purchase sends nothing and keeps purchase status private", async () => {
   const invited: string[] = []
   const response = await welcomeRoutes(() => door({ state: "unpaid", invited })).request(
     post({ email: "stranger@example.com" }),
@@ -71,8 +71,8 @@ test("no purchase sends nothing and says so", async () => {
     ENV,
   )
 
-  expect(response.status).toBe(403)
-  expect(await response.text()).toContain("No purchase found")
+  expect(response.status).toBe(303)
+  expect(response.headers.get("Location")).toBe("/welcome/sent")
   expect(invited).toEqual([])
 })
 
@@ -101,28 +101,26 @@ test("an attempt over the cap spends no check and sends nothing", async () => {
   expect(invited).toEqual([])
 })
 
-test("an invitation WorkOS could not send answers a retry, not a success", async () => {
+test("an invitation WorkOS could not send keeps purchase status private", async () => {
   const response = await welcomeRoutes(() => door({ invite: new WorkosUnavailable() })).request(
     post({ email: "buyer@example.com" }),
     {},
     ENV,
   )
 
-  expect(response.status).toBe(503)
-  expect(await response.text()).toContain("could not send the invitation")
+  expect(response.status).toBe(303)
+  expect(response.headers.get("Location")).toBe("/welcome/sent")
 })
 
-test("an address that already has an account is told to sign in", async () => {
+test("an address that already has an account reaches the same next page", async () => {
   const response = await welcomeRoutes(() => door({ invite: "existing" })).request(
     post({ email: "renewal@example.com" }),
     {},
     ENV,
   )
-  const html = await response.text()
 
-  expect(response.status).toBe(200)
-  expect(html).toContain("You already have an account")
-  expect(html).toContain('href="/sign-in"')
+  expect(response.status).toBe(303)
+  expect(response.headers.get("Location")).toBe("/welcome/sent")
 })
 
 test("an address that is not an address is refused before any check", async () => {

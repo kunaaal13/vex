@@ -138,13 +138,14 @@ import { SetPersonLimitInput } from "@vex/core/usage/schema"
 import { errorMessage } from "@vex/core/utils/errors"
 import {
   type ApiKeyProvider,
+  cloudflareGatewayBaseUrl,
+  CloudflareGatewayCredential,
   type ApiKeySummary,
   RemoveApiKeyInput,
   SetApiKeyInput,
 } from "@vex/core/vault/key-schema"
 import type { AcpModel } from "@vex/engines/acp-client"
 import { checkCustomKey, checkKey } from "@vex/engines/model-lists"
-import { accountSessionLive } from "@vex/server/auth/workos"
 import {
   deleteStandingPermission,
   revokeMatchingStandingAllow,
@@ -155,8 +156,23 @@ import {
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
-import { Agent, type AgentMcpOAuthProvider, callable, getAgentByName } from "agents"
+import {
+  Agent,
+  type AgentMcpOAuthProvider,
+  type Connection,
+  type ConnectionContext,
+  getAgentByName,
+} from "agents"
 
+import {
+  SocketSessionHash,
+  agentSessionLive,
+  sessionCallable as callable,
+  agentSessionReady,
+  agentSessionTags,
+  agentUpgradeLive,
+  broadcastToAgentSessions,
+} from "../transport/agents"
 import { cancelOrphanSchedules } from "./schedules"
 import { HubAccount } from "./user-hub/account"
 import { UserHubBots } from "./user-hub/bots"
@@ -433,12 +449,16 @@ export class UserHub extends Agent<Env> {
     await this.lifecycle.start()
 
     return this.ctx.blockConcurrencyWhile(async () => {
-      if (await isDisabled(this.env.DB, this.name))
+      if (await isDisabled(this.env, this.name))
         return new Response("Unauthorized", { status: 401 })
+
+      const current = await agentUpgradeLive(this.env, this.name, request)
+
+      if (!current) return new Response("Unauthorized", { status: 401 })
 
       const response = await super.fetch(request)
 
-      if (!(await isDisabled(this.env.DB, this.name))) return response
+      if (!(await isDisabled(this.env, this.name))) return response
 
       for (const connection of this.getConnections()) connection.close(1008, "Account disabled")
 
@@ -446,16 +466,32 @@ export class UserHub extends Agent<Env> {
     })
   }
 
+  override getConnectionTags(_connection: Connection, { request }: ConnectionContext): string[] {
+    return agentSessionTags(request)
+  }
+
+  override shouldSendProtocolMessages(connection: Connection): boolean {
+    return agentSessionReady(connection)
+  }
+
+  override broadcast(message: string | ArrayBuffer | ArrayBufferView, without?: string[]): void {
+    broadcastToAgentSessions(this.getConnections(), message, without)
+  }
+
   override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
     await this.lifecycle.start()
 
-    if (await isDisabled(this.env.DB, this.name)) {
+    if (await isDisabled(this.env, this.name)) {
       socket.close(1008, "Account disabled")
+
+      this.ctx.waitUntil(this.account.disconnectAccount())
 
       return
     }
 
-    if (!(await accountSessionLive(this.env, this.name))) {
+    const signedIn = await agentSessionLive(this.env, this.name, this.ctx.getTags(socket))
+
+    if (!signedIn) {
       socket.close(1008, "Session ended")
 
       return
@@ -470,8 +506,10 @@ export class UserHub extends Agent<Env> {
   }
 
   /** Closes open account sockets after a session ended; running work continues. */
-  async disconnectSessions(): Promise<void> {
-    return this.account.disconnectSessions()
+  async disconnectSessions(input?: string): Promise<void> {
+    const tokenHash = SocketSessionHash.parse(input)
+
+    return this.account.disconnectSessions(tokenHash)
   }
 
   override onStart(): void {
@@ -972,7 +1010,9 @@ export class UserHub extends Agent<Env> {
   async resealLogin(input: SetApiKeyInput): Promise<void> {
     const parsed = SetApiKeyInput.parse(input)
 
-    return this.credentials.resealLogin(parsed)
+    if (parsed.provider === "codex-auth" || parsed.provider === "claude-auth") {
+      await this.credentials.resealLogin(parsed)
+    }
   }
 
   @callable()
@@ -1071,7 +1111,20 @@ export class UserHub extends Agent<Env> {
 
     const apiKey = await this.credentials.getApiKey(provider)
 
-    return apiKey === null ? null : { apiKey }
+    if (apiKey === null) return null
+
+    if (provider === "cloudflare-gateway") {
+      const gateway = CloudflareGatewayCredential.parse(JSON.parse(apiKey))
+
+      return {
+        apiKey: gateway.key,
+        baseUrl: cloudflareGatewayBaseUrl(gateway.accountId),
+        cloudflareGatewayId: gateway.gatewayId,
+        defaultModel: gateway.model,
+      }
+    }
+
+    return { apiKey }
   }
 
   /**

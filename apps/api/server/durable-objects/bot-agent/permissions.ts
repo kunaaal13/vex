@@ -2,6 +2,7 @@ import {
   ListPermissionAuditsInput,
   type PendingConsent,
   type PermissionAudit,
+  type PermissionBasis,
   type StandingPermission,
 } from "@vex/core/protocol/permissions"
 import { classifyToolCall, type CliClassificationHint } from "@vex/core/rules/classify"
@@ -25,7 +26,6 @@ import { createCloudGuardianReviewers } from "@vex/engines/permission-review"
 import { threadMessages, threadToolEvents } from "@vex/server/chat/history-store"
 import {
   consumePendingConsent,
-  pendingConsentsOf,
   recentPermissionAudits,
   recordPermissionAudit,
   savePendingConsent,
@@ -218,9 +218,11 @@ export function beginUntrustedRead(turn: TurnTools, def: ToolDef): (() => void) 
 
 /** Builds the trusted-vs-untrusted evaluation context for one proposed action. */
 export function buildPermissionEvalContext(
-  host: Pick<BotHost, "storage">,
+  host: Pick<BotHost, "storage"> & Partial<Pick<BotHost, "state">>,
   turn: TurnTools,
 ): PermissionEvalContext {
+  const redactor = host.state?.redactions.get(turn.turnId)?.redactor
+  const safe = (text: string) => redactor?.text(text) ?? text
   const messages = threadMessages(host.storage, turn.threadId)
   const trustedUserMessages: string[] = []
   const untrustedObservations: string[] = [...turn.untrustedObservations]
@@ -265,18 +267,22 @@ export function buildPermissionEvalContext(
 
   return {
     botId: turn.botId,
-    botName: turn.botName,
+    botName: safe(turn.botName),
     threadId: turn.threadId,
     turnId: turn.turnId,
     channel: turn.background ? "background" : "chat",
     background: turn.background,
-    trustedUserMessages,
-    currentInstruction: turn.trustedPrompt,
-    untrustedObservations,
-    history,
+    trustedUserMessages: trustedUserMessages.map(safe),
+    currentInstruction: safe(turn.trustedPrompt),
+    untrustedObservations: untrustedObservations.map(safe),
+    history: history.map((entry) => ({
+      ...entry,
+      text: safe(entry.text),
+      ...(entry.toolName ? { toolName: safe(entry.toolName) } : {}),
+    })),
     standingPermissions: turn.standingPermissions,
     ownerAllowedClasses: turn.legacyAllowed,
-    pendingConsents: pendingConsentsOf(host.storage, turn.threadId),
+    pendingConsents: [],
     denialsThisTurn: turn.denialsThisTurn,
   }
 }
@@ -313,7 +319,7 @@ export function conversationalAskMessage(
   return (
     `PAUSE AND ASK THE USER FIRST: "${consent.summary}${details}". ` +
     `${evaluation.reason} Do NOT retry this tool right now and do NOT search for another way around it. ` +
-    `Instead, ask the user briefly in natural, everyday language whether they want you to go ahead with these exact details (mention they can say "yes" to run it once, or say they always allow it). Wait for their reply.`
+    "Vex will show the request at the end of this reply. Wait for the user to answer it."
   )
 }
 
@@ -361,6 +367,24 @@ export function policyHoldReason(
   return null
 }
 
+/** Updates the gate's policy and discards cached allows if the rules changed. */
+export async function refreshStandingPermissions(turn: TurnTools): Promise<boolean> {
+  if (!turn.loadStanding) return false
+
+  const { rules, ok } = await turn.loadStanding()
+  const changed =
+    turn.policyUnavailable !== !ok ||
+    JSON.stringify(turn.standingPermissions) !== JSON.stringify(rules)
+
+  if (changed) {
+    turn.policyUnavailable = !ok
+    turn.standingPermissions = rules
+    turn.turnRuleAllows.clear()
+  }
+
+  return changed
+}
+
 /** Evaluates a proposed built-in, MCP, browser, or CLI action, logging an audit entry and handling consents. */
 export async function evaluateActionPermission(
   host: BotHost,
@@ -370,8 +394,21 @@ export async function evaluateActionPermission(
     input: JsonValue
     cli?: CliClassificationHint | undefined
     binding?: JsonValue | undefined
+    approvedConsent?: PendingConsent | undefined
   },
 ): Promise<PermissionEvaluation> {
+  const redactor = host.state?.redactions.get(turn.turnId)?.redactor
+  const safe = (text: string) => redactor?.text(text) ?? text
+  const safeBasis = (basis: PermissionBasis): PermissionBasis => {
+    switch (basis.kind) {
+      case "standing-rule":
+        return { ...basis, policy: safe(basis.policy) }
+      case "owner-instruction":
+        return { ...basis, excerpt: safe(basis.excerpt) }
+      default:
+        return basis
+    }
+  }
   const preDescriptor = classifyToolCall(opts.def, opts.input, opts.cli)
   const observationCount = turn.untrustedObservations.length
   // Cache only an identical proposal: one verified allow never covers sibling tools or new args.
@@ -379,15 +416,16 @@ export async function evaluateActionPermission(
   const proposalHash = await argsHash(opts.def.name, proposalInput(opts.input, opts.binding))
   const cacheKey = `${opts.def.name}:${opts.cli?.scope ?? ""}:${proposalHash}`
 
+  await refreshStandingPermissions(turn)
   const held = policyHoldReason(turn, opts)
 
   if (held) {
     recordPermissionAudit(host.storage, {
       threadId: turn.threadId,
       turnId: turn.turnId,
-      toolName: opts.def.name,
+      toolName: safe(opts.def.name),
       category: preDescriptor.category,
-      summary: preDescriptor.summary,
+      summary: safe(preDescriptor.summary),
       verdict: "hard_block",
       reason: held.reason,
       reviewer: held.reviewer,
@@ -414,20 +452,20 @@ export async function evaluateActionPermission(
     preDescriptor.untrustedRiskFlags.length === 0 &&
     !hasActiveDenyRule(turn.standingPermissions, turn.botId)
 
-  if (canReuseStandingAllow && cached?.basis) {
+  if (!opts.approvedConsent && canReuseStandingAllow && cached?.basis) {
     const hash = proposalHash
     const reason = `Allowed by standing permission already verified this turn (${preDescriptor.summary.toLowerCase()}).`
 
     recordPermissionAudit(host.storage, {
       threadId: turn.threadId,
       turnId: turn.turnId,
-      toolName: opts.def.name,
+      toolName: safe(opts.def.name),
       category: preDescriptor.category,
-      summary: preDescriptor.summary,
+      summary: safe(preDescriptor.summary),
       verdict: "allow",
-      reason,
+      reason: safe(reason),
       reviewer: "standing-rule",
-      basis: cached.basis,
+      basis: safeBasis(cached.basis),
     })
 
     return {
@@ -443,6 +481,13 @@ export async function evaluateActionPermission(
   }
 
   const context = buildPermissionEvalContext(host, turn)
+  const policyUnavailable = turn.policyUnavailable
+  const consent = opts.approvedConsent
+
+  if (consent?.threadId === turn.threadId && consent.argsHash === proposalHash) {
+    context.pendingConsents = [{ ...consent, status: "approved" }]
+  }
+
   const autoUrl =
     hasKey(host.env, "AUTO_GUARD_URL") && isNonEmptyString(host.env.AUTO_GUARD_URL)
       ? host.env.AUTO_GUARD_URL.trim()
@@ -486,6 +531,18 @@ export async function evaluateActionPermission(
     autoReviewers,
   }
 
+  if (redactor?.active) {
+    evalInput.reviewContext = {
+      ...context,
+      standingPermissions: context.standingPermissions.map((rule) => ({
+        ...rule,
+        policy: safe(rule.policy),
+        ...(rule.toolPattern ? { toolPattern: safe(rule.toolPattern) } : {}),
+        ...(rule.targetGlob ? { targetGlob: safe(rule.targetGlob) } : {}),
+      })),
+    }
+  }
+
   if (cloudReviewers) evalInput.cloudReviewers = cloudReviewers
 
   if (opts.cli) evalInput.cli = opts.cli
@@ -496,39 +553,68 @@ export async function evaluateActionPermission(
 
   const evaluation = await evaluatePermission(evalInput)
 
-  // A grant is spent only if it is still the one that was approved and has not expired. Losing the
-  // claim means the approval is gone, so the call asks again rather than running on a stale grant.
   let settled = evaluation
 
+  if (evaluation.verdict === "allow") await refreshStandingPermissions(turn)
+
   if (
-    evaluation.consumedConsentId &&
-    !consumePendingConsent(host.storage, evaluation.consumedConsentId)
+    evaluation.verdict === "allow" &&
+    (turn.standingPermissions !== context.standingPermissions ||
+      turn.policyUnavailable !== policyUnavailable)
   ) {
     settled = {
       ...evaluation,
-      verdict: turn.background ? "hard_block" : "ask",
+      verdict: "hard_block",
       basis: undefined,
       consumedConsentId: undefined,
-      reason: turn.background
-        ? "That approval is no longer available, so this background run stopped instead of asking."
-        : "That approval is no longer available. Ask the user again before running this.",
+      reason: "Permission rules changed during review. Ask for the action again.",
+      reviewer: "fail-closed",
+    }
+  } else if (consent && evaluation.verdict === "allow") {
+    const claimed =
+      evaluation.consumedConsentId === consent.id &&
+      consumePendingConsent(host.storage, consent.id, Date.now(), "pending")
+
+    if (!claimed) {
+      settled = {
+        ...evaluation,
+        verdict: "hard_block",
+        basis: undefined,
+        consumedConsentId: undefined,
+        reason: "That approval is no longer available. Ask for the action again.",
+        reviewer: "fail-closed",
+      }
+    }
+  } else if (opts.cli && evaluation.verdict === "ask") {
+    const reason =
+      "This CLI action needs confirmation. Vex can only confirm actions it runs itself."
+
+    if (!turn.gateNote?.includes(reason)) {
+      turn.gateNote = turn.gateNote ? `${turn.gateNote}\n\n${reason}` : reason
+    }
+
+    settled = {
+      ...evaluation,
+      verdict: "hard_block",
+      reason,
+      reviewer: "fail-closed",
     }
   }
 
   const audit = {
     threadId: turn.threadId,
     turnId: turn.turnId,
-    toolName: opts.def.name,
+    toolName: safe(opts.def.name),
     category: settled.descriptor.category,
-    summary: settled.descriptor.summary,
-    reason: settled.reason,
+    summary: safe(settled.descriptor.summary),
+    reason: safe(settled.reason),
     reviewer: settled.reviewer,
   }
 
   recordPermissionAudit(
     host.storage,
     settled.verdict === "allow"
-      ? { ...audit, verdict: "allow", basis: settled.basis }
+      ? { ...audit, verdict: "allow", basis: safeBasis(settled.basis) }
       : { ...audit, verdict: settled.verdict },
   )
 

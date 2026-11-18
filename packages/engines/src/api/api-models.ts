@@ -3,6 +3,7 @@ import { createGoogleGenerativeAI } from "@ai-sdk/google"
 import { createOpenAI } from "@ai-sdk/openai"
 import type { LanguageModelV4 } from "@ai-sdk/provider"
 import { CUSTOM_ENGINE_ID, type EngineProfile } from "@vex/core/engines/catalog"
+import { parseCustomBaseUrl } from "@vex/core/engines/custom-provider"
 import { splitEffort } from "@vex/core/engines/effort"
 import type { EngineRequest } from "@vex/core/engines/engine"
 import { presetFor } from "@vex/core/engines/presets"
@@ -20,7 +21,7 @@ const NO_KEY = "local"
  * `preconnect`; the provider only ever calls it as a request.
  */
 const noRedirect = ((input: Parameters<typeof fetch>[0], init?: RequestInit) =>
-  fetch(input, { ...init, redirect: "error" })) as typeof fetch
+  fetch(input, { ...init, redirect: "manual", cache: "no-store" })) as typeof fetch
 
 /** The vendor's own SDK model, at the preset's pinned URL. */
 function vendorModel(
@@ -28,6 +29,7 @@ function vendorModel(
   baseUrl: string,
   apiKey: string,
   model: string,
+  sessionId?: string,
 ): LanguageModelV4 {
   const key = apiKey || NO_KEY
 
@@ -37,7 +39,20 @@ function vendorModel(
   if (provider === "google")
     return createGoogleGenerativeAI({ apiKey: key, baseURL: baseUrl, fetch: noRedirect })(model)
 
-  const openai = createOpenAI({ apiKey: key, baseURL: baseUrl, fetch: noRedirect })
+  const settings: Parameters<typeof createOpenAI>[0] = {
+    apiKey: key,
+    baseURL: baseUrl,
+    fetch: noRedirect,
+  }
+
+  if (provider === "opencode-go" || provider === "opencode-zen") {
+    settings.headers = {
+      "user-agent": "Vex",
+      "x-opencode-session": sessionId ?? crypto.randomUUID(),
+    }
+  }
+
+  const openai = createOpenAI(settings)
 
   // OpenAI's own models keep its Responses API; every compatible vendor speaks chat completions.
   return provider === "openai" ? openai(model) : openai.chat(model)
@@ -51,6 +66,27 @@ export function languageModelFor(profile: EngineProfile, deps: EngineDeps, reque
   return modelFor(profile, deps, request)
 }
 
+/** Sends the user's token to the Cloudflare REST API for their account and gateway. */
+function cloudflareGatewayModel(request: ModelChoice): LanguageModelV4 {
+  const { baseUrl, apiKey, cloudflareGatewayId } = request
+  const model = request.model === "default" ? request.defaultModel : request.model
+
+  if (!baseUrl || !apiKey || !cloudflareGatewayId || !model)
+    throw new Error("Set up Cloudflare AI Gateway in Settings")
+
+  if (
+    !/^https:\/\/api\.cloudflare\.com\/client\/v4\/accounts\/[a-f0-9]{32}\/ai\/v1$/i.test(baseUrl)
+  )
+    throw new Error("Check your Cloudflare account ID in Settings")
+
+  return createOpenAI({
+    apiKey,
+    baseURL: baseUrl,
+    headers: { "cf-aig-gateway-id": cloudflareGatewayId },
+    fetch: noRedirect,
+  }).chat(model)
+}
+
 /** Which model to call and with whose key: the part of a request `modelFor` needs. */
 export interface ModelChoice {
   model: string
@@ -58,6 +94,9 @@ export interface ModelChoice {
   /** The custom endpoint's URL, stored beside its key. */
   baseUrl?: string
   metadata?: Record<string, string>
+  sessionId?: string | undefined
+  defaultModel?: string
+  cloudflareGatewayId?: string
 }
 
 /**
@@ -85,15 +124,20 @@ export function modelFor(profile: EngineProfile, deps: EngineDeps, request: Mode
     if (!request.baseUrl || !request.apiKey || !request.model)
       throw new Error("Set up your custom endpoint in Settings")
 
+    const endpoint = parseCustomBaseUrl(request.baseUrl)
+
+    if (!endpoint.ok) throw new Error(endpoint.message)
+
     return createOpenAI({
       apiKey: request.apiKey,
-      baseURL: request.baseUrl,
+      baseURL: endpoint.value,
       fetch: noRedirect,
     }).chat(request.model)
   }
 
-  const { model } = splitEffort(request.model)
+  if (profile.keyProvider === "cloudflare-gateway") return cloudflareGatewayModel(request)
 
+  const { model } = splitEffort(request.model)
   const preset = presetFor(profile.keyProvider)
 
   if (!preset) throw new Error(`${profile.vendor} runs in the sandbox, not through AI SDK`)
@@ -103,5 +147,5 @@ export function modelFor(profile: EngineProfile, deps: EngineDeps, request: Mode
 
   // Straight to the pinned URL: one hop, so the redirect refusal above is the only policy applied
   // to the request and no gateway sits between the key and the host it belongs to.
-  return vendorModel(preset.id, preset.baseUrl, request.apiKey ?? "", model)
+  return vendorModel(preset.id, preset.baseUrl, request.apiKey ?? "", model, request.sessionId)
 }

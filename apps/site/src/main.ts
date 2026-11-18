@@ -67,26 +67,3 @@ if (form && status && button && email) {
 }
 
 void import("./orb").then(({ startOrb }) => startOrb()).catch(() => {})
-
-const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
-let loadingMetal = false
-const loadMetal = () => {
-  if (reducedMotion.matches || loadingMetal) return
-
-  loadingMetal = true
-  void import("./metal")
-    .then(({ startMetal }) => {
-      if (reducedMotion.matches) {
-        loadingMetal = false
-
-        return
-      }
-
-      reducedMotion.removeEventListener("change", loadMetal)
-      startMetal()
-    })
-    .catch(() => {})
-}
-
-reducedMotion.addEventListener("change", loadMetal)
-loadMetal()

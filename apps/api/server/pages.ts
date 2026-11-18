@@ -1,12 +1,12 @@
+import { VIEW_CSP, VIEW_FRAME_HTML, VIEW_FRAME_PATH } from "@vex/core/attachments/view-frame"
 import { isUndefined } from "@vex/core/utils/guards"
+import { WORKOS_SESSION_COOKIE } from "@vex/server/auth/workos"
 import { Hono } from "hono"
+import { getCookie } from "hono/cookie"
 
 import { escape, page } from "./page"
 import { welcomeDoorFor, welcomeRoutes } from "./welcome"
 import { type SignInPages, signInRoute, workosRoutes } from "./workos"
-
-/** Where people ask for the app: there is no public build to download yet. */
-const WAITLIST_URL = "https://tryvex.cc"
 
 /** The desktop app's link scheme. */
 const APP_SCHEME = "vex"
@@ -49,11 +49,6 @@ const signInPages: SignInPages = {
     params.ticket
       ? backToApp("Signed in", "You can close this tab.", params)
       : backToApp("Sign-in didn't finish", "Go back to Vex and try again.", params),
-  finishBrowser: () =>
-    page(
-      "Signed in",
-      `<h1>Signed in to Vex</h1><a class="button" href="${SIGNED_IN_LINK}">Open Vex</a>`,
-    ),
   unavailable: () =>
     page(
       "Sign-in is unavailable",
@@ -69,23 +64,43 @@ const signInPages: SignInPages = {
 }
 
 /**
- * Vex's few server pages, now that people use the desktop app: where to get it, sign-in for
- * people and for apps connecting over MCP (OAuth needs a browser page), and WorkOS's callback.
+ * Marks the answer this router gives a path it does not own, so the Worker entry hands the path to
+ * the app. A status cannot carry that meaning: a route may refuse on purpose, and serving a page at
+ * 200 where a 404 was meant is how a webhook delivery gets recorded as delivered. The marker is
+ * made on the first miss because Workers cannot generate random values at import time.
+ */
+let pageMiss: string | undefined
+
+/** The header that carries `PAGE_MISS`, named so it reads plainly in a log. */
+export const PAGE_MISS_HEADER = "x-vex-unrouted"
+
+/** Whether this router did not own the request, and the app should answer it instead. */
+export function pageMissed(response: Response): boolean {
+  return response.headers.get(PAGE_MISS_HEADER) === pageMiss
+}
+
+/**
+ * Server-owned web routes. The Worker serves the renderer for paths this router does not own.
  */
 export const pages = new Hono<{ Bindings: Env }>()
   .route("/", workosRoutes(signInPages))
-  .route("/", welcomeRoutes(welcomeDoorFor))
-  .get("/", (c) => c.redirect("/download"))
-  .get("/download", () =>
-    page(
-      "Download",
-      `<h1>Vex is a desktop app</h1>
-<p>There is no public build yet. Join the waitlist and we will send you the app.</p>
-<a class="button" href="${WAITLIST_URL}">Join the waitlist</a>
-<p>Invited already? Open the invitation in your email to set up your account.</p>`,
-    ),
+  .route(
+    "/",
+    welcomeRoutes(welcomeDoorFor, (task, c) => c.executionCtx.waitUntil(task)),
   )
-  // The UserHub's MCP OAuth callback lands here, then hands the user back to the desktop app.
+  .get("/download", (c) => c.redirect("/"))
+  .get(
+    VIEW_FRAME_PATH,
+    () =>
+      new Response(VIEW_FRAME_HTML, {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Security-Policy": `${VIEW_CSP}; sandbox allow-scripts; frame-ancestors 'self'`,
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+        },
+      }),
+  )
   // The SDK's `error` text can come from the remote server, so it is never shown.
   .get("/server-connected", (c) => {
     const failed = !isUndefined(c.req.query("error"))
@@ -94,26 +109,24 @@ export const pages = new Hono<{ Bindings: Env }>()
     const message = failed
       ? "Go back to Vex and connect the server again from Settings → Connectors."
       : "You can close this tab. Vex shows the server in Settings → Connectors."
+    const desktop = !getCookie(c, WORKOS_SESSION_COOKIE)
+    const settings = desktop ? MCP_SETTINGS_LINK : "/settings/mcp"
 
     return page(
       heading,
       `<h1>${heading}</h1>
 <p>${message}</p>
-<a class="button" href="${escape(MCP_SETTINGS_LINK)}">Open Vex</a>
-${legacyLink(MCP_SETTINGS_LINK)}`,
+<a class="button" href="${settings}">Open Vex</a>
+${desktop ? `<a class="link" href="/settings/mcp">Open in browser</a>${legacyLink(settings)}` : ""}`,
       200,
-      MCP_SETTINGS_LINK,
+      desktop ? settings : undefined,
     )
   })
-  // Hosted sign-in is the only way in: the desktop app and MCP consent both land on AuthKit.
+  // Hosted sign-in is the only way in: the app's own screen, the desktop app and MCP consent all
+  // land on AuthKit.
   .get("/sign-in", (c) => signInRoute(c, signInPages))
-  .notFound(() =>
-    page(
-      "Not found",
-      `<h1>Nothing here</h1>
-<p>Vex lives in the desktop app now.</p>
-<a class="button" href="${WAITLIST_URL}">Join the waitlist</a>
-<p>Invited already? Open the invitation in your email to set up your account.</p>`,
-      404,
-    ),
-  )
+  .notFound(() => {
+    pageMiss ??= crypto.randomUUID()
+
+    return new Response("Not found", { status: 404, headers: { [PAGE_MISS_HEADER]: pageMiss } })
+  })

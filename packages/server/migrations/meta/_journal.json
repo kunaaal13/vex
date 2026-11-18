@@ -50,6 +50,13 @@
       "when": 1795000652001,
       "tag": "0006_welcome-attempts",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1795010412231,
+      "tag": "0007_whop-buyers",
+      "breakpoints": true
     }
   ]
 }

@@ -147,13 +147,30 @@ export async function watchTurn(
   return stuck
 }
 
-/** Ends the thread's running turn: aborts the engine call, cancels a CLI prompt, closes its cards. */
+/** Gets the same abort handle whether Stop or execution reaches an admitted turn first. */
+export function stopForTurn(host: Pick<BotHost, "state">, turnId: number): AbortController {
+  const existing = host.state.turnStops.get(turnId)
+
+  if (existing) return existing
+
+  const stop = new AbortController()
+
+  host.state.turnStops.set(turnId, stop)
+
+  return stop
+}
+
+/** Aborts setup or execution, cancels a CLI prompt and closes its cards. */
 export async function stopThread(host: BotHost, threadId: number): Promise<void> {
-  const turn = [...host.state.running.values()].find((running) => running.threadId === threadId)
+  const open = openTurnOf(host.storage, threadId)
+
+  if (!open || host.state.pendingClosures.has(threadId)) return
+
+  stopForTurn(host, open.id).abort()
+
+  const turn = host.state.running.get(open.id)
 
   if (!turn) return
-
-  turn.stop.abort()
 
   // Nobody can answer a card for a stopped turn; closing them releases the waiting CLI.
   for (const card of openCards(host.storage)) {
@@ -217,5 +234,5 @@ export async function drainQueue(host: BotHost, threadId: number): Promise<void>
   }
 
   publishUserTurn(host, admitted)
-  await host.runTurn(threadId, admitted.record.turnId)
+  await host.runTurn(threadId, admitted.record.turnId, true)
 }

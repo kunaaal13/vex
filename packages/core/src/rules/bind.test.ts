@@ -30,7 +30,7 @@ describe("bindStandingRule", () => {
     expect(bindStandingRule("Always allow deleting files", { effect: "allow" })).toEqual({
       ok: false,
       reason:
-        'I could not tell which action this rule is about, so I did not save it. Name the action, like "always allow saving skills" or "never send email to alice@example.com".',
+        'I could not tell which action this rule is about, so I did not save it. Name the action, like "always allow saving skills" or "never send email to alice@example.com". If it names a connector tool, check that the server is connected.',
     })
   })
 
