@@ -123,11 +123,6 @@ export const OrbVariant = z.enum([
 ])
 export type OrbVariant = z.infer<typeof OrbVariant>
 
-/** A normal bot's preset, excluding Vector's reserved orb. */
-export const OrbPreset = z
-  .string()
-  .regex(/^(working|searching|solving|listening|connecting|weaving|breathing|shaping)-[1-8]$/)
-
 export const ORB_TAKEN_MESSAGE = "That avatar was just used. Please try again."
 export const NO_ORBS_MESSAGE =
   "No unique avatars are available. Remove a bot before adding another."
