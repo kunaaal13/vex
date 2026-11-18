@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { createHmac } from "node:crypto"
 
 import { ThreadReplay } from "@vex/core/chat/history-schema"
+import { ACCESS_CACHE_MS } from "@vex/server/usage/monthly-turns"
 import { Response as RuntimeResponse } from "miniflare"
 import { z } from "zod"
 
@@ -19,6 +20,8 @@ const MEMBERSHIP = "mem_runtime_fixture"
 const INVITE = "runtime-invitation-token"
 const CODE = "runtime-authorization-code"
 const REPLY = "The buyer can use Vex."
+/** How long another socket's close may take once the refunded account is refused on one socket. */
+const CLOSE_BUDGET_MS = 5_000
 
 const encode = (part: string) => Buffer.from(part).toString("base64url")
 
@@ -398,11 +401,22 @@ export async function checkPaidBuyer(directory: string) {
     hub.addEventListener("close", (event) => closed.resolve(event.code), { once: true })
     refundedAmount = "5.00"
     await db.prepare("UPDATE whop_buyers SET checked_at = 0 WHERE user_id = ?").bind(USER).run()
-    const denied = callSocket(chat, "buyer-refunded", "listQueue", [{ threadId }]).catch(() => null)
-    const closeCode = await Promise.race([closed.promise, Bun.sleep(1000).then(() => 0)])
+    const refusalDeadline = Date.now() + ACCESS_CACHE_MS + CLOSE_BUDGET_MS
+    let denied: boolean | null = null
+
+    // The bot agent reuses an allowed verdict for ACCESS_CACHE_MS, so the refund lands on a later message.
+    while (denied === null && Date.now() < refusalDeadline) {
+      await Bun.sleep(25)
+      denied = await callSocket(chat, "buyer-refunded", "listQueue", [{ threadId }]).then(
+        () => null,
+        () => true,
+      )
+    }
+
+    assert.equal(denied, true, "A refunded account's bot socket must refuse its next call")
+    const closeCode = await Promise.race([closed.promise, Bun.sleep(CLOSE_BUDGET_MS).then(() => 0)])
 
     assert.equal(closeCode, 1008, "Refund detected on one socket must close the others")
-    assert.equal(await denied, null)
     await checkAccess(401)
     refundedAmount = "0.00"
     periodEnd = Date.now() - 1000
