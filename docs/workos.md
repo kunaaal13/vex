@@ -60,7 +60,7 @@ The deploy uses D1 `vex-core` with migrations 0000 through 0007, R2 `vex-blobs`,
 
 ## Moving existing accounts
 
-Wrangler applies pending migrations in filename order, so `bun run db:migrate:remote` would run the destructive `0004_drop-better-auth.sql` before `0005_workos-revocations.sql` and before a single identity is imported. The cutover applies one file at a time with `wrangler d1 execute --file` and records each one in `d1_migrations`. Every command below runs from `apps/api` and names the migration by its path from there.
+Wrangler applies pending migrations in filename order, so a bulk remote apply would run the destructive `0004_drop-better-auth.sql` before `0005_workos-revocations.sql` and before a single identity is imported. The cutover applies one file at a time with `wrangler d1 execute --file` and records each one in `d1_migrations`. Every command below runs from `apps/api` and names the migration by its path from there.
 
 Send WorkOS invitations to anyone whose old Vex invite is still pending before removing legacy invites. Imported users need to sign in again. Import supported password hashes into AuthKit or have users verify their email and reset through AuthKit's mail.
 
@@ -145,7 +145,7 @@ Send WorkOS invitations to anyone whose old Vex invite is still pending before r
 
    It must answer `No migrations to apply!`.
 
-A database with no legacy accounts skips all of this: `bun run db:migrate:remote` applies the eight files in order and there is nothing to strand. Step 8 is still the way to confirm the ledger afterwards.
+For a fresh database with no existing accounts, run `bunx wrangler d1 migrations apply vex-core --remote` from `apps/api`, then verify the ledger with step 8.
 
 - [WorkOS environments](https://workos.com/docs/authkit/environments)
 - [Invite-only AuthKit](https://workos.com/docs/authkit/invite-only-signup)

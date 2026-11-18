@@ -17,7 +17,7 @@ Every table Vex stores: the global D1 database, and each Durable Object's own SQ
 
 - `src/d1/auth.ts` is hand-written Drizzle now that AuthKit owns credentials: change it with the schema.
 - After changing any D1 table, run `bun run migrations:generate --name <what-changed>` here. It writes `migrations/NNNN_<name>.sql`.
-- Apply from `apps/api`: `bun run db:migrate:local`, then `bun run db:migrate:remote` on deploy.
+- Apply locally with `bun run db:migrate:local` from `apps/api`. For an existing remote database, follow the [WorkOS cutover steps](../../../docs/workos.md#moving-existing-accounts) to preserve rollback.
 
 ## Durable Objects
 
