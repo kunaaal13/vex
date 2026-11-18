@@ -1,12 +1,15 @@
 /**
- * `bun run shots`: renders the app at two revisions, before and after, in light and dark, into
- * `screenshots/<before>-to-<after>/`, offscreen and with no window on screen.
+ * `bun run shots`: renders the app at two revisions, before and after, in light and dark at a wide
+ * and a narrow viewport, into `screenshots/<before>-to-<after>/`, offscreen and with no window on
+ * screen.
  *
  * The before revision defaults to `HEAD` and the after one to the working tree, so a plain run
  * captures the uncommitted change. `--before <ref>` and `--after <ref>` name any commit, branch or
  * tag; each revision's page is built in a temporary worktree, so nothing is checked out under your
- * feet. Exits 1 when a screen fails to render, logs an error or comes back blank; the pair's
- * contact sheets and `report.json` hold what changed per screen.
+ * feet. Both sides render at once, which is what keeps a full run inside a few minutes. Exits 1
+ * when a screen fails to render, logs an error, comes back blank, or misses the column, gutter,
+ * overflow, clipping or contrast its entry in `routes.ts` declares; the pair's contact sheets,
+ * `report.json` and `measurements.json` hold what changed per screen.
  */
 import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs"
 import { join } from "node:path"
@@ -14,15 +17,22 @@ import { join } from "node:path"
 import { electronBinary } from "./electron-binary"
 
 const root = join(import.meta.dir, "..")
-const run = { before: "HEAD", after: "worktree" }
+// The repository root: the screens that are not routes are read from each revision's own source.
+const repo = join(import.meta.dir, "..", "..")
+const run = { before: "HEAD", after: "worktree", only: "", without: "" }
 
 for (let index = 2; index < Bun.argv.length; index += 1) {
   const flag = Bun.argv[index]
-  const value = Bun.argv[index + 1]
+  const value = Bun.argv[index + 1] ?? ""
 
-  if (flag === "--before" && value) run.before = value
+  if (flag === "--before") run.before = value
 
-  if (flag === "--after" && value) run.after = value
+  if (flag === "--after") run.after = value
+
+  if (flag === "--only") run.only = value
+
+  // Screens the head revision no longer has: declared here, reported as a difference, not a failure.
+  if (flag === "--without") run.without = value
 }
 
 /** A ref as a folder name: `origin/main` becomes `origin-main`. */
@@ -34,11 +44,15 @@ const out = join(root, "screenshots", `${slug(run.before)}-to-${slug(run.after)}
 async function buildRevision(
   ref: string,
   label: string,
-): Promise<{ pageDir: string; preload: string }> {
+): Promise<{ pageDir: string; preload: string; sourceDir: string }> {
   if (ref === "worktree") {
     await Bun.$`bun ${join(import.meta.dir, "build.ts")}`.cwd(root)
 
-    return { pageDir: join(root, "dist", "renderer"), preload: join(root, "dist", "preload.cjs") }
+    return {
+      pageDir: join(root, "dist", "renderer"),
+      preload: join(root, "dist", "preload.cjs"),
+      sourceDir: repo,
+    }
   }
 
   const worktree = join(root, ".shots", "refs", `${label}-${slug(ref)}`)
@@ -63,6 +77,8 @@ async function buildRevision(
   return {
     pageDir: join(worktree, "apps", "desktop", "dist", "renderer"),
     preload: join(worktree, "apps", "desktop", "dist", "preload.cjs"),
+    // This revision's own server pages and can't-load page, for the screens that are not routes.
+    sourceDir: worktree,
   }
 }
 
@@ -85,9 +101,17 @@ rmSync(out, { recursive: true, force: true })
 
 const electron = await electronBinary(root)
 const harness = join(root, ".shots", "main.js")
-const labels = ["before", "after"]
+const labels = ["before", "after"] as const
 const worktrees: string[] = []
 
+/** How long one pass may run before it is killed; the sheets of a longer run would not fit. */
+const PASS_MS = 600_000
+
+/**
+ * Runs one pass and returns its exit code. Exactly one process per pass: it is killed if it
+ * outlives its budget, and it is never relaunched, so a stuck or noisy run ends instead of
+ * repeating.
+ */
 async function harnessRun(env: Record<string, string>): Promise<number> {
   const child = Bun.spawn([electron, harness], {
     cwd: root,
@@ -95,32 +119,53 @@ async function harnessRun(env: Record<string, string>): Promise<number> {
     stdio: ["inherit", "inherit", "inherit"],
   })
 
-  return child.exited
+  const budget = setTimeout(() => child.kill(), PASS_MS)
+
+  try {
+    return await child.exited
+  } finally {
+    clearTimeout(budget)
+  }
 }
 
 try {
-  let code = 0
+  const revisions = await Promise.all(
+    labels.map(async (label) => {
+      const ref = label === "before" ? run.before : run.after
+      const revision = await buildRevision(ref, label)
 
-  for (const label of labels) {
-    const ref = label === "before" ? run.before : run.after
-    const revision = await buildRevision(ref, label)
+      if (ref !== "worktree") worktrees.push(join(root, ".shots", "refs", `${label}-${slug(ref)}`))
 
-    if (ref !== "worktree") worktrees.push(join(root, ".shots", "refs", `${label}-${slug(ref)}`))
+      return revision
+    }),
+  )
 
-    code = await harnessRun({
-      SHOTS_MODE: "capture",
-      SHOTS_SIDE: label,
-      SHOTS_PAGE_DIR: revision.pageDir,
-      SHOTS_PRELOAD: revision.preload,
-    })
+  const codes = await Promise.all(
+    labels.map(async (label, index) =>
+      harnessRun({
+        SHOTS_MODE: "capture",
+        SHOTS_SIDE: label,
+        SHOTS_PAGE_DIR: revisions[index]?.pageDir ?? "",
+        SHOTS_PRELOAD: revisions[index]?.preload ?? "",
+        SHOTS_SOURCE_DIR: revisions[index]?.sourceDir ?? "",
+        ...(run.only ? { SHOTS_ONLY: run.only } : {}),
+        // A screen the head revision removed is missing on the after side only, so the before
+        // side still captures it and the pair shows what was lost.
+        ...(run.without && label === "after" ? { SHOTS_WITHOUT: run.without } : {}),
+      }),
+    ),
+  )
+  const failed = codes.find((code) => code !== 0)
 
-    // A side that could not render leaves nothing to pair; the compose run needs both.
-    if (code !== 0) process.exit(code)
-  }
-
-  code = await harnessRun({ SHOTS_MODE: "compose", SHOTS_SIDES: labels.join(",") })
-
-  process.exit(code)
+  // A side that could not render leaves nothing to pair; the compose run needs both.
+  process.exitCode =
+    failed ??
+    (await harnessRun({
+      SHOTS_MODE: "compose",
+      SHOTS_SIDES: labels.join(","),
+      ...(run.only ? { SHOTS_ONLY: run.only } : {}),
+      ...(run.without ? { SHOTS_WITHOUT: run.without } : {}),
+    }))
 } finally {
   for (const worktree of worktrees) {
     await Bun.$`git worktree remove --force ${worktree}`.cwd(root).nothrow().quiet()

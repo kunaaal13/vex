@@ -3,13 +3,17 @@
  * the other.
  *
  * `capture` serves one revision's built page through the app's own `app://vex` handler, walks
- * `SHOT_ROUTES` in both appearances in a hidden offscreen window with that revision's preload,
- * and writes a PNG and a measurement per screen. `compose` pairs the two revisions' captures into
- * one contact sheet per screen and a difference list between them.
+ * `SHOT_ROUTES` in both appearances at both viewports in a hidden offscreen window with that
+ * revision's preload, and writes a PNG and a measurement per screen. `compose` pairs the two
+ * revisions' captures into one contact sheet per screen and viewport, and a difference list
+ * between them.
  *
- * Both modes report rather than throw: a screen that fails to load, logs a console error or comes
- * back blank fails the run, and the process exits 1 so a caller can gate on it.
+ * Both modes report rather than throw: a screen that fails to load, logs a console error, comes
+ * back blank, or misses the column, gutter, overflow, clipping or contrast its route declares
+ * fails the run, and the process exits 1 so a caller can gate on it.
  */
+import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -21,21 +25,31 @@ import { z } from "zod"
 import { SessionToken } from "../main/credentials/session-token"
 import { handlePageProtocol, registerPageScheme } from "../main/window/app-protocol"
 import { PAGE_ORIGIN } from "../main/window/urls"
-import { startFixtureApi } from "./fixture-api"
-import { SHOT_ROUTES, type ShotRoute } from "./routes"
-import { Reading, Shot } from "./shot"
+import { startFixtureApi, type FixtureApi } from "./fixture-api"
+import { clickByText, MEASURE } from "./measure"
+import { SHOT_ROUTES, WITHHELD, type ShotRoute } from "./routes"
+import { Reading, Shot, VIEWPORTS, type Viewport } from "./shot"
 
 /** The two appearances every route is captured in, as `nativeTheme.themeSource` values. */
 const APPEARANCES = ["light", "dark"] as const
 
-/** The viewport every screen is captured at: a desktop window, before it is widened. */
-const VIEWPORT = { width: 1280, height: 900 }
+/** The two window widths every route is captured at, wide first. */
+const ORDER: Viewport[] = ["wide", "narrow"]
 
 /** How long a route gets to paint its content after its first frame. */
-const SETTLE_MS = 600
+const SETTLE_MS = 450
+
+/** How long a clicked control gets to land before the screen is measured. */
+const ACT_MS = 350
+
+/** How long the engine gets to take a new appearance before a page is allowed to read it. */
+const THEME_MS = 250
 
 /** How long the injected measuring script may run before the route counts as stalled. */
 const MEASURE_MS = 5_000
+
+/** How long a route's page gets to load before it counts as a failed screen. */
+const LOAD_MS = 30_000
 
 /** Distinct colours a page needs before it is a screen rather than an empty sheet. */
 const MIN_COLOURS = 8
@@ -43,13 +57,39 @@ const MIN_COLOURS = 8
 /** How far one channel has to move before two captures count that pixel as different. */
 const PIXEL_TOLERANCE = 8
 
-/** One sheet's tile: a quarter of the two-by-two pair, at half the capture's size. */
-const TILE = { width: 620, height: 436 }
+/** A pixel difference below this share is never reported, whatever the screen's own noise is. */
+const DIFFERENCE_FLOOR = 0.003
+
+/** A changed region is a run of this many CSS pixels across that changed together. */
+const REGION_CELL = 24
+
+/** The share of a cell's pixels that has to change for the cell to count as changed. */
+const REGION_CELL_SHARE = 0.15
+
+/** The most moved controls the report names on one screen. */
+const MOVED_LIMIT = 6
+
+/**
+ * Which harness wrote a side's files: the measuring script and the screens it walked. Compose
+ * refuses side files that do not carry the stamp it is running with, so a report can never be
+ * built from measurements taken by a different script.
+ */
+const STAMP = createHash("sha256")
+  .update(MEASURE)
+  .update(SHOT_ROUTES.map((route) => `${route.name}:${route.path}`).join("|"))
+  .digest("hex")
+  .slice(0, 12)
+
+/** One contact sheet's tile per viewport, at the capture's own size for the narrow one. */
+const TILES: Record<Viewport, { width: number; height: number }> = {
+  wide: { width: 620, height: 436 },
+  narrow: { width: 420, height: 900 },
+}
 
 /** Keeps the app's own page, sandbox and preload; only the appearance and size are the harness's. */
 function shotWindow(apiOrigin: string | null, preload: string | null): BrowserWindow {
   return new BrowserWindow({
-    ...VIEWPORT,
+    ...VIEWPORTS.wide,
     show: false,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#101010" : "#ffffff",
     webPreferences: {
@@ -89,39 +129,37 @@ function answerBridge(): void {
   ipcMain.handle("kriyabot:update-status", () => null)
 }
 
-/** The reading script: the document's overflow, clipped boxes, content column and scheme. */
-const MEASURE = `(() => {
-  const root = document.documentElement
-  const column = [...document.querySelectorAll("main *")].find((element) => {
-    const style = getComputedStyle(element)
-    const width = element.getBoundingClientRect().width
-    return style.maxWidth !== "none" && width > 200 && width < root.clientWidth - 40
-  })
-  const rect = column ? column.getBoundingClientRect() : null
-  const cap = column ? parseFloat(getComputedStyle(column).maxWidth) : null
-  const clipped = []
-  for (const element of document.querySelectorAll("body *")) {
-    if (element.clientWidth < 8 || element.clientHeight < 8) continue
-    const style = getComputedStyle(element)
-    if (style.overflowX !== "hidden" && style.overflowX !== "clip") continue
-    if (style.textOverflow === "ellipsis" || style.getPropertyValue("-webkit-line-clamp") !== "none") continue
-    if (element.scrollWidth <= element.clientWidth + 1) continue
-    const name = element.tagName.toLowerCase() + (element.classList.length ? "." + [...element.classList].slice(0, 2).join(".") : "")
-    clipped.push(name + ": " + element.innerText.replace(/\\s+/g, " ").trim().slice(0, 60))
-    if (clipped.length === 5) break
-  }
-  return {
-    system: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
-    column: rect
-      ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height, maxWidth: Number.isNaN(cap) ? null : cap }
-      : null,
-    overflow: root.scrollWidth > root.clientWidth + 1,
-    clipped,
-    text: document.body.innerText.replace(/\\s+/g, " ").trim().slice(0, 200),
-  }
-})()`
-
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/**
+ * A screen whose markup is not a route of the app: the server's own pages, answered by that
+ * revision's `pages` app, or the window's can't-load page, taken from that revision's string.
+ * Both are read from `sourceDir`, which is the checkout being captured, so a before side shows
+ * the older page rather than the harness's own.
+ */
+function offlinePage(route: ShotRoute, sourceDir: string): string {
+  // Rendered by Bun, not by this process: the page modules are TypeScript with workspace imports,
+  // and Electron's own loader cannot execute either. One short run per capture, which is cheaper
+  // than a second copy of those modules here.
+  const program =
+    route.source === "page"
+      ? `const { pages } = await import(${JSON.stringify(join(sourceDir, "apps", "api", "server", "pages.ts"))})
+         const answer = await pages.request(${JSON.stringify(route.path)})
+         if (!answer.ok) { console.error(answer.status); process.exit(1) }
+         process.stdout.write(await answer.text())`
+      : `const { unreachablePageUrl } = await import(${JSON.stringify(join(sourceDir, "apps", "desktop", "src", "main", "window", "unreachable-page.ts"))})
+         process.stdout.write(unreachablePageUrl("/"))`
+
+  const html = execFileSync("bun", ["--eval", program], {
+    cwd: sourceDir,
+    encoding: "utf8",
+    timeout: 30_000,
+  })
+
+  return html.startsWith("data:text/html")
+    ? html
+    : `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
+}
 
 /** Runs the measuring script, or null when the page never answered it. */
 async function read(window: BrowserWindow): Promise<Reading | null> {
@@ -163,6 +201,15 @@ function shownScheme(image: NativeImage): "light" | "dark" {
   return brightness / (bitmap.length / 4) < 128 ? "dark" : "light"
 }
 
+/** Whether two pixels differ by more than the tolerance, on any channel. */
+function pixelDiffers(ours: Buffer, theirs: Buffer, index: number): boolean {
+  return (
+    Math.abs((ours[index] ?? 0) - (theirs[index] ?? 0)) > PIXEL_TOLERANCE ||
+    Math.abs((ours[index + 1] ?? 0) - (theirs[index + 1] ?? 0)) > PIXEL_TOLERANCE ||
+    Math.abs((ours[index + 2] ?? 0) - (theirs[index + 2] ?? 0)) > PIXEL_TOLERANCE
+  )
+}
+
 /** The share of pixels that differ between two captures of the same screen, 0 to 1. */
 function changedShare(before: NativeImage, after: NativeImage): number {
   if (before.isEmpty() || after.isEmpty()) return 1
@@ -175,29 +222,138 @@ function changedShare(before: NativeImage, after: NativeImage): number {
   let changed = 0
 
   for (let index = 0; index < ours.length; index += 4) {
-    if (
-      Math.abs((ours[index] ?? 0) - (theirs[index] ?? 0)) > PIXEL_TOLERANCE ||
-      Math.abs((ours[index + 1] ?? 0) - (theirs[index + 1] ?? 0)) > PIXEL_TOLERANCE ||
-      Math.abs((ours[index + 2] ?? 0) - (theirs[index + 2] ?? 0)) > PIXEL_TOLERANCE
-    ) {
-      changed += 1
-    }
+    if (pixelDiffers(ours, theirs, index)) changed += 1
   }
 
   return changed / (ours.length / 4)
 }
 
+/** One area of the image where something changed. */
+interface Region {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 /**
- * Captures one route in one appearance, writing its PNG to `out`, or holding the image when `out`
- * is null (the second pass, which measures how much the same revision varies on its own).
+ * Where two captures differ, as a few boxes: the image is cut into cells, a cell that moved enough
+ * counts, and neighbouring cells merge into one run, so a report names the corner that changed
+ * rather than reporting the whole screen as one number.
+ */
+function changedRegions(before: NativeImage, after: NativeImage): Region[] {
+  if (before.isEmpty() || after.isEmpty()) return []
+
+  const size = before.getSize()
+  const ours = before.toBitmap()
+  const theirs = after.toBitmap()
+
+  if (ours.length !== theirs.length) return []
+
+  const columns = Math.ceil(size.width / REGION_CELL)
+  const rows = Math.ceil(size.height / REGION_CELL)
+  const runs: { left: number; right: number; top: number; bottom: number }[] = []
+
+  for (let row = 0; row < rows; row += 1) {
+    let open: { left: number; right: number } | null = null
+
+    for (let column = 0; column <= columns; column += 1) {
+      let changed = 0
+      let total = 0
+
+      if (column < columns) {
+        const x0 = column * REGION_CELL
+        const y0 = row * REGION_CELL
+        const x1 = Math.min(x0 + REGION_CELL, size.width)
+        const y1 = Math.min(y0 + REGION_CELL, size.height)
+
+        for (let y = y0; y < y1; y += 1) {
+          for (let x = x0; x < x1; x += 1) {
+            total += 1
+
+            if (pixelDiffers(ours, theirs, (y * size.width + x) * 4)) changed += 1
+          }
+        }
+      }
+
+      const hot = total > 0 && changed / total >= REGION_CELL_SHARE
+
+      if (hot && open) open.right = column
+      else if (hot) open = { left: column, right: column }
+      else if (open) {
+        const above = runs.find(
+          (run) => run.bottom === row - 1 && run.left === open?.left && run.right === open?.right,
+        )
+
+        if (above) above.bottom = row
+        else runs.push({ ...open, top: row, bottom: row })
+
+        open = null
+      }
+    }
+  }
+
+  return runs.slice(0, 6).map((run) => ({
+    x: run.left * REGION_CELL,
+    y: run.top * REGION_CELL,
+    width: Math.min((run.right - run.left + 1) * REGION_CELL, size.width - run.left * REGION_CELL),
+    height: Math.min((run.bottom - run.top + 1) * REGION_CELL, size.height - run.top * REGION_CELL),
+  }))
+}
+
+/** What the screen's numbers say about the route's declared expectations. */
+function breaches(route: ShotRoute, viewport: Viewport, reading: Reading): string[] {
+  const lines: string[] = []
+  const declared = route.expect.column[viewport]
+
+  if (declared) {
+    if (!reading.column) lines.push("no content column to measure")
+    else {
+      const { width, gutterLeft, gutterRight } = reading.column
+
+      if (Math.abs(width - declared.width) > 1)
+        lines.push(`column ${width}, expected ${declared.width}`)
+
+      if (Math.abs(gutterLeft - declared.gutterLeft) > 1)
+        lines.push(`left gutter ${gutterLeft}, expected ${declared.gutterLeft}`)
+
+      if (Math.abs(gutterRight - declared.gutterRight) > 1)
+        lines.push(`right gutter ${gutterRight}, expected ${declared.gutterRight}`)
+    }
+  }
+
+  if (reading.overflow) lines.push("the document scrolls sideways")
+
+  if (reading.clipped.length > route.expect.clipped)
+    lines.push(`clipped ${reading.clipped.length}: ${reading.clipped[0] ?? ""}`)
+
+  const under = reading.contrast.failures.filter((failure) => failure.ratio < route.expect.contrast)
+
+  if (under.length > 0) {
+    const worst = under.reduce((low, failure) => (failure.ratio < low.ratio ? failure : low))
+
+    lines.push(
+      `contrast ${worst.ratio} under ${route.expect.contrast} on ${worst.text} (${worst.color} on ${worst.background})`,
+    )
+  }
+
+  return lines
+}
+
+/**
+ * Captures one route in one appearance at one viewport, writing its PNG to `out`, and measures how
+ * much the same screen varies between two captures of itself in the same load.
  */
 async function capture(
   window: BrowserWindow,
   route: ShotRoute,
   appearance: (typeof APPEARANCES)[number],
-  out: string | null,
+  viewport: Viewport,
+  out: string,
   side: string,
-): Promise<{ shot: Shot; image: NativeImage }> {
+  sourceDir: string,
+  fixture: FixtureApi,
+): Promise<Shot> {
   const errors: string[] = []
   const add = (line: string) => {
     const text = line.slice(0, 300)
@@ -206,7 +362,13 @@ async function capture(
   }
 
   const fromPage = (event: Electron.WebContentsConsoleMessageEventParams) => {
-    if (event.level === "error") add(event.message)
+    if (event.level !== "error") return
+
+    const where = event.sourceId
+      ? ` (${event.sourceId.split("/").slice(-2).join("/")}:${event.lineNumber})`
+      : ""
+
+    add(`${event.message}${where}`)
   }
 
   const loadFailed = (_event: Electron.Event, code: number, description: string, url: string) => {
@@ -217,31 +379,92 @@ async function capture(
   window.webContents.on("did-fail-load", loadFailed)
   nativeTheme.themeSource = appearance
   window.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#101010" : "#ffffff")
+  window.setContentSize(VIEWPORTS[viewport].width, VIEWPORTS[viewport].height)
+  // The page's first paint reads the scheme, and keeps the class it read; give the engine the
+  // appearance before asking it to load anything.
+  await wait(THEME_MS)
 
   try {
     try {
-      await window.loadURL(`${PAGE_ORIGIN}${route.path}`)
+      const target = route.source ? offlinePage(route, sourceDir) : `${PAGE_ORIGIN}${route.path}`
+
+      const load = () =>
+        Promise.race([
+          window.loadURL(target),
+          new Promise((_resolve, reject) =>
+            setTimeout(() => reject(new Error(`The page did not load in ${LOAD_MS} ms`)), LOAD_MS),
+          ),
+        ])
+
+      if (route.firstFrame) fixture.setLag(route.firstFrame.delayMs)
+
+      await load()
+
+      if (route.savedTheme) {
+        // A profile that already chose a scheme, opening while the system shows the other one.
+        await window.webContents.executeJavaScript(
+          `localStorage.setItem("vex-theme", ${JSON.stringify(appearance === "light" ? "dark" : "light")})`,
+        )
+        await load()
+      }
+
       await window.webContents.executeJavaScript(
         `Promise.race([document.fonts.ready, new Promise((resolve) => setTimeout(resolve, 3000))])`,
       )
-      await wait(SETTLE_MS)
+      // A first-frame capture photographs the screen while the data is still on its way.
+      await wait(route.firstFrame ? route.firstFrame.at : SETTLE_MS)
+
+      if (route.click) {
+        await window.webContents.executeJavaScript(clickByText(route.click))
+        await wait(ACT_MS)
+      }
     } catch (cause) {
       add(cause instanceof Error ? cause.message : String(cause))
     }
 
+    // An offscreen window can answer with the frame it drew before the last load or resize: one
+    // appearance behind, or blank. The expected pixels are known, so a frame that kept the old
+    // scheme is reloaded once rather than reported as a screen that ignores its theme.
+    const expected = route.savedTheme ? (appearance === "light" ? "dark" : "light") : appearance
+    const shotFrame = async () => {
+      const picture = await window.webContents.capturePage()
+
+      await window.webContents.executeJavaScript("void 0")
+
+      return picture
+    }
+
+    let image = await shotFrame()
+
+    if (isBlank(image) || shownScheme(image) !== expected) {
+      await wait(200)
+      image = await shotFrame()
+    }
+
+    window.webContents.invalidate()
+    await wait(120)
+
     const reading = await read(window)
-    const image = await window.webContents.capturePage()
-    const file = `${route.name}-${appearance}-${side}.png`
+
+    if (isBlank(image) || shownScheme(image) !== expected) {
+      await window.loadURL(window.webContents.getURL())
+      await wait(SETTLE_MS)
+      image = await shotFrame()
+    }
+
+    await wait(100)
+    const again = await window.webContents.capturePage()
+    const file = `${route.name}-${viewport}-${appearance}-${side}.png`
     const landed = window.webContents.getURL()
     const failures: string[] = []
 
-    if (out !== null) writeFileSync(join(out, file), image.toPNG())
+    writeFileSync(join(out, file), image.toPNG())
 
     if (reading === null) failures.push("the page stopped answering the measuring script")
 
     if (isBlank(image)) failures.push("the capture is one flat colour")
 
-    if (!landed.startsWith(`${PAGE_ORIGIN}${route.path}`)) {
+    if (!route.source && !landed.startsWith(`${PAGE_ORIGIN}${route.path}`)) {
       failures.push(`landed on ${landed.replace(PAGE_ORIGIN, "") || "/"}`)
     }
 
@@ -249,26 +472,42 @@ async function capture(
       failures.push("the route rendered its error page")
     }
 
+    if (reading) failures.push(...breaches(route, viewport, reading))
+
+    // The pixels have to show the appearance the screen should be in: the system's, or the
+    // profile's saved scheme when the screen is captured with one.
+    if (shownScheme(image) !== expected) {
+      failures.push(`shows ${shownScheme(image)}, expected ${expected}`)
+    }
+
+    for (const absent of route.expect.absent ?? []) {
+      if (reading?.text.includes(absent)) {
+        failures.push(`the first frame already shows "${absent}"`)
+      }
+    }
+
     failures.push(...errors)
 
     return {
-      shot: {
-        route: route.path,
-        name: route.name,
-        appearance,
-        file,
-        scheme: shownScheme(image),
-        system: reading?.system ?? "light",
-        column: reading?.column ?? null,
-        overflow: reading?.overflow ?? false,
-        clipped: reading?.clipped ?? [],
-        errors,
-        failures,
-        noise: 0,
-      },
-      image,
+      route: route.path,
+      name: route.name,
+      viewport,
+      appearance,
+      file,
+      scheme: shownScheme(image),
+      system: reading?.system ?? "light",
+      column: reading?.column ?? null,
+      overflow: reading?.overflow ?? false,
+      clipped: reading?.clipped ?? [],
+      contrast: reading?.contrast ?? { checked: 0, failures: [], worst: null },
+      boxes: reading?.boxes ?? [],
+      text: reading?.text ?? "",
+      errors,
+      failures,
+      noise: changedShare(image, again),
     }
   } finally {
+    fixture.setLag(0)
     window.webContents.off("console-message", fromPage)
     window.webContents.off("did-fail-load", loadFailed)
   }
@@ -277,7 +516,7 @@ async function capture(
 /** One side of a pair: the label, and that revision's built page and preload. */
 const Side = z.object({ label: z.string(), pageDir: z.string(), preload: z.string() })
 
-/** Renders every route in both appearances for one revision and writes `<label>.json`. */
+/** Renders every route in both appearances at both viewports for one revision. */
 async function runCapture(): Promise<void> {
   const out = z.string().parse(process.env["SHOTS_RUN"])
   const side = Side.parse({
@@ -299,36 +538,70 @@ async function runCapture(): Promise<void> {
   answerBridge()
   mkdirSync(out, { recursive: true })
 
+  const sourceDir = z.string().parse(process.env["SHOTS_SOURCE_DIR"])
   const window = shotWindow(fixture.origin, side.preload)
   const shots: Shot[] = []
 
   for (const appearance of APPEARANCES) {
-    for (const route of SHOT_ROUTES) {
-      shots.push((await capture(window, route, appearance, out, side.label)).shot)
+    for (const viewport of ORDER) {
+      for (const route of SHOT_ROUTES) {
+        shots.push(
+          await capture(
+            window,
+            route,
+            appearance,
+            viewport,
+            out,
+            side.label,
+            sourceDir,
+            fixture,
+          ).catch((cause: unknown): Shot => ({
+            route: route.path,
+            name: route.name,
+            viewport,
+            appearance,
+            file: "",
+            scheme: appearance,
+            system: appearance,
+            column: null,
+            overflow: false,
+            clipped: [],
+            contrast: { checked: 0, failures: [], worst: null },
+            boxes: [],
+            text: "",
+            errors: [],
+            noise: 0,
+            failures: [cause instanceof Error ? cause.message : String(cause)],
+          })),
+        )
+      }
     }
-  }
-
-  // The same screens again, unwritten: an animated screen never matches itself, so this pass is
-  // the floor a before and after difference has to beat to mean anything.
-  for (const [index, shot] of shots.entries()) {
-    const route = SHOT_ROUTES[index % SHOT_ROUTES.length]
-
-    if (!route) continue
-
-    const again = await capture(window, route, shot.appearance, null, side.label)
-
-    shot.noise = changedShare(nativeImageFromFile(join(out, shot.file)), again.image)
   }
 
   window.destroy()
   await fixture.stop()
   writeFileSync(join(out, `${side.label}.json`), `${JSON.stringify(shots, null, 2)}\n`)
+  // Written last, so a side that did not finish its walk leaves no manifest to compose against.
+  writeFileSync(
+    join(out, `${side.label}.run.json`),
+    `${JSON.stringify(
+      {
+        run: out,
+        side: side.label,
+        stamp: STAMP,
+        screens: shots.map((shot) => shot.name),
+        withheld: WITHHELD,
+      },
+      null,
+      2,
+    )}\n`,
+  )
 
   for (const shot of shots) {
     const state = shot.failures.length === 0 ? "ok" : `FAIL ${shot.failures.join("; ")}`
+    const column = shot.column ? ` column ${shot.column.width}/${shot.column.gutterLeft}` : ""
     const scheme =
       shot.scheme === shot.system ? "" : ` shows ${shot.scheme}, asked for ${shot.system}`
-    const column = shot.column ? ` column ${Math.round(shot.column.width)}` : ""
 
     console.log(`${side.label} ${shot.file} ${state}${column}${scheme}`)
   }
@@ -341,37 +614,51 @@ async function runCapture(): Promise<void> {
 }
 
 /** The one pair's contact sheet: before and after down, light and dark across. */
-function sheetHtml(tiles: readonly { label: string; file: string }[]): string {
+function sheetHtml(viewport: Viewport, tiles: readonly { label: string; file: string }[]): string {
+  const tile = TILES[viewport]
   const cells = tiles
-    .map((tile) => {
-      const bytes = readFileSync(tile.file).toString("base64")
+    .map((entry) => {
+      const bytes = readFileSync(entry.file).toString("base64")
 
-      return `<figure><figcaption>${tile.label}</figcaption><img src="data:image/png;base64,${bytes}"></figure>`
+      return `<figure><figcaption>${entry.label}</figcaption><img src="data:image/png;base64,${bytes}"></figure>`
     })
     .join("")
 
   return `<!doctype html><meta charset="utf-8"><style>
     :root { color-scheme: dark; }
     body { margin: 0; padding: 20px; background: #0a0a0a; color: #ededed; font: 13px/1.4 -apple-system, system-ui, sans-serif; }
-    main { display: grid; grid-template-columns: ${TILE.width}px ${TILE.width}px; gap: 20px 20px; }
+    main { display: grid; grid-template-columns: ${tile.width}px ${tile.width}px; gap: 20px; }
     figure { margin: 0; }
     figcaption { padding-bottom: 6px; color: #a3a3a3; }
-    img { display: block; width: ${TILE.width}px; height: ${TILE.height}px; border: 1px solid #2e2e2e; }
+    img { display: block; width: ${tile.width}px; height: ${tile.height}px; border: 1px solid #2e2e2e; }
   </style><main>${cells}</main>`
+}
+
+/** The sheet's size for one viewport: two tiles across, two down. */
+function sheetSize(viewport: Viewport): { width: number; height: number } {
+  const tile = TILES[viewport]
+
+  return { width: tile.width * 2 + 60, height: tile.height * 2 + 132 }
 }
 
 /** Pairs one screen's four captures, when the sheet has a full set. */
 async function writeSheet(
   window: BrowserWindow,
   out: string,
+  viewport: Viewport,
   name: string,
   tiles: readonly { label: string; file: string }[],
 ): Promise<string | null> {
   if (tiles.length !== 4 || tiles.some((tile) => !existsSync(tile.file))) return null
 
-  const file = join(out, `sheet-${name}.png`)
+  const file = join(out, `sheet-${name}-${viewport}.png`)
+  const size = sheetSize(viewport)
 
-  await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(sheetHtml(tiles))}`)
+  window.setContentSize(size.width, size.height)
+
+  await window.loadURL(
+    `data:text/html;charset=utf-8,${encodeURIComponent(sheetHtml(viewport, tiles))}`,
+  )
   await wait(SETTLE_MS)
 
   writeFileSync(file, (await window.webContents.capturePage()).toPNG())
@@ -379,53 +666,97 @@ async function writeSheet(
   return file
 }
 
-/** What changed between the two revisions for one screen, as lines a review can read. */
+/** The controls whose box moved between the two revisions, as numbers a review can read. */
+function moved(
+  was: readonly { key: string; x: number; y: number; width: number; height: number }[],
+  is: readonly { key: string; x: number; y: number; width: number; height: number }[],
+): string[] {
+  const lines: string[] = []
+  const now = new Map(is.map((box) => [box.key, box]))
+
+  for (const box of was) {
+    const match = now.get(box.key)
+
+    if (!match) continue
+
+    const dx = match.x - box.x
+    const dy = match.y - box.y
+    const dw = match.width - box.width
+
+    if (Math.abs(dx) < 2 && Math.abs(dy) < 2 && Math.abs(dw) < 2) continue
+
+    lines.push(
+      `${box.key.split("|").slice(0, 2).join(" ")} moved ${dx >= 0 ? "+" : ""}${dx},${dy >= 0 ? "+" : ""}${dy} and ${dw >= 0 ? "+" : ""}${dw} wide`,
+    )
+
+    if (lines.length === MOVED_LIMIT) break
+  }
+
+  return lines
+}
+
+/** What changed between the two revisions for one screen at one viewport. */
 function differences(
   out: string,
   name: string,
+  viewport: Viewport,
+  appearance: (typeof APPEARANCES)[number],
   before: readonly Shot[],
   after: readonly Shot[],
 ): string[] {
   const lines: string[] = []
-
-  for (const appearance of APPEARANCES) {
-    const was = before.find((shot) => shot.name === name && shot.appearance === appearance)
-    const is = after.find((shot) => shot.name === name && shot.appearance === appearance)
-
-    if (!was || !is) {
-      lines.push(`${appearance}: missing from ${was ? "the before" : "the after"} run`)
-
-      continue
-    }
-
-    const pixels = changedShare(
-      nativeImageFromFile(join(out, was.file)),
-      nativeImageFromFile(join(out, is.file)),
+  const matches = (side: readonly Shot[]) =>
+    side.find(
+      (shot) => shot.name === name && shot.appearance === appearance && shot.viewport === viewport,
     )
-    // Animated screens never match themselves, so a difference has to clear that floor first.
-    const noise = Math.max(was.noise, is.noise)
 
-    if (pixels > noise + 0.002 && pixels > 0.003) {
-      lines.push(
-        `${appearance}: ${(pixels * 100).toFixed(1)}% of pixels differ (noise ${(noise * 100).toFixed(1)}%)`,
-      )
-    }
+  const was = matches(before)
+  const is = matches(after)
 
-    if (was.column && is.column && Math.round(was.column.width) !== Math.round(is.column.width)) {
-      lines.push(
-        `${appearance}: column ${Math.round(was.column.width)} -> ${Math.round(is.column.width)}`,
-      )
-    }
+  if (!was || !is) return [`missing from ${was ? "the before" : "the after"} run`]
 
-    if (was.overflow !== is.overflow)
-      lines.push(`${appearance}: overflow ${was.overflow} -> ${is.overflow}`)
+  const wasImage = nativeImageFromFile(join(out, was.file))
+  const isImage = nativeImageFromFile(join(out, is.file))
+  const pixels = changedShare(wasImage, isImage)
+  // Animated screens never match themselves, so a difference has to clear that floor first.
+  const noise = Math.max(was.noise, is.noise)
 
-    if (was.clipped.length !== is.clipped.length) {
-      lines.push(`${appearance}: clipped ${was.clipped.length} -> ${is.clipped.length}`)
-    }
+  if (pixels > noise + 0.002 && pixels > DIFFERENCE_FLOOR) {
+    const regions = changedRegions(wasImage, isImage)
+    const where = regions
+      .slice(0, 3)
+      .map((region) => `${region.width}x${region.height} at ${region.x},${region.y}`)
+      .join(" and ")
 
-    if (was.scheme !== is.scheme) lines.push(`${appearance}: looks ${was.scheme} -> ${is.scheme}`)
+    lines.push(
+      `${(pixels * 100).toFixed(1)}% of pixels differ (noise ${(noise * 100).toFixed(1)}%), ${where || "no single region"}`,
+    )
   }
+
+  if (was.column && is.column) {
+    const width = Math.round(was.column.width)
+    const now = Math.round(is.column.width)
+
+    if (width !== now) lines.push(`column ${width} -> ${now}`)
+
+    if (was.column.gutterLeft !== is.column.gutterLeft)
+      lines.push(`left gutter ${was.column.gutterLeft} -> ${is.column.gutterLeft}`)
+  }
+
+  if (was.overflow !== is.overflow) lines.push(`overflow ${was.overflow} -> ${is.overflow}`)
+
+  if (was.clipped.length !== is.clipped.length) {
+    lines.push(`clipped ${was.clipped.length} -> ${is.clipped.length}`)
+  }
+
+  if (was.scheme !== is.scheme) lines.push(`looks ${was.scheme} -> ${is.scheme}`)
+
+  const were = was.contrast.failures.length
+  const now = is.contrast.failures.length
+
+  if (were !== now) lines.push(`text under AA ${were} -> ${now}`)
+
+  lines.push(...moved(was.boxes, is.boxes))
 
   return lines
 }
@@ -437,45 +768,159 @@ function nativeImageFromFile(file: string): NativeImage {
   return image.isEmpty() ? nativeImage.createEmpty() : image
 }
 
+/** Every screen's numbers at both widths, for a report that does not have to open the images. */
+function measurements(shots: readonly Shot[]) {
+  return shots.map((shot) => ({
+    name: shot.name,
+    viewport: shot.viewport,
+    appearance: shot.appearance,
+    column: shot.column,
+    overflowing: shot.overflow,
+    clipped: shot.clipped.length,
+    contrast: {
+      checked: shot.contrast.checked,
+      worst: shot.contrast.worst,
+      under: shot.contrast.failures.length,
+    },
+    controls: shot.boxes.length,
+    noise: Number(shot.noise.toFixed(4)),
+    failures: shot.failures,
+  }))
+}
+
 /** Compose sheets and the difference list from both sides' captures, and exit 1 if either failed. */
+/** One side's captures, read only when they came from this run and this harness. */
+const CaptureManifest = z.object({
+  run: z.string(),
+  side: z.string(),
+  stamp: z.string(),
+  screens: z.array(z.string()),
+  withheld: z.array(z.string()),
+})
+
+function readSide(out: string, label: string): { shots: Shot[]; withheld: string[] } {
+  const manifestPath = join(out, `${label}.run.json`)
+
+  if (!existsSync(manifestPath)) {
+    throw new Error(
+      `The ${label} side left no manifest: that capture did not finish, or it is left over from an older harness. Delete ${out} and capture again.`,
+    )
+  }
+
+  const manifest = CaptureManifest.safeParse(
+    JSON.parse(readFileSync(manifestPath, "utf8")) as unknown,
+  )
+
+  if (!manifest.success) {
+    throw new Error(`The ${label} manifest does not name a run. Delete ${out} and capture again.`)
+  }
+
+  if (manifest.data.run !== out) {
+    throw new Error(
+      `The ${label} side was captured into ${manifest.data.run}, not ${out}. Capture again.`,
+    )
+  }
+
+  if (manifest.data.stamp !== STAMP) {
+    throw new Error(
+      `The ${label} side was measured by a different harness (${manifest.data.stamp}, this one is ${STAMP}). Capture again.`,
+    )
+  }
+
+  const shots = z
+    .array(Shot)
+    .safeParse(JSON.parse(readFileSync(join(out, `${label}.json`), "utf8")))
+
+  if (!shots.success) {
+    const issue = shots.error.issues[0]
+
+    throw new Error(
+      `The ${label} side does not match this harness at ${issue?.path.join(".") ?? "the root"}. Capture again.`,
+    )
+  }
+
+  return { shots: shots.data, withheld: manifest.data.withheld }
+}
+
 async function runCompose(): Promise<void> {
   const out = z.string().parse(process.env["SHOTS_RUN"])
   const labels = z.array(z.string()).length(2).parse(process.env["SHOTS_SIDES"]?.split(","))
 
-  const sides = labels.map((label) =>
-    z.array(Shot).parse(JSON.parse(readFileSync(join(out, `${label}.json`), "utf8"))),
-  )
-  const [before, after] = sides
+  const sides = labels.map((label) => readSide(out, label))
+  const [beforeSide, afterSide] = sides
 
-  if (!before || !after) throw new Error("The pair needs both sides")
+  if (!beforeSide || !afterSide) throw new Error("The pair needs both sides")
+
+  const before = beforeSide.shots
+  const after = afterSide.shots
+  const withheld = new Map<string, string>()
+
+  for (const [index, side] of sides.entries()) {
+    for (const name of side.withheld) withheld.set(name, labels[index] ?? "")
+  }
 
   const window = shotWindow(null, null)
+  const screens: {
+    route: string
+    viewport: Viewport
+    sheet: string | null
+    differences: string[]
+  }[] = []
+  const problems: string[] = []
 
-  window.setContentSize(TILE.width * 2 + 60, TILE.height * 2 + 120)
+  // The screens this pair has: what both sides walked, in the table's order, so a branch that
+  // declares a screen gone is reported rather than failed.
+  const walked = new Set([...before, ...after].map((shot) => shot.name))
+  const routes = SHOT_ROUTES.filter((route) => walked.has(route.name) || withheld.has(route.name))
 
-  const screens: { route: string; sheet: string | null; differences: string[] }[] = []
+  for (const route of routes) {
+    for (const viewport of ORDER) {
+      const tiles: { label: string; file: string }[] = []
+      const differencesForScreen: string[] = []
 
-  for (const route of SHOT_ROUTES) {
-    const tiles: { label: string; file: string }[] = []
+      for (const [index, side] of sides.entries()) {
+        const captures = side.shots
 
-    for (const [index, side] of sides.entries()) {
-      for (const appearance of APPEARANCES) {
-        const shot = side.find(
-          (entry) => entry.name === route.name && entry.appearance === appearance,
-        )
+        for (const appearance of APPEARANCES) {
+          const shot = captures.find(
+            (entry) =>
+              entry.name === route.name &&
+              entry.appearance === appearance &&
+              entry.viewport === viewport,
+          )
 
-        tiles.push({
-          label: `${labels[index]} · ${appearance}`,
-          file: shot ? join(out, shot.file) : "",
-        })
+          tiles.push({
+            label: `${labels[index]} · ${appearance}`,
+            file: shot ? join(out, shot.file) : "",
+          })
+
+          if (withheld.get(route.name) === labels[index] && shot) {
+            problems.push(
+              `${route.name} ${viewport}: declared gone on the ${labels[index]} side but rendered`,
+            )
+          }
+
+          differencesForScreen.push(
+            ...differences(out, route.name, viewport, appearance, before, after).map(
+              (line) => `${appearance}: ${line}`,
+            ),
+          )
+        }
       }
-    }
 
-    screens.push({
-      route: route.name,
-      sheet: await writeSheet(window, out, route.name, tiles),
-      differences: differences(out, route.name, before, after),
-    })
+      if (withheld.has(route.name) && viewport === "wide") {
+        differencesForScreen.push(
+          `declared gone on the ${withheld.get(route.name)} side, so this screen is shown from the other side only`,
+        )
+      }
+
+      screens.push({
+        route: route.name,
+        viewport,
+        sheet: await writeSheet(window, out, viewport, route.name, tiles),
+        differences: differencesForScreen,
+      })
+    }
   }
 
   window.destroy()
@@ -484,17 +929,41 @@ async function runCompose(): Promise<void> {
     join(out, "report.json"),
     `${JSON.stringify({ sides: labels, screens }, null, 2)}\n`,
   )
+  writeFileSync(
+    join(out, "measurements.json"),
+    `${JSON.stringify({ before: measurements(before), after: measurements(after) }, null, 2)}\n`,
+  )
 
   for (const screen of screens) {
-    console.log(`${screen.route}: ${screen.differences.join("; ") || "no difference"}`)
+    console.log(
+      `${screen.route} ${screen.viewport}: ${screen.differences.join("; ") || "no difference"}`,
+    )
   }
 
   const failed = [...before, ...after].filter((shot) => shot.failures.length > 0).length
 
+  for (const problem of problems) console.log(problem)
+
   console.log(`${failed === 0 ? "no" : failed} failed captures; sheets and report in ${out}`)
 
-  app.exit(failed === 0 ? 0 : 1)
+  app.exit(failed === 0 && problems.length === 0 ? 0 : 1)
 }
+
+/**
+ * Fails in the terminal and nowhere else. Electron answers an uncaught exception with a blocking
+ * error dialog, and this process is never allowed to put anything on the screen: every exit path,
+ * including this one, prints the reason and leaves with a non-zero code.
+ */
+function fail(cause: unknown): void {
+  console.error(cause instanceof Error ? (cause.stack ?? cause.message) : String(cause))
+  app.exit(1)
+}
+
+// Installed before anything else runs, and before the app is ready: with a listener present,
+// Electron no longer turns a throw into a modal it has to be dismissed by hand.
+process.on("uncaughtException", fail)
+process.on("unhandledRejection", fail)
+process.on("warning", (warning) => console.error(warning.message))
 
 registerPageScheme()
 
@@ -505,11 +974,24 @@ app.setPath("userData", mkdtempSync(join(tmpdir(), "vex-shots-")))
 
 process.on("exit", () => rmSync(app.getPath("userData"), { recursive: true, force: true }))
 
+// A window, a renderer or a helper that dies is a failed pass, reported and closed: no reload,
+// no retry, and nothing that could block on a dialog.
+app.on("render-process-gone", (_event, _contents, details) => {
+  fail(new Error(`A renderer process is gone: ${details.reason}`))
+})
+
+app.on("child-process-gone", (_event, details) => {
+  fail(new Error(`A ${details.type} process is gone: ${details.reason}`))
+})
+
+app.on("web-contents-created", (_event, contents) => {
+  contents.on("preload-error", (_preload, path, error) => {
+    fail(new Error(`The preload ${path} failed: ${error.message}`))
+  })
+})
+
 app.once("ready", () => {
   const run = process.env["SHOTS_MODE"] === "compose" ? runCompose : runCapture
 
-  void run().catch((cause: unknown) => {
-    console.error(cause instanceof Error ? cause.stack : String(cause))
-    app.exit(1)
-  })
+  void run().catch(fail)
 })

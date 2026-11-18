@@ -1,14 +1,45 @@
 /**
- * One screen in one appearance, as the capture measured it. Shared by the capture run (which
- * writes it) and the report (which diffs two of them).
+ * One screen in one appearance at one viewport, as the capture measured it. Shared by the capture
+ * run (which writes it) and the report (which diffs two of them).
  */
 import { z } from "zod"
+
+/** The two window widths every screen is captured at: a desktop window, and a phone-sized one. */
+export const VIEWPORTS = {
+  wide: { width: 1280, height: 900 },
+  narrow: { width: 420, height: 900 },
+} as const
+
+export type Viewport = keyof typeof VIEWPORTS
+
+/** A box a person can aim at, keyed so the same control matches across two revisions. */
+export const Box = z.object({
+  key: z.string(),
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+})
+
+export type Box = z.infer<typeof Box>
+
+/** One text colour pair that misses WCAG AA. */
+export const ContrastFailure = z.object({
+  text: z.string(),
+  ratio: z.number(),
+  size: z.number(),
+  weight: z.number(),
+  color: z.string(),
+  background: z.string(),
+})
+
+export type ContrastFailure = z.infer<typeof ContrastFailure>
 
 /** What the page says about itself, measured in the page. */
 export const Reading = z.object({
   /** What the page asked the system for, from its own media query. */
   system: z.enum(["light", "dark"]),
-  /** The page's content column: its box and the width it caps itself at, when it renders one. */
+  /** The page's content column: its box, the width it caps itself at, and the space either side. */
   column: z
     .object({
       x: z.number(),
@@ -16,12 +47,22 @@ export const Reading = z.object({
       width: z.number(),
       height: z.number(),
       maxWidth: z.number().nullable(),
+      gutterLeft: z.number(),
+      gutterRight: z.number(),
     })
     .nullable(),
   /** Whether the document scrolls sideways. */
   overflow: z.boolean(),
   /** Elements whose content is cut off inside a hidden or clipped box. */
   clipped: z.array(z.string()),
+  /** Every text pair measured, the worst of them, and the ones under WCAG AA. */
+  contrast: z.object({
+    checked: z.number(),
+    failures: z.array(ContrastFailure),
+    worst: z.object({ ratio: z.number(), text: z.string() }).nullable(),
+  }),
+  /** The boxes of the controls on the screen, for a moved control to be a number. */
+  boxes: z.array(Box),
   /** The page's visible text, to tell a rendered screen from an error page. */
   text: z.string(),
 })
@@ -32,6 +73,7 @@ export type Reading = z.infer<typeof Reading>
 export const Shot = z.object({
   route: z.string(),
   name: z.string(),
+  viewport: z.enum(["wide", "narrow"]),
   appearance: z.enum(["light", "dark"]),
   file: z.string(),
   /** The appearance the image shows, from its pixels. */
@@ -41,6 +83,10 @@ export const Shot = z.object({
   column: Reading.shape.column,
   overflow: z.boolean(),
   clipped: z.array(z.string()),
+  contrast: Reading.shape.contrast,
+  boxes: z.array(Box),
+  /** The page's visible text, so a screen's copy can be read without opening the PNG. */
+  text: z.string(),
   /** Console errors and load failures, with duplicates removed. */
   errors: z.array(z.string()),
   /**
