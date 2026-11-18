@@ -20,7 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
-import { Check, Copy, Laptop, Loader2, Plus } from "@/shared/ui/icons"
+import { Check, Copy, Laptop, Plus } from "@/shared/ui/icons"
 import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
@@ -32,11 +32,11 @@ const ENGINE_LABEL: Record<RunnerSummary["engines"][number], string> = {
   "claude-code": "Claude Code",
 }
 
-/** An open pairing, and how many runners there were before it (so the dialog sees the new one). */
+/** An open pairing and the runner ids present when it started. */
 interface Pairing {
   pairToken: string
   expiresAt: number
-  before: number
+  before: string[] | null
 }
 
 /** Runners: the user's own computers, running CLI engine turns with their own logins and files. */
@@ -56,7 +56,8 @@ export function RunnersPage() {
     successMessage: "Pairing ready",
     errorMessage: "Could not start pairing",
     mutationFn: actions.createRunnerPairing,
-    onSuccess: (result) => setPairing({ ...result, before: runners?.length ?? 0 }),
+    onSuccess: (result) =>
+      setPairing({ ...result, before: runners?.map((runner) => runner.id) ?? null }),
   })
 
   const deletion = useActionMutation({
@@ -71,6 +72,9 @@ export function RunnersPage() {
     errorMessage: "Could not remove runner",
   })
 
+  const before = pairing?.before ?? null
+  const pairedOnline =
+    before !== null && !!runners?.some((runner) => runner.online && !before.includes(runner.id))
   const failure = list.error
   const error = failure ? errorMessage(failure, "Could not update runners. Try again.") : null
 
@@ -174,7 +178,7 @@ export function RunnersPage() {
       </div>
       <PairDialog
         pairing={pairing}
-        paired={runners?.length ?? 0}
+        online={pairedOnline}
         fromCheckout={desktop.runner !== null}
         onClose={() => {
           setPairing(null)
@@ -187,12 +191,12 @@ export function RunnersPage() {
 /** The installation command and the one-time code the computer asks for. */
 function PairDialog({
   pairing,
-  paired,
+  online,
   fromCheckout,
   onClose,
 }: {
   pairing: Pairing | null
-  paired: number
+  online: boolean
   fromCheckout: boolean
   onClose: () => void
 }) {
@@ -264,15 +268,12 @@ function PairDialog({
           ))}
         </ol>
         <p className="flex items-center gap-2 text-xs text-muted-foreground">
-          {pairing && paired > pairing.before ? (
+          {online ? (
             <>
-              <Check className="size-3.5 text-success" aria-hidden="true" /> Paired.
+              <Check className="size-3.5 text-success" aria-hidden="true" /> Computer online.
             </>
           ) : (
-            <>
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> Waiting for the
-              runner to pair…
-            </>
+            "Check this page for the computer’s status when setup finishes."
           )}
         </p>
       </DialogContent>
