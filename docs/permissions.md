@@ -205,8 +205,8 @@ The two independent reviews of the first cut named these open, and they are the 
   well; the Permissions page lists it, and the way to make it act is to save it again in words that
   name the tool or the target.
 - A thread still carries an `approval_mode` column, but nothing reads, writes or decides from it.
-  The picker, its RPC and the field on the chat summary are gone; the column stays until a change
-  owns the threads schema.
+  The picker and its RPC are gone. The chat summary still sends `ask` for older clients. The column
+  stays until a change owns the threads schema.
 - A reply that commits a rule still trusts the classifier's reading of its target and scope: the
   owner accepts a rule the assistant restated in their own words, not one they typed. Showing the
   parsed category and target beside the question is the next step, and it belongs in the chat UI.
