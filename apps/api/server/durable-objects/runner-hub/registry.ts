@@ -96,7 +96,7 @@ export class RunnerRegistry {
     )
   }
 
-  /** A one-time code (10 minutes) for `kriyabot-runner pair`. */
+  /** A one-time code (10 minutes) to pair a Vex runner. */
   createPairCode() {
     const code = pairCode()
     const expiresAt = Date.now() + PAIR_TTL_MS

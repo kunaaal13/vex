@@ -50,7 +50,7 @@ export class RunnerHub extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(RUNNER_PING, RUNNER_PONG))
   }
 
-  /** A one-time code (10 minutes) for `kriyabot-runner pair`. */
+  /** A one-time code (10 minutes) to pair a Vex runner. */
   createPairCode() {
     return this.registry.createPairCode()
   }
