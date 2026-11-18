@@ -99,9 +99,17 @@ a gradient.
   p95 206, 70% of the box non-background) — one still frame, no loop.
 - No WebGL2: with `getContext("webgl2")` forced to null, the page mounts `mark-canvas
   mark-orb-canvas` (the 2D orb) with no console error and no layout change.
-- Chunk cost: the shader is a lazy 8.6 kB (3.28 kB gzipped) chunk; the entry bundle is 3.8 kB
+- Chunk cost: the shader is a lazy 8.60 kB (3.29 kB gzipped) chunk; the entry bundle is 3.8 kB
   (1.72 kB gzipped) and the orb fallback 13.75 kB (5.78 kB gzipped), loaded only when the shader
   fails. No React.
+
+## Focus and layout stability
+
+Tab order is wordmark, sign in, email field, join button, privacy link. Every stop shows a 2 px
+outline at 2–3 px offset in the focus ink (17.95:1 on the dark page, 16.74:1 on the light one); see
+`after/focus-button-2x.png`. Cumulative layout shift over two seconds from navigation is 0.000 with
+no shift entries: the `[data-mark]` box is sized by CSS and the canvas, the shader's still frame and
+the 2D orb all paint inside it.
 
 ## Checkout mode
 
