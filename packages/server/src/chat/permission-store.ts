@@ -265,19 +265,24 @@ export function deleteStandingPermission(storage: DurableObjectStorage, id: stri
   return cursor.rowsWritten > 0
 }
 
+/** What a revocation does to one rule: turns all of it off, or takes named targets out of it. */
+type RevokeOutcome = { kind: "off" } | { kind: "narrowed"; globs: string[] }
+
+/** What a revocation names: one tool, some targets, or, naming neither, a category. */
+interface RevokeQuery {
+  category: ActionCategory
+  toolPattern?: string | null | undefined
+  targetGlobs?: readonly string[] | undefined
+}
+
 /**
- * Turns off the enabled allow rules a revocation names: the rules about one tool, the ones about
- * any named target, or, when the words name neither, the rules about that category.
+ * Turns off the enabled allow rules a revocation names: the rules about one tool, the targets it
+ * names inside the rules about them, or, when the words name neither, the rules about that category.
+ * A rule that guarded several targets keeps the ones the person did not mention.
  */
 export function revokeMatchingStandingAllow(
   storage: DurableObjectStorage,
-  opts: {
-    botId: number
-    category: ActionCategory
-    toolPattern?: string | null | undefined
-    targetGlobs?: readonly string[] | undefined
-    now?: number | undefined
-  },
+  opts: RevokeQuery & { botId: number; now?: number | undefined },
 ): StandingPermission[] {
   const now = opts.now ?? Date.now()
   const rows = storage.sql
@@ -290,30 +295,61 @@ export function revokeMatchingStandingAllow(
     )
     .toArray()
 
-  const globs = opts.targetGlobs ?? []
-  const named = opts.toolPattern
-    ? (row: StandingPermissionRow) =>
-        Boolean(row.tool_pattern) && globMatchesText(row.tool_pattern ?? "", opts.toolPattern ?? "")
-    : globs.length > 0
-      ? (row: StandingPermissionRow) => targetGlobsOf(row).some((glob) => globs.includes(glob))
-      : (row: StandingPermissionRow) => row.category === opts.category
-
-  const disabled: StandingPermission[] = []
+  const revoked: StandingPermission[] = []
 
   for (const raw of rows) {
     const row = StandingPermissionRow.parse(raw)
 
-    if (!named(row)) continue
+    const outcome = revokeOutcome(row, opts)
+
+    if (outcome === null) continue
+
+    const kept = outcome.kind === "narrowed" ? outcome.globs : targetGlobsOf(row)
+    const enabled = outcome.kind === "narrowed" ? 1 : 0
 
     storage.sql.exec(
-      "UPDATE standing_permissions SET enabled = 0, updated_at = ? WHERE id = ?",
+      `UPDATE standing_permissions
+         SET enabled = ?, target_glob = ?, target_globs = ?, updated_at = ?
+       WHERE id = ?`,
+      enabled,
+      firstTarget(kept),
+      storedTargets(kept),
       now,
       row.id,
     )
-    disabled.push(toStandingPermission({ ...row, enabled: 0, updated_at: now }))
+    revoked.push(
+      toStandingPermission({
+        ...row,
+        enabled,
+        target_glob: firstTarget(kept),
+        target_globs: storedTargets(kept),
+        updated_at: now,
+      }),
+    )
   }
 
-  return disabled
+  return revoked
+}
+
+/** What the revocation's words name in this rule, or null when the rule is not what was revoked. */
+function revokeOutcome(row: StandingPermissionRow, opts: RevokeQuery): RevokeOutcome | null {
+  if (opts.toolPattern) {
+    const aboutTool =
+      Boolean(row.tool_pattern) && globMatchesText(row.tool_pattern ?? "", opts.toolPattern)
+
+    return aboutTool ? { kind: "off" } : null
+  }
+
+  const globs = opts.targetGlobs ?? []
+
+  if (globs.length === 0) return row.category === opts.category ? { kind: "off" } : null
+
+  const stored = targetGlobsOf(row)
+  const kept = stored.filter((glob) => !globs.includes(glob))
+
+  if (kept.length === stored.length) return null
+
+  return kept.length === 0 ? { kind: "off" } : { kind: "narrowed", globs: kept }
 }
 
 /** Marks any expired pending or approved consents as `expired` across a BotAgent. */

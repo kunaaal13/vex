@@ -125,8 +125,9 @@ prose as they did before. A reviewer's reading of the prose is never a grant: `a
 rule only when `standingRuleCovers` passes for this exact call, so a rule about saving skills
 cannot authorize creating a bot.
 
-A revocation names the tool, the target or the category the words name, and disables every enabled
-allow rule whose pattern covers that tool.
+A revocation names the tool, the target or the category the words name. Naming a target takes that
+target out of every enabled allow rule that also guards others, and turns a rule off only when
+nothing it guarded is left; naming a tool or a category turns off the rules it covers.
 
 ## When a reply counts as approval
 

@@ -681,7 +681,7 @@ describe("the targets column", () => {
     ).toBe(true)
   })
 
-  test("a revocation naming a target turns off a rule that names it among several", () => {
+  test("a revocation naming a target keeps the targets a rule also guarded", () => {
     const storage = setupUserHub()
     const saved = saveStandingPermission(storage, {
       scope: "team",
@@ -696,8 +696,55 @@ describe("the targets column", () => {
       category: "external_communication",
       targetGlobs: ["bob@b.com"],
     })
+    const [rule] = standingPermissionsOf(storage)
 
-    expect(revoked.map((rule) => rule.id)).toEqual([saved.id])
+    expect(revoked.map((entry) => entry.id)).toEqual([saved.id])
+    expect(rule?.enabled).toBe(true)
+    expect(rule?.targetGlobs).toEqual(["alice@a.com"])
+    expect(
+      rule &&
+        standingRuleCovers(
+          rule,
+          "gmail__send_email",
+          { to: "bob@b.com" },
+          "external_communication",
+          "allow",
+        ),
+    ).toBe(false)
+    expect(
+      rule &&
+        standingRuleCovers(
+          rule,
+          "gmail__send_email",
+          { to: "alice@a.com" },
+          "external_communication",
+          "allow",
+        ),
+    ).toBe(true)
+  })
+
+  test("a revocation naming the last target a rule guarded turns the rule off", () => {
+    const storage = setupUserHub()
+
+    saveStandingPermission(storage, {
+      scope: "team",
+      botId: null,
+      effect: "allow",
+      policy: "Always allow emailing alice@a.com or bob@b.com",
+      source: "settings",
+    })
+
+    revokeMatchingStandingAllow(storage, {
+      botId: 1,
+      category: "external_communication",
+      targetGlobs: ["bob@b.com"],
+    })
+    revokeMatchingStandingAllow(storage, {
+      botId: 1,
+      category: "external_communication",
+      targetGlobs: ["alice@a.com"],
+    })
+
     expect(standingPermissionsOf(storage)[0]?.enabled).toBe(false)
   })
 })

@@ -97,6 +97,7 @@ import {
   UpdateProjectInput,
 } from "@vex/core/projects/schema"
 import {
+  type ActionCategory,
   AddStandingPermissionInput,
   DeleteStandingPermissionInput,
   type PermissionsChangedMessage,
@@ -190,6 +191,25 @@ import { UserHubRooms } from "./user-hub/rooms"
 import { collectRuleTools } from "./user-hub/rule-tools"
 import { HubSkills } from "./user-hub/skills"
 import { UserHubTemplates } from "./user-hub/templates"
+
+/** What a revocation did, in the chat's own words: targets taken out of a rule, or rules turned off. */
+function revocationNote(revoked: readonly StandingPermission[], category: ActionCategory): string {
+  if (revoked.length === 0) return "[No matching auto-allow rule was active to remove.]"
+
+  const off = revoked.filter((rule) => !rule.enabled).length
+  const narrowed = revoked.length - off
+  const words = category.replaceAll("_", " ")
+
+  if (off === 0) {
+    return `[Standing permission updated: removed that target from ${narrowed} auto-allow rule(s) about ${words}. Acknowledge briefly.]`
+  }
+
+  if (narrowed === 0) {
+    return `[Standing permission updated: turned off ${off} auto-allow rule(s) matching ${words}. Acknowledge briefly.]`
+  }
+
+  return `[Standing permission updated: removed that target from ${narrowed} auto-allow rule(s) about ${words} and turned off ${off}. Acknowledge briefly.]`
+}
 
 /** What applying a rule from a chat did: the rule it saved, or the reason it saved nothing. */
 export interface AppliedStandingRule {
@@ -1608,12 +1628,7 @@ export class UserHub extends Agent<Env> {
 
       if (revoked.length > 0) this.broadcastPermissionsChanged()
 
-      const note =
-        revoked.length > 0
-          ? `[Standing permission updated: turned off ${revoked.length} auto-allow rule(s) matching ${draft.category.replaceAll("_", " ")}. Acknowledge briefly.]`
-          : "[No matching auto-allow rule was active to remove.]"
-
-      return { saved: null, revoked, note, refused: null }
+      return { saved: null, revoked, note: revocationNote(revoked, draft.category), refused: null }
     }
 
     let saved: StandingPermission
