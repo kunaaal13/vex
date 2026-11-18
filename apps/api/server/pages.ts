@@ -186,9 +186,9 @@ function betaForm(error: string | null, email = ""): Response {
   const message = error ? `<p class="error" role="alert">${escape(error)}</p>` : ""
 
   return page(
-    "Sign in",
-    `<h1>Sign in to Vex</h1>
-<p>Vex is in private beta. Use the email you were invited with and its access code.</p>
+    "Join the beta",
+    `<h1>Create your Vex account</h1>
+<p>Vex is in private beta. This page creates one account for the email you were invited with. Use that address and its access code.</p>
 ${message}
 <form method="post" action="/beta">
 <label>Email<input name="email" type="email" autocomplete="email" value="${escape(email)}" required></label>
