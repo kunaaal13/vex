@@ -18,6 +18,11 @@ export const hubQueries = {
       queryKey: hubKeys.resource(userId, "apiKeys"),
       queryFn: ({ signal }) => readJson(api.v1["api-keys"].$get({}, { init: { signal } })),
     }),
+  customProvider: (userId: string) =>
+    queryOptions({
+      queryKey: hubKeys.resource(userId, "customProvider"),
+      queryFn: ({ signal }) => readJson(api.v1["custom-provider"].$get({}, { init: { signal } })),
+    }),
   mcpServers: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "mcpServers"),

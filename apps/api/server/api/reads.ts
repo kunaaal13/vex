@@ -106,6 +106,9 @@ export const v1 = new Hono<ApiEnv>()
   .get("/skills", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listSkills()))
   .get("/people", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listPeople()))
   .get("/api-keys", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listApiKeys()))
+  .get("/custom-provider", async (c) =>
+    c.json(await (await userHub(c.env, c.get("user"))).customProvider()),
+  )
   .get("/browser-sites", async (c) =>
     c.json(await (await userHub(c.env, c.get("user"))).listBrowserSites()),
   )

@@ -1,5 +1,5 @@
 import type { AcpCredentials } from "@vex/core/engines/acp-profiles"
-import { engineById } from "@vex/core/engines/catalog"
+import { CUSTOM_ENGINE_ID, engineById } from "@vex/core/engines/catalog"
 import { isUndefined } from "@vex/core/utils/guards"
 import type { AcpBridge } from "@vex/engines/acp-client"
 import { getAgentByName } from "agents"
@@ -97,7 +97,7 @@ export class Sandbox extends DurableObject<Env> {
     const userId = this.ctx.id.name
     const provider = engineById(engineId)?.keyProvider
 
-    if (isUndefined(userId) || !provider) return
+    if (isUndefined(userId) || !provider || provider === CUSTOM_ENGINE_ID) return
 
     for (const file of files.filter((entry) => entry.login)) {
       const content = await this.container.run(["cat", file.path]).catch(() => null)

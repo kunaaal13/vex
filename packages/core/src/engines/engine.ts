@@ -43,6 +43,8 @@ export interface EngineRequest {
   input: TurnInput
   /** The user's own key, when the engine's profile names a `keyProvider`. Never logged. */
   apiKey?: string
+  /** The custom engine's pinned URL: the only engine that carries one, and its key goes nowhere else. */
+  baseUrl?: string
   signal?: AbortSignal
   /** Tags the request in AI Gateway logs (userId, botId, turnId). */
   metadata?: Record<string, string>

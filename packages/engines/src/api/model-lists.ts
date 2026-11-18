@@ -2,11 +2,14 @@ import type { EngineProfile } from "@vex/core/engines/catalog"
 import {
   anthropicModels,
   googleModels,
-  openAiModels,
+  openAiChatModels,
+  openAiListedModels,
   openRouterModels,
   workersAiModels,
 } from "@vex/core/engines/model-catalogs"
 import type { ModelInfo } from "@vex/core/engines/models-schema"
+import { presetFor, type ProviderPreset } from "@vex/core/engines/presets"
+import type { ApiKeyProvider } from "@vex/core/vault/key-schema"
 
 /** GETs a provider's JSON and hands it to `parse`; throws a readable error on a refused key. */
 async function getJson<T>(
@@ -14,7 +17,12 @@ async function getJson<T>(
   parse: (raw: unknown) => T,
   headers: Record<string, string> = {},
 ): Promise<T> {
-  const response = await fetch(url, { headers, signal: AbortSignal.timeout(15_000) })
+  // No redirects: the key goes to the preset's own URL or nowhere.
+  const response = await fetch(url, {
+    headers,
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000),
+  })
 
   if (!response.ok) {
     throw new Error(
@@ -27,34 +35,35 @@ async function getJson<T>(
   return parse(await response.json())
 }
 
-type VendorLister = (apiKey: string) => Promise<ModelInfo[]>
+/** The preset's own header for its key; an empty key sends none. */
+function authHeaders(preset: ProviderPreset, apiKey: string | null): Record<string, string> {
+  if (!apiKey || preset.auth === "none") return {}
 
-/** How each key-holding vendor lists its models. Data: add a vendor by adding a row. */
-const VENDOR_LISTERS: Record<"anthropic" | "openai" | "google", VendorLister> = {
-  anthropic: (apiKey) =>
-    getJson("https://api.anthropic.com/v1/models?limit=100", anthropicModels, {
-      "x-api-key": apiKey,
-      "anthropic-version": "2023-06-01",
-    }),
-  openai: (apiKey) =>
-    getJson("https://api.openai.com/v1/models", openAiModels, {
-      Authorization: `Bearer ${apiKey}`,
-    }),
-  google: (apiKey) =>
-    getJson("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", googleModels, {
-      "x-goog-api-key": apiKey,
-    }),
+  if (preset.auth === "x-api-key") return { "x-api-key": apiKey, "anthropic-version": "2023-06-01" }
+
+  if (preset.auth === "x-goog-api-key") return { "x-goog-api-key": apiKey }
+
+  return { Authorization: `Bearer ${apiKey}` }
+}
+
+const PARSERS = {
+  anthropic: anthropicModels,
+  google: googleModels,
+  openrouter: openRouterModels,
+  "openai-chat": openAiChatModels,
+  "openai-any": openAiListedModels,
 }
 
 /**
- * The models an engine offers right now, asked of the provider itself. Vendor lists use the
- * user's key (OpenRouter's is public). Throws with a readable message when the key is missing
- * or rejected.
+ * The models an engine offers right now, asked of its preset's pinned URL. A key is sent when the
+ * preset takes one, so a successful list is also the proof that the key works. Throws with a
+ * readable message when the key is missing or refused.
  */
 export async function listModels(
   profile: EngineProfile,
   deps: { ai: Ai },
   apiKey: string | null,
+  baseUrl?: string,
 ): Promise<ModelInfo[]> {
   if (profile.keyProvider === null) {
     return workersAiModels(await deps.ai.models({ task: "Text Generation", per_page: 200 }))
@@ -63,11 +72,77 @@ export async function listModels(
   if (profile.keyProvider === "codex-auth" || profile.keyProvider === "claude-auth")
     return [{ id: "default", label: `Default (${profile.vendor} picks)`, toolCalling: true }]
 
-  if (profile.keyProvider === "openrouter") {
-    return getJson("https://openrouter.ai/api/v1/models", openRouterModels)
+  // The custom endpoint lists its own models; its stored key and URL are all it needs.
+  if (profile.keyProvider === "custom") {
+    if (!baseUrl || !apiKey)
+      throw new Error("Set up your custom endpoint in Settings to see its models")
+
+    return getJson(`${baseUrl}/models`, openAiListedModels, { Authorization: `Bearer ${apiKey}` })
   }
 
-  if (!apiKey) throw new Error(`Add your ${profile.vendor} key in Settings to see its models`)
+  const preset = presetFor(profile.keyProvider)
 
-  return VENDOR_LISTERS[profile.keyProvider](apiKey)
+  if (!preset) throw new Error(`${profile.vendor} does not list models here`)
+
+  // A preset with a separate key-check path has a public model list, so listing needs no key.
+  const publicList = preset.keyCheckPath !== undefined
+
+  if (!publicList && preset.auth !== "none" && !apiKey)
+    throw new Error(`Add your ${profile.vendor} key in Settings to see its models`)
+
+  return getJson(
+    `${preset.baseUrl}${preset.modelsPath}`,
+    PARSERS[preset.models],
+    authHeaders(preset, apiKey),
+  )
+}
+
+/**
+ * Proves a key at the preset's own path: its key check when the model list is public, else the
+ * list itself. Returns null when the key works (or the provider cannot be asked), or the message
+ * to show when the provider answered and refused it.
+ */
+export async function checkKey(provider: ApiKeyProvider, apiKey: string): Promise<string | null> {
+  const preset = presetFor(provider)
+
+  if (!preset || preset.auth === "none") return null
+
+  try {
+    const response = await fetch(`${preset.baseUrl}${preset.keyCheckPath ?? preset.modelsPath}`, {
+      headers: authHeaders(preset, apiKey),
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+    })
+
+    if (response.ok) return null
+
+    // Any other answer (a 5xx, a rate limit) says nothing about the key, so the key is kept.
+    return response.status === 401 || response.status === 403
+      ? `${preset.label} rejected this key`
+      : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Proves a custom endpoint's key at that endpoint only: GET `<baseUrl>/models`. The key is sent to
+ * no other host, which is why this never falls back to a preset's path.
+ */
+export async function checkCustomKey(baseUrl: string, apiKey: string): Promise<string | null> {
+  try {
+    const response = await fetch(`${baseUrl}/models`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+    })
+
+    if (response.ok) return null
+
+    return response.status === 401 || response.status === 403
+      ? "The endpoint rejected this key"
+      : null
+  } catch {
+    return null
+  }
 }

@@ -46,7 +46,9 @@ import {
   UpdateDeskCardInput,
 } from "@vex/core/desk/schema"
 import type { AcpCredentials } from "@vex/core/engines/acp-profiles"
+import { CUSTOM_ENGINE_ID, type EngineKey, type EngineKeyProvider } from "@vex/core/engines/catalog"
 import type { LoginPrompt } from "@vex/core/engines/cli-login"
+import { CustomProviderInput, type CustomProviderSummary } from "@vex/core/engines/custom-provider"
 import {
   EngineLoginInput,
   SubmitEngineLoginInput,
@@ -138,6 +140,7 @@ import {
   SetApiKeyInput,
 } from "@vex/core/vault/key-schema"
 import type { AcpModel } from "@vex/engines/acp-client"
+import { checkCustomKey, checkKey } from "@vex/engines/model-lists"
 import { accountSessionLive } from "@vex/server/auth/workos"
 import {
   deleteStandingPermission,
@@ -275,6 +278,7 @@ export class UserHub extends Agent<Env> {
       sql: this.sql.bind(this),
       openSite: (site) => this.browser.openSite(site),
       refreshModels: (engine) => this.engines.refreshModels(engine),
+      checkKey: (provider, key) => checkKey(provider, key),
     }))
   }
 
@@ -316,6 +320,7 @@ export class UserHub extends Agent<Env> {
       waitUntil: (task) => this.ctx.waitUntil(task),
       getApiKey: (provider) => this.credentials.getApiKey(provider),
       setApiKey: (input) => this.credentials.setApiKey(input),
+      customCredential: () => this.credentials.customCredential(),
     }))
   }
 
@@ -1010,6 +1015,50 @@ export class UserHub extends Agent<Env> {
   @callable()
   listApiKeys(): ApiKeySummary[] {
     return this.credentials.listApiKeys()
+  }
+
+  /** Stores the user's own endpoint. Its key is only ever sent to the URL stored with it. */
+  @callable()
+  async setCustomProvider(input: CustomProviderInput): Promise<CustomProviderSummary> {
+    const parsed = CustomProviderInput.parse(input)
+
+    // The key is proved at the user's own URL and nowhere else.
+    const refused = await checkCustomKey(parsed.baseUrl, parsed.key)
+
+    if (refused) throw new Error(refused)
+
+    return this.credentials.setCustomProvider(parsed)
+  }
+
+  @callable()
+  customProvider(): CustomProviderSummary | null {
+    return this.credentials.customProvider()
+  }
+
+  @callable()
+  removeCustomProvider(): void {
+    return this.credentials.removeCustomProvider()
+  }
+
+  /**
+   * One engine's key for this user's own BotAgents, over DO RPC only, with the URL its key belongs
+   * to when the engine is the custom endpoint. Never a browser callable.
+   */
+  async engineKey(provider: EngineKeyProvider): Promise<EngineKey | null> {
+    if (provider === CUSTOM_ENGINE_ID) {
+      const custom = await this.credentials.customCredential()
+
+      return custom ? { apiKey: custom.apiKey, baseUrl: custom.baseUrl } : null
+    }
+
+    const apiKey = await this.credentials.getApiKey(provider)
+
+    return apiKey === null ? null : { apiKey }
+  }
+
+  /** DO RPC for this user's own BotAgents only: the endpoint's URL, model and key together. */
+  async customCredential(): Promise<{ baseUrl: string; model: string; apiKey: string } | null> {
+    return this.credentials.customCredential()
   }
 
   /**

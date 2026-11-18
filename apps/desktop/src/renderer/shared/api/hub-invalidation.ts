@@ -26,6 +26,8 @@ export type HubMethod =
   | "restoreInboxThread"
   | "setApiKey"
   | "removeApiKey"
+  | "setCustomProvider"
+  | "removeCustomProvider"
   | "connectMcpServer"
   | "disconnectMcpServer"
   | "setBotServers"
@@ -60,6 +62,8 @@ export type HubMethod =
   | "deleteStandingPermission"
 
 const ENGINE_ACCESS = ["apiKeys", "models", "modelFacts", "planUsage"] as const
+
+const CUSTOM_ACCESS = ["customProvider", "models", "modelFacts", "planUsage"] as const
 
 /**
  * Resources each successful hub command makes stale. Exhaustive, so a new command must state
@@ -100,6 +104,8 @@ export const hubInvalidations = {
   restoreInboxThread: ["inbox"],
   setApiKey: ENGINE_ACCESS,
   removeApiKey: ENGINE_ACCESS,
+  setCustomProvider: CUSTOM_ACCESS,
+  removeCustomProvider: CUSTOM_ACCESS,
   connectMcpServer: ["mcpServers", "templates"],
   disconnectMcpServer: ["mcpServers", "bots", "templates"],
   setBotServers: ["bots"],
@@ -141,6 +147,7 @@ export const hubInvalidations = {
 export const hubResyncOnReconnect = {
   bots: true,
   apiKeys: true,
+  customProvider: true,
   mcpServers: true,
   mcpDirectory: false,
   rooms: true,
