@@ -8,8 +8,7 @@
     "build": "vite build",
     "preview": "vite build && wrangler dev --local",
     "test": "bun test",
-    "typecheck": "bun check && bun check -p worker",
-    "db:migrate:local": "wrangler d1 migrations apply vex-waitlist --local"
+    "typecheck": "bun check && bun check -p worker"
   },
   "dependencies": {
     "metal-fx": "2.0.11",
