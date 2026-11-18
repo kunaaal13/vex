@@ -104,6 +104,10 @@ function scoreTool(def: ToolDef, tokens: readonly string[]): Candidate | null {
 const MIXED_TARGET_KINDS_REFUSED =
   "That rule names a target of one kind and a target of another, so I did not save it. A rule covers one kind of target — addresses, links, domains or paths — so save one rule for each."
 
+/** A rule stored with a target too long to read back would hide every rule, so it is never saved. */
+const TARGET_TOO_LONG_REFUSED =
+  "That target is too long to save as a rule, so I did not save it. Name the folder it sits in instead."
+
 /**
  * Binds one plain-English rule to a tool, a target or (for a Never) a category. Returns the reason
  * it cannot be bound when nothing the gate holds matches the words. Pure.
@@ -115,6 +119,8 @@ export function bindStandingRule(
   const compiled = compileStandingRule(policy, opts.effect)
 
   if (compiled.mixedTargetKinds) return { ok: false, reason: MIXED_TARGET_KINDS_REFUSED }
+
+  if (compiled.tooLongTarget) return { ok: false, reason: TARGET_TOO_LONG_REFUSED }
 
   const tokens = [...new Set(stemsOf(policy))]
   const ranked = (opts.tools ?? RULE_TOOLS)

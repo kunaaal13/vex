@@ -676,6 +676,11 @@ export interface CompiledStandingRule {
    * rule cannot mean. Such a rule is refused rather than saved guarding half of what was typed.
    */
   mixedTargetKinds: boolean
+  /**
+   * Whether a target is longer than a stored rule may carry, which would make the whole list of
+   * rules unreadable. Such a rule is refused at save.
+   */
+  tooLongTarget: boolean
 }
 
 const EMAIL_IN_TEXT = /[\w.+-]+@[\w.-]+\.[a-z]{2,}/giu
@@ -698,6 +703,9 @@ const TARGET_KINDS: readonly { pattern: RegExp; path?: true }[] = [
 
 /** A bare file name such as `package.json`, which is a path even though it reads like a domain. */
 const FILE_NAME = /^[\w-]+\.[\w-]+$/u
+
+/** The longest target a stored rule may carry, whatever length of sentence produced it. */
+const MAX_TARGET_LENGTH = 200
 
 interface NamedTarget {
   text: string
@@ -725,12 +733,12 @@ function normalizedTarget(target: string): string {
 function namedTargets(
   policy: string,
   effect: PermissionEffect,
-): { targets: string[]; mixed: boolean } {
+): { targets: string[]; mixed: boolean; tooLong: boolean } {
   const lowered = policy.toLowerCase()
   const kinds = TARGET_KINDS.map((kind) => namedOf(lowered, kind.pattern))
   const first = kinds.findIndex((named) => named.length > 0)
 
-  if (first === -1) return { targets: [], mixed: false }
+  if (first === -1) return { targets: [], mixed: false, tooLong: false }
 
   const chosen = kinds[first] ?? []
   // A match inside one of the rule's own targets says nothing new: the domain of an address, or
@@ -748,14 +756,19 @@ function namedTargets(
   const promoted = effect === "deny" ? fileNames : []
   const mixed = extra.some((target) => !fileNames.includes(target))
   const targets = new Set<string>()
+  let tooLong = false
 
   for (const target of [...chosen, ...promoted]) {
     const normalized = normalizedTarget(target.text)
 
-    if (normalized) targets.add(normalized)
+    if (!normalized) continue
+
+    if (normalized.length > MAX_TARGET_LENGTH) tooLong = true
+
+    targets.add(normalized)
   }
 
-  return { targets: [...targets], mixed }
+  return { targets: [...targets], mixed, tooLong }
 }
 
 /** Compiles a plain-English policy into matchable structure. Conservative: no structure, no match. */
@@ -770,6 +783,7 @@ export function compileStandingRule(
     toolPattern: null,
     targetGlobs: named.targets,
     mixedTargetKinds: named.mixed,
+    tooLongTarget: named.tooLong,
   }
 }
 

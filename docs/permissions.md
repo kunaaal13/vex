@@ -99,6 +99,9 @@ scheme and host, so `https://example.com/drops` covers `https://example.com/drop
 nearby host, and never `https://example.com/drops/../admin`. Trailing sentence punctuation is not
 part of a target.
 
+A target longer than 200 characters is refused at save with a sentence: a stored rule cannot carry
+one, and a row that did would make the whole list of rules unreadable.
+
 Several targets are read with the effect in mind. A Never rule hard-blocks as soon as the call
 reaches any target it names: it reads the call's destination fields, a list joined by commas,
 spaces or newlines, and a raw message's own headers or a channel id. A Never about addresses that

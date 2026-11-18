@@ -681,6 +681,23 @@ describe("the targets column", () => {
     ).toBe(true)
   })
 
+  test("a target too long for the read schema is refused instead of hiding every rule", () => {
+    const storage = setupUserHub()
+    const deep = Array.from({ length: 60 }, (_, index) => `d${index}`).join("/")
+
+    expect(() =>
+      saveStandingPermission(storage, {
+        scope: "team",
+        botId: null,
+        effect: "allow",
+        policy: `Always allow saving files in ~/${deep}/file.md`,
+        source: "settings",
+      }),
+    ).toThrow("too long")
+
+    expect(standingPermissionsOf(storage)).toEqual([])
+  })
+
   test("a revocation naming a target keeps the targets a rule also guarded", () => {
     const storage = setupUserHub()
     const saved = saveStandingPermission(storage, {

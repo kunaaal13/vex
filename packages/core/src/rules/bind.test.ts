@@ -232,6 +232,18 @@ describe("bindStandingRule", () => {
     expect(covers("/Users/me/myrepo/package.json")).toBe(true)
   })
 
+  test("a target longer than a stored rule may carry is refused at save", () => {
+    const deep = Array.from({ length: 60 }, (_, index) => `d${index}`).join("/")
+    const policy = `Always allow saving files in ~/${deep}/file.md`
+
+    expect(policy.length).toBeLessThan(400)
+    expect(bindStandingRule(policy, { effect: "allow" })).toEqual({
+      ok: false,
+      reason:
+        "That target is too long to save as a rule, so I did not save it. Name the folder it sits in instead.",
+    })
+  })
+
   test("one named target still binds on its own", () => {
     expect(bindStandingRule("never email bob@b.com", { effect: "deny" })).toEqual({
       ok: true,
