@@ -10,7 +10,7 @@
     "dev": "bun scripts/dev.ts",
     "package": "bun scripts/package.ts",
     "typecheck": "bun check -p tsconfig.production.json && bun check -p src/preload && bun check -p src/renderer/tsconfig.production.json && bun check && bun check -p tsconfig.scripts.json && bun check -p src/renderer",
-    "test": "bun test src scripts"
+    "test": "bun test --isolate src scripts"
   },
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.107.0",
