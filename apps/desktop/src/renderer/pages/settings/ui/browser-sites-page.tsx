@@ -11,7 +11,7 @@ import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
 import { Globe } from "@/shared/ui/icons"
 import { SiteFavicon } from "@/shared/ui/link-chip"
-import { SettingsEmptyState } from "@/shared/ui/settings-panel"
+import { SettingsEmptyState, SettingsList } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
 import { SettingsHeader } from "./settings-layout"
@@ -44,11 +44,11 @@ export function BrowserSitesPage() {
           </SettingsEmptyState>
         ) : null}
         {sites && sites.length > 0 ? (
-          <ul className="divide-y rounded-xl border">
+          <SettingsList>
             {sites.map((site) => (
               <SiteRow key={site.site} site={site} bots={bots} accessLoading={roster.isPending} />
             ))}
-          </ul>
+          </SettingsList>
         ) : null}
         {error ? (
           <div role="alert" className="flex items-center gap-2 text-md text-destructive">
@@ -131,11 +131,11 @@ function SiteRow({
   return (
     <li>
       <details className="group">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg p-3 outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg p-3 outline-none hover:bg-hover focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
           <span className="flex min-w-0 items-center gap-3">
             <SiteFavicon url={`https://${site.site}`} className="size-4 shrink-0" />
             <span className="grid min-w-0 gap-0.5">
-              <span className="text-sm font-medium break-all">{site.site}</span>
+              <span className="text-md font-medium break-all">{site.site}</span>
               <span className="text-xs text-muted-foreground">
                 {accessSummary(allowedCount, accessLoading)}
               </span>

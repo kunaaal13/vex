@@ -17,7 +17,7 @@ import { Delayed } from "@/shared/ui/delayed"
 import { MessageSquarePlus } from "@/shared/ui/icons"
 import { PageHeader } from "@/shared/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
-import { SettingsEmptyState } from "@/shared/ui/settings-panel"
+import { SettingsEmptyState, SettingsList } from "@/shared/ui/settings-panel"
 
 import { ProjectSettings } from "./project-settings"
 import { ProjectTeam } from "./project-team"
@@ -62,7 +62,7 @@ function ChatRow({
         to="/bots/$botId"
         params={{ botId: chat.botId }}
         search={{ thread: chat.threadId }}
-        className="flex min-w-0 flex-1 items-center gap-3 p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        className="flex min-w-0 flex-1 items-center gap-3 p-3 outline-none focus-visible:focus-ring focus-visible:ring-inset"
       >
         {bot ? <BotAvatar avatar={bot.avatar} size={28} className="shrink-0" /> : null}
         <span className="grid min-w-0 flex-1 gap-0.5">
@@ -197,7 +197,7 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
               </SettingsEmptyState>
             ) : null}
             {chats && chats.length > 0 ? (
-              <ul className="divide-y overflow-hidden rounded-xl border">
+              <SettingsList>
                 {chats.map((chat) => (
                   <ChatRow
                     key={`${chat.botId}:${chat.threadId}`}
@@ -206,7 +206,7 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
                     onChanged={() => void chatsQuery.refetch()}
                   />
                 ))}
-              </ul>
+              </SettingsList>
             ) : null}
             {chatsQuery.error ? (
               <p className="text-md text-destructive" role="alert">

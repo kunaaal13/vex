@@ -110,7 +110,7 @@ function SideComposer({
   return (
     <div className="grid shrink-0 gap-1.5 p-3 pt-0">
       {draft.error ? (
-        <p className="text-sm text-destructive" role="alert">
+        <p className="text-xs text-destructive" role="alert">
           {draft.error}
         </p>
       ) : null}

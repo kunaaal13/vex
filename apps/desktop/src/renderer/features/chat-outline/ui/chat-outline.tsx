@@ -196,7 +196,7 @@ const OutlineBarButton = memo(function OutlineBarButton({
           data-trail-index={index}
           tabIndex={tabIndex}
           style={{ top: RAIL_PADDING + index * spacing }}
-          className="group/bar absolute left-0 flex h-6 w-9 -translate-y-1/2 items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="group/bar absolute left-0 flex h-6 w-9 -translate-y-1/2 items-center rounded-sm outline-none focus-visible:focus-ring"
           onFocus={(event) =>
             onFocus(index, turn.seq, event.currentTarget.matches(":focus-visible"))
           }
@@ -255,7 +255,7 @@ function Peek({
           type="button"
           aria-label={pinned ? "Remove bookmark" : "Bookmark message"}
           aria-pressed={pinned}
-          className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transition-none"
+          className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:focus-ring motion-reduce:transition-none"
           onClick={() => onTogglePin(turn.seq)}
         >
           <Bookmark

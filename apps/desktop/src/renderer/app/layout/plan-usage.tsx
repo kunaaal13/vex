@@ -252,7 +252,7 @@ export function PlanUsage({
           setOpen(!open)
         }
       }}
-      className="relative grid size-10 shrink-0 place-items-center rounded-lg text-foreground transition-colors hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground motion-reduce:transition-none"
+      className="relative grid size-10 shrink-0 place-items-center rounded-lg text-foreground transition-colors hover:bg-sidebar-accent focus-visible:focus-ring motion-reduce:transition-none"
     >
       <Rings reading={primary} />
     </button>
@@ -331,7 +331,7 @@ export function PlanUsage({
                   aria-pressed={pinned}
                   onKeyDown={closeOnEscape}
                   onClick={() => setPinned(!pinned)}
-                  className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
+                  className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:focus-ring"
                 >
                   {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
                 </button>

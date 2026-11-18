@@ -93,7 +93,7 @@ function QuietHoursForm({ settings }: { settings: NotificationSettings }) {
               <div className="grid gap-4 px-3 py-3 sm:grid-cols-3">
                 <form.Field name="start">
                   {(field) => (
-                    <div className="grid gap-1.5">
+                    <div className="grid gap-2">
                       <Label htmlFor={`${id}-start`}>From</Label>
                       <Input
                         id={`${id}-start`}
@@ -108,7 +108,7 @@ function QuietHoursForm({ settings }: { settings: NotificationSettings }) {
                 </form.Field>
                 <form.Field name="end">
                   {(field) => (
-                    <div className="grid gap-1.5">
+                    <div className="grid gap-2">
                       <Label htmlFor={`${id}-end`}>Until</Label>
                       <Input
                         id={`${id}-end`}
@@ -123,7 +123,7 @@ function QuietHoursForm({ settings }: { settings: NotificationSettings }) {
                 </form.Field>
                 <form.Field name="timezone">
                   {(field) => (
-                    <div className="grid gap-1.5">
+                    <div className="grid gap-2">
                       <Label htmlFor={`${id}-zone`}>Timezone</Label>
                       <Input
                         id={`${id}-zone`}

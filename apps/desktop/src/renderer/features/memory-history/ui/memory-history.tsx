@@ -133,7 +133,7 @@ export function MemoryHistory({
             </DialogDescription>
           </DialogHeader>
           {history.error ? (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-xs text-destructive">
               {errorMessage(history.error, "Could not load the history. Try again.")}
             </p>
           ) : null}

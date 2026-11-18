@@ -491,6 +491,22 @@
   }
 }
 
+/*
+ * The focus ring, in one place. `--ring` clears 3:1 on every fill a control sits on, and a control
+ * never declares its own width, offset or alpha: a 1px ring, a ring at 16% and a missing ring are
+ * all the same control promising something different. `focus-ring` sits just outside a filled
+ * control; `focus-ring-inset` stays inside the edge of a bordered field or a clipped track.
+ */
+@utility focus-ring {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+@utility focus-ring-inset {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
 /* metal-fx keeps the shader canvas under the host unless the host is "bare"
    (no fill). Our hosts are opaque, which buries the ring — hoist the canvas
    above the content like the library's own bare-mode path does. It only
@@ -543,8 +559,10 @@
 
 .vex-composer :is(.composer-send, .composer-tool, .composer-stop) {
   display: grid;
-  width: 26px;
-  height: 26px;
+  /* 28px, the height every other icon control in the app's chrome has; 26 left the composer's
+     actions two pixels shorter than the ones in the header above them. */
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
   place-items: center;
   padding: 0;
@@ -558,7 +576,7 @@
 
 .vex-composer :is(.composer-send, .composer-tool, .composer-stop):focus-visible {
   outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  outline-offset: 1px;
 }
 
 .vex-composer .composer-tool {

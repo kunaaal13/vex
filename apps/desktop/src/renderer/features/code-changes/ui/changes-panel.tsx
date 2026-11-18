@@ -507,7 +507,7 @@ export function ChangesPanel({
           <div ref={diffsRef} className="min-h-0 min-w-0 flex-1 overflow-auto p-3">
             {patch.loading ? <DiffSkeleton /> : null}
             {patch.error ? (
-              <p className="px-1 text-sm text-destructive">
+              <p className="px-1 text-xs text-destructive">
                 Could not load the diff. Close the pane and open it again.
               </p>
             ) : null}

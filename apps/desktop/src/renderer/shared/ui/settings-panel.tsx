@@ -87,7 +87,7 @@ export function SettingsCard({
   children: ReactNode
   /** `warning` tints the edge for rows that wait on the user. */
   tone?: "plain" | "warning"
-  className?: string
+  className?: string | undefined
 }) {
   return (
     <div
@@ -99,6 +99,29 @@ export function SettingsCard({
     >
       {children}
     </div>
+  )
+}
+
+/**
+ * A list of rows in the settings surface: one card, hairlines between rows. A screen that stacks
+ * its own `<ul className="divide-y rounded-xl border">` chooses a different corner and a different
+ * fill from every other list in the app, so the surface comes from here instead.
+ */
+export function SettingsList({
+  children,
+  className,
+  labelledBy,
+}: {
+  children: ReactNode
+  className?: string | undefined
+  labelledBy?: string | undefined
+}) {
+  return (
+    <SettingsCard className={className}>
+      <ul aria-labelledby={labelledBy} className="divide-y divide-border">
+        {children}
+      </ul>
+    </SettingsCard>
   )
 }
 
