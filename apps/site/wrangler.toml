@@ -4,6 +4,7 @@ account_id = "9f9caeb268766deda99bc580c775d50c"
 main = "worker/index.ts"
 compatibility_date = "2026-08-01"
 workers_dev = false
+preview_urls = false
 routes = [
   { pattern = "tryvex.cc/*", zone_name = "tryvex.cc" },
   { pattern = "www.tryvex.cc/*", zone_name = "tryvex.cc" },
