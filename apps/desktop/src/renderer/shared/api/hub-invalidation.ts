@@ -29,6 +29,8 @@ export type HubMethod =
   | "setCustomProvider"
   | "removeCustomProvider"
   | "connectMcpServer"
+  | "connectPlugin"
+  | "listPlugins"
   | "disconnectMcpServer"
   | "setBotServers"
   | "setBotTool"
@@ -107,6 +109,8 @@ export const hubInvalidations = {
   setCustomProvider: CUSTOM_ACCESS,
   removeCustomProvider: CUSTOM_ACCESS,
   connectMcpServer: ["mcpServers", "templates"],
+  connectPlugin: ["plugins", "bots"],
+  listPlugins: [],
   disconnectMcpServer: ["mcpServers", "bots", "templates"],
   setBotServers: ["bots"],
   setBotTool: ["bots"],
@@ -149,6 +153,7 @@ export const hubResyncOnReconnect = {
   apiKeys: true,
   customProvider: true,
   mcpServers: true,
+  plugins: true,
   mcpDirectory: false,
   rooms: true,
   projects: true,

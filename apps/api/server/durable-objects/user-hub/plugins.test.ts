@@ -1,0 +1,230 @@
+import { expect, test } from "bun:test"
+
+import { ComposioClient, type ComposioTransport } from "@vex/server/plugins/composio"
+import type { AddMcpServerOptions } from "agents"
+
+import { type HubPluginsSql, HubPlugins } from "./plugins"
+
+const ORIGIN = "https://app.tryvex.cc"
+const SESSION_ID = "trs_1a2b3c4d5e6f"
+const MCP_URL = `https://backend.composio.dev/api/v3.1/tool_router/mcp/${SESSION_ID}`
+
+/** Rows the fake stored, read back as the query's row type. */
+function asRows<Row>(rows: Record<string, unknown>[]): Row[] {
+  // SAFETY: the fake stores exactly the columns each statement in this file selects.
+  return rows as Row[]
+}
+
+/** A hub's SQLite, in memory: statements are recorded and the reads this workflow makes answer. */
+function fakeSql(seed: {
+  sessions?: Record<string, unknown>[]
+  links?: Record<string, unknown>[]
+}) {
+  const statements: string[] = []
+  const sessions = [...(seed.sessions ?? [])]
+  const links = [...(seed.links ?? [])]
+
+  const sql: HubPluginsSql = <Row extends Record<string, unknown>>(
+    strings: TemplateStringsArray,
+    ...values: unknown[]
+  ) => {
+    const text = strings.join("?")
+    const args = values.map(String)
+
+    statements.push(text)
+
+    if (text.includes("FROM composio_sessions")) return asRows<Row>(sessions)
+
+    if (text.includes("FROM composio_links")) return asRows<Row>(links)
+
+    if (text.includes("INSERT INTO composio_sessions")) {
+      sessions.push({ session_id: args[1], mcp_url: args[2], server_id: null })
+
+      return asRows<Row>([])
+    }
+
+    if (text.includes("INSERT INTO composio_links")) {
+      links.push({ toolkit: args[0], connected_account_id: args[1] })
+
+      return asRows<Row>([])
+    }
+
+    return asRows<Row>([])
+  }
+
+  return { sql, statements, links }
+}
+
+/** A transport answering each call in order, and recording what it was asked. */
+function wire(answers: { status?: number; body: unknown }[]) {
+  const requests: Request[] = []
+
+  const send: ComposioTransport = async (request) => {
+    requests.push(request)
+
+    const next = answers.shift()
+
+    if (!next) throw new Error("the test ran out of answers")
+
+    return new Response(JSON.stringify(next.body), {
+      status: next.status ?? 200,
+      headers: { "content-type": "application/json" },
+    })
+  }
+
+  return { requests, send }
+}
+
+/** The agents SDK seam: the servers it was given, keyed by the id it handed back. */
+function sdk() {
+  const servers: Record<string, { name: string; server_url: string }> = {}
+  const headers: Record<string, Headers> = {}
+
+  return {
+    headers,
+    addMcpServer: async (name: string, url: string, options: AddMcpServerOptions) => {
+      servers[`agents-${name}`] = { name, server_url: url }
+      headers[name] = new Headers(options.transport?.headers)
+
+      return { id: `agents-${name}` }
+    },
+    getMcpServers: () => ({ servers }),
+  }
+}
+
+function hub(deps: {
+  answers: { status?: number; body: unknown }[]
+  seed?: { sessions?: Record<string, unknown>[]; links?: Record<string, unknown>[] }
+  configured?: boolean
+}) {
+  const db = fakeSql(deps.seed ?? {})
+  const line = wire(deps.answers)
+  const servers = sdk()
+  const composio =
+    deps.configured === false
+      ? null
+      : new ComposioClient({ apiKey: "sk_key", transport: line.send })
+
+  return {
+    db,
+    requests: line.requests,
+    sdk: servers,
+    plugins: new HubPlugins({
+      userId: "user_01J9F4M2K8",
+      sql: db.sql,
+      composio,
+      origin: ORIGIN,
+      addMcpServer: servers.addMcpServer,
+      getMcpServers: servers.getMcpServers,
+    }),
+  }
+}
+
+test("without a key there are no plugins, and nothing reaches Composio", async () => {
+  const { db, plugins, requests, sdk } = hub({ answers: [], configured: false })
+
+  expect(plugins.configured).toBe(false)
+  expect(await plugins.rows()).toEqual([])
+  expect(await plugins.attached()).toBeNull()
+  expect(db.statements).toEqual([])
+  expect(requests).toEqual([])
+  expect(Object.keys(sdk.getMcpServers().servers)).toEqual([])
+})
+
+test("one session is created for the user and attached with Composio's key", async () => {
+  const { db, plugins, requests, sdk } = hub({
+    answers: [
+      { body: { session_id: SESSION_ID, mcp: { type: "http", url: MCP_URL } } },
+      { body: { items: [{ name: "Gmail", slug: "gmail" }], next_cursor: null } },
+    ],
+  })
+
+  await plugins.rows()
+
+  expect(await requests[0]?.text()).toBe(JSON.stringify({ user_id: "user_01J9F4M2K8", mcp: true }))
+  expect(db.statements.some((text) => text.includes("INSERT INTO composio_sessions"))).toBe(true)
+  expect(sdk.getMcpServers().servers["agents-composio"]?.server_url).toBe(MCP_URL)
+  expect(sdk.headers.composio?.get("x-api-key")).toBe("sk_key")
+})
+
+test("a stored session is reused: the next turn makes no session call", async () => {
+  const { plugins, requests } = hub({
+    seed: {
+      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "agents-composio" }],
+    },
+    answers: [{ body: { items: [{ name: "Gmail", slug: "gmail" }], next_cursor: null } }],
+  })
+
+  await plugins.rows()
+
+  expect(requests.length).toBe(1)
+  expect(requests[0]?.url).toContain(`/session/${SESSION_ID}/toolkits`)
+})
+
+test("a started link is kept, and the row shows the sign-in waiting", async () => {
+  const { plugins, db } = hub({
+    seed: {
+      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "agents-composio" }],
+    },
+    answers: [
+      {
+        body: {
+          link_token: "lk_1",
+          redirect_url: "https://connect.composio.dev/link/lk_1",
+          connected_account_id: "ca_1",
+        },
+      },
+      { body: { items: [{ name: "Gmail", slug: "gmail" }], next_cursor: null } },
+    ],
+  })
+
+  const answer = await plugins.connectLink({ toolkit: "gmail" })
+  const rows = await plugins.rows()
+
+  expect(answer.redirectUrl).toBe("https://connect.composio.dev/link/lk_1")
+  expect(db.links).toEqual([{ toolkit: "gmail", connected_account_id: "ca_1" }])
+  expect(rows[0]?.state).toBe("sign-in-started")
+})
+
+test("an active account is a connected row, in the section its auth method belongs to", async () => {
+  const { plugins } = hub({
+    seed: {
+      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "agents-composio" }],
+    },
+    answers: [
+      {
+        body: {
+          items: [
+            {
+              name: "Gmail",
+              slug: "gmail",
+              composio_managed_auth_schemes: ["OAUTH2"],
+              connected_account: { id: "ca_1", status: "ACTIVE" },
+            },
+            {
+              name: "Airtable",
+              slug: "airtable",
+              composio_managed_auth_schemes: ["API_KEY"],
+              connected_account: null,
+            },
+          ],
+          next_cursor: null,
+        },
+      },
+    ],
+  })
+
+  const rows = await plugins.rows()
+
+  expect(rows.map((row) => [row.label, row.group, row.state])).toEqual([
+    ["Gmail", "subscription", "connected"],
+    ["Airtable", "api-key", "connectable"],
+  ])
+})
+
+test("a Composio refusal leaves the hub without plugins instead of failing the turn", async () => {
+  const { plugins } = hub({ answers: [{ status: 500, body: { error: { message: "boom" } } }] })
+
+  expect(await plugins.attached()).toBeNull()
+  expect(await plugins.rows()).toEqual([])
+})

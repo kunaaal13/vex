@@ -49,6 +49,7 @@
     "./memory/stage": "./src/memory/stage.ts",
     "./memory/store": "./src/memory/store.ts",
     "./notify/outbox": "./src/notify/outbox.ts",
+    "./plugins/composio": "./src/plugins/composio.ts",
     "./projects/chat-project-store": "./src/projects/chat-project-store.ts",
     "./projects/project-store": "./src/projects/project-store.ts",
     "./routines/routine-store": "./src/routines/routine-store.ts",

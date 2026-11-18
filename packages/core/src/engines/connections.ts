@@ -22,8 +22,8 @@ export interface ConnectionGroupInfo {
 export const CONNECTION_GROUPS: readonly ConnectionGroupInfo[] = [
   {
     id: "subscription",
-    title: "Subscriptions",
-    description: "A plan you already pay for, signed in through the provider's own account.",
+    title: "Sign-ins",
+    description: "An account you already have, signed in on the provider's own site.",
   },
   {
     id: "coding-plan",
@@ -33,7 +33,7 @@ export const CONNECTION_GROUPS: readonly ConnectionGroupInfo[] = [
   {
     id: "api-key",
     title: "API keys",
-    description: "A key from a provider or a gateway, billed by use.",
+    description: "A key from a provider, a gateway or an app.",
   },
   {
     id: "custom",

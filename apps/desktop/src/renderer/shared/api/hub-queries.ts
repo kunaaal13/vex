@@ -23,6 +23,13 @@ export const hubQueries = {
       queryKey: hubKeys.resource(userId, "customProvider"),
       queryFn: ({ signal }) => readJson(api.v1["custom-provider"].$get({}, { init: { signal } })),
     }),
+  plugins: (userId: string) =>
+    queryOptions({
+      queryKey: hubKeys.resource(userId, "plugins"),
+      queryFn: ({ signal }) => readJson(api.v1["plugins"].$get({}, { init: { signal } })),
+      // A sign-in finishes in the browser, so coming back to the window must refetch.
+      staleTime: 0,
+    }),
   mcpServers: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "mcpServers"),

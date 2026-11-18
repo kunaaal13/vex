@@ -346,6 +346,22 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `ALTER TABLE standing_permissions ADD COLUMN bound INTEGER NOT NULL DEFAULT 0`,
   // Drop results fetched before custom discovery was tied to a credential revision.
   `DELETE FROM model_lists WHERE engine_id = 'custom'`,
+  // Composio plugins: one session per user, kept so a turn reuses it instead of creating another.
+  // `server_id` is the agents SDK's own id for the MCP server that serves the session's tools.
+  `CREATE TABLE composio_sessions (
+    user_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    mcp_url TEXT NOT NULL,
+    server_id TEXT,
+    created_at INTEGER NOT NULL
+  )`,
+  // Connect Links this user started, so a row can say a sign-in is under way and a callback can be
+  // checked against the attempt that produced it rather than trusted on its own.
+  `CREATE TABLE composio_links (
+    toolkit TEXT PRIMARY KEY,
+    connected_account_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
 ]
 
 export const BotRow = z.object({

@@ -240,7 +240,7 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
       <StandingPermissionsPanel userId={userId} bot={bot} />
 
       <SettingsSection
-        title="Connected apps"
+        title="Plugins"
         action={
           <Link
             to="/settings/mcp"
