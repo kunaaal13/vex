@@ -36,8 +36,6 @@ export const ThreadSummary = z.object({
   createdAt: z.int(),
   /** When anything last happened in it, for ordering the list. */
   lastAt: z.int(),
-  /** Kept on the wire for older clients. The runner and approval rules ignore it. */
-  approvalMode: z.enum(["ask", "edits", "full"]).default("ask"),
   /**
    * A side chat (`/btw`): the chat it was forked from and its log's last copied seq, after which
    * its own messages start. Null for an ordinary chat.
