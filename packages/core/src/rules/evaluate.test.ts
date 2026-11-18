@@ -749,6 +749,38 @@ describe("evaluatePermission", () => {
     expect(await verdictFor("dave@d.com")).not.toBe("hard_block")
   })
 
+  it("hard-blocks a Never whatever field the call puts its destination in", async () => {
+    const emailTool = toolDef({
+      name: "gmail__send_email",
+      description: "Send an email",
+      origin: mcpOrigin("gmail", "send_email"),
+    })
+    const policy = "Never send anything to alice@a.com, bob@b.com or carol@c.com"
+    const compiled = compileStandingRule(policy)
+    const deny = standingRule({
+      id: "sr-wall",
+      effect: "deny",
+      policy,
+      category: compiled.category,
+      targetGlobs: [...compiled.targetGlobs],
+      bound: true,
+    })
+    const verdictFor = async (input: unknown) =>
+      (
+        await evaluatePermission({
+          def: emailTool,
+          input,
+          context: baseContext({ standingPermissions: [deny] }),
+          cloudReviewers: { reviewWithWorkersAi: async () => null },
+        })
+      ).verdict
+
+    expect(await verdictFor({ to: "alice@a.com bob@b.com" })).toBe("hard_block")
+    expect(await verdictFor({ to: "alice@a.com\r\nbob@b.com" })).toBe("hard_block")
+    expect(await verdictFor({ raw: "To: bob@b.com\r\n\r\nbody" })).toBe("hard_block")
+    expect(await verdictFor({ channel_id: "C123" })).toBe("hard_block")
+  })
+
   it("hard-blocks a saved Never about a file wherever the file sits", async () => {
     const fileTool = toolDef({
       name: "file_delete",

@@ -404,6 +404,24 @@ const TARGET_FIELDS: Partial<Record<ActionCategory, readonly string[]>> = {
 
 const ALL_TARGET_FIELDS = [...new Set(Object.values(TARGET_FIELDS).flat())]
 
+/**
+ * Fields a Never also reads, because a raw message carries its destination in its own headers and a
+ * chat connector names a channel by id rather than by an address. An allow never reads them: a body
+ * that mentions an address is not a call to it.
+ */
+const DENY_FIELDS = [
+  "raw",
+  "raw_message",
+  "rawmessage",
+  "mime",
+  "channel_id",
+  "channelid",
+  "chat_id",
+  "chatid",
+  "destination",
+  "destinations",
+] as const
+
 /** One destination per entry, so a comma list is covered for every address it names. */
 function destinations(value: string): string[] {
   return value
@@ -412,11 +430,37 @@ function destinations(value: string): string[] {
     .filter(Boolean)
 }
 
+/** The same, also across whitespace: a raw message separates addresses with spaces and newlines. */
+function everyDestination(value: string): string[] {
+  return value.split(/[\s,;]+/u).filter(Boolean)
+}
+
 function authoritativeTargets(category: ActionCategory, input: unknown): string[] {
   const fields = TARGET_FIELDS[category] ?? ALL_TARGET_FIELDS
   const values = isObject(input) ? fields.flatMap((field) => stringTargets(input[field])) : []
 
   return values.flatMap(destinations)
+}
+
+/**
+ * Every destination a Never can see the call reaching, at any field name it might use. The whole
+ * value is kept beside its parts, so a path with a space in it still matches as one target.
+ */
+function denyTargets(category: ActionCategory, input: unknown): string[] {
+  if (!isObject(input)) return []
+
+  const fields = [...(TARGET_FIELDS[category] ?? ALL_TARGET_FIELDS), ...DENY_FIELDS]
+  const targets = new Set<string>()
+
+  for (const field of fields) {
+    for (const value of stringTargets(input[field])) {
+      targets.add(value)
+
+      for (const target of everyDestination(value)) targets.add(target)
+    }
+  }
+
+  return [...targets]
 }
 
 /** The segments of a path or URL, with a home prefix dropped so both spellings of home agree. */
@@ -762,15 +806,12 @@ export function standingRuleCovers(
   const globs = rule.targetGlobs ?? []
 
   if (globs.length > 0) {
-    const targets = authoritativeTargets(rule.category, input)
-    const covers = (target: string) => globs.some((glob) => targetMatches(glob, target, mode))
+    const covers =
+      mode === "deny"
+        ? denyCovers(globs, rule.category, input)
+        : allowCovers(globs, rule.category, input)
 
-    // An allow has to cover every destination the call reaches, so a rule saved for a set of
-    // recipients never carries a call that also addresses someone else. A deny fires as soon as
-    // the call reaches any destination the rule names, so naming three addresses guards all three.
-    if (targets.length === 0) return false
-
-    if (mode === "allow" ? !targets.every(covers) : !targets.some(covers)) return false
+    if (!covers) return false
   }
 
   if (rule.toolPattern || globs.length > 0) return true
@@ -780,3 +821,41 @@ export function standingRuleCovers(
   // before binding existed matches nothing here: it is prose the reviewers read.
   return mode === "deny" && rule.category !== "general" && rule.bound === true
 }
+
+/**
+ * Whether an allow covers the call: it has to name every destination the call reaches, so a rule
+ * saved for a set of recipients never carries a call that also addresses someone else. A call that
+ * names no destination is not covered.
+ */
+function allowCovers(globs: readonly string[], category: ActionCategory, input: unknown): boolean {
+  const targets = authoritativeTargets(category, input)
+
+  if (targets.length === 0) return false
+
+  return targets.every((target) => globs.some((glob) => targetMatches(glob, target, "allow")))
+}
+
+/**
+ * Whether a Never covers the call. It fires as soon as the call reaches any destination it names,
+ * and it stands when a call about addresses names a destination the rule cannot read — a channel id
+ * where the rule forbids addresses — because a wall that turns into a prompt is not a wall.
+ */
+function denyCovers(globs: readonly string[], category: ActionCategory, input: unknown): boolean {
+  const targets = denyTargets(category, input)
+
+  if (targets.length === 0) return true
+
+  if (targets.some((target) => globs.some((glob) => targetMatches(glob, target, "deny")))) {
+    return true
+  }
+
+  if (!ADDRESS_CATEGORIES.has(category)) return false
+
+  return !targets.some((target) => target.includes("@"))
+}
+
+/** Categories whose destinations are addresses, where an unreadable destination fails the wall. */
+const ADDRESS_CATEGORIES = new Set<ActionCategory>([
+  "external_communication",
+  "financial_or_commitment",
+])

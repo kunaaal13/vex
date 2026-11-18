@@ -359,3 +359,29 @@ describe("standingRuleCovers path roots", () => {
     expect(blocks("/var/log/notes.md")).toBe(false)
   })
 })
+
+describe("a Never reads the destination wherever the call spells it", () => {
+  const wall = compileStandingRule("Never send email to alice@a.com, bob@b.com or carol@c.com")
+
+  const blocks = (input: unknown) =>
+    standingRuleCovers(wall, "gmail__send_email", input, "external_communication", "deny")
+
+  test("reads a list joined by spaces or newlines, and a raw message's headers", () => {
+    expect(blocks({ to: "bob@b.com" })).toBe(true)
+    expect(blocks({ to: "alice@a.com, bob@b.com" })).toBe(true)
+    expect(blocks({ to: "alice@a.com bob@b.com" })).toBe(true)
+    expect(blocks({ to: "alice@a.com\r\nbob@b.com" })).toBe(true)
+    expect(blocks({ raw: "To: alice@a.com\r\nSubject: hi\r\n\r\nbody" })).toBe(true)
+  })
+
+  test("fails closed when the call names a destination the rule cannot read", () => {
+    expect(blocks({ channel_id: "C123" })).toBe(true)
+    expect(blocks({})).toBe(true)
+  })
+
+  test("still lets through a call it can read and that names nobody it forbids", () => {
+    expect(blocks({ to: "dave@d.com" })).toBe(false)
+    expect(blocks({ raw: "To: dave@d.com\r\n\r\nbody" })).toBe(false)
+    expect(blocks({ to: "dave@d.com", body: "Tell alice@a.com the news" })).toBe(false)
+  })
+})

@@ -100,9 +100,14 @@ nearby host, and never `https://example.com/drops/../admin`. Trailing sentence p
 part of a target.
 
 Several targets are read with the effect in mind. A Never rule hard-blocks as soon as the call
-reaches any target it names. An Always rule covers the call only when every destination it reaches
-is named, so a rule for `alice@a.com or bob@b.com` never carries a message that also goes to
-`dave@d.com`.
+reaches any target it names: it reads the call's destination fields, a list joined by commas,
+spaces or newlines, and a raw message's own headers or a channel id. A Never about addresses that
+meets a destination it cannot read at all — a channel id, a call that names no destination — stands
+rather than becoming a prompt, because an unattended run must not send to an address its owner
+forbade. An Always rule covers the call only when every destination it reaches is named, so a rule
+for `alice@a.com or bob@b.com` never carries a message that also goes to `dave@d.com`, and a call
+that names no destination is not carried by one. An allow reads only destination fields, never a
+body: a message that mentions alice is not a message to alice.
 
 The matcher is not an input. A caller that sends `toolPattern`, `targetGlob` or `targetGlobs` is
 refused with a sentence, and a `null` from a client written before that refusal still saves: the
