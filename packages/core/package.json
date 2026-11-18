@@ -189,7 +189,6 @@
     "./vault/key-schema": "./src/vault/key-schema.ts",
     "./vault/redact": "./src/vault/redact.ts",
     "./vault/schema": "./src/vault/schema.ts",
-    "./vector/describe": "./src/vector/describe.ts",
     "./vector/role": "./src/vector/role.ts",
     "./vector/role-change": "./src/vector/role-change.ts",
     "./vector/snapshot": "./src/vector/snapshot.ts",
