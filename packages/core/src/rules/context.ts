@@ -1,6 +1,7 @@
 import type { PendingConsent, StandingPermission } from "@vex/core/protocol/permissions"
 import { isArray, isBoolean, isNull, isNumber, isObject, isString } from "@vex/core/utils/guards"
 import type { JsonValue } from "@vex/core/utils/json"
+
 import { clip, oneLine } from "../utils/text"
 
 /** One observation from the thread timeline used to evaluate permission context. */

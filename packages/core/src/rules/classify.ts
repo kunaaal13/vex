@@ -2,6 +2,7 @@ import type { ActionCategory, ActionRisk } from "@vex/core/protocol/permissions"
 import type { ToolDef } from "@vex/core/tools/schema"
 import { hasKey, isArray, isBoolean, isNumber, isObject, isString } from "@vex/core/utils/guards"
 import type { JsonValue } from "@vex/core/utils/json"
+
 import { clip as clipText, oneLine } from "../utils/text"
 
 /** Where a proposed action comes from. */
