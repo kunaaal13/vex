@@ -11,7 +11,6 @@ import { threadMessages } from "@vex/server/chat/history-store"
 import {
   openPendingConsents,
   openRuleProposals,
-  recordDisplayedAsk,
   recordPermissionAudit,
   saveRuleProposal,
   settlePendingConsentsWithArgs,
@@ -74,16 +73,6 @@ export async function resolveConversationalPermissions(
   })
   const askedConsent = target.consent
   const askedProposal = target.proposal
-
-  // Keep the record of what was rendered: this message is the one that displayed the request, so
-  // the row names it and a reply from any other message cannot settle it.
-  if (shownMessage && (askedConsent || askedProposal)) {
-    recordDisplayedAsk(host.storage, {
-      threadId: opts.threadId,
-      turnId: shownMessage.turnId,
-      seq: shownMessage.firstSeq,
-    })
-  }
 
   const acceptingRule = reply === "approve" && askedProposal !== undefined
 

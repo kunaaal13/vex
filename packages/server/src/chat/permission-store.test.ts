@@ -185,6 +185,24 @@ describe("the message that displayed an ask", () => {
     recordDisplayedAsk(storage, { threadId, turnId: 4, seq: 41 })
 
     expect(openPendingConsents(storage, threadId, 200).map((row) => row.displayedSeq)).toEqual([40])
+
+    // The same ask proposed again is a new display: it has no message until one shows it.
+    savePendingConsent(storage, {
+      threadId,
+      turnId: 9,
+      toolName: "gmail__send_email",
+      actionClass: "mcp:gmail",
+      category: "external_communication",
+      summary: "Send email to alice@example.com",
+      detail: "Subject: Hi",
+      argsHash: "hash-shown",
+      argsJson: "{}",
+      now: 120,
+    })
+
+    expect(openPendingConsents(storage, threadId, 200).map((row) => row.displayedSeq)).toEqual([
+      null,
+    ])
   })
 })
 

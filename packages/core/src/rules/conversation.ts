@@ -177,8 +177,9 @@ export function replyTarget<
   // A reply settles the request whose recorded display names this message, and nothing else. A
   // row already displayed by an earlier message stays put: the person is not looking at it.
   const shown = input.shown
+  // An unstamped row has not been shown to anyone yet, so it is not what a reply answers.
   const here = (row: { turnId: number; displayedSeq: number | null }) =>
-    row.turnId === shown.turnId && (row.displayedSeq === null || row.displayedSeq === shown.seq)
+    row.turnId === shown.turnId && row.displayedSeq === shown.seq
 
   const consents = input.consents.filter(here)
   const proposals = input.proposals.filter(here)
