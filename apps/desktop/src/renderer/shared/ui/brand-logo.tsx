@@ -209,7 +209,6 @@ function readableColor(hex: string): string | null {
   return luminance < 0.06 ? null : hex
 }
 
-/** The longest known brand whose key starts `key` ("cloudflaredocs" → cloudflare). */
 /**
  * Full-colour logos (from svgl) for brands a one-colour mark flattens. Each also keeps its mark in
  * {@link MARKS} for matching.
@@ -327,7 +326,6 @@ const BRAND_ALIASES = new Map([
   ["workers-ai", "cloudflare"],
   ["ollama-cloud", "ollama"],
   ["vercel-gateway", "vercel"],
-  ["cloudflare-gateway", "cloudflare"],
   ["cloudflare-gateway", "cloudflare"],
   ["neon-gateway", "neon"],
   ["copilot", "github"],
