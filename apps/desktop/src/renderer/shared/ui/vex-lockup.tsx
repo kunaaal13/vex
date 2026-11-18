@@ -7,7 +7,7 @@ import { BotAvatar } from "./bot-avatar"
 
 /** The animated Vex orb, using the same identity as Vector. */
 export function VexMark({ size = 24, className }: { size?: number; className?: string }) {
-  return <BotAvatar avatar={VECTOR_ORB} size={size} className={className ?? ""} />
+  return <BotAvatar avatar={VECTOR_ORB} size={size} variant="mark" className={className ?? ""} />
 }
 
 /** The orb and the Vex wordmark, for sign-in and other brand surfaces. */
