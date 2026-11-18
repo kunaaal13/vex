@@ -13,6 +13,7 @@ import { findAdapterScript, findClaudeBinary, findCodexBinary } from "@vex/runne
 import { app, type BrowserWindow, dialog, powerMonitor, session } from "electron"
 
 import { startAppIcon } from "./app-icon"
+import { appIdentity } from "./app-identity"
 import { createAppLog } from "./app-log"
 import { setAppMenu } from "./app-menu"
 import { APP_DISPLAY_NAME } from "./app-name"
@@ -79,13 +80,17 @@ function adoptPreviousDataFolder(previousName: string, currentName: string): str
   }
 }
 
-// People see the app as Vex (`APP_DISPLAY_NAME`: bundle, menu, window, dialogs). Its internal name
-// stays "Kriyabot": Electron derives the `safeStorage` keychain entry from it (`<name> Safe
-// Storage`), so renaming it would make every sealed secret unreadable — every user signed out and
-// every desktop runner unpaired. The data folder is set explicitly below, so it can be Vex's
-// without touching the name. Development keeps its own name, so its pairing never replaces the
-// installed app's.
-app.setName(app.isPackaged ? "Kriyabot" : "Kriyabot Dev")
+// People see the app as Vex (`APP_DISPLAY_NAME`: bundle, menu, window, dialogs), and so is the
+// internal name (`appIdentity`): Electron derives the `safeStorage` keychain entry and the log
+// folder from it, so macOS asks for "Vex Safe Storage" rather than the old "Kriyabot" entry.
+// Secrets sealed under the old name cannot be opened by the new one, which costs one sign-in and
+// one re-pair. Development keeps its own name, so its data never replaces the installed app's.
+app.setName(appIdentity(app.isPackaged))
+
+// A development build keeps its secrets in a marked file (see `credentials/secret-store.ts`) and
+// gives Chromium an in-memory keychain: macOS does not remember a keychain grant for an ad-hoc
+// signed bundle, so it would ask on every launch, for credentials a dev build never stores there.
+if (!app.isPackaged) app.commandLine.appendSwitch("use-mock-keychain")
 
 const dataFolder = adoptPreviousDataFolder(
   app.isPackaged ? "Kriyabot" : "Kriyabot Dev",

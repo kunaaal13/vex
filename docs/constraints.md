@@ -44,6 +44,6 @@ Read the section matching the boundary you are changing. These are project-speci
 ## Compatibility
 
 - Normalize supported legacy values at schemas, so domain code sees one type. Keep emitting values older supported peers accept; gate new behavior by capability or protocol floor. Test both old/new inputs and partial migrations. Record support changes beside the owning protocol, not in a second wire inventory.
-- Visible names are Vex; persisted Kriya/Kriyabot identities are not unfinished copy cleanup. Electron's internal `Kriyabot` name selects the `safeStorage` keychain entry: renaming it can make credentials unreadable. A new bundle id can also break the existing app's update path.
+- Visible names are Vex, and Electron's internal identity is Vex too (`app-identity.ts`), because it names the `safeStorage` keychain entry: macOS asks for "Vex Safe Storage". Secrets sealed under the old `Kriyabot` entry cannot be opened by the new name, so an existing install signs in once more and re-pairs its runner. A new bundle id can also break the existing app's update path.
 - Preserve supported origins, deep links, bridge/IPC names, setup-bot/avatar forms, theme ids and runner configuration fallbacks. Honor stored absolute worktree paths, branch prefixes and checkpoint refs instead of deriving renamed replacements.
 - Origin migration copies app-owned keys only, keeps destination values and marks completion after success. Retry failure without blocking startup; completed migration must not resurrect deleted drafts.
