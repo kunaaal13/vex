@@ -228,3 +228,16 @@ test("a Composio refusal leaves the hub without plugins instead of failing the t
   expect(await plugins.attached()).toBeNull()
   expect(await plugins.rows()).toEqual([])
 })
+
+test("the session's server is named by its stored id, never by a name", async () => {
+  const attached = hub({
+    seed: {
+      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "agents-composio" }],
+    },
+    answers: [],
+  })
+  const before = hub({ answers: [] })
+
+  expect(attached.plugins.serverId()).toBe("agents-composio")
+  expect(before.plugins.serverId()).toBeNull()
+})

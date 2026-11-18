@@ -56,8 +56,6 @@ import { fetchSkillBundle } from "@vex/server/skills/skill-fetch"
 import { openWithAny, seal } from "@vex/server/vault/sealing"
 import { type AddMcpServerOptions, type Agent, type AgentMcpOAuthProvider } from "agents"
 
-import { COMPOSIO_SERVER_NAME } from "./plugins"
-
 /** One connected server, remote or native, as the hub reports it. */
 interface ConnectorServer {
   name: string
@@ -84,6 +82,8 @@ export interface HubConnectorsDependencies {
   storeInstalledSkill(skill: FoundSkill, source: string, version: string, global: boolean): string
   key(): Promise<CryptoKey>
   openingKeys(): Promise<CryptoKey[]>
+  /** The agents SDK id of the plugin session's server, or null when the person has no session. */
+  pluginServerId(): string | null
 }
 
 /** Owns this user's connectors workflows and their local state. */
@@ -279,7 +279,7 @@ export class HubConnectors {
 
     // The plugin session's server is not a connection: removing it would drop every bot's opt-in
     // and the next turn would register it again under a new id, with nothing left pointing at it.
-    if (this.connectorState().servers[serverId]?.name === COMPOSIO_SERVER_NAME) {
+    if (serverId === this.deps.pluginServerId()) {
       throw new Error("Plugins are managed by their own sign-in, not by disconnecting this server")
     }
 
@@ -302,6 +302,7 @@ export class HubConnectors {
    */
   listMcpServers(): McpServerSummary[] {
     const state = this.connectorState()
+    const pluginServerId = this.deps.pluginServerId()
 
     return Object.entries(state.servers).map(([id, server]) => ({
       id,
@@ -314,7 +315,7 @@ export class HubConnectors {
       tools: state.tools.flatMap((tool) =>
         tool.serverId === id ? [{ name: tool.name, description: tool.description ?? "" }] : [],
       ),
-      plugin: server.name === COMPOSIO_SERVER_NAME,
+      plugin: id === pluginServerId,
     }))
   }
 

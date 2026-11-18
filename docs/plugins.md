@@ -28,6 +28,8 @@ Both halves are the existing MCP path. Nothing about a plugin skips the [permiss
 
 `composio_sessions` holds one row per user: `session_id`, `mcp_url`, and `server_id` (the agents SDK's id for the MCP server serving that session). A turn reuses the row; only a user with no row creates a session, and concurrent turns share one in-flight create. Nothing replaces a session: if Composio invalidates one, the stored row keeps pointing at it and the Plugins rows stay empty, indistinguishable from a deployment with no key, until that row is deleted by hand. A reset is not built yet.
 
+That `server_id` is the only thing that names the session's server, never its name: a person may add their own server called `composio`. The row it names is marked `plugin` in the server list (`listMcpServers`), so the Plugins screen's connection list leaves it out — disconnecting it would drop every bot's opt-in, and the next turn would register a new id — while a bot's opt-in list shows it as **Composio apps**. A bot opted in to it gets the session's tools like any other server's, and `disconnectMcpServer` refuses it.
+
 `composio_links` holds a Connect Link attempt per toolkit, so a row can say a sign-in is under way. Its `connected_account_id` is stored and never read back: the callback lands on the Plugins screen, which refetches, and a row's state comes only from the session's own `connected_account.status`. No query parameter is trusted, and an attempt row keeps saying "Waiting for sign-in" until the account it names is active.
 
 ## Auth is a Connect Link

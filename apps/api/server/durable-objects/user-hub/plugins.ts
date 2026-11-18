@@ -51,6 +51,9 @@ const ComposioSessionRow = z.object({
 
 type ComposioSessionRow = z.infer<typeof ComposioSessionRow>
 
+/** The SDK id of the server serving the session, on its own: the row a bot's opt-in points at. */
+const SessionServerRow = z.object({ server_id: z.string().min(1).nullable() })
+
 /** A Connect Link attempt: the toolkit whose sign-in was started. */
 const ComposioLinkRow = z.object({ toolkit: z.string().min(1) })
 
@@ -81,6 +84,19 @@ export class HubPlugins {
   /** True when this deployment can offer plugins at all. */
   get configured(): boolean {
     return this.deps.composio !== null
+  }
+
+  /**
+   * The agents SDK's id for the server serving this user's plugin session, or null before one is
+   * attached. The id is what names the server: a person's own server may carry any name, including
+   * this one, so only the stored id says which row Vex registered.
+   */
+  serverId(): string | null {
+    const [row] = this.deps.sql`
+      SELECT server_id FROM composio_sessions WHERE user_id = ${this.deps.userId}`
+    const stored = row === undefined ? null : SessionServerRow.safeParse(row)
+
+    return stored?.success ? (stored.data.server_id ?? null) : null
   }
 
   /**

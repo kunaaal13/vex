@@ -18,6 +18,7 @@ const { HubConnectors } = await import("./connectors")
 const USER = "user_01J9F4M2K8"
 const BOT_ID = 1
 const PLUGIN_SERVER_ID = "agents-composio"
+const OWN_SERVER_ID = "srv_own_composio"
 const MCP_URL = "https://backend.composio.dev/api/v3.1/tool_router/mcp/trs_1a2b3c4d5e6f"
 
 /** The hub's SQLite for this file: the bot opt-in rows it writes and reads, and nothing else. */
@@ -83,15 +84,26 @@ function fakeSql() {
   return sql
 }
 
-/** One hub whose plugin session is served by `PLUGIN_SERVER_ID`, with a bot to give it to. */
+/**
+ * One hub whose plugin session is served by `PLUGIN_SERVER_ID`, beside a server the person added
+ * themselves under the same name, plus a bot to give either to.
+ */
 function hub() {
   const sql = fakeSql()
   const calls: { serverId: string; name: string; arguments: unknown }[] = []
+  const removed: string[] = []
 
   const servers: Record<string, Record<string, unknown>> = {
     [PLUGIN_SERVER_ID]: {
       name: "composio",
       server_url: MCP_URL,
+      state: "ready",
+      auth_url: null,
+      error: null,
+    },
+    [OWN_SERVER_ID]: {
+      name: "composio",
+      server_url: "https://mcp.example.com/mcp",
       state: "ready",
       auth_url: null,
       error: null,
@@ -120,7 +132,9 @@ function hub() {
       },
     },
     addMcpServer: async () => ({ id: "unused" }),
-    removeMcpServer: async () => {},
+    removeMcpServer: async (serverId: string) => {
+      removed.push(serverId)
+    },
     getMcpServers: () => ({ servers, tools }),
     listSkills: () => [],
     storeInstalledSkill: () => "unused",
@@ -128,9 +142,10 @@ function hub() {
       throw new Error("not used")
     },
     openingKeys: async () => [],
+    pluginServerId: () => PLUGIN_SERVER_ID,
   } as unknown as HubConnectorsDependencies
 
-  return { calls, connectors: new HubConnectors(deps), tools }
+  return { calls, connectors: new HubConnectors(deps), removed, tools }
 }
 
 test("the plugin server reaches a bot's opt-in list, and its tools dispatch", async () => {
@@ -140,6 +155,7 @@ test("the plugin server reaches a bot's opt-in list, and its tools dispatch", as
 
   expect(listed.map((server) => [server.name, server.plugin, server.toolCount])).toEqual([
     ["composio", true, 1],
+    ["composio", false, 0],
   ])
   expect(listed[0]?.tools).toEqual([
     { name: "GMAIL_SEND_EMAIL", description: tools[0]?.description ?? "" },
@@ -192,7 +208,7 @@ test("a bot without the opt-in gets no plugin tool, and cannot call one", async 
 })
 
 test("the plugin server cannot be disconnected out from under a bot's opt-in", async () => {
-  const { connectors } = hub()
+  const { connectors, removed } = hub()
 
   connectors.setBotServers({ botId: BOT_ID, serverIds: [PLUGIN_SERVER_ID] })
 
@@ -202,4 +218,17 @@ test("the plugin server cannot be disconnected out from under a bot's opt-in", a
 
   expect(refusal).toContain("Plugins are managed by their own sign-in")
   expect(connectors.serverIdsOf(BOT_ID)).toEqual([PLUGIN_SERVER_ID])
+  expect(removed).toEqual([])
+})
+
+test("a server the person named composio themselves stays visible and disconnectable", async () => {
+  const { connectors, removed } = hub()
+
+  await connectors.disconnectMcpServer({ serverId: OWN_SERVER_ID })
+
+  expect(removed).toEqual([OWN_SERVER_ID])
+  expect(connectors.listMcpServers().map((server) => [server.id, server.plugin])).toEqual([
+    [PLUGIN_SERVER_ID, true],
+    [OWN_SERVER_ID, false],
+  ])
 })

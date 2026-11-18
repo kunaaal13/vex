@@ -349,6 +349,7 @@ export class UserHub extends Agent<Env> {
       storeInstalledSkill: (...args) => this.skills.storeInstalledSkill(...args),
       key: () => this.credentials.key(),
       openingKeys: () => this.credentials.openingKeys(),
+      pluginServerId: () => this.plugins.serverId(),
     }))
   }
 
