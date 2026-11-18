@@ -1,14 +1,18 @@
 import { ServerMessage } from "@vex/core/protocol/bot-socket"
+import { type FinalClose, finalCloseReason } from "@vex/core/shared/failure"
 import { hasKey, isNumber, isString } from "@vex/core/shared/guards"
 import { AgentClient } from "agents/client"
 
 import { agentSocketTarget } from "@/shared/lib/desktop"
 
+/** How a bot socket closed: `lost` reconnects on its own, the rest need the person. */
+export type BotClose = "lost" | FinalClose
+
 /** Narrow listeners share one validated stream without a React state/context broadcast. */
 export interface BotListener {
   onOpen?: () => void
-  /** `ended` when the server closed for good: signing in again is the only way back. */
-  onClose?: (ended: boolean) => void
+  /** How the socket closed; `ended` and `disabled` never reopen on their own. */
+  onClose?: (close: BotClose) => void
   onMessage?: (message: ServerMessage) => void
 }
 
@@ -24,13 +28,26 @@ export interface BotSocket {
 export const SOCKET_OPEN = 1
 
 /**
- * Close codes a server sends for a session that will not come back. The agents SDK treats these as
- * terminal and stops reconnecting, so the socket behind them is dead until the person signs in.
+ * Close codes a server sends for a socket that will not come back. The agents SDK treats these as
+ * terminal and stops reconnecting, so the socket behind them is dead until the person acts.
  */
-function sessionEnded(event: MessageEvent): boolean {
+function closedForGood(event: MessageEvent): boolean {
   if (!hasKey(event, "code") || !isNumber(event.code)) return false
 
   return event.code === 1008 || (event.code >= 4000 && event.code <= 4999)
+}
+
+/**
+ * How a close reads. A terminal code carries the reason it closed: a session that ended, or an
+ * account that is turned off. A terminal close with neither reason is read as an ended session,
+ * since signing in again is the remedy that can still work.
+ */
+function closeKind(event: MessageEvent): BotClose {
+  if (!closedForGood(event)) return "lost"
+
+  const reason = hasKey(event, "reason") && isString(event.reason) ? event.reason : ""
+
+  return finalCloseReason(reason) ?? "ended"
 }
 
 /** How long a socket outlives its last lease, so back-to-back commands share one handshake. */
@@ -112,10 +129,14 @@ export function createBotSocketPool(
   const connections = new Map<number, Connection>()
   let closed = false
 
-  function open(botId: number): Connection {
+  /**
+   * Points `botId` at a fresh socket. A reused connection keeps its listeners and leases, so the
+   * chat already on it hears the new session instead of holding a socket nobody sends to.
+   */
+  function open(botId: number, reuse?: Connection): Connection {
     const socket = connect(`${userId}:${botId}`)
 
-    const created: Connection = {
+    const created: Connection = reuse ?? {
       socket,
       listeners: new Set(),
       leases: 0,
@@ -123,6 +144,10 @@ export function createBotSocketPool(
       opened: false,
       idle: null,
     }
+
+    created.socket = socket
+    created.active = true
+    created.opened = false
 
     socket.addEventListener("open", () => {
       if (!created.active) return
@@ -135,21 +160,22 @@ export function createBotSocketPool(
       for (const listener of created.listeners) listener.onOpen?.()
     })
     socket.addEventListener("close", (event) => {
-      const ended = sessionEnded(event)
+      const close = closeKind(event)
 
-      // A terminal close never reopens itself, so the dead entry leaves the map: the next reader
-      // opens a fresh socket instead of inheriting one the SDK has given up on.
-      if (ended) {
+      // A terminal close never reopens itself. The entry stays while its listeners do, so the next
+      // reader revives it on a fresh socket instead of leaving them on a dead one.
+      if (close !== "lost") {
         created.active = false
 
         if (created.idle) clearTimeout(created.idle)
 
         created.idle = null
 
-        if (connections.get(botId) === created) connections.delete(botId)
+        if (created.listeners.size === 0 && connections.get(botId) === created)
+          connections.delete(botId)
       }
 
-      for (const listener of created.listeners) listener.onClose?.(ended)
+      for (const listener of created.listeners) listener.onClose?.(close)
     })
     socket.addEventListener("message", (event) => {
       if (!created.active) return
@@ -170,6 +196,10 @@ export function createBotSocketPool(
     if (closed) throw new SessionChangedError()
 
     const entry = connections.get(botId) ?? open(botId)
+
+    // A connection the server closed for good is revived in place, so a retry after `ended` is not
+    // a fresh socket that nobody is listening to.
+    if (!entry.active) open(botId, entry)
 
     connections.set(botId, entry)
 
@@ -192,7 +222,14 @@ export function createBotSocketPool(
   function release(botId: number, entry: Connection) {
     entry.leases -= 1
 
-    if (entry.leases > 0 || !entry.active) return
+    if (entry.leases > 0) return
+
+    // A dead connection waits only for its listeners: with none left, nothing can revive it.
+    if (!entry.active) {
+      if (entry.listeners.size === 0 && connections.get(botId) === entry) connections.delete(botId)
+
+      return
+    }
 
     if (idleMs <= 0) {
       retire(botId, entry)

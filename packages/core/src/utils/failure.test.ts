@@ -34,7 +34,10 @@ test("a busy server asks the person to wait instead of retrying at once", () => 
 test("a server failure of Vex's own never repeats the server's body", () => {
   const words = describeFailure(new ApiFailure(500, "D1_ERROR: no such column: bot.id"), FALLBACK)
 
-  expect(words.message).toBe("Vex hit an unexpected problem. Try again.")
+  expect(words.message).toBe(
+    "Vex hit an unexpected problem, so this may not have gone through. Check first.",
+  )
+  expect(words.message).not.toContain("D1_ERROR")
 })
 
 test("a 500 offers no blind retry, since the write may already have landed", () => {
@@ -43,10 +46,23 @@ test("a 500 offers no blind retry, since the write may already have landed", () 
   expect(words.retry).toBe(false)
 })
 
-test("a socket that broke mid-write is not offered again either, for the same reason", () => {
+test("a 500 never tells the person to try again within the same breath", () => {
+  const words = describeFailure(new ApiFailure(503, "Service Unavailable"), FALLBACK)
+
+  expect(words.message).toBe(
+    "Vex hit an unexpected problem, so this may not have gone through. Check first.",
+  )
+  expect(words.message).not.toContain("Try again")
+})
+
+test("a socket that broke mid-write says the write may have landed, and offers no retry", () => {
   const words = describeFailure(new Error("WebSocket connection closed"), FALLBACK)
 
-  expect(words.message).toBe("Could not reach Vex. Check your connection, then try again.")
+  // We did reach Vex, so the words never tell the person their connection is the problem, and
+  // they never ask for a retry the toast does not offer.
+  expect(words.message).toBe(
+    "The connection to Vex dropped, so this may not have gone through. Check first.",
+  )
   expect(words.retry).toBe(false)
 })
 
@@ -64,6 +80,22 @@ test("a server that gave up before reading the request is safe to try again", ()
   expect(describeFailure(new ApiFailure(408, "Request Timeout"), FALLBACK).retry).toBe(true)
 })
 
+test("a timeout is a timeout, never rate limiting", () => {
+  const words = describeFailure(new ApiFailure(408, "Request Timeout"), FALLBACK)
+
+  expect(words.kind).toBe("timeout")
+  expect(words.message).not.toContain("too much")
+})
+
+test("a runner that restarted is the same offline runner the chat reports", () => {
+  const words = describeFailure(new Error("The runner restarted before the tool ran"), FALLBACK)
+
+  expect(words.kind).toBe("runner")
+  expect(words.message).toBe(
+    "Your local runner is not connected. Start it on your computer, then try again.",
+  )
+})
+
 test("a runner that is offline is not the person's connection, and retrying waits on it", () => {
   const words = describeFailure(
     new Error("MacBook is offline. Start it with: bun run runner"),
@@ -76,6 +108,20 @@ test("a runner that is offline is not the person's connection, and retrying wait
     retry: false,
     signIn: false,
   })
+})
+
+test("a turned-off account is an account problem, and signing in again cannot fix it", () => {
+  const words = describeFailure(new Error("Agent connection closed: Account disabled"), FALLBACK)
+
+  expect(words).toEqual({
+    kind: "account",
+    message: "Your account is turned off. Ask the owner of this Vex to turn it back on.",
+    retry: false,
+    signIn: false,
+  })
+
+  // The bot refusing a turn names it the same way, so the socket and the chat agree.
+  expect(describeFailure(new Error("Account disabled"), FALLBACK)).toEqual(words)
 })
 
 test("a session that ended on the socket asks for a sign-in, not a reconnect", () => {

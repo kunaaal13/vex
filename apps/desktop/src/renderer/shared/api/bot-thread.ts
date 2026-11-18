@@ -25,6 +25,7 @@ import { describeFailure } from "@vex/core/shared/failure"
 import { isUndefined } from "@vex/core/shared/guards"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
+import type { BotClose } from "@/shared/api/bot-socket-pool"
 import { useAbortable } from "@/shared/hooks/use-abortable"
 import { useBotStream } from "@/shared/hooks/use-bot-stream"
 import { useEventListener } from "@/shared/hooks/use-event-listener"
@@ -81,10 +82,10 @@ const EMPTY_QUEUE: ThreadQueue = { items: [], paused: false }
 const EMPTY_WINDOW: ThreadWindow = { fromTurn: 0, hasEarlier: false }
 
 /**
- * The chat's socket: `lost` reconnects on its own, `ended` is a session the server closed for good
- * and only signing in reopens.
+ * The chat's socket: `open` streams, `lost` reconnects on its own, and `ended` and `disabled` are
+ * final — only signing in again, or the account being turned back on, brings the chat back.
  */
-export type ConnectionState = "open" | "lost" | "ended"
+export type ConnectionState = "open" | BotClose
 
 interface HistoryView {
   view: ThreadView
@@ -241,12 +242,12 @@ export function useBotThread(
       setConnection("open")
       void replayThread()
     },
-    onClose: (ended) => {
+    onClose: (close) => {
       replays.abort()
       historyScope.abort()
       advanceReplay({ type: "disconnect" })
       setReady(false)
-      setConnection(ended ? "ended" : "lost")
+      setConnection(close)
     },
   })
 

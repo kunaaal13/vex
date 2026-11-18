@@ -353,3 +353,64 @@ test("a session the server ends is reported as ended, not as a connection waitin
   expect(result.current.connection).toBe("ended")
   expect(result.current.messages[0]?.text).toBe("Half a reply")
 })
+
+test("a turned-off account reads as itself, not as a session to sign in for", async () => {
+  const { socket, result } = harness()
+
+  act(() => socket.endSession(1008, "Account disabled"))
+
+  expect(result.current.connection).toBe("disabled")
+})
+
+test("a chat retried after the server ended its session hears frames again", async () => {
+  const sockets: TestBotSocket[] = []
+  const pool = createBotSocketPool("alice", {
+    connect: () => {
+      const socket = new TestBotSocket()
+
+      sockets.push(socket)
+
+      return socket
+    },
+  })
+  const value = { userId: "alice", pool }
+
+  pools.push(pool)
+
+  function Wrapper({ children }: { children: ReactNode }) {
+    return <BotConnectionsContext value={value}>{children}</BotConnectionsContext>
+  }
+
+  const { result } = renderHook(() => useBotThread(1, 1, { markSeen: false }), {
+    wrapper: Wrapper,
+  })
+
+  act(() => sockets[0]!.open())
+
+  await act(async () => {
+    sockets[0]!.reply("subscribe", { events: [text(1, "Half a reply")], cursor: 1, window })
+    sockets[0]!.reply("listQueue", { items: [], paused: false })
+    sockets[0]!.reply("limitState", null)
+  })
+
+  act(() => sockets[0]!.endSession())
+  expect(result.current.connection).toBe("ended")
+
+  // The chat is still mounted; its retry must reach the socket the listener is on.
+  const replay = { events: [text(1, "Half a reply"), text(2, " and the rest")], cursor: 2, window }
+
+  await act(async () => {
+    void result.current.retry()
+    sockets[1]!.open()
+
+    // The reopen replays on its own too, so both subscriptions get the same answer.
+    while (sockets[1]!.calls.some((call) => call.method === "subscribe")) {
+      sockets[1]!.reply("subscribe", replay)
+      sockets[1]!.reply("listQueue", { items: [], paused: false })
+      sockets[1]!.reply("limitState", null)
+    }
+  })
+
+  expect(result.current.connection).toBe("open")
+  expect(result.current.messages[0]?.text).toBe("Half a reply and the rest")
+})

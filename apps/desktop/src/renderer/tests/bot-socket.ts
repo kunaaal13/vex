@@ -41,7 +41,7 @@ export class TestBotSocket implements BotSocket {
     this.dispatch(new MessageEvent(type, { data: JSON.stringify(data) }))
   }
 
-  /** The server closed for good with `code`: the SDK never reconnects a policy close. */
+  /** The server closed for good with `code` and `reason`: the SDK never reconnects a policy close. */
   endSession(code = 1008, reason = "Session ended") {
     this.readyState = 3
 
@@ -51,6 +51,7 @@ export class TestBotSocket implements BotSocket {
     const event = new MessageEvent("close")
 
     Object.defineProperty(event, "code", { value: code })
+    Object.defineProperty(event, "reason", { value: reason })
     this.dispatch(event)
   }
 

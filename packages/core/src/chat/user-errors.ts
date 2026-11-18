@@ -5,6 +5,8 @@
  * it is safe to copy into a bug report. Pure: the BotAgent writes these, the chat page reads them.
  */
 
+import { OFFLINE_RUNNER } from "@vex/core/utils/failure"
+
 /** What went wrong, as far as the user is concerned. */
 export type UserErrorKind =
   | "signin"
@@ -51,7 +53,6 @@ const KINDS: readonly UserErrorKind[] = [
 const AUTH =
   /\b(401|403)\b|unauthori[sz]ed|invalid[_ ]?grant|invalid api key|incorrect api key|token (has )?expired|refresh token|not logged in|log ?in again|authentication/i
 
-const RUNNER = /runner (is )?(offline|not connected|disconnected)|runner restarted/i
 const RATE = /\b429\b|rate.?limit|too many requests|overloaded/i
 
 const CONTEXT =
@@ -113,7 +114,7 @@ export function classifyUserError(raw: string, engine: FailedEngine): UserError 
   const status = httpStatus(raw)
   const ref = (kind: UserErrorKind) => (status ? `${kind}/http-${status}` : kind)
 
-  if (RUNNER.test(raw)) {
+  if (OFFLINE_RUNNER.test(raw)) {
     return {
       kind: "runner",
       message: "Your local runner is not connected. Start it on your computer, then try again.",

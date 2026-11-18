@@ -24,12 +24,17 @@ const WORDS = {
     lead: "Session ended.",
     tail: () => "Sign in again to keep this chat working.",
   },
+  disabled: {
+    lead: "Your account is turned off.",
+    tail: () => "Ask the owner of this Vex to turn it back on.",
+  },
 } satisfies Record<Exclude<ConnectionState, "open">, StripWords>
 
 /**
  * The chat's socket dropped: while a reconnect is already running, Retry replays the turn now
- * instead of waiting for the next attempt. A session the server ended has no reconnect to wait
- * for, so it asks for a sign-in instead of promising one.
+ * instead of waiting for the next attempt. A session the server ended asks for a sign-in and a
+ * turned-off account asks its owner to turn it back on: neither is a connection to wait for, and
+ * signing in again cannot reopen an account.
  */
 export function ConnectionStrip({
   connection,
@@ -48,6 +53,11 @@ export function ConnectionStrip({
       <span className="min-w-0 flex-1">
         <span className="font-medium text-foreground">{words.lead}</span> {words.tail(busy)}
       </span>
+      {connection === "lost" ? (
+        <Button variant="ghost" size="xs" onClick={onRetry}>
+          Retry now
+        </Button>
+      ) : null}
       {connection === "ended" ? (
         <Button
           variant="ghost"
@@ -56,11 +66,7 @@ export function ConnectionStrip({
         >
           Sign in
         </Button>
-      ) : (
-        <Button variant="ghost" size="xs" onClick={onRetry}>
-          Retry now
-        </Button>
-      )}
+      ) : null}
     </output>
   )
 }

@@ -157,7 +157,7 @@ test("a send while the browser is offline is kept, says so, and never reaches th
   )
 })
 
-test("a dropped socket reads as Vex being unreachable, not as transport text", async () => {
+test("a dropped socket says the message may not have landed, not that Vex was unreachable", async () => {
   const { result } = renderHook(() =>
     useMessageDraft("a", key, async () => {
       throw new Error("WebSocket connection closed unexpectedly")
@@ -169,6 +169,8 @@ test("a dropped socket reads as Vex being unreachable, not as transport text", a
     expect(await result.current.submit([])).toBe(false)
   })
 
-  expect(result.current.error).toBe("Could not reach Vex. Check your connection, then try again.")
+  expect(result.current.error).toBe(
+    "The connection to Vex dropped, so this may not have gone through. Check first.",
+  )
   expect(result.current.draft).toBe("hello")
 })
