@@ -33,6 +33,21 @@ for (const name of PIERRE_THEME_NAMES) {
 const tint = (color: string, amount: number) =>
   `color-mix(in srgb, var(--app-content) ${100 - amount}%, var(${color}))`
 
+/** Extensions whose files hold prose rather than code: a document, a prompt, a role description. */
+const PROSE_EXTENSIONS = new Set([".adoc", ".markdown", ".md", ".mdx", ".rst", ".txt"])
+
+/**
+ * Whether a changed file reads as prose. Prose diffs mark the words that changed, since a reader
+ * follows sentences; code diffs keep the line's own highlighting.
+ */
+export function isProsePath(path: string): boolean {
+  const at = path.lastIndexOf(".")
+
+  if (at <= 0) return false
+
+  return PROSE_EXTENSIONS.has(path.slice(at).toLowerCase())
+}
+
 /**
  * Styles inside the viewer's shadow root: the page's own surface instead of the code theme's
  * fill, soft added and removed rows in the app's success and destructive colours, and the app's
@@ -192,9 +207,9 @@ function DiffFileHeader({
 }
 
 /**
- * One file's change: unified (or `split`), word-level highlights, long lines wrapped unless `wrap`
- * is off, coloured by the code theme on the page's own surface. `header` adds the file's name and
- * counts on top.
+ * One file's change: unified (or `split`), long lines wrapped unless `wrap` is off, coloured by
+ * the code theme on the page's own surface. A prose file's changed words are marked; a code file
+ * keeps its line diff's own highlights. `header` adds the file's name and counts on top.
  */
 export function CodeDiff({
   fileDiff,
@@ -217,6 +232,13 @@ export function CodeDiff({
 }) {
   const theme = useSyncExternalStore(subscribeTheme, currentTheme)
   const codeTheme = CODE_THEMES[useSyncExternalStore(subscribeCodeTheme, currentCodeTheme)]
+  // Pierre's newest word marks join a short untouched run between two edits ("back" "the" "way"
+  // → "back the way"), so a rewritten sentence reads as one changed phrase; code keeps the marks
+  // it has always had.
+  const prose = isProsePath(fileDiff.name)
+  // Pierre skips the marks past 1,000 characters; a prose paragraph is often longer, and the marks
+  // cost about a millisecond per 4,000 characters.
+  const maxLineDiffLength = prose ? 4000 : 1000
 
   return (
     <FileDiff
@@ -227,7 +249,8 @@ export function CodeDiff({
         themeType: theme,
         diffStyle: split ? "split" : "unified",
         overflow: wrap ? "wrap" : "scroll",
-        lineDiffType: "word",
+        lineDiffType: prose ? "word-alt" : "word",
+        maxLineDiffLength,
         disableFileHeader: !header,
         collapsed,
         unsafeCSS: UNSAFE_CSS,
