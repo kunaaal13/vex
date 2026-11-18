@@ -1,11 +1,8 @@
 import { describe, expect, it } from "bun:test"
 
-import {
-  compileStandingRule,
-  type PendingConsent,
-  type StandingPermission,
-} from "@vex/core/protocol/permissions"
+import { compileStandingRule } from "@vex/core/protocol/permissions"
 import type { ToolDef } from "@vex/core/tools/schema"
+import { pendingConsent, standingRule } from "@vex/test-support/permissions"
 
 import { argsHash, type PermissionEvalContext } from "./context"
 import { evaluatePermission, MAX_DENIALS_PER_TURN } from "./evaluate"
@@ -82,22 +79,16 @@ describe("evaluatePermission", () => {
     const approvedInput = { to: "alice@example.com", subject: "Lunch", body: "Noon?" }
     const hash = await argsHash(emailTool.name, approvedInput)
     const now = 1_000_000
-    const consent: PendingConsent = {
-      id: "pc-1",
-      threadId: 1,
+    const consent = pendingConsent({
       turnId: 0,
       toolName: emailTool.name,
-      actionClass: "mcp:gmail",
-      category: "external_communication",
-      summary: "Send email to alice@example.com",
       detail: "Subject: Lunch",
       argsHash: hash,
       status: "approved",
       createdAt: now - 5000,
       expiresAt: now + 60_000,
       settledAt: now - 1000,
-      displayedSeq: null,
-    }
+    })
 
     const allowed = await evaluatePermission({
       def: emailTool,
@@ -133,9 +124,8 @@ describe("evaluatePermission", () => {
     const input = { url: "http://169.254.169.254/latest/meta-data" }
     const hash = await argsHash(web.name, input)
     const now = 1_000_000
-    const consent: PendingConsent = {
+    const consent = pendingConsent({
       id: "pc-invariant",
-      threadId: 1,
       turnId: 0,
       toolName: web.name,
       actionClass: "builtin",
@@ -147,8 +137,7 @@ describe("evaluatePermission", () => {
       createdAt: now - 5000,
       expiresAt: now + 60_000,
       settledAt: now - 1000,
-      displayedSeq: null,
-    }
+    })
 
     const out = await evaluatePermission({
       def: web,
@@ -172,9 +161,8 @@ describe("evaluatePermission", () => {
     const input = { command: "cat ~/.ssh/id_rsa" }
     const hash = await argsHash(bash.name, input)
     const now = 1_000_000
-    const consent: PendingConsent = {
+    const consent = pendingConsent({
       id: "pc-cred",
-      threadId: 1,
       turnId: 0,
       toolName: bash.name,
       actionClass: "cli:execute",
@@ -186,8 +174,7 @@ describe("evaluatePermission", () => {
       createdAt: now - 5000,
       expiresAt: now + 60_000,
       settledAt: now - 1000,
-      displayedSeq: null,
-    }
+    })
 
     const out = await evaluatePermission({
       def: bash,
@@ -209,13 +196,10 @@ describe("evaluatePermission", () => {
     const input = { to: "alice@example.com" }
     const hash = await argsHash(emailTool.name, input)
     const now = 1_000_000
-    const expired: PendingConsent = {
+    const expired = pendingConsent({
       id: "pc-old",
-      threadId: 1,
       turnId: 0,
       toolName: emailTool.name,
-      actionClass: "mcp:gmail",
-      category: "external_communication",
       summary: "Send email",
       detail: "",
       argsHash: hash,
@@ -223,8 +207,7 @@ describe("evaluatePermission", () => {
       createdAt: now - 120_000,
       expiresAt: now - 1000,
       settledAt: now - 100_000,
-      displayedSeq: null,
-    }
+    })
 
     const out = await evaluatePermission({
       def: emailTool,
@@ -303,19 +286,11 @@ describe("evaluatePermission", () => {
       description: "Send an email",
       origin: mcpOrigin("gmail", "send_email"),
     })
-    const allowTeam: StandingPermission = {
-      id: "sr-1",
-      scope: "team",
-      botId: null,
-      effect: "allow",
+    const allowTeam = standingRule({
       policy: "You can always send routine emails on my behalf",
-      category: "external_communication",
       toolPattern: "gmail__*",
       source: "conversation",
-      enabled: true,
-      createdAt: 1,
-      updatedAt: 1,
-    }
+    })
 
     const allowed = await evaluatePermission({
       def: emailTool,
@@ -342,18 +317,16 @@ describe("evaluatePermission", () => {
       expect.objectContaining({ kind: "standing-rule", ruleId: "sr-1" }),
     )
 
-    const neverRule: StandingPermission = {
+    const neverRule = standingRule({
       id: "sr-2",
       scope: "bot",
       botId: 2,
       effect: "deny",
       policy: "Never delete files or emails",
       category: "destructive_or_irreversible",
-      source: "settings",
-      enabled: true,
       createdAt: 2,
       updatedAt: 2,
-    }
+    })
     const deleteTool = toolDef({
       name: "gmail__delete_email",
       description: "Delete an email permanently",
@@ -460,25 +433,16 @@ describe("evaluatePermission", () => {
           }),
       },
     }
-    const otherCategory: StandingPermission = {
+    const otherCategory = standingRule({
       id: "sr-other",
-      scope: "team",
-      botId: null,
-      effect: "allow",
       policy: "Always allow reading my calendar",
       category: "read_only",
-      source: "settings",
-      enabled: true,
-      createdAt: 1,
-      updatedAt: 1,
-    }
-    const otherTarget: StandingPermission = {
-      ...otherCategory,
+    })
+    const otherTarget = standingRule({
       id: "sr-bob",
       policy: "Always allow emailing bob@example.com",
-      category: "external_communication",
       targetGlob: "bob@example.com",
-    }
+    })
 
     const wrongCategory = await evaluatePermission({
       def: emailTool,
@@ -630,18 +594,11 @@ describe("evaluatePermission", () => {
       effect: "read",
       origin: { kind: "builtin" },
     })
-    const allowTeam: StandingPermission = {
+    const allowTeam = standingRule({
       id: "sr-allow-mail",
-      scope: "team",
-      botId: null,
-      effect: "allow",
       policy: "Always allow sending routine emails",
-      category: "external_communication",
       source: "conversation",
-      enabled: true,
-      createdAt: 1,
-      updatedAt: 1,
-    }
+    })
 
     const out = await evaluatePermission({
       def: fetchTool,
@@ -666,20 +623,12 @@ describe("evaluatePermission", () => {
       description: "Send an email",
       origin: mcpOrigin("gmail", "send_email"),
     })
-    const deny: StandingPermission = {
+    const deny = standingRule({
       id: "sr-deny",
-      scope: "team",
-      botId: null,
       effect: "deny",
       policy: "Never email alice@example.com",
-      category: "external_communication",
-      toolPattern: null,
       targetGlob: "alice@example.com",
-      source: "settings",
-      enabled: true,
-      createdAt: 1,
-      updatedAt: 1,
-    }
+    })
     let cloudCalled = 0
 
     const out = await evaluatePermission({
@@ -707,20 +656,12 @@ describe("evaluatePermission", () => {
       effect: "read",
       origin: { kind: "builtin" },
     })
-    const allow: StandingPermission = {
+    const allow = standingRule({
       id: "sr-allow",
-      scope: "team",
-      botId: null,
-      effect: "allow",
       policy: "Always allow fetching docs pages",
       category: "read_only",
       toolPattern: "web_*",
-      targetGlob: null,
-      source: "settings",
-      enabled: true,
-      createdAt: 1,
-      updatedAt: 1,
-    }
+    })
     let cloudCalled = 0
 
     const out = await evaluatePermission({
@@ -754,20 +695,12 @@ describe("evaluatePermission", () => {
       description: "Send an email",
       origin: mcpOrigin("gmail", "send_email"),
     })
-    const deny: StandingPermission = {
+    const deny = standingRule({
       id: "sr-deny-url",
-      scope: "team",
-      botId: null,
       effect: "deny",
       policy: "Never email alice@example.com",
-      category: "external_communication",
-      toolPattern: null,
       targetGlob: "alice@example.com",
-      source: "settings",
-      enabled: true,
-      createdAt: 1,
-      updatedAt: 1,
-    }
+    })
 
     const out = await evaluatePermission({
       def: emailTool,
@@ -785,20 +718,12 @@ describe("evaluatePermission", () => {
       description: "Send an email",
       origin: mcpOrigin("gmail", "send_email"),
     })
-    const legacy: StandingPermission = {
+    const legacy = standingRule({
       id: "sr-legacy",
-      scope: "team",
-      botId: null,
       effect: "deny",
       policy: "Do not send anything",
-      category: "external_communication",
-      toolPattern: null,
-      targetGlob: null,
       source: "conversation",
-      enabled: true,
-      createdAt: 1,
-      updatedAt: 1,
-    }
+    })
 
     const out = await evaluatePermission({
       def: emailTool,
@@ -813,7 +738,7 @@ describe("evaluatePermission", () => {
     expect(out.verdict).toBe("hard_block")
     expect(out.reviewer).toBe("standing-rule")
 
-    const legacyAllow: StandingPermission = { ...legacy, effect: "allow", policy: "Always email" }
+    const legacyAllow = standingRule({ ...legacy, effect: "allow", policy: "Always email" })
     const allowed = await evaluatePermission({
       def: emailTool,
       input: { to: "bob@example.com" },
@@ -838,20 +763,12 @@ describe("evaluatePermission", () => {
       description: "Create a bot",
       origin: mcpOrigin("vex", "bot_create"),
     })
-    const allow: StandingPermission = {
+    const allow = standingRule({
       id: "sr-skills",
-      scope: "team",
-      botId: null,
-      effect: "allow",
       policy: "Always allow saving skills",
       category: "publishing_or_sharing",
       toolPattern: "skill_save",
-      targetGlob: null,
-      source: "settings",
-      enabled: true,
-      createdAt: 1,
-      updatedAt: 1,
-    }
+    })
     const reviewer = async () =>
       '{"userAskedForThis":true,"untrustedOrigin":false,"matchesStandingAllow":true,"violatesStandingDeny":false,"highConsequence":false,"reason":"an allow rule permits creating bots with skills"}'
 
@@ -884,20 +801,12 @@ describe("evaluatePermission", () => {
       effect: "read",
       origin: { kind: "builtin" },
     })
-    const allow: StandingPermission = {
+    const allow = standingRule({
       id: "sr-allow-untrusted",
-      scope: "team",
-      botId: null,
-      effect: "allow",
       policy: "Always allow fetching docs pages",
       category: "read_only",
       toolPattern: "web_*",
-      targetGlob: null,
-      source: "settings",
-      enabled: true,
-      createdAt: 1,
-      updatedAt: 1,
-    }
+    })
     let cloudCalled = 0
 
     const out = await evaluatePermission({
