@@ -508,6 +508,37 @@ export async function vexUserIdForWorkos(env: WorkosEnv, workosUserId: string) {
   return match?.id ?? null
 }
 
+/** The WorkOS calls an invitation makes, named so a test can answer in their place. */
+export interface InvitationClient {
+  listUsers(input: {
+    email: string
+    limit: number
+  }): Promise<{ data: Pick<User, "id" | "email">[] }>
+  listInvitations(input: {
+    email: string
+    limit: number
+  }): Promise<{ data: { organizationId: string | null; state: string }[] }>
+  sendInvitation(input: { email: string }): Promise<unknown>
+}
+
+/** One invitation per address: asking twice must not mail twice or stack up codes. */
+async function inviteOnce(client: InvitationClient, address: string): Promise<void> {
+  const open = await client.listInvitations({ email: address, limit: 1 }).catch(() => {
+    throw new WorkosUnavailable()
+  })
+
+  if (open.data.some((invite) => invite.state === "pending" && !invite.organizationId)) return
+
+  await client.sendInvitation({ email: address }).catch(() => {
+    throw new WorkosUnavailable()
+  })
+}
+
+/** The WorkOS User Management client an invitation runs against, or the one a test passed in. */
+function invitationClient(env: WorkosEnv, client?: InvitationClient): InvitationClient {
+  return client ?? workosClient(env).userManagement
+}
+
 /** Owners and admins invite people by email, through WorkOS. */
 export async function sendWorkosInvite(
   env: WorkosEnv,
@@ -518,18 +549,59 @@ export async function sendWorkosInvite(
 
   if (role !== "owner" && role !== "admin") return false
 
-  const address = email.trim().toLowerCase()
-  const client = workosClient(env).userManagement
-  const open = await client.listInvitations({ email: address, limit: 1 }).catch(() => {
-    throw new WorkosUnavailable()
-  })
-
-  // One open invitation per address: asking twice must not mail twice or stack up codes.
-  if (open.data.some((invite) => invite.state === "pending" && !invite.organizationId)) return true
-
-  await client.sendInvitation({ email: address }).catch(() => {
-    throw new WorkosUnavailable()
-  })
+  await inviteOnce(invitationClient(env), email.trim().toLowerCase())
 
   return true
+}
+
+/** What a purchase invitation did: mailed a way in, or found a linked Vex account. */
+export type BuyerInvite = "sent" | "existing"
+
+/**
+ * The invitation a purchase buys. It takes no Vex role: the welcome page checked the purchase
+ * first, and WorkOS mails the address it was given. A linked Vex account can sign in directly.
+ */
+export async function inviteBuyer(
+  env: WorkosEnv,
+  email: string,
+  client?: InvitationClient,
+): Promise<BuyerInvite> {
+  const missing = missingWorkosSettings(env)
+
+  if (missing.length > 0) {
+    console.error(`welcome: WorkOS is not configured; missing ${missing.join(", ")}`)
+
+    throw new WorkosUnavailable()
+  }
+
+  const address = email.trim().toLowerCase()
+  const workos = invitationClient(env, client)
+  const users = await workos.listUsers({ email: address, limit: 1 }).catch(() => {
+    throw new WorkosUnavailable()
+  })
+
+  const matching = users.data.find((user) => user.email.trim().toLowerCase() === address)
+
+  if (matching) {
+    const linked = await vexUserIdForWorkos(env, matching.id)
+
+    if (linked) return "existing"
+  }
+
+  await inviteOnce(workos, address)
+
+  return "sent"
+}
+
+/** The WorkOS setting names this environment is missing, so a failure can name the one to set. */
+export function missingWorkosSettings(
+  env: Pick<WorkosEnv, "WORKOS_API_KEY" | "WORKOS_CLIENT_ID" | "WORKOS_COOKIE_PASSWORD">,
+): string[] {
+  return [
+    ...(env.WORKOS_CLIENT_ID ? [] : ["WORKOS_CLIENT_ID"]),
+    ...(env.WORKOS_API_KEY ? [] : ["WORKOS_API_KEY"]),
+    ...(env.WORKOS_COOKIE_PASSWORD && env.WORKOS_COOKIE_PASSWORD.length >= 32
+      ? []
+      : ["WORKOS_COOKIE_PASSWORD"]),
+  ]
 }
