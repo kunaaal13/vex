@@ -7,9 +7,6 @@ import { getCookie } from "hono/cookie"
 import { escape, page } from "./page"
 import { type SignInPages, signInRoute, workosRoutes } from "./workos"
 
-/** Where people ask for the app: there is no public build to download yet. */
-const WAITLIST_URL = "https://tryvex.cc"
-
 /** The desktop app's link scheme. */
 const APP_SCHEME = "vex"
 
@@ -82,22 +79,11 @@ export function pageMissed(response: Response): boolean {
 }
 
 /**
- * Vex's few server pages: where to get the desktop app, sign-in for people and for apps connecting
- * over MCP (OAuth needs a browser page), and WorkOS's callback. The Worker entry sends every path
- * this router answers with `PAGE_MISS_HEADER` to the built page, so a route here is a route the
- * page does not have.
+ * Server-owned web routes. The Worker serves the renderer for paths this router does not own.
  */
 export const pages = new Hono<{ Bindings: Env }>()
   .route("/", workosRoutes(signInPages))
-  .get("/download", () =>
-    page(
-      "Download",
-      `<h1>Vex is a desktop app</h1>
-<p>There is no public build yet. Join the waitlist and we will send you the app.</p>
-<a class="button" href="${WAITLIST_URL}">Join the waitlist</a>
-<p>Invited already? Open the invitation in your email to set up your account.</p>`,
-    ),
-  )
+  .get("/download", (c) => c.redirect("/"))
   .get(
     VIEW_FRAME_PATH,
     () =>
