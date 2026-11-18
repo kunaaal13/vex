@@ -311,6 +311,8 @@ const ENGINE_MARKS = new Map<string, keyof typeof ENGINE_GLYPHS>([
   ["codex", "openai"],
   ["openai", "openai"],
   ["claude-code", "claude"],
+  ["claude-auth", "claude"],
+  ["codex-auth", "openai"],
   ["anthropic", "claude"],
   ["claude", "claude"],
   ["cursor", "cursor"],
