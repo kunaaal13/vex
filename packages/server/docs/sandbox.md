@@ -43,10 +43,26 @@ One box for a month of 730 hours, storage included:
 
 The Orble column is 146, 365 or 730 hours at $0.015 plus $1.00 of storage, which bills whether the box runs or not. InstaBox charges the $20 plan whether or not the box runs, and the busiest case uses $12.41 of its $20 of credits.
 
-Two consequences of the table are worth naming:
+## When a box is suspended or destroyed
+
+The policy is checked in this order and returns exactly one answer:
+
+| Condition                                        | Decision                    |
+| ------------------------------------------------ | --------------------------- |
+| box younger than 2 minutes                       | keep-running, startup grace |
+| `work` is `running`                              | keep-running                |
+| `work` is `untracked`                            | keep-running                |
+| idle past the class destroy window               | destroy                     |
+| idle inside the class suspend window             | keep-running                |
+| suspended rate unpublished, or not below running | keep-running                |
+| anything else idle                               | suspend                     |
+
+`work` is the caller's report on the box, and only `finished` is a positive signal that nothing is running. A caller that starts a long job reports `running` for its duration; a caller that cannot tell reports `untracked`. Both keep the box running, so a job is never ended by silence, and a destroy needs the caller to say the work is over.
+
+Three consequences of the table are worth naming:
 
 - InstaBox does not publish what a paused machine bills, so `INSTABOX_INFO.card.suspendedPerHour` is null and the policy keeps an idle InstaBox box running with a reason saying so. Nothing suspends on a guess. Until the rate is published, an InstaBox box that goes idle is reclaimed by its destroy window rather than suspended.
-- `idleMs` is the caller's last use, not CPU. A caller that starts a long job inside a box has to keep reporting activity, or the policy suspends the box mid-job at the class window.
+- `idleMs` is the caller's last use, not CPU. It never decides alone: it only moves a box whose work is known to be finished, so an unreported job costs a running box rather than its work.
 
 ## What a suspended box preserves
 

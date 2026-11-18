@@ -1,8 +1,9 @@
 /**
  * What an idle box costs, and what to do about it. One decision per call, with the reason.
- * Pure: the caller supplies the clock readings and the provider's card, so a table of cases
- * covers every path. Suspension is the default for anything idle, because a running idle box
- * bills while a suspended one usually does not.
+ * Pure: the caller supplies the clock readings, what it knows about work in the box, and the
+ * provider's card, so a table of cases covers every path. Suspension is the default for anything
+ * idle, because a running idle box bills while a suspended one usually does not. Reclaiming a box
+ * is not: it needs a positive signal that the work ended.
  */
 
 import { idlePolicy, type BoxClass } from "./spec"
@@ -17,6 +18,9 @@ export interface RateCard {
   storagePerGbMonth: number
 }
 
+/** What the caller knows about work inside the box. Only `finished` says nothing is running. */
+export type BoxWork = "running" | "finished" | "untracked"
+
 /** What to do with a box. */
 export type BoxAction = "keep-running" | "suspend" | "destroy"
 
@@ -26,16 +30,18 @@ export interface CostDecision {
   reason: string
 }
 
-/** The readings the decision needs: the class, the box's age and idle time, and its rates. */
+/** The readings the decision needs: the class, the box's age and idle time, its work and rates. */
 export interface CostFacts {
   boxClass: BoxClass
   /** Milliseconds since the box was created. */
   ageMs: number
-  /**
-   * Milliseconds since Vex last used the box. A caller running a long job in the box has to keep
-   * reporting activity, or the policy suspends it mid-job.
-   */
+  /** Milliseconds since Vex last sent the box anything. */
   idleMs: number
+  /**
+   * The caller's report on work in the box. `untracked` means nobody knows, which keeps the box
+   * running: silence is not evidence that a job ended.
+   */
+  work: BoxWork
   card: RateCard
 }
 
@@ -61,10 +67,19 @@ export function costDecision(facts: CostFacts): CostDecision {
       reason: `Box is ${minutes(facts.ageMs)} old, inside the startup grace.`,
     }
 
+  if (facts.work === "running")
+    return { action: "keep-running", reason: "A job is running in the box." }
+
+  if (facts.work === "untracked")
+    return {
+      action: "keep-running",
+      reason: "Nothing reports that the box's work ended, so it is kept running.",
+    }
+
   if (destroyAfterMs !== null && facts.idleMs >= destroyAfterMs)
     return {
       action: "destroy",
-      reason: `Idle ${minutes(facts.idleMs)}, past the ${minutes(destroyAfterMs)} destroy window of a ${facts.boxClass} box.`,
+      reason: `Idle ${minutes(facts.idleMs)} with its work finished, past the ${minutes(destroyAfterMs)} destroy window of a ${facts.boxClass} box.`,
     }
 
   if (facts.idleMs < suspendAfterMs)
