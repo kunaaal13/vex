@@ -115,6 +115,9 @@ describe("theme tokens", () => {
         expect(
           contrast(variables["--success-foreground"], variables["--success"]),
         ).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(variables["--info-on-fill"], variables["--info"])).toBeGreaterThanOrEqual(
+          4.5,
+        )
       }
     }
   })
@@ -148,6 +151,7 @@ describe("theme tokens", () => {
           "--warning",
           "--warning-text",
           "--status-neutral",
+          "--info",
           "--skill",
           "--link",
           "--brand-text",
@@ -195,6 +199,11 @@ describe("theme tokens", () => {
     //
     // The token names are read from the stylesheet, not listed here: a hand-kept copy of the
     // inventory goes stale the moment a token is added, and then quietly covers less.
+    //
+    // What it covers is the colour a class names, not the paint. A colour set outside a class, in
+    // an inline style or a chart series, is out of reach; third party marks (brand-logo.tsx) and
+    // data series are why it stays that way. A colour the product genuinely needs belongs in a
+    // theme preset, not in a component.
     const tokens = textTokens()
     const diluted = new RegExp(`\\btext-(?:${tokens.join("|")})/`)
     const colour = new RegExp(`\\btext-(?:${tokens.join("|")})(?![\\w-])`)
@@ -206,7 +215,7 @@ describe("theme tokens", () => {
       for (const [index, line] of lines.entries()) {
         const found =
           line.match(PALETTE_TEXT) ??
-          line.match(TEXT_HEX) ??
+          line.match(TEXT_RAW) ??
           line.match(diluted) ??
           faded(line, colour)
 
@@ -411,8 +420,8 @@ test("stored colours fall back per variant when unreadable", () => {
 const PALETTE_TEXT =
   /\btext-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/
 
-/** A hex written straight into a utility, which is the palette shade by another name. */
-const TEXT_HEX = /\btext-\[#[0-9a-f]{3,8}\]/i
+/** A colour written straight into a text utility, which is a palette shade by another name. */
+const TEXT_RAW = /\btext-\[(?:#|rgba?\(|hsla?\(|oklch\(|color:)/i
 
 /** A static opacity: not a variant's, so it fades the element in every state. */
 const FADING = /(?<![:\w-])opacity-(\d+)\b/
