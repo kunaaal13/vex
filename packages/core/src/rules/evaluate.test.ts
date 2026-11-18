@@ -661,7 +661,7 @@ describe("evaluatePermission", () => {
       policy,
       category: compiled.category,
       toolPattern: compiled.toolPattern,
-      targetGlobs: compiled.targetGlobs,
+      targetGlobs: [...compiled.targetGlobs],
       bound: true,
     })
 
@@ -720,7 +720,7 @@ describe("evaluatePermission", () => {
       effect: "deny",
       policy,
       category: compiled.category,
-      targetGlobs: compiled.targetGlobs,
+      targetGlobs: [...compiled.targetGlobs],
       bound: true,
     })
     const verdictFor = async (to: string) =>
@@ -730,14 +730,15 @@ describe("evaluatePermission", () => {
           input: { to, subject: "Hi", body: "Hello" },
           context: baseContext({ standingPermissions: [deny] }),
           cloudReviewers: {
-            reviewWithWorkersAi: async () => ({
-              userAskedForThis: false,
-              untrustedOrigin: false,
-              matchesStandingAllow: false,
-              violatesStandingDeny: true,
-              highConsequence: false,
-              reason: "sending mail",
-            }),
+            reviewWithWorkersAi: async () =>
+              JSON.stringify({
+                userAskedForThis: false,
+                untrustedOrigin: false,
+                matchesStandingAllow: false,
+                violatesStandingDeny: true,
+                highConsequence: false,
+                reason: "sending mail",
+              }),
           },
         })
       ).verdict
@@ -765,7 +766,7 @@ describe("evaluatePermission", () => {
       policy,
       category: compiled.category,
       toolPattern: compiled.toolPattern,
-      targetGlobs: compiled.targetGlobs,
+      targetGlobs: [...compiled.targetGlobs],
       source: "settings",
       enabled: true,
       bound: true,

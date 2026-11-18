@@ -44,7 +44,7 @@ function denyRule(policy: string): StandingPermission {
     policy,
     category: compiled.category,
     toolPattern: compiled.toolPattern,
-    targetGlobs: compiled.targetGlobs,
+    targetGlobs: [...compiled.targetGlobs],
     bound: true,
   })
 }
