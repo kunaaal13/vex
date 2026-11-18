@@ -382,8 +382,14 @@ async function capture(
 
   window.webContents.on("console-message", fromPage)
   window.webContents.on("did-fail-load", loadFailed)
+  // What this screen shows, which is the forced appearance unless the route carries a saved theme
+  // of its own. The page draws its glass over this window colour, so the backdrop has to be the
+  // scheme of the page: offscreen there is no desktop behind the window, and the other scheme's
+  // colour composites a light screen down to a grey one.
+  const expected = route.savedTheme ? (appearance === "light" ? "dark" : "light") : appearance
+
   nativeTheme.themeSource = appearance
-  window.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#101010" : "#ffffff")
+  window.setBackgroundColor(expected === "dark" ? "#101010" : "#ffffff")
   window.setContentSize(VIEWPORTS[viewport].width, VIEWPORTS[viewport].height)
   // The page's first paint reads the scheme, and keeps the class it read; give the engine the
   // appearance before asking it to load anything.
@@ -452,7 +458,6 @@ async function capture(
     // An offscreen window can answer with the frame it drew before the last load or resize: one
     // appearance behind, or blank. The expected pixels are known, so a frame that kept the old
     // scheme is reloaded once rather than reported as a screen that ignores its theme.
-    const expected = route.savedTheme ? (appearance === "light" ? "dark" : "light") : appearance
     const shotFrame = async () => {
       const picture = await window.webContents.capturePage()
 

@@ -45,11 +45,17 @@ export function applyTheme(theme: Theme): void {
   applyColors(currentColors(), shownVariant(theme))
 }
 
-/** The variant on screen: the chosen one, or the OS's under "system". */
-export function shownVariant(theme: Theme): ThemeVariant {
+/**
+ * The variant on screen: the chosen one, or the OS's under "system". `osPrefersDark` is the OS's
+ * answer, defaulted to the one the page reads, so a test can resolve both paths without a browser.
+ */
+export function shownVariant(
+  theme: Theme,
+  osPrefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches,
+): ThemeVariant {
   if (theme !== "system") return theme
 
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+  return osPrefersDark ? "dark" : "light"
 }
 
 /** Every token this theme system writes, so a theme change can clear the ones it does not. */
