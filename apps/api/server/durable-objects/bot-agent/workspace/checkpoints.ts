@@ -70,6 +70,7 @@ async function restore(
       ) {
         throw new Error(
           "That checkpoint could not be found. If your runner is out of date, update and restart it, then try again.",
+          { cause },
         )
       }
 
