@@ -24,11 +24,13 @@ export { RunnersPage } from "./ui/runners-page"
 
 export { SkillsPage } from "./ui/skills/skills-page"
 
+export { SettingsLayout } from "./ui/settings-layout"
+
+// The section table lives in `shared`: the app sidebar lists it on every screen.
 export {
   SETTINGS_GROUPS,
   SETTINGS_SECTIONS,
   isAdvancedSettingsPath,
   type SettingsGroup,
   type SettingsSection,
-  SettingsLayout,
-} from "./ui/settings-layout"
+} from "@/shared/lib/settings-sections"

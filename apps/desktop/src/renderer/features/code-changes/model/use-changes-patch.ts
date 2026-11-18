@@ -1,7 +1,5 @@
-import { parsePatchFiles } from "@pierre/diffs"
 import { useQuery } from "@tanstack/react-query"
 import type { ChangesPatch } from "@vex/core/chat/history-schema"
-import { useMemo } from "react"
 
 import { useBotAccount } from "@/shared/api/bot-connection"
 import { botKeys } from "@/shared/api/bot-keys"
@@ -13,8 +11,9 @@ export type ChangesPatchLoader = (seq: number) => Promise<ChangesPatch>
 export type ChangesScope = "turn" | "chat"
 
 /**
- * One change set's patch for `scope`, parsed into Pierre's per-file diffs. Loaded once per seq
- * (a change set never changes) and kept while the panel reopens.
+ * One change set's files for `scope`, parsed into Pierre's per-file diffs. Loaded once per seq (a
+ * change set never changes) and kept while the panel reopens. The parser is imported with the
+ * load: the diff viewer is a few hundred kilobytes a chat's first paint never needs.
  */
 export function useChangesPatch(
   botId: number,
@@ -25,18 +24,21 @@ export function useChangesPatch(
   const { userId } = useBotAccount()
   const query = useQuery({
     queryKey: botKeys.changesPatch(userId, botId, seq),
-    queryFn: () => load(seq ?? 0),
+    queryFn: async () => {
+      const loaded = await load(seq ?? 0)
+      const { parsePatchFiles } = await import("@pierre/diffs")
+      const parse = (text: string | undefined) =>
+        text ? parsePatchFiles(text, `${seq}:${scope}`).flatMap((parsed) => parsed.files) : []
+
+      return { turn: parse(loaded.patch), chat: parse(loaded.chatPatch) }
+    },
     enabled: seq !== null,
     staleTime: Infinity,
   })
 
-  const patch = scope === "turn" ? query.data?.patch : query.data?.chatPatch
-
-  const files = useMemo(
-    () =>
-      patch ? parsePatchFiles(patch, `${seq}:${scope}`).flatMap((parsed) => parsed.files) : [],
-    [patch, seq, scope],
-  )
-
-  return { files, loading: query.isPending && seq !== null, error: query.error }
+  return {
+    files: query.data?.[scope] ?? [],
+    loading: query.isPending && seq !== null,
+    error: query.error,
+  }
 }

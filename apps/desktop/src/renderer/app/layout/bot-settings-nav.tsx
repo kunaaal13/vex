@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
 import { cn } from "cn"
 
-import { BOT_SETTINGS_GROUPS, BOT_SETTINGS_SECTIONS } from "@/pages/bot-settings"
+import { BOT_SETTINGS_GROUPS, BOT_SETTINGS_SECTIONS } from "@/shared/lib/bot-settings-sections"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { ArrowLeft } from "@/shared/ui/icons"
 import {

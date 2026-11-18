@@ -3,10 +3,10 @@ import { useNavigate, useParams, useRouteContext } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
 import { useRef, useState } from "react"
 
-import { SETTINGS_SECTIONS } from "@/pages/settings"
 import { useBotThreads } from "@/shared/api/bot-threads"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useTheme } from "@/shared/hooks/use-theme"
+import { SETTINGS_SECTIONS } from "@/shared/lib/settings-sections"
 import { THEME_NAMES, THEMES } from "@/shared/lib/theme"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import {

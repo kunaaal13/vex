@@ -47,6 +47,7 @@ Domain-independent primitives live in `packages/core/src/utils`; reusable Worker
 | Cross-process messages | [Protocol](../packages/core/docs/protocol.md) |
 | Jev decision calls or key policy | [engines](../packages/engines/README.md), [UserHub bot utilities](../apps/api/server/durable-objects/user-hub/bots.ts) |
 | Desktop shell or renderer state | [Desktop](../apps/desktop/README.md), [renderer API/state modules](../apps/desktop/src/renderer/shared/api) |
+| How much of a long transcript is drawn, or what a first paint loads | [Transcript window](../apps/desktop/src/renderer/shared/hooks/use-windowed-rows.ts), [row heights](../apps/desktop/src/renderer/shared/lib/row-window.ts), [renderer perf harness](../apps/desktop/scripts/perf/run.ts) |
 
 Bot avatar allocation and compatible saved identities live in [bot avatar policies](../packages/core/src/bots/avatars.ts); [avatar frames](../apps/desktop/src/renderer/shared/lib/avatar-frame.ts) dispatch classic orbs and the approved [Bloom/Signal sculptures](../apps/desktop/src/renderer/shared/lib/avatar-sculptures.ts). New Content Assistant and Data Assistant templates prefer Bloom and Signal respectively; existing bots retain their saved avatars.
 

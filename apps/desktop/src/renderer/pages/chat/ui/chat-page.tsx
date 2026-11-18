@@ -45,6 +45,7 @@ import { cn } from "cn"
 import {
   type FormEvent,
   memo,
+  Suspense,
   type ReactNode,
   useCallback,
   useEffect,
@@ -607,11 +608,9 @@ const Timeline = memo(function Timeline({
             {
               seq: call.firstSeq + 0.25,
               node: (
-                <RoleChangeLine
-                  key={`i${call.callId}`}
-                  change={call.roleChange}
-                  chatBotId={bot.id}
-                />
+                <Suspense fallback={null} key={`i${call.callId}`}>
+                  <RoleChangeLine change={call.roleChange} chatBotId={bot.id} />
+                </Suspense>
               ),
             },
           ]
@@ -1933,19 +1932,21 @@ function Conversation({
           />
         ) : null}
         {changesTarget ? (
-          <ChangesPanel
-            botId={botId}
-            changes={changes}
-            target={changesTarget}
-            onTarget={setChangesTarget}
-            onClose={() => setChangesTarget(null)}
-            load={changesPatch}
-            footer={
-              thread.project ? (
-                <GitActions botId={botId} threadId={thread.id} chat={thread.project} />
-              ) : null
-            }
-          />
+          <Suspense fallback={null}>
+            <ChangesPanel
+              botId={botId}
+              changes={changes}
+              target={changesTarget}
+              onTarget={setChangesTarget}
+              onClose={() => setChangesTarget(null)}
+              load={changesPatch}
+              footer={
+                thread.project ? (
+                  <GitActions botId={botId} threadId={thread.id} chat={thread.project} />
+                ) : null
+              }
+            />
+          </Suspense>
         ) : null}
       </div>
       {askingGuest === null ? null : (
