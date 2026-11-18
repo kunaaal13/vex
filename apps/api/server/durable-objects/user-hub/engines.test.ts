@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test"
 
+import type { CustomProviderSummary } from "@vex/core/engines/custom-provider"
 import type { ApiKeyProvider } from "@vex/core/vault/key-schema"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
@@ -34,6 +35,7 @@ function enginesFor(
     model: string
     apiKey: string
   } | null> = async () => null,
+  customProvider: () => CustomProviderSummary | null = () => null,
 ) {
   return new HubEngines({
     ...db,
@@ -57,6 +59,7 @@ function enginesFor(
     },
     getApiKey,
     customCredential,
+    customProvider,
   })
 }
 

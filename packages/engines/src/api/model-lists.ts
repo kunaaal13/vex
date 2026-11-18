@@ -11,6 +11,10 @@ import type { ModelInfo } from "@vex/core/engines/models-schema"
 import { presetFor, type ProviderPreset } from "@vex/core/engines/presets"
 import type { ApiKeyProvider } from "@vex/core/vault/key-schema"
 
+/** Most ids one custom endpoint may contribute, and the longest id kept. */
+const CUSTOM_MODELS_MAX = 200
+const CUSTOM_MODEL_ID_CHARS = 200
+
 /** GETs a provider's JSON and hands it to `parse`; throws a readable error on a refused key. */
 async function getJson<T>(
   url: string,
@@ -77,7 +81,14 @@ export async function listModels(
     if (!baseUrl || !apiKey)
       throw new Error("Set up your custom endpoint in Settings to see its models")
 
-    return getJson(`${baseUrl}/models`, openAiListedModels, { Authorization: `Bearer ${apiKey}` })
+    const listed = await getJson(`${baseUrl}/models`, openAiListedModels, {
+      Authorization: `Bearer ${apiKey}`,
+    })
+
+    // The endpoint writes these ids, and they land in a cache and in the picker.
+    return listed
+      .filter((model) => model.id.length <= CUSTOM_MODEL_ID_CHARS)
+      .slice(0, CUSTOM_MODELS_MAX)
   }
 
   const preset = presetFor(profile.keyProvider)
@@ -93,7 +104,8 @@ export async function listModels(
   return getJson(
     `${preset.baseUrl}${preset.modelsPath}`,
     PARSERS[preset.models],
-    authHeaders(preset, apiKey),
+    // A public list stays anonymous: discovery should not depend on a stored credential.
+    publicList ? {} : authHeaders(preset, apiKey),
   )
 }
 
@@ -116,10 +128,9 @@ export async function checkKey(provider: ApiKeyProvider, apiKey: string): Promis
 
     if (response.ok) return null
 
-    // Any other answer (a 5xx, a rate limit) says nothing about the key, so the key is kept.
-    return response.status === 401 || response.status === 403
-      ? `${preset.label} rejected this key`
-      : null
+    // 401 is the provider rejecting the credential itself. A 403 can mean the key is fine but may
+    // not list models, and a 5xx or a rate limit says nothing, so only a 401 refuses the save.
+    return response.status === 401 ? `${preset.label} rejected this key` : null
   } catch {
     return null
   }
@@ -139,9 +150,8 @@ export async function checkCustomKey(baseUrl: string, apiKey: string): Promise<s
 
     if (response.ok) return null
 
-    return response.status === 401 || response.status === 403
-      ? "The endpoint rejected this key"
-      : null
+    // Only a 401 rejects the key: a 403 may be a scoped key that cannot list models.
+    return response.status === 401 ? "The endpoint rejected this key" : null
   } catch {
     return null
   }

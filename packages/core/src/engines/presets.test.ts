@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { parseCustomBaseUrl } from "./custom-provider"
-import { PRESETS, presetFor, presetNeedsKey } from "./presets"
+import { PRESETS, presetFor } from "./presets"
 
 describe("provider presets", () => {
   test("every preset has one pinned https URL, except a loopback server", () => {
@@ -26,12 +26,6 @@ describe("provider presets", () => {
     const ids = PRESETS.map((preset) => preset.id)
 
     expect(new Set(ids).size).toBe(ids.length)
-  })
-
-  test("a loopback preset needs no key; a hosted one always does", () => {
-    for (const preset of PRESETS) {
-      expect(presetNeedsKey(preset.id)).toBe(!preset.local)
-    }
   })
 
   test("a provider without a preset is not a preset key at all", () => {

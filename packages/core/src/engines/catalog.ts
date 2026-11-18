@@ -1,6 +1,7 @@
 import type { ProviderPreset } from "@vex/core/engines/presets"
-import { PRESETS, presetNeedsKey } from "@vex/core/engines/presets"
-import type { ApiKeyProvider } from "@vex/core/vault/key-schema"
+import { PRESETS } from "@vex/core/engines/presets"
+import { ApiKeyProvider } from "@vex/core/vault/key-schema"
+import { z } from "zod"
 
 /**
  * Engines as data. Every HTTP engine is derived from a provider preset, so its base URL comes from
@@ -9,7 +10,9 @@ import type { ApiKeyProvider } from "@vex/core/vault/key-schema"
  */
 
 /** Whose key an engine sends: a preset provider's, the user's own endpoint, or none. */
-export type EngineKeyProvider = ApiKeyProvider | "custom"
+export const EngineKeyProvider = z.union([ApiKeyProvider, z.literal("custom")])
+
+export type EngineKeyProvider = z.infer<typeof EngineKeyProvider>
 
 /** The id of the user's own endpoint, stored beside their preset keys. */
 export const CUSTOM_ENGINE_ID = "custom"
@@ -123,9 +126,10 @@ export function engineById(id: string): EngineProfile | undefined {
   return ENGINES.find((engine) => engine.id === id)
 }
 
-/** Whether a turn on this engine needs a stored key first; a loopback server does not. */
-export function engineNeedsKey(engine: EngineProfile): boolean {
-  if (engine.keyProvider === null) return false
-
-  return engine.keyProvider === CUSTOM_ENGINE_ID ? true : presetNeedsKey(engine.keyProvider)
+/**
+ * The model a bot takes when it moves to `engine` without naming one. A custom endpoint's model is
+ * the user's own, stored beside its URL, so the catalog cannot carry it.
+ */
+export function engineDefaultModel(engine: EngineProfile, customModel: string | null): string {
+  return engine.keyProvider === CUSTOM_ENGINE_ID ? (customModel ?? "") : engine.defaultModel
 }

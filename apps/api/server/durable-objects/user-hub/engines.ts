@@ -6,6 +6,7 @@ import {
   engineById,
 } from "@vex/core/engines/catalog"
 import type { LoginPrompt } from "@vex/core/engines/cli-login"
+import type { CustomProviderSummary } from "@vex/core/engines/custom-provider"
 import type { EngineLoginInput, SubmitEngineLoginInput } from "@vex/core/engines/login-schema"
 import { type EngineLoginStatus } from "@vex/core/engines/login-schema"
 import { toolCallingModels } from "@vex/core/engines/model-catalogs"
@@ -45,6 +46,7 @@ interface EngineCapabilities {
   getApiKey(provider: ApiKeyProvider): Promise<string | null>
   setApiKey(input: SetApiKeyInput): Promise<ApiKeySummary>
   /** The user's own endpoint, when one is stored. */
+  customProvider(): CustomProviderSummary | null
   customCredential(): Promise<{ baseUrl: string; model: string; apiKey: string } | null>
 }
 
@@ -164,7 +166,7 @@ export class HubEngines {
       ),
     )
 
-    const custom = await this.deps.customCredential()
+    const custom = this.deps.customProvider()
 
     return ENGINES.map((engine) => ({
       engineId: engine.id,
@@ -236,7 +238,22 @@ export class HubEngines {
     if (engine.keyProvider === CUSTOM_ENGINE_ID) {
       const custom = await this.deps.customCredential()
 
-      return listModels(engine, { ai: this.deps.env.AI }, custom?.apiKey ?? null, custom?.baseUrl)
+      if (!custom) return []
+
+      const listed = await listModels(
+        engine,
+        { ai: this.deps.env.AI },
+        custom.apiKey,
+        custom.baseUrl,
+      )
+
+      // Replaced while the list was loading: the old host's models are not this engine's.
+      if (this.deps.customProvider()?.baseUrl !== custom.baseUrl) return []
+
+      // The model the user chose when saving is always offered, discovery or not.
+      return listed.some((model) => model.id === custom.model)
+        ? listed
+        : [{ id: custom.model, label: custom.model }, ...listed]
     }
 
     return listModels(

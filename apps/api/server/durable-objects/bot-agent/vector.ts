@@ -145,6 +145,7 @@ export function vectorDeps(host: BotHost, userId: string): VectorDeps {
 
   return {
     setup: () => vectorSetup(host, userId),
+    customModel: async () => (await (await hub()).customProvider())?.model ?? null,
     createBot: async (input) => (await hub()).createBot(input),
     updateBot: async (input) => (await hub()).updateBot(input),
     setBotSkills: async (botId, skillIds) => {

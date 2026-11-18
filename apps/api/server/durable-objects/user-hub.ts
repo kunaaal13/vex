@@ -46,7 +46,7 @@ import {
   UpdateDeskCardInput,
 } from "@vex/core/desk/schema"
 import type { AcpCredentials } from "@vex/core/engines/acp-profiles"
-import { CUSTOM_ENGINE_ID, type EngineKey, type EngineKeyProvider } from "@vex/core/engines/catalog"
+import { CUSTOM_ENGINE_ID, type EngineKey, EngineKeyProvider } from "@vex/core/engines/catalog"
 import type { LoginPrompt } from "@vex/core/engines/cli-login"
 import { CustomProviderInput, type CustomProviderSummary } from "@vex/core/engines/custom-provider"
 import {
@@ -320,6 +320,7 @@ export class UserHub extends Agent<Env> {
       waitUntil: (task) => this.ctx.waitUntil(task),
       getApiKey: (provider) => this.credentials.getApiKey(provider),
       setApiKey: (input) => this.credentials.setApiKey(input),
+      customProvider: () => this.credentials.customProvider(),
       customCredential: () => this.credentials.customCredential(),
     }))
   }
@@ -359,6 +360,7 @@ export class UserHub extends Agent<Env> {
       toolsOffOf: (id) => this.connectors.toolsOffOf(id),
       skillIdsOf: (id) => this.skills.skillIdsOf(id),
       getApiKey: (provider) => this.credentials.getApiKey(provider),
+      customProvider: () => this.credentials.customProvider(),
       broadcastDesk: () => this.deskModule.broadcastDesk(),
     }))
   }
@@ -1031,7 +1033,7 @@ export class UserHub extends Agent<Env> {
     return this.credentials.setCustomProvider(parsed)
   }
 
-  @callable()
+  /** The stored endpoint's URL, model and last 4, for the settings page's read route. */
   customProvider(): CustomProviderSummary | null {
     return this.credentials.customProvider()
   }
@@ -1045,7 +1047,9 @@ export class UserHub extends Agent<Env> {
    * One engine's key for this user's own BotAgents, over DO RPC only, with the URL its key belongs
    * to when the engine is the custom endpoint. Never a browser callable.
    */
-  async engineKey(provider: EngineKeyProvider): Promise<EngineKey | null> {
+  async engineKey(input: EngineKeyProvider): Promise<EngineKey | null> {
+    const provider = EngineKeyProvider.parse(input)
+
     if (provider === CUSTOM_ENGINE_ID) {
       const custom = await this.credentials.customCredential()
 
@@ -1055,11 +1059,6 @@ export class UserHub extends Agent<Env> {
     const apiKey = await this.credentials.getApiKey(provider)
 
     return apiKey === null ? null : { apiKey }
-  }
-
-  /** DO RPC for this user's own BotAgents only: the endpoint's URL, model and key together. */
-  async customCredential(): Promise<{ baseUrl: string; model: string; apiKey: string } | null> {
-    return this.credentials.customCredential()
   }
 
   /**
