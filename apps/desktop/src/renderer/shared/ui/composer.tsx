@@ -335,7 +335,10 @@ export function Composer({
   const box = (
     <div
       data-composer-box
-      className={cn("composer-box relative z-10 grid w-full gap-1 p-1.5", className)}
+      className={cn(
+        "composer-box relative z-10 grid w-full gap-1 p-1.5 has-[[data-slot=prompt-editor]:focus-within]:focus-ring-field",
+        className,
+      )}
     >
       {hasAbove ? (
         <div data-slot="composer-attachments" className="px-1 pt-0.5">

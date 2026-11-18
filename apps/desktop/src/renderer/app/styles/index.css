@@ -517,6 +517,16 @@
   outline-offset: -2px;
 }
 
+/*
+ * A field that rings from its shell: the input group's control is borderless and square inside a
+ * rounded shell, so its own inset ring is a rectangle a pixel in from the shell's ring. The shell
+ * spends `focus-ring-field` and the control inside leaves the outline off. Unlayered, so it wins
+ * against the control's own `focus-visible` utility whatever order Tailwind emits them in.
+ */
+[data-slot="input-group"] [data-slot="input-group-control"]:focus-visible {
+  outline: none;
+}
+
 /* metal-fx keeps the shader canvas under the host unless the host is "bare"
    (no fill). Our hosts are opaque, which buries the ring — hoist the canvas
    above the content like the library's own bare-mode path does. It only
@@ -549,10 +559,6 @@
   border-radius: 8px;
   background: var(--composer-surface);
   box-shadow: var(--app-shadow-composer);
-}
-
-.vex-composer .composer-box:focus-within {
-  border-color: var(--ring);
 }
 
 .vex-composer .vex-silver,
