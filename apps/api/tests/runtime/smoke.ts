@@ -72,7 +72,12 @@ try {
     redirect: "manual",
   })
   const identity = z
-    .object({ id: z.string(), email: z.string(), role: z.string() })
+    .object({
+      id: z.string(),
+      email: z.string(),
+      role: z.string(),
+      cloudCliAvailable: z.literal(false),
+    })
     .parse(await session.json())
 
   assert.equal(session.status, 200)

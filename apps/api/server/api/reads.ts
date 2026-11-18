@@ -72,9 +72,14 @@ export function legacyAvatar(avatar: BotLook): ReturnType<typeof lookOf> {
 export const v1 = new Hono<ApiEnv>()
   .get("/session", async (c) => {
     const user = c.get("user")
-    const role = await roleOf(c.env.DB, user.id)
+    const [role, cloudCliAvailable] = await Promise.all([
+      roleOf(c.env.DB, user.id),
+      c.env.SANDBOX.getByName("worker:cli-backend")
+        .hasCliBackend()
+        .catch(() => false),
+    ])
 
-    return c.json({ id: user.id, email: user.email, name: user.name, role })
+    return c.json({ id: user.id, email: user.email, name: user.name, role, cloudCliAvailable })
   })
   .get("/bots", async (c) => {
     const bots = await (await userHub(c.env, c.get("user"))).listBots()

@@ -33,6 +33,11 @@ export class Sandbox extends DurableObject<Env> {
     (engineId, files) => this.resealLogins(engineId, files),
   )
 
+  /** Whether this Worker has a CLI image configured, without starting the container. */
+  hasCliBackend(): boolean {
+    return Boolean(this.ctx.container?.images.sandbox)
+  }
+
   /** Starts the container and reports the installed engines. */
   check(): Promise<SandboxCheck> {
     return this.container.check()
