@@ -58,7 +58,7 @@ export const workosRevocations = sqliteTable("workos_revocations", {
 
 /**
  * One attempt at the welcome page, kept for one window so the page can be capped per address and
- * per caller. The subject is `address:<email>` or `caller:<sha256 of the client address>`.
+ * per caller. Both subjects use separate keyed hashes so the database holds no raw addresses.
  */
 export const welcomeAttempts = sqliteTable(
   "welcome_attempts",

@@ -62,7 +62,7 @@ export async function checkPaidBuyer(directory: string) {
     organization_id: null,
     token: INVITE,
   }
-  const { mf, worker, outbound, backgroundErrors } = await startWorker(directory, {
+  const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory, {
     plan: PLAN,
     reply: REPLY,
     async respond(request) {
@@ -155,6 +155,13 @@ export async function checkPaidBuyer(directory: string) {
     while (!invitationSent && Date.now() < invitationDeadline) await Bun.sleep(25)
 
     assert.equal(invitationSent, true)
+
+    const attempts = await db
+      .prepare("SELECT subject FROM welcome_attempts")
+      .all<{ subject: string }>()
+
+    assert.equal(attempts.results.length, 1)
+    assert.match(attempts.results[0]?.subject ?? "", /^address:[a-f0-9]{64}$/)
 
     const signIn = await worker.fetch(`${FIXTURE.origin}/sign-in?invitation_token=${INVITE}`, {
       redirect: "manual",

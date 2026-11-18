@@ -1,5 +1,5 @@
 import { type WelcomeThrottle, recordWelcomeAttempt } from "@vex/server/auth/welcome-limit"
-import { type BuyerInvite, inviteBuyer } from "@vex/server/auth/workos"
+import { type BuyerInvite, inviteBuyer, workosCookiePassword } from "@vex/server/auth/workos"
 import { type PurchaseState, type WhopEnv, whopEntitlement } from "@vex/server/entitlement/whop"
 import { type Context, Hono } from "hono"
 import { z } from "zod"
@@ -61,9 +61,9 @@ ${FORM}`,
 export function welcomeRoutes<Bindings extends WelcomeEnv>(
   doorFor: (env: Bindings) => WelcomeDoor,
   complete: (
-    task: Promise<unknown>,
+    task: Promise<BuyerInvite | void>,
     context: Context<{ Bindings: Bindings }>,
-  ) => void | Promise<unknown> = (task) => task,
+  ) => void | Promise<BuyerInvite | void> = (task) => task,
 ) {
   return new Hono<{ Bindings: Bindings }>()
     .get("/welcome", () =>
@@ -109,7 +109,17 @@ ${FORM}
       }
 
       const door = doorFor(c.env)
-      const throttled = await door.throttle(parsed.data, c.req.header("CF-Connecting-IP") ?? null)
+      const throttled = await door
+        .throttle(parsed.data, c.req.header("CF-Connecting-IP") ?? null)
+        .catch(() => {
+          console.error("welcome: could not record the request")
+
+          return "unavailable"
+        })
+
+      if (throttled === "unavailable") {
+        return problem(503, "We cannot check that right now", "Try again in a minute.")
+      }
 
       if (throttled) {
         return problem(429, "Too many attempts", "Wait an hour before trying this address again.")
@@ -144,7 +154,12 @@ ${FORM}
 /** The door Whop and WorkOS make: one cap, one purchase check, one invitation. */
 export function welcomeDoorFor(env: WelcomeSettings): WelcomeDoor {
   return {
-    throttle: (email, caller) => recordWelcomeAttempt(env.DB, { caller, email }, Date.now()),
+    throttle: async (email, caller) =>
+      recordWelcomeAttempt(
+        env.DB,
+        { caller, email, secret: workosCookiePassword(env) },
+        Date.now(),
+      ),
     purchaseFor: (email) => whopEntitlement(env).purchaseFor(email),
     invite: (email) => inviteBuyer(env, email),
   }
