@@ -326,15 +326,30 @@ test("a dropped socket is reported while the reply already written stays on scre
     socket.reply("limitState", null)
   })
 
-  expect(result.current.connected).toBe(true)
+  expect(result.current.connection).toBe("open")
 
   act(() => socket.close())
 
-  expect(result.current.connected).toBe(false)
+  expect(result.current.connection).toBe("lost")
   expect(result.current.messages[0]?.text).toBe("Here is half a reply and the rest of it")
   expect(result.current.busy).toBe(true)
 
   act(() => socket.open())
 
-  expect(result.current.connected).toBe(true)
+  expect(result.current.connection).toBe("open")
+})
+
+test("a session the server ends is reported as ended, not as a connection waiting to return", async () => {
+  const { socket, result } = harness()
+
+  await act(async () => {
+    socket.reply("subscribe", { events: [text(1, "Half a reply")], cursor: 1, window })
+    socket.reply("listQueue", { items: [], paused: false })
+    socket.reply("limitState", null)
+  })
+
+  act(() => socket.endSession())
+
+  expect(result.current.connection).toBe("ended")
+  expect(result.current.messages[0]?.text).toBe("Half a reply")
 })

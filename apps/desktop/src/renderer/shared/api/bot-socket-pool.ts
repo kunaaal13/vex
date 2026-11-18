@@ -1,5 +1,5 @@
 import { ServerMessage } from "@vex/core/protocol/bot-socket"
-import { hasKey, isString } from "@vex/core/shared/guards"
+import { hasKey, isNumber, isString } from "@vex/core/shared/guards"
 import { AgentClient } from "agents/client"
 
 import { agentSocketTarget } from "@/shared/lib/desktop"
@@ -7,7 +7,8 @@ import { agentSocketTarget } from "@/shared/lib/desktop"
 /** Narrow listeners share one validated stream without a React state/context broadcast. */
 export interface BotListener {
   onOpen?: () => void
-  onClose?: () => void
+  /** `ended` when the server closed for good: signing in again is the only way back. */
+  onClose?: (ended: boolean) => void
   onMessage?: (message: ServerMessage) => void
 }
 
@@ -21,6 +22,16 @@ export interface BotSocket {
 
 /** `WebSocket.OPEN`, spelled out: the global is missing in some runtimes and test doubles. */
 export const SOCKET_OPEN = 1
+
+/**
+ * Close codes a server sends for a session that will not come back. The agents SDK treats these as
+ * terminal and stops reconnecting, so the socket behind them is dead until the person signs in.
+ */
+function sessionEnded(event: MessageEvent): boolean {
+  if (!hasKey(event, "code") || !isNumber(event.code)) return false
+
+  return event.code === 1008 || (event.code >= 4000 && event.code <= 4999)
+}
 
 /** How long a socket outlives its last lease, so back-to-back commands share one handshake. */
 export const IDLE_CLOSE_MS = 15_000
@@ -123,8 +134,22 @@ export function createBotSocketPool(
 
       for (const listener of created.listeners) listener.onOpen?.()
     })
-    socket.addEventListener("close", () => {
-      if (created.active) for (const listener of created.listeners) listener.onClose?.()
+    socket.addEventListener("close", (event) => {
+      const ended = sessionEnded(event)
+
+      // A terminal close never reopens itself, so the dead entry leaves the map: the next reader
+      // opens a fresh socket instead of inheriting one the SDK has given up on.
+      if (ended) {
+        created.active = false
+
+        if (created.idle) clearTimeout(created.idle)
+
+        created.idle = null
+
+        if (connections.get(botId) === created) connections.delete(botId)
+      }
+
+      for (const listener of created.listeners) listener.onClose?.(ended)
     })
     socket.addEventListener("message", (event) => {
       if (!created.active) return

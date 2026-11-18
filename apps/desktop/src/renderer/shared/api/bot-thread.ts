@@ -80,6 +80,12 @@ const EMPTY: ThreadView = {
 const EMPTY_QUEUE: ThreadQueue = { items: [], paused: false }
 const EMPTY_WINDOW: ThreadWindow = { fromTurn: 0, hasEarlier: false }
 
+/**
+ * The chat's socket: `lost` reconnects on its own, `ended` is a session the server closed for good
+ * and only signing in reopens.
+ */
+export type ConnectionState = "open" | "lost" | "ended"
+
 interface HistoryView {
   view: ThreadView
   fromTurn: number
@@ -167,7 +173,7 @@ export function useBotThread(
   const [paging, setPaging] = useState<ThreadWindow>(EMPTY_WINDOW)
   const [loadingEarlier, setLoadingEarlier] = useState(false)
   const [ready, setReady] = useState(false)
-  const [connected, setConnected] = useState(true)
+  const [connection, setConnection] = useState<ConnectionState>("open")
   const [trailMessages, setTrailMessages] = useState<readonly ChatMessage[]>([])
   const [historyView, setHistoryView] = useState<HistoryView | null>(null)
   const replayState = useRef(initialThreadReplay())
@@ -232,15 +238,15 @@ export function useBotThread(
       advanceReplay({ type: "receive", records: message.events })
     },
     onOpen: () => {
-      setConnected(true)
+      setConnection("open")
       void replayThread()
     },
-    onClose: () => {
+    onClose: (ended) => {
       replays.abort()
       historyScope.abort()
       advanceReplay({ type: "disconnect" })
       setReady(false)
-      setConnected(false)
+      setConnection(ended ? "ended" : "lost")
     },
   })
 
@@ -622,7 +628,7 @@ export function useBotThread(
     send,
     answer,
     busy: view.running,
-    connected,
+    connection,
     hasEarlier: historyView?.hasEarlier ?? paging.hasEarlier,
     loading: !ready || loadingEarlier,
     loadingEarlier,

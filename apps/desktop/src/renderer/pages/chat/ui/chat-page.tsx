@@ -904,7 +904,7 @@ function Conversation({
     send,
     answer,
     busy,
-    connected,
+    connection,
     queue,
     stop,
     steer,
@@ -1810,7 +1810,9 @@ function Conversation({
                   </Button>
                 </div>
               ) : null}
-              {!connected ? <ConnectionStrip busy={busy} onRetry={() => void retry()} /> : null}
+              {connection === "open" ? null : (
+                <ConnectionStrip connection={connection} busy={busy} onRetry={() => void retry()} />
+              )}
               {composer.error ? (
                 <p className="text-md text-destructive" role="alert">
                   {composer.error}

@@ -97,6 +97,59 @@ test("open reports whether it is the connection's first", () => {
   pool.close()
 })
 
+test("a session that ends drops the dead socket, so the next reader opens a fresh one", () => {
+  const sockets: TestBotSocket[] = []
+  const pool = createBotSocketPool("alice", {
+    idleMs: 0,
+    connect: () => {
+      const socket = new TestBotSocket()
+
+      sockets.push(socket)
+
+      return socket
+    },
+  })
+  const closes: boolean[] = []
+  const release = pool.subscribe(1, { onClose: (ended) => closes.push(ended) })
+
+  sockets[0]!.open()
+  sockets[0]!.endSession()
+  expect(closes).toEqual([true])
+
+  const next = pool.subscribe(1, {})
+
+  expect(sockets).toHaveLength(2)
+  next()
+  release()
+  pool.close()
+})
+
+test("a drop the SDK can reconnect keeps the same socket and says so", () => {
+  const sockets: TestBotSocket[] = []
+  const pool = createBotSocketPool("alice", {
+    connect: () => {
+      const socket = new TestBotSocket()
+
+      sockets.push(socket)
+
+      return socket
+    },
+  })
+  const closes: boolean[] = []
+  const release = pool.subscribe(1, { onClose: (ended) => closes.push(ended) })
+
+  sockets[0]!.open()
+  sockets[0]!.close()
+  expect(closes).toEqual([false])
+
+  const again = pool.subscribe(1, {})
+
+  expect(sockets).toHaveLength(1)
+  again()
+  release()
+  pool.close()
+})
+
 test("first open refetches only snapshots cached before the socket; reconnects refetch all", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const reads = { cached: 0, loading: 0 }
