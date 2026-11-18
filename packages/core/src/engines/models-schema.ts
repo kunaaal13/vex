@@ -65,3 +65,8 @@ export const ModelFactsInput = z.object({
 })
 
 export type ModelFactsInput = z.infer<typeof ModelFactsInput>
+
+/** One Workers AI model id, without any `[level]` suffix, to check it can run a chat. */
+export const WorkersModelInput = z.object({ model: z.string().trim().min(1).max(200) })
+
+export type WorkersModelInput = z.infer<typeof WorkersModelInput>

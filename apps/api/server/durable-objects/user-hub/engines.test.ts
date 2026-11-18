@@ -114,3 +114,91 @@ test("missing subscription login falls back to the matching API key", async () =
     db.close()
   }
 })
+
+/** Records the background refreshes a call schedules instead of refusing them. */
+function enginesRecording(db: ReturnType<typeof fixture>) {
+  const tasks: Promise<void>[] = []
+  const engines = new HubEngines({
+    ...db,
+    env: {
+      get AI(): never {
+        throw new Error("Unexpected Workers AI access")
+      },
+      get SANDBOX(): never {
+        throw new Error("Unexpected sandbox access")
+      },
+      get RUNNER_HUB(): never {
+        throw new Error("Unexpected runner access")
+      },
+    },
+    name: () => "user",
+    waitUntil: (task) => {
+      tasks.push(task)
+    },
+    setApiKey: () => {
+      throw new Error("Unexpected credential write")
+    },
+    getApiKey: async () => null,
+  })
+
+  return { engines, tasks }
+}
+
+function saveWorkersModels(db: ReturnType<typeof fixture>, models: unknown, at = Date.now()) {
+  db.sql`INSERT INTO model_lists (engine_id, models, fetched_at)
+    VALUES ('workers-ai', ${JSON.stringify(models)}, ${at})
+    ON CONFLICT (engine_id) DO UPDATE SET models = excluded.models, fetched_at = excluded.fetched_at`
+}
+
+const WORKERS_ROWS = [
+  { id: "@cf/openai/gpt-oss-120b", label: "openai/gpt-oss-120b", toolCalling: true },
+  { id: "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b", label: "r1", toolCalling: false },
+  // A row saved before the parser recorded capability at all.
+  { id: "@cf/legacy/unknown-flag", label: "legacy" },
+]
+
+test("a stored catalog row answers for one model, and only when it is fresh", async () => {
+  const db = fixture()
+
+  try {
+    const { engines, tasks } = enginesRecording(db)
+
+    saveWorkersModels(db, WORKERS_ROWS)
+
+    expect(await engines.workersModelSupported({ model: "@cf/openai/gpt-oss-120b" })).toBe(true)
+    expect(
+      await engines.workersModelSupported({
+        model: "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b",
+      }),
+    ).toBe(false)
+    // A row that does not name the model, or names it without a flag, is not evidence either way.
+    expect(await engines.workersModelSupported({ model: "@cf/legacy/unknown-flag" })).toBeNull()
+    expect(await engines.workersModelSupported({ model: "@cf/qwen/qwq-32b" })).toBeNull()
+    expect(tasks).toHaveLength(0)
+
+    saveWorkersModels(db, WORKERS_ROWS, Date.now() - 7 * 60 * 60_000)
+
+    expect(await engines.workersModelSupported({ model: "@cf/openai/gpt-oss-120b" })).toBeNull()
+    expect(tasks).toHaveLength(1)
+  } finally {
+    db.close()
+  }
+})
+
+test("no stored catalog row is unknown, and the picker leaves out models that cannot call tools", async () => {
+  const db = fixture()
+
+  try {
+    const { engines } = enginesRecording(db)
+
+    expect(await engines.workersModelSupported({ model: "@cf/openai/gpt-oss-120b" })).toBeNull()
+
+    saveWorkersModels(db, WORKERS_ROWS)
+
+    expect((await engines.listModels({ engineId: "workers-ai" })).map((model) => model.id)).toEqual(
+      ["@cf/openai/gpt-oss-120b"],
+    )
+  } finally {
+    db.close()
+  }
+})
