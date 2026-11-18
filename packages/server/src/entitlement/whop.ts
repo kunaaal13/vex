@@ -42,9 +42,11 @@ export function missingWhopSettings(env: WhopEnv): string[] {
 export function whopEntitlement(env: WhopEnv, send: WhopSend = sendRequest): Entitlement {
   return {
     async purchaseFor(email) {
-      const missing = missingWhopSettings(env)
+      const { WHOP_API_KEY, WHOP_PLAN_ID } = env
 
-      if (missing.length > 0) {
+      if (!WHOP_API_KEY || !WHOP_PLAN_ID) {
+        const missing = missingWhopSettings(env)
+
         console.error(`entitlement: Whop is not configured; missing ${missing.join(", ")}`)
 
         return "unknown"
@@ -55,11 +57,11 @@ export function whopEntitlement(env: WhopEnv, send: WhopSend = sendRequest): Ent
 
       url.searchParams.set("query", address)
       url.searchParams.set("membership_status", "active")
-      url.searchParams.append("variant_ids", env.WHOP_PLAN_ID ?? "")
+      url.searchParams.append("variant_ids", WHOP_PLAN_ID)
       url.searchParams.set("first", "10")
 
       const response = await send(url, {
-        headers: { Authorization: `Bearer ${env.WHOP_API_KEY}` },
+        headers: { Authorization: `Bearer ${WHOP_API_KEY}` },
       }).catch(() => null)
 
       if (!response?.ok) return "unknown"
