@@ -1,6 +1,8 @@
 import { VIEW_CSP, VIEW_FRAME_HTML, VIEW_FRAME_PATH } from "@vex/core/attachments/view-frame"
 import { isUndefined } from "@vex/core/utils/guards"
+import { WORKOS_SESSION_COOKIE } from "@vex/server/auth/workos"
 import { Hono } from "hono"
+import { getCookie } from "hono/cookie"
 
 import { escape, page } from "./page"
 import { type SignInPages, signInRoute, workosRoutes } from "./workos"
@@ -108,7 +110,6 @@ export const pages = new Hono<{ Bindings: Env }>()
         },
       }),
   )
-  // The UserHub's MCP OAuth callback lands here, then hands the user back to the desktop app.
   // The SDK's `error` text can come from the remote server, so it is never shown.
   .get("/server-connected", (c) => {
     const failed = !isUndefined(c.req.query("error"))
@@ -117,15 +118,17 @@ export const pages = new Hono<{ Bindings: Env }>()
     const message = failed
       ? "Go back to Vex and connect the server again from Settings → Connectors."
       : "You can close this tab. Vex shows the server in Settings → Connectors."
+    const desktop = !getCookie(c, WORKOS_SESSION_COOKIE)
+    const settings = desktop ? MCP_SETTINGS_LINK : "/settings/mcp"
 
     return page(
       heading,
       `<h1>${heading}</h1>
 <p>${message}</p>
-<a class="button" href="${escape(MCP_SETTINGS_LINK)}">Open Vex</a>
-${legacyLink(MCP_SETTINGS_LINK)}`,
+<a class="button" href="${settings}">Open Vex</a>
+${desktop ? `<a class="link" href="/settings/mcp">Open in browser</a>${legacyLink(settings)}` : ""}`,
       200,
-      MCP_SETTINGS_LINK,
+      desktop ? settings : undefined,
     )
   })
   // Hosted sign-in is the only way in: the app's own screen, the desktop app and MCP consent all
