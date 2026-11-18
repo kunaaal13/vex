@@ -32,3 +32,9 @@ GATEWAY_SECRET=
 # WHOP_PLAN_ID=
 # WHOP_WORKOS_INVITER_ID= # Dedicated WorkOS invitation issuer, reserved for buyer invites
 # WHOP_SANDBOX=1  # Only with a Whop sandbox key and an HTTP loopback VEX_ORIGIN.
+# Optional: the turn ledger in PlanetScale, as postgresql://role:password@host:5432/db.
+# Unset is the normal state: turns are not recorded and GET /api/v1/instance-activity says the
+# ledger is off. Create a branch's role with:
+#   pscale role create vex-analytics <branch> <name> --inherited-roles postgres --format json
+# and apply the schema with `bun scripts/analytics-migrate.ts`. See docs/data.md.
+# ANALYTICS_DATABASE_URL=

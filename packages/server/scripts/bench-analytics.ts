@@ -1,0 +1,329 @@
+/**
+ * The activity report's query, measured on the two stores it could live in: a local D1 database
+ * inside workerd (the engine the deployed D1 runs, with the same row accounting) and the real
+ * PlanetScale branch behind `ANALYTICS_DATABASE_URL`.
+ *
+ *   ANALYTICS_DATABASE_URL=postgresql://… bun packages/server/scripts/bench-analytics.ts [turns]
+ *
+ * The rows are one synthetic account each, spread over 30 days at the same times of day, which is
+ * the shape a month of real turns makes. Nothing is invented about the stores: D1's `rows_read` is
+ * the number Cloudflare bills, and the PlanetScale leg runs the report's own SQL.
+ */
+import { SQL } from "bun"
+import { Miniflare } from "miniflare"
+
+import { ACTIVITY_SQL } from "../src/analytics/ledger"
+import { postgresLedger } from "../src/analytics/postgres"
+
+const TURNS = Number(process.argv[2] ?? 360_000)
+const USERS = 120
+const PEOPLE_PER_DAY = 24
+const UTC_DAY = 86_400_000
+const START = Date.UTC(2002, 0, 1)
+const ROUNDS = 5
+const url = process.env.ANALYTICS_DATABASE_URL?.trim()
+
+/** D1's published row prices, from https://developers.cloudflare.com/d1/platform/pricing/. */
+const ROWS_READ_PER_MILLION = 0.001
+const ROWS_WRITTEN_PER_MILLION = 1
+
+interface Turn {
+  userId: string
+  botId: number
+  turnId: number
+  threadId: number
+  at: number
+  inputTokens: number
+  outputTokens: number
+}
+
+/** Turns spread over 30 days: `TURNS / 30` a day, starting evenly through each day. */
+function turns(): Turn[] {
+  const perDay = Math.floor(TURNS / 30)
+  const out: Turn[] = []
+
+  for (let day = 0; day < 30; day += 1) {
+    for (let index = 0; index < perDay; index += 1) {
+      const userId = `bench_${(index * 7 + day) % USERS}`
+
+      out.push({
+        userId,
+        botId: 1000 + ((index * 13 + day) % PEOPLE_PER_DAY),
+        turnId: day * perDay + index + 1,
+        threadId: (index % 5) + 1,
+        at: START + day * UTC_DAY + Math.floor((index / perDay) * UTC_DAY),
+        inputTokens: 900 + (index % 400),
+        outputTokens: 120 + (index % 90),
+      })
+    }
+  }
+
+  return out
+}
+
+function median(values: number[]): number {
+  const sorted = values.toSorted((a, b) => a - b)
+
+  return sorted[Math.floor(sorted.length / 2)] ?? 0
+}
+
+/** The same aggregate the report runs, in SQLite's dialect, for the D1 leg. */
+const D1_ACTIVITY_SQL = `SELECT
+    date(settled_at / 1000, 'unixepoch') AS day,
+    user_id,
+    count(*) AS turns,
+    coalesce(sum(input_tokens), 0) AS input_tokens,
+    coalesce(sum(output_tokens), 0) AS output_tokens
+  FROM turn_ledger
+  WHERE settled_at >= ?1 AND settled_at < ?2
+  GROUP BY 1, 2
+  ORDER BY 1, 2`
+
+async function measureD1(rows: Turn[]) {
+  const mf = new Miniflare({
+    workers: [
+      {
+        config: {
+          name: "bench-d1",
+          compatibilityDate: "2026-11-04",
+          manifest: {
+            mainModule: "index.js",
+            modules: {
+              "index.js": {
+                type: "esm",
+                contents: "export default { fetch() { return new Response('ok') } }",
+              },
+            },
+          },
+          env: { DB: { type: "d1", id: "bench-ledger" } },
+        },
+      },
+    ],
+  })
+
+  try {
+    const db = await mf.getD1Database("DB")
+
+    await db
+      .prepare(
+        `CREATE TABLE turn_ledger (
+          bot_id INTEGER NOT NULL, turn_id INTEGER NOT NULL, user_id TEXT NOT NULL,
+          thread_id INTEGER NOT NULL, settled_at INTEGER NOT NULL,
+          input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (bot_id, turn_id)
+        )`,
+      )
+      .run()
+    await db.prepare("CREATE INDEX turn_ledger_settled ON turn_ledger (settled_at)").run()
+    await db
+      .prepare("CREATE INDEX turn_ledger_user_settled ON turn_ledger (user_id, settled_at)")
+      .run()
+
+    await db
+      .prepare(
+        "CREATE TABLE usage_months (user_id TEXT, month TEXT, turns INTEGER, PRIMARY KEY (user_id, month))",
+      )
+      .run()
+
+    const started = performance.now()
+
+    for (let at = 0; at < rows.length; at += 500) {
+      const chunk = rows.slice(at, at + 500)
+      const values = chunk
+        .map(
+          (turn) =>
+            `(${turn.botId}, ${turn.turnId}, '${turn.userId}', ${turn.threadId}, ${turn.at}, ${turn.inputTokens}, ${turn.outputTokens})`,
+        )
+        .join(", ")
+
+      await db
+        .prepare(
+          `INSERT INTO turn_ledger
+            (bot_id, turn_id, user_id, thread_id, settled_at, input_tokens, output_tokens)
+           VALUES ${values}`,
+        )
+        .run()
+    }
+
+    const wrote = performance.now() - started
+    const durations: number[] = []
+    let rowsRead = 0
+    let returned = 0
+
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const before = performance.now()
+      const result = await db
+        .prepare(D1_ACTIVITY_SQL)
+        .bind(START, START + 30 * UTC_DAY)
+        .all<{ day: string }>()
+
+      durations.push(performance.now() - before)
+      rowsRead = result.meta.rows_read ?? 0
+      returned = result.results.length
+    }
+
+    // The request path's own read, the one every turn makes (a user's month), timed alone and
+    // then beside the report: D1 runs one query at a time per database, so the scan queues it.
+    const admission = db.prepare("SELECT turns FROM usage_months WHERE user_id = ? AND month = ?")
+    const alone: number[] = []
+    const beside: number[] = []
+
+    for (let index = 0; index < 40; index += 1) {
+      const before = performance.now()
+
+      await admission.bind(`bench_${index % USERS}`, "2002-01").all()
+      alone.push(performance.now() - before)
+    }
+
+    const report = db.prepare(D1_ACTIVITY_SQL).bind(START, START + 30 * UTC_DAY)
+
+    await Promise.all([
+      report.all(),
+      (async () => {
+        for (let index = 0; index < 40; index += 1) {
+          const before = performance.now()
+
+          await admission.bind(`bench_${index % USERS}`, "2002-01").all()
+          beside.push(performance.now() - before)
+        }
+      })(),
+    ])
+
+    return {
+      writeMs: wrote,
+      readMs: median(durations),
+      rowsRead,
+      returned,
+      requestAloneMs: median(alone),
+      requestBesideMs: median(beside),
+      costPerQuery: (rowsRead / 1_000_000) * ROWS_READ_PER_MILLION,
+      costPerWrite: ((rows.length * 2) / 1_000_000) * ROWS_WRITTEN_PER_MILLION,
+    }
+  } finally {
+    await mf.dispose()
+  }
+}
+
+async function measurePlanetScale(rows: Turn[]) {
+  if (!url) return null
+
+  const sql = new SQL({ url, max: 1 })
+
+  try {
+    await sql`DELETE FROM turn_ledger WHERE user_id LIKE 'bench_%'`
+
+    const started = performance.now()
+
+    // Bulk load, which production never does: turns arrive one at a time. The runtime's own
+    // append is timed separately below.
+    for (let at = 0; at < rows.length; at += 500) {
+      const chunk = rows.slice(at, at + 500)
+      const values = chunk.map(
+        (turn) =>
+          `(${turn.botId}, ${turn.turnId}, '${turn.userId}', ${turn.threadId}, ${turn.at}, ${turn.inputTokens}, ${turn.outputTokens})`,
+      )
+
+      await sql.unsafe(
+        `INSERT INTO turn_ledger
+          (bot_id, turn_id, user_id, thread_id, settled_at, input_tokens, output_tokens)
+         VALUES ${values.join(", ")}
+         ON CONFLICT (bot_id, turn_id) DO NOTHING`,
+      )
+    }
+
+    const loaded = performance.now() - started
+    const store = postgresLedger(url)
+    const durations: number[] = []
+    let returned = 0
+
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const before = performance.now()
+      const result = await store.activity({ since: START, until: START + 30 * UTC_DAY })
+
+      durations.push(performance.now() - before)
+      returned = result.length
+    }
+
+    // The write the Worker makes on every turn: one append over HTTP, timed on its own rows.
+    const appends: number[] = []
+
+    for (let index = 0; index < 10; index += 1) {
+      const before = performance.now()
+
+      await store.appendTurn({
+        userId: "bench_latency",
+        botId: 9_999,
+        threadId: 1,
+        turnId: index + 1,
+        at: START - UTC_DAY,
+        inputTokens: 1,
+        outputTokens: 1,
+      })
+      appends.push(performance.now() - before)
+    }
+
+    const plan = await sql.unsafe(
+      `EXPLAIN (ANALYZE, COSTS OFF) ${ACTIVITY_SQL.replace("$1", String(START)).replace(
+        "$2",
+        String(START + 30 * UTC_DAY),
+      )}`,
+    )
+
+    return {
+      loaded,
+      readMs: median(durations),
+      appendMs: median(appends),
+      returned,
+      plan: plan
+        .map((row: Record<string, string>) => Object.values(row)[0] ?? "")
+        .filter(
+          (line: string) =>
+            line.includes("Scan") || line.includes("Aggregate") || line.includes("actual rows"),
+        )
+        .join("\n"),
+    }
+  } finally {
+    await sql`DELETE FROM turn_ledger WHERE user_id LIKE 'bench_%'`
+    await sql.close()
+  }
+}
+
+const data = turns()
+
+console.log(`${TURNS.toLocaleString()} turns, ${USERS} accounts, 30 days\n`)
+
+const d1 = await measureD1(data)
+
+console.log("D1 (local workerd, the deployed engine):")
+console.log(
+  `  insert        ${d1.writeMs.toFixed(0)} ms, billed ${(data.length * 2).toLocaleString()} rows written = $${d1.costPerWrite.toFixed(3)}`,
+)
+console.log(
+  `  report query  ${d1.readMs.toFixed(1)} ms, ${d1.rowsRead.toLocaleString()} rows read = $${d1.costPerQuery.toFixed(5)}`,
+)
+console.log(`  reported      ${d1.returned} rows (days × people)`)
+console.log(
+  `  request path  ${d1.requestAloneMs.toFixed(1)} ms alone, ${d1.requestBesideMs.toFixed(1)} ms beside the report`,
+)
+
+const pscale = await measurePlanetScale(data)
+
+if (pscale) {
+  console.log("\nPlanetScale Postgres (PS-10 arm, ap-south, over HTTP):")
+  console.log(`  bulk load     ${pscale.loaded.toFixed(0)} ms for the same rows (benchmark only)`)
+  console.log(
+    `  turn append   ${pscale.appendMs.toFixed(1)} ms, one row per turn, no per-row charge`,
+  )
+  console.log(
+    `  report query  ${pscale.readMs.toFixed(1)} ms, $0 marginal (compute is the $8 flat)`,
+  )
+  console.log(`  reported      ${pscale.returned} rows (days × people)`)
+  console.log(
+    `  plan:\n${pscale.plan
+      .split("\n")
+      .map((line) => `    ${line}`)
+      .join("\n")}`,
+  )
+} else {
+  console.log("\nPlanetScale leg skipped: set ANALYTICS_DATABASE_URL.")
+}

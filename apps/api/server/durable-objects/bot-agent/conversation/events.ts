@@ -6,6 +6,7 @@ import type { EngineEvent } from "@vex/core/engines/events"
 import type { ServerMessage } from "@vex/core/protocol/bot-socket"
 import { isUndefined } from "@vex/core/utils/guards"
 import { REDACTED } from "@vex/core/vault/redact"
+import { recordTurn } from "@vex/server/analytics/store"
 import { type AdmittedTurn, admitUserTurn, appendEvent } from "@vex/server/chat/event-store"
 import { listThreads } from "@vex/server/chat/thread-store"
 import { addTokens } from "@vex/server/usage/monthly-turns"
@@ -77,7 +78,8 @@ export function appendEngineEvent(
 ): void {
   if (event.type === "commands") return
 
-  if (event.type === "usage") recordTokens(host, event.inputTokens, event.outputTokens)
+  if (event.type === "usage")
+    recordTokens(host, { threadId, turnId }, event.inputTokens, event.outputTokens)
 
   const redactor = host.state.redactions.get(turnId)?.redactor
 
@@ -210,13 +212,33 @@ export function startUserTurn(
   return admitted.record.turnId
 }
 
-/** Adds a turn's tokens to the user's monthly usage (the owner's People page). */
-export function recordTokens(host: BotHost, input: number, output: number): void {
+/**
+ * Adds a turn's tokens to the user's monthly usage (the owner's People page) and to the activity
+ * ledger. Neither write is allowed to fail the turn: D1's monthly row is the one that caps spend,
+ * and the ledger is derived data the report can do without.
+ */
+export function recordTokens(
+  host: BotHost,
+  turn: { threadId: number; turnId: number },
+  input: number,
+  output: number,
+): void {
   const owner = parseBotAgentName(host.name)
 
   if (!owner) return
 
+  const at = Date.now()
+
+  host.waitUntil(addTokens(host.env.DB, owner.userId, at, { input, output }).catch(() => undefined))
   host.waitUntil(
-    addTokens(host.env.DB, owner.userId, Date.now(), { input, output }).catch(() => undefined),
+    recordTurn(host.env, {
+      userId: owner.userId,
+      botId: owner.botId,
+      threadId: turn.threadId,
+      turnId: turn.turnId,
+      at,
+      inputTokens: input,
+      outputTokens: output,
+    }).catch(() => undefined),
   )
 }

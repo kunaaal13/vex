@@ -1,0 +1,124 @@
+import { errorMessage } from "@vex/core/shared/errors"
+
+import { type AnalyticsEnv, type AnalyticsStore, analyticsStore } from "./store"
+
+/** One UTC day of activity across the instance. */
+export interface ActivityDay {
+  /** `YYYY-MM-DD`. */
+  day: string
+  turns: number
+  inputTokens: number
+  outputTokens: number
+}
+
+/** One person's activity in the window. */
+export interface ActivityPerson {
+  userId: string
+  turns: number
+  inputTokens: number
+  outputTokens: number
+}
+
+/**
+ * What the owner's activity report has: the days and people with turns in the window, or the
+ * reason there are none. An unconfigured or unreachable ledger is an answer, not an error.
+ */
+export interface InstanceActivity {
+  available: boolean
+  /** Why the report is empty, when it is; null when it is whole. */
+  reason: string | null
+  /** The window's first instant, inclusive, epoch ms. */
+  since: number
+  /** The window's last instant, exclusive, epoch ms. */
+  until: number
+  days: ActivityDay[]
+  people: ActivityPerson[]
+}
+
+/** The longest window the report answers in one query: a year of days. */
+export const ACTIVITY_MAX_DAYS = 365
+
+/**
+ * Turns and tokens over the last `days` days, from the turn ledger. One query answers the whole
+ * report: the rows scanned are every turn in the window and the rows returned are days × people,
+ * which is the shape PlanetScale is for.
+ */
+export async function instanceActivity(
+  env: AnalyticsEnv,
+  options: { days: number; now: number; store?: AnalyticsStore | null },
+): Promise<InstanceActivity> {
+  const days = Math.min(Math.max(Math.round(options.days), 1), ACTIVITY_MAX_DAYS)
+  const until = options.now
+  const since = until - days * 86_400_000
+  const store = options.store === undefined ? analyticsStore(env) : options.store
+
+  if (!store) {
+    return {
+      available: false,
+      reason: "This instance has no activity ledger configured (ANALYTICS_DATABASE_URL).",
+      since,
+      until,
+      days: [],
+      people: [],
+    }
+  }
+
+  let rows: Awaited<ReturnType<AnalyticsStore["activity"]>>
+
+  try {
+    rows = await store.activity({ since, until })
+  } catch (cause) {
+    return {
+      available: false,
+      reason: errorMessage(cause, "The activity ledger could not be read."),
+      since,
+      until,
+      days: [],
+      people: [],
+    }
+  }
+
+  const byDay = new Map<string, ActivityDay>()
+  const byPerson = new Map<string, ActivityPerson>()
+
+  for (const row of rows) {
+    const day = byDay.get(row.day)
+
+    if (day) {
+      day.turns += row.turns
+      day.inputTokens += row.input_tokens
+      day.outputTokens += row.output_tokens
+    } else {
+      byDay.set(row.day, {
+        day: row.day,
+        turns: row.turns,
+        inputTokens: row.input_tokens,
+        outputTokens: row.output_tokens,
+      })
+    }
+
+    const person = byPerson.get(row.user_id)
+
+    if (person) {
+      person.turns += row.turns
+      person.inputTokens += row.input_tokens
+      person.outputTokens += row.output_tokens
+    } else {
+      byPerson.set(row.user_id, {
+        userId: row.user_id,
+        turns: row.turns,
+        inputTokens: row.input_tokens,
+        outputTokens: row.output_tokens,
+      })
+    }
+  }
+
+  return {
+    available: true,
+    reason: null,
+    since,
+    until,
+    days: [...byDay.values()].toSorted((a, b) => a.day.localeCompare(b.day)),
+    people: [...byPerson.values()].toSorted((a, b) => b.turns - a.turns),
+  }
+}
