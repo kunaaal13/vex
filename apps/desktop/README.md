@@ -7,7 +7,14 @@ bun run dev                        # the API (apps/api), at http://localhost:300
 bun run desktop                    # this app against it, with hot reload (VEX_URL=… for another API)
 VEX_URL=https://… bun run --filter @vex/desktop package               # release/ (dmg, zip / AppImage)
 bun run --filter @vex/desktop package -- --dir                        # unpacked app only
+bun run shots                                                         # every screen in light and dark, offscreen (screenshots/)
 ```
+
+## Screenshots without a window
+
+`bun run shots` renders the app's real page through its own preload and `app://vex` handler in a hidden offscreen window at 1280x900, and writes `apps/desktop/screenshots/<screen>-light.png`, `<screen>-dark.png` and `measurements.json` (gitignored). Nothing appears on screen or in the Dock, so it is safe to run while you work. It exits non-zero when a screen fails to load, logs a console error or comes back blank.
+
+Screens are one line each in `src/shots/routes.ts`; a route added there is captured in both appearances. `src/shots/fixture-api.ts` answers `/api/v1` reads with one signed-in user and empty lists, so a capture shows that screen's first-run state and never touches a real account or database. Each entry in `measurements.json` holds what a review can check without opening the image: the appearance the pixels show against the one the page asked for, horizontal overflow, elements whose content is clipped, and the content column's box and width cap.
 
 Pair from the app: Settings → Runners → **Use this computer**. Pairing turns on opening at login (a checkbox in the app menu). There is no tray icon: on macOS, closing the window hides it while the runner keeps going.
 

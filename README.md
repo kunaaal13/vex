@@ -34,6 +34,7 @@ bun install
 bun run dev      # API Worker on http://localhost:3000
 bun run desktop  # desktop app, pointed at the local API
 bun run check    # format, lint, typecheck and tests
+bun run shots    # every app screen in light and dark, offscreen (apps/desktop/screenshots)
 ```
 
 Local cloud-CLI testing requires Docker and enabling containers in `apps/api/wrangler.jsonc`. After changing Worker bindings, regenerate types with `bun run --filter @vex/api cf-typegen` and commit the generated file. D1 schema migrations and Wrangler Durable Object class migrations are separate deployment steps; check the target account and R2 provisioning before deploying.

@@ -10,13 +10,15 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { createServer } from "node:net"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 
 import { z } from "zod"
 
+import { electronBinary, electronDirectory } from "./electron-binary"
+
 const root = join(import.meta.dir, "..")
 const require = createRequire(join(root, "package.json"))
-const electronDir = dirname(require.resolve("electron/package.json"))
+const electronDir = electronDirectory(root)
 
 const electronVersion = z
   .object({ version: z.string() })
@@ -109,10 +111,7 @@ async function macDevBundle(): Promise<string> {
   return join(app, "Contents", "MacOS", "Electron")
 }
 
-if (!existsSync(join(electronDir, "path.txt"))) {
-  console.log("Downloading Electron…")
-  await Bun.$`node ${join(electronDir, "install.js")}`
-}
+const binary = await electronBinary(root)
 
 await Bun.$`bun ${join(import.meta.dir, "build.ts")} --no-renderer`
 
@@ -223,10 +222,7 @@ if (!bound) {
 
 const RENDERER_URL = bound
 
-const electron =
-  process.platform === "darwin"
-    ? await macDevBundle()
-    : join(electronDir, "dist", readFileSync(join(electronDir, "path.txt"), "utf8").trim())
+const electron = process.platform === "darwin" ? await macDevBundle() : binary
 
 if (stopped) {
   console.error(
