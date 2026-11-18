@@ -239,7 +239,7 @@ function openLink(link: string): void {
   openPage(path)
 }
 
-/** Opens Settings → Runners in the window. */
+/** Opens Settings → Computers in the window. */
 function openRunnerSettings(): void {
   openPage("/settings/runners")
 }

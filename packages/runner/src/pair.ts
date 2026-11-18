@@ -7,7 +7,7 @@ const PairResponse = z
   .or(z.object({ error: z.string() }))
 
 /**
- * Spends a one-time pairing token from Settings → Runners at `POST /runner/pair` and returns the
+ * Spends a one-time pairing token from Settings → Computers at `POST /runner/pair` and returns the
  * runner's credentials. Throws with Vex's reason when the token is wrong or expired.
  */
 export async function pairRunner(input: {

@@ -157,6 +157,60 @@ describe("worker.fetch markdown pages", () => {
   })
 })
 
+const HOME_HTML = `<!doctype html><html><body><div class="access" data-access>
+<form id="waitlist" action="/api/waitlist" method="post" data-waitlist></form>
+</div></body></html>`
+
+function homeEnv(mode?: string): SiteEnv {
+  return {
+    ASSETS: assets(
+      async () =>
+        new Response(HOME_HTML, { headers: { "content-type": "text/html; charset=utf-8" } }),
+    ),
+    ...(mode === undefined ? {} : { VEX_SITE_MODE: mode }),
+  }
+}
+
+describe("worker.fetch access modes", () => {
+  it("serves the waitlist form by default", async () => {
+    const res = await worker.fetch(
+      typedRequest("https://tryvex.cc/", { headers: { accept: "text/html" } }),
+      homeEnv(),
+    )
+    const body = await res.text()
+
+    expect(res.status).toBe(200)
+    expect(body).toContain("data-waitlist")
+    expect(body).not.toContain("whop.com")
+  })
+
+  it("swaps the access panel for the checkout link in checkout mode", async () => {
+    const res = await worker.fetch(
+      typedRequest("https://tryvex.cc/", { headers: { accept: "text/html" } }),
+      homeEnv("checkout"),
+    )
+    const body = await res.text()
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get("cache-control")).toBe("no-store")
+    expect(body).toContain("https://whop.com/checkout/plan_YddLZ7vnfOv41")
+    expect(body).toContain("pay $29 a month")
+    expect(body).toContain('href="/welcome"')
+    expect(body).not.toContain("data-waitlist")
+    expect(body).not.toContain("when access opens")
+  })
+
+  it("only marks a paid visitor as welcome in checkout mode", async () => {
+    const pending = await worker.fetch(typedRequest("https://tryvex.cc/welcome"), homeEnv())
+    const paid = await worker.fetch(typedRequest("https://tryvex.cc/welcome"), homeEnv("checkout"))
+
+    expect(pending.status).toBe(302)
+    expect(pending.headers.get("location")).toBe("/#waitlist")
+    expect(paid.status).toBe(302)
+    expect(paid.headers.get("location")).toBe("https://app.tryvex.cc/welcome")
+  })
+})
+
 describe("retired worker redirect", () => {
   it("redirects GET on app.tryvex.cc", () => {
     const res = retiredGet("https://app.tryvex.cc/")

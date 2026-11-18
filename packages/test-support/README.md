@@ -8,9 +8,9 @@ Fakes for `bun test`. A dev dependency only: nothing in the Worker, the browser 
 | `@vex/test-support/git`            | `gitSandbox()` → `{ root, exec, directory, repository, close }`: a temp root that a real `git` binary cannot commit outside of                                                                                                 | effectful |
 | `@vex/test-support/permissions`    | `pendingConsent()`, `standingRule()`, `proposedConsent()`: the consent, rule and store-input literals the gate tests need, every field set and overridable                                                                     | plain     |
 
-- The permission builders exist because four test files were retyping the same fourteen
-  consent and rule objects, and a field added to either type cost fourteen edits. Pass only what the
-  test is about.
+- The permission builders exist because the gate's tests were retyping the same consent and rule
+  objects in four files, and a field added to either type cost an edit in each of them. Pass only
+  what the test is about.
 - Domain stores take the real `DurableObjectStorage` type, so tests run them unchanged against real SQLite.
 - Foreign keys are on, as in a Durable Object.
 - This tests SQL stores, not the Workers runtime: alarms, RPC across restarts, socket delivery, D1 and R2 still need checks against the actual runtime.

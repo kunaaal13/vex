@@ -10,8 +10,6 @@ export const userRoles = sqliteTable("user_roles", {
   role: text("role", { enum: ROLES }).notNull(),
 })
 
-export type UserRole = typeof userRoles.$inferSelect
-
 /** What the owner allows each user: a monthly turn cap (null = no cap), and whether they are off. */
 export const userLimits = sqliteTable("user_limits", {
   userId: text("user_id")
@@ -20,8 +18,6 @@ export const userLimits = sqliteTable("user_limits", {
   turnsPerMonth: integer("turns_per_month"),
   disabled: integer("disabled", { mode: "boolean" }).default(false).notNull(),
 })
-
-export type UserLimit = typeof userLimits.$inferSelect
 
 /** Each user's usage per calendar month (UTC, `YYYY-MM`): turns started and tokens used. */
 export const usageMonths = sqliteTable(
@@ -37,5 +33,3 @@ export const usageMonths = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.userId, table.month] })],
 )
-
-export type UsageMonth = typeof usageMonths.$inferSelect

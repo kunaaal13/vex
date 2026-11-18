@@ -21,6 +21,8 @@ import {
 } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
+import { RULE_EXAMPLES } from "../model/rule-examples"
+
 function ownerLabel(rule: StandingPermission, botsById: ReadonlyMap<number, Bot>): string {
   if (rule.scope === "team" || rule.botId === null) return "Everyone"
 
@@ -133,7 +135,7 @@ export function StandingPermissionsPanel({
             <Input
               value={policy}
               onChange={(event) => setPolicy(event.target.value)}
-              placeholder="e.g. Send routine emails for me, or Never delete files"
+              placeholder={`e.g. ${RULE_EXAMPLES[effect]}`}
               aria-label="New standing rule"
               maxLength={400}
               className="flex-1"
@@ -188,7 +190,7 @@ export function StandingPermissionsPanel({
 
         {shownRules.length === 0 && !rulesList.isPending ? (
           <SettingsEmptyState>
-            No saved rules yet. Say things like &ldquo;you can always send emails&rdquo; or
+            No saved rules yet. Say things like &ldquo;always allow saving skills&rdquo; or
             &ldquo;never delete files&rdquo; in any chat, or add a rule above.
           </SettingsEmptyState>
         ) : shownRules.length > 0 ? (

@@ -1,6 +1,7 @@
 import { isUndefined } from "@vex/core/shared/guards"
 
 import { type SendMessage, useMessageDraft } from "@/shared/hooks/use-message-draft"
+import { useRetireOnChange } from "@/shared/hooks/use-retire-on-change"
 
 import { type Attachments, useAttachments } from "./use-attachments"
 
@@ -37,6 +38,10 @@ export function useComposer({
 }): Composer {
   const files = useAttachments(isUndefined(accept) ? {} : { accept })
   const { draft, setDraft, pending, error, submit: sendDraft } = useMessageDraft(userId, key, send)
+
+  // Files belong to the conversation they were attached in: leaving it aborts their uploads and
+  // frees their previews, so no send can carry them into another chat.
+  useRetireOnChange(key, () => files.clear())
 
   async function submit() {
     if (files.uploading) return false

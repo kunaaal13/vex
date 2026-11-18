@@ -15,7 +15,7 @@ import { clearPairing, readPairing, savePairing } from "../credentials/pairing-s
 import { previewView } from "../window/preview"
 
 /** Shown after Vex removed this computer's runner, until it is paired again. */
-const REMOVED_NOTICE = "This computer was removed in Settings → Runners. Pair it again to use it."
+const REMOVED_NOTICE = "This computer was removed in Settings → Computers. Pair it again to use it."
 
 /** What the host needs from the app around it. */
 export interface RunnerHostOptions {
@@ -31,7 +31,7 @@ export interface RunnerHostOptions {
 }
 
 /**
- * This computer's name in Settings → Runners: macOS's Computer Name ("Sam's MacBook Pro"), else
+ * This computer's name in Settings → Computers: macOS's Computer Name ("Sam's MacBook Pro"), else
  * the host name without its domain.
  */
 function computerName(): string {

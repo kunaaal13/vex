@@ -62,7 +62,7 @@ import { useLatest } from "@/shared/hooks/use-latest"
 import { isLongPaste } from "@/shared/lib/long-paste"
 import { type RecallDirection, type RecallState, recallStep } from "@/shared/lib/prompt-recall"
 
-import { Check, CornerDownLeft, type IconComponent } from "./icons"
+import { CornerDownLeft, type IconComponent } from "./icons"
 import { Kbd, ShortcutKbd } from "./kbd"
 import { isPill, type Tag, TAG_PREFIX, TagIcon, TagPill, tagToken } from "./tag"
 
@@ -382,8 +382,8 @@ function LongPastePlugin({ onLongPaste }: { onLongPaste: (text: string) => boole
 }
 
 /**
- * Something `/` can do right away instead of writing text: start a chat, attach files, switch the
- * approval mode. Picking one clears what was typed and calls `run`.
+ * Something `/` can do right away instead of writing text: start a chat, attach files, review what
+ * the chat changed. Picking one clears what was typed and calls `run`.
  */
 export interface SlashAction {
   id: string
@@ -397,8 +397,6 @@ export interface SlashAction {
   keywords?: string | undefined
   /** The key that does the same from the composer, as a hint ("⇧Tab"). */
   shortcut?: string | undefined
-  /** Already in effect (the current approval mode): marked with a tick. */
-  active?: boolean | undefined
   run: () => void
 }
 
@@ -424,7 +422,7 @@ const TRIGGER_KINDS = new Map<string, readonly Tag["kind"][]>([
 const GROUP_TITLE: Record<Exclude<Tag["kind"], "command">, string> = {
   bot: "Bots",
   skill: "Skills",
-  server: "Connectors",
+  server: "Connected apps",
 }
 
 /** A row's group heading: actions under "Chat", CLI commands under their CLI's name. */
@@ -593,12 +591,7 @@ function SlashRow({
           <span className="min-w-0 truncate text-xs text-muted-foreground">{detail}</span>
         ) : null}
       </span>
-      {action?.active ? (
-        <Check aria-label="Current" className="size-4 shrink-0 text-foreground" />
-      ) : null}
-      {action?.shortcut && !action.active ? (
-        <ShortcutKbd keys={action.shortcut} className="shrink-0" />
-      ) : null}
+      {action?.shortcut ? <ShortcutKbd keys={action.shortcut} className="shrink-0" /> : null}
       <CornerDownLeft
         aria-hidden="true"
         className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-data-highlighted/row:opacity-100"
@@ -726,7 +719,7 @@ export function PromptEditor({
   suggestion?: string | null | undefined
   label: string
   tags?: readonly Tag[] | undefined
-  /** What `/` can do besides tagging (start a chat, switch the approval mode). */
+  /** What `/` can do besides tagging (start a chat, attach files). */
   actions?: readonly SlashAction[] | undefined
   /** The element the `/`, `@` and `#` list spans (the composer card); unset: above the caret. */
   menuHost?: RefObject<HTMLElement | null> | undefined

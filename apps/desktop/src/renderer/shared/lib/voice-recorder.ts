@@ -20,10 +20,6 @@ export interface WaveSample {
 /** Where the composer's mic is: idle, asking for the mic, recording, or waiting for the text. */
 export type VoiceState = "idle" | "starting" | "recording" | "transcribing"
 
-/** `0:07`, `1:42`. */
-export const durationLabel = (seconds: number) =>
-  `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`
-
 /** 16-bit mono PCM WAV from float samples. */
 function encodeWav(samples: Float32Array, rate: number): ArrayBuffer {
   const buffer = new ArrayBuffer(44 + samples.length * 2)

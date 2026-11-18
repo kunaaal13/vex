@@ -8,6 +8,7 @@ import type {
 import { useCallback } from "react"
 
 import { useBotStream } from "@/shared/hooks/use-bot-stream"
+import { browserTimezone } from "@/shared/lib/timezone"
 
 import { useBotAccount } from "./bot-connection"
 import { botLiveKeys } from "./bot-realtime"
@@ -52,7 +53,7 @@ export function useBotThreads(botId: number) {
           threadId,
           text,
           requestId: crypto.randomUUID(),
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          timezone: browserTimezone(),
         },
       ]),
     [bot],

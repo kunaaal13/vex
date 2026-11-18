@@ -110,7 +110,7 @@ export function setupNote(setup: Setup): string {
     `Rooms: ${list(setup.rooms.map((room) => room.name))}`,
     `Skill library: ${list(setup.skills.map((skill) => skill.name))}`,
     `Services: ${list(setup.services.map((service) => `${service.name} (${service.state === "ready" ? "connected" : service.state})`))}`,
-    `Engines ready: ${list(setup.enginesReady.map((id) => `${id} (${engineName(id)})`))}; Codex and Claude Code work once signed in under Settings → Engines`,
+    `Engines ready: ${list(setup.enginesReady.map((id) => `${id} (${engineName(id)})`))}; Codex and Claude Code work once signed in under Models & Plans`,
     `Usual engine: ${usual ? `${usual.engineId} (${usual.model})` : "workers-ai"}`,
     `Timezone: ${setup.timezone ?? "unknown"}`,
   ].join("\n")

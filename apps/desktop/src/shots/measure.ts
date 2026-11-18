@@ -5,10 +5,6 @@
  * Both are plain JavaScript strings with no template literals, so they read as one block.
  */
 
-/** WCAG 2.2 AA: normal text, and large text (24px, or 18.66px bold). */
-export const CONTRAST_AA = 4.5
-export const CONTRAST_AA_LARGE = 3
-
 /**
  * Measures the document's overflow, its content column and gutters, every clipped box, every text
  * colour pair against its background, and the boxes of the controls a person aims at.

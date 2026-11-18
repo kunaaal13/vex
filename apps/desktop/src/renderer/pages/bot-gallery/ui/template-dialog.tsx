@@ -6,6 +6,7 @@ import { type ReactNode } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { browserTimezone } from "@/shared/lib/timezone"
 import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { ServiceLogo } from "@/shared/ui/brand-logo"
@@ -21,15 +22,6 @@ import {
 import { CalendarClock, ScrollText } from "@/shared/ui/icons"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 import { StatusChip } from "@/shared/ui/status-chip"
-
-/** The browser's IANA timezone, so a template's routines run on the user's clock. */
-function browserTimezone(): string | undefined {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone
-  } catch {
-    return undefined
-  }
-}
 
 /** A titled block inside the dialog. */
 function DetailSection({ title, children }: { title: string; children: ReactNode }) {
@@ -59,7 +51,7 @@ function TemplateDetails({ template }: { template: TemplateListing }) {
       ) : null}
 
       {template.servers.length > 0 ? (
-        <DetailSection title="Connectors it uses">
+        <DetailSection title="Connected apps it uses">
           {template.servers.map((server) => (
             <SettingsRow
               key={server.id}

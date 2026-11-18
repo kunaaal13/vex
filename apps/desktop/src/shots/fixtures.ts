@@ -15,7 +15,7 @@ import { MemoryFileSummary } from "@vex/core/memory/schema"
 import { NotificationRecord, type NotificationSettings } from "@vex/core/notify/schema"
 import { Project, ProjectChat } from "@vex/core/projects/schema"
 import { RunnerSummary } from "@vex/core/protocol/runner"
-import { Room, RoomMessage, RoomState } from "@vex/core/rooms/schema"
+import { Room, RoomState } from "@vex/core/rooms/schema"
 import { Routine } from "@vex/core/routines/schema"
 import { Skill } from "@vex/core/skills/schema"
 import { BUILTIN_TEMPLATES } from "@vex/core/templates/builtin-templates"
@@ -144,8 +144,6 @@ export const ROOM_STATE = RoomState.parse({
   pinned: [2],
   working: null,
 })
-
-export const ROOM_MESSAGES = RoomMessage.array().parse(ROOM_STATE.messages)
 
 export const PROJECTS = Project.array().parse([
   {

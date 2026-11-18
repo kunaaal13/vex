@@ -10,11 +10,11 @@ type StatusTone = "neutral" | "running" | "success" | "failure" | "warning" | "i
 
 const TONE_CLASS: Record<StatusTone, string> = {
   neutral: "text-status-neutral",
-  running: "text-info-foreground",
+  running: "text-info",
   success: "text-status-success",
   failure: "text-status-failure",
   warning: "text-warning-text",
-  info: "text-info-foreground",
+  info: "text-info",
 }
 
 const PILL_TINT_CLASS: Record<StatusTone, string> = {

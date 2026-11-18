@@ -1,16 +1,15 @@
 import { MODE_FRAMES, paintFrame, resolvePreset } from "thinking-orbs/engine"
 
-export function startOrb() {
-  const host = document.querySelector<HTMLElement>(".hero-mark")
-
-  if (!host) return
-
+/** The 2D orb, used when the browser cannot run the metal shader. */
+export function startOrb(host: HTMLElement): boolean {
   const canvas = document.createElement("canvas")
-  const context = canvas.getContext("2d")
+  const probe = canvas.getContext("2d")
 
-  if (!context) return
+  if (!probe) return false
 
-  canvas.className = "hero-orb"
+  const context = probe
+
+  canvas.className = "mark-canvas mark-orb-canvas"
   host.append(canvas)
 
   const { mode, speed, opts: preset } = resolvePreset("composing", 64)
@@ -24,9 +23,9 @@ export function startOrb() {
   let visible = true
 
   function draw(time: number) {
-    const width = host?.clientWidth ?? 0
+    const width = host.clientWidth
 
-    if (!width || !context) return
+    if (!width) return
 
     const pixels = Math.round(width * Math.min(devicePixelRatio || 1, 2))
 
@@ -64,4 +63,6 @@ export function startOrb() {
   reduced.addEventListener("change", sync)
   document.addEventListener("visibilitychange", sync)
   sync()
+
+  return true
 }

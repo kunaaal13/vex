@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/d1"
 import { user } from "../database/d1/auth"
 import { usageMonths, userLimits, userRoles } from "../database/d1/membership"
 import { type BuyerEnv, buyerAccessLive } from "../entitlement/buyer-access"
+import type { WhopSend } from "../entitlement/whop"
 
 /** Per-user monthly usage and the owner's limits, in D1. Effectful. */
 
@@ -122,15 +123,56 @@ export async function addTokens(
     })
 }
 
-/** Whether the owner or an ended Whop purchase prevents this account from using Vex. */
-export async function isDisabled(env: BuyerEnv, userId: string): Promise<boolean> {
+/**
+ * Whether the owner or an ended Whop purchase prevents this account from using Vex. `send` answers
+ * in Whop's place, for a test that needs an outage or an ended term.
+ */
+export async function isDisabled(env: BuyerEnv, userId: string, send?: WhopSend): Promise<boolean> {
   const [row] = await drizzle(env.DB)
     .select({ disabled: userLimits.disabled })
     .from(userLimits)
     .where(eq(userLimits.userId, userId))
     .limit(1)
 
-  return row?.disabled || !(await buyerAccessLive(env, userId))
+  const live = await buyerAccessLive(env, userId, false, send)
+
+  // An unanswered Whop check leaves the stored term in place; `paid_until` already bounds it.
+  return Boolean(row?.disabled) || live === false
+}
+
+/**
+ * How long one Durable Object reuses an allowed verdict: long enough to take two D1 reads and a
+ * Whop call off a streamed turn's frame path, short enough that turning an account off lands while
+ * the user is still looking at the screen.
+ */
+export const ACCESS_CACHE_MS = 5_000
+
+/**
+ * One Durable Object's memory of the account-policy verdict, for the paths that ask once per event.
+ * Only "not disabled" is remembered: a refused account is answered fresh every time, so a re-enable
+ * takes effect on the next event, and a provider failure is never stored as a decision.
+ */
+export class AccountAccess {
+  private allowedAt = 0
+
+  constructor(
+    private readonly env: BuyerEnv,
+    private readonly userId: string | undefined,
+  ) {}
+
+  /** Whether the account is turned off, answering from a recent "no" while one is in hand. */
+  async disabled(now: number): Promise<boolean> {
+    if (!this.userId) return true
+
+    if (now - this.allowedAt < ACCESS_CACHE_MS) return false
+
+    // A D1 or Whop failure is not a policy answer, so it holds the account open rather than shut.
+    const disabled = await isDisabled(this.env, this.userId).catch(() => false)
+
+    if (!disabled) this.allowedAt = now
+
+    return disabled
+  }
 }
 
 /** Everyone on the instance with this month's usage and their limits, oldest account first. */

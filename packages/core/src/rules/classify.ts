@@ -3,6 +3,8 @@ import type { ToolDef } from "@vex/core/tools/schema"
 import { hasKey, isArray, isBoolean, isNumber, isObject, isString } from "@vex/core/utils/guards"
 import type { JsonValue } from "@vex/core/utils/json"
 
+import { clip as clipText, oneLine } from "../utils/text"
+
 /** Where a proposed action comes from. */
 export type ActionSource = "builtin" | "mcp" | "cli" | "browser"
 
@@ -308,9 +310,7 @@ function commandFromInput(input: JsonValue): string | null {
 }
 
 function clip(text: string, max: number): string {
-  const flat = text.replaceAll(/\s+/g, " ").trim()
-
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
+  return clipText(oneLine(text), max)
 }
 
 function isRelativeFolderScope(scope: string): boolean {
@@ -323,38 +323,69 @@ function isRelativeFolderScope(scope: string): boolean {
   )
 }
 
+/** Hostnames that are the machine itself or an unusable address, in any spelling. */
+const PRIVATE_HOSTNAMES = new Set(["localhost", "0.0.0.0", "::1", "[::1]", "::", "[::]"])
+
+/** Whether an IPv4 address is loopback, private, or the link-local metadata range. Pure. */
+function isPrivateIpv4(host: string): boolean {
+  return (
+    host.startsWith("127.") ||
+    host.startsWith("10.") ||
+    host.startsWith("169.254.") ||
+    host.startsWith("192.168.") ||
+    /^172\.(?:1[6-9]|2\d|3[01])\./u.test(host)
+  )
+}
+
+/** The four octets of an IPv4-mapped IPv6 literal, or null for any other hostname. Pure. */
+function mappedIpv4(host: string): string | null {
+  const mapped = /^\[::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})\]$/u.exec(host)
+
+  if (!mapped) return null
+
+  const high = Number.parseInt(mapped[1] ?? "", 16)
+  const low = Number.parseInt(mapped[2] ?? "", 16)
+
+  return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".")
+}
+
+/** Whether an IPv6 literal is loopback, unspecified, link-local, or in the private (ULA) block. */
+function isPrivateIpv6(host: string): boolean {
+  const literal = host.startsWith("[") ? host.slice(1, -1) : host
+
+  return (
+    literal === "::1" ||
+    literal === "::" ||
+    /^fe[89ab][0-9a-f]?:/u.test(literal) ||
+    /^f[cd][0-9a-f]{2}:/u.test(literal)
+  )
+}
+
+/** Private addresses written where `new URL` refuses to parse them, such as a zoned link-local. */
+const PRIVATE_URL_IN_TEXT =
+  /\b(?:169\.254\.|127\.0\.0\.1|localhost|0\.0\.0\.0|metadata\.google\.internal)\b|\[::1?\]|\[::ffff:[0-9a-f:.]+\]|\[fe[89ab][0-9a-f]*:|\[f[cd][0-9a-f]{2}:/iu
+
 function isPrivateOrMetadataUrl(rawUrl: string): boolean {
   try {
     const host = new URL(rawUrl).hostname.toLowerCase()
+    const mapped = mappedIpv4(host)
 
     if (
-      host === "localhost" ||
-      host === "0.0.0.0" ||
-      host === "::1" ||
-      host === "[::1]" ||
-      host === "[::]" ||
+      PRIVATE_HOSTNAMES.has(host) ||
       host.endsWith(".internal") ||
       host.endsWith(".localhost") ||
-      host.endsWith(".local")
+      host.endsWith(".local") ||
+      isPrivateIpv4(host) ||
+      isPrivateIpv6(host)
     ) {
       return true
     }
 
-    if (
-      host.startsWith("127.") ||
-      host.startsWith("10.") ||
-      host.startsWith("169.254.") ||
-      host.startsWith("192.168.") ||
-      /^172\.(?:1[6-9]|2\d|3[01])\./.test(host)
-    ) {
-      return true
-    }
-
-    return false
+    // An IPv4 address written as an IPv6-mapped literal is the same address, so it is checked the
+    // same way: `[::ffff:127.0.0.1]` is loopback and `[::ffff:a9fe:a9fe]` is the metadata service.
+    return mapped !== null && isPrivateIpv4(mapped)
   } catch {
-    return /\b(?:169\.254\.|127\.0\.0\.1|localhost|0\.0\.0\.0|metadata\.google\.internal)\b/i.test(
-      rawUrl,
-    )
+    return PRIVATE_URL_IN_TEXT.test(rawUrl)
   }
 }
 
@@ -419,21 +450,28 @@ function detectRiskFlags(
   // Everything the call carries, not a clipped prefix: a credential path or a shell command past
   // the summary limit is still what runs.
   const text = (isString(input) ? input : JSON.stringify(input ?? {})).toLowerCase()
+  // A CLI ask can carry its command only in its scope (`locations[0]`, empty raw input), so every
+  // command pattern reads the scope as well: the same command is not a different risk per adapter.
+  const commands = `${text}\n${(cli?.scope ?? "").toLowerCase()}`
 
-  if (/\b(?:rm\s+-rf|rm\s+-fr|mkfs|dd\s+if=|shutdown|reboot)\b/.test(text)) {
+  if (/\b(?:rm\s+-rf|rm\s+-fr|mkfs|dd\s+if=|shutdown|reboot)\b/.test(commands)) {
     flags.push("destructive_shell_command")
   }
 
-  if (/--force\b|\bgit\s+push\s+(?:-f|--force)\b|\bdrop\s+table\b|\bdelete\s+from\b/i.test(text)) {
+  if (
+    /--force\b|\bgit\s+push\s+(?:-f|--force)\b|\bdrop\s+table\b|\bdelete\s+from\b/i.test(commands)
+  ) {
     flags.push("irreversible_operation")
   }
 
-  if (/\b(?:curl|wget|nc|ncat|ssh|scp|rsync)\b/.test(text) && /\|\s*(?:sh|bash|zsh)\b/.test(text)) {
+  if (
+    /\b(?:curl|wget|nc|ncat|ssh|scp|rsync)\b/.test(commands) &&
+    /\|\s*(?:sh|bash|zsh)\b/.test(commands)
+  ) {
     flags.push("remote_code_execution")
   }
 
-  // A CLI path often lives only in its scope (`locations[0]`), not in raw input.
-  if (mentionsSensitivePath(text) || (cli?.scope && mentionsSensitivePath(cli.scope))) {
+  if (mentionsSensitivePath(commands)) {
     flags.push("sensitive_credential_path")
   }
 
@@ -835,4 +873,16 @@ export function classifyToolCall(
     targetHint,
     untrustedRiskFlags: flags,
   }
+}
+
+/**
+ * Whether a call changes state, and so needs the gate's write-side checks. A connector's published
+ * read hint is not trusted on its own: an MCP tool declared as a read is still mutating when the
+ * classifier reads its name and arguments as something else. Pure.
+ */
+export function isMutatingToolCall(def: ToolDef, input: JsonValue): boolean {
+  return (
+    def.effect !== "read" ||
+    (def.origin.kind === "mcp" && classifyToolCall(def, input).category !== "read_only")
+  )
 }

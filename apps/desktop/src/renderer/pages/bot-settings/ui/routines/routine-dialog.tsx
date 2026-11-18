@@ -1,5 +1,6 @@
 import type { SaveRoutineInput } from "@vex/core/routines/schema"
 
+import { browserTimezone } from "@/shared/lib/timezone"
 import {
   Dialog,
   DialogContent,
@@ -10,8 +11,6 @@ import {
 
 import { type Editing, initialDraft } from "../../model/routine-draft"
 import { RoutineForm } from "./routine-form"
-
-const browserTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 
 /** The routine editor: a new routine from a preset, or an existing one. Remount it per routine. */
 export function RoutineDialog({

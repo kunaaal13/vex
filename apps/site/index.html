@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#090a0a" />
+    <meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f4f3ef" media="(prefers-color-scheme: light)" />
     <meta
       name="description"
       content="Vex is a team of cloud agents you talk to in plain words. Each one keeps its own memory and asks before it acts."
@@ -11,6 +12,13 @@
     <meta name="is-agentic-site-type" content="business" />
     <link rel="canonical" href="https://tryvex.cc/" />
     <link rel="alternate" type="text/markdown" href="https://tryvex.cc/index.md" />
+    <link
+      rel="preload"
+      href="/fonts/ApfelGrotezk-Regular.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://tryvex.cc/" />
     <meta property="og:title" content="vex — a team of agents you talk to" />
@@ -57,88 +65,74 @@
   </head>
   <body>
     <div class="page">
-      <header class="header">
+      <header class="header rise">
         <a class="wordmark" href="/" aria-label="vex home"
-          ><img src="/vex-wordmark.svg" alt=""
+          ><img src="/vex-wordmark.svg" alt="" width="64" height="19"
         /></a>
-        <a class="header-note" href="https://app.tryvex.cc/sign-in">sign in</a>
+        <a class="signin" href="https://app.tryvex.cc/sign-in">sign in</a>
       </header>
       <main class="hero">
-        <div class="hero-content">
-          <div class="hero-mark" aria-hidden="true">
-            <noscript><img class="orb-fallback" src="/favicon.svg" alt="" /></noscript>
-          </div>
-          <div class="hero-copy t-stagger">
-            <h1 class="t-stagger-line">your own team of agents.</h1>
-            <p class="description t-stagger-line t-stagger-line--2">
-              cloud agents you talk to in plain words. each one keeps its own memory and asks before
-              it acts.
-            </p>
-          </div>
-          <dl class="offer">
-            <div class="offer-row">
-              <dt>talk to it</dt>
-              <dd>you type what you want in ordinary sentences. there are no commands to learn.</dd>
-            </div>
-            <div class="offer-row">
-              <dt>it remembers</dt>
-              <dd>each agent keeps its own memory, so it knows how you like things done.</dd>
-            </div>
-            <div class="offer-row">
-              <dt>it asks first</dt>
-              <dd>
-                it shows what it is about to do and waits for your ok. a rule you write in english
-                stops it asking.
-              </dd>
-            </div>
-          </dl>
-          <p class="plans">they run in the cloud, and you use them from a browser.</p>
-          <div class="access" data-access>
-            <form id="waitlist" class="buy join" action="/api/waitlist" method="post" data-waitlist>
-              <label class="sr-only" for="email">email address</label>
-              <div class="join-frame">
-                <input
-                  id="email"
-                  name="email"
-                  type="email"
-                  autocomplete="email"
-                  placeholder="your email address"
-                  required
-                  maxlength="254"
-                />
-                <div class="trap" aria-hidden="true">
-                  <label for="hp_note">leave this empty</label
-                  ><input id="hp_note" name="hp_note" tabindex="-1" autocomplete="off" />
-                </div>
-                <button class="buy-button t-learn" type="submit">
-                  <span>join the waitlist</span
-                  ><span class="t-learn-chevron" aria-hidden="true"
-                    ><svg width="20" height="20" viewBox="0 0 16 16" fill="none">
-                      <path d="M2.5 8h7.5" stroke="currentColor" stroke-width="1.3" />
-                      <path
-                        class="t-learn-arm t-learn-arm-top"
-                        d="M6 4L10 8"
-                        stroke="currentColor"
-                        stroke-width="1.3"
-                      />
-                      <path
-                        class="t-learn-arm t-learn-arm-bot"
-                        d="M10 8L6 12"
-                        stroke="currentColor"
-                        stroke-width="1.3"
-                      /></svg
-                  ></span>
-                </button>
+        <div class="mark rise" data-mark aria-hidden="true">
+          <div class="mark-face"></div>
+          <div class="mark-dots"></div>
+          <noscript><img class="mark-orb" src="/favicon.svg" alt="" /></noscript>
+        </div>
+        <h1 class="title rise">your own team of agents.</h1>
+        <p class="lede rise">
+          cloud agents you talk to in plain words. each one keeps its own memory and asks before it
+          acts.
+        </p>
+        <p class="aside rise">they run in the cloud. open them in any browser.</p>
+        <div class="access rise" data-access>
+          <form id="waitlist" class="join" action="/api/waitlist" method="post" data-waitlist>
+            <label class="sr-only" for="email">email address</label>
+            <div class="join-frame">
+              <input
+                id="email"
+                name="email"
+                type="email"
+                autocomplete="email"
+                placeholder="your email address"
+                required
+                maxlength="254"
+              />
+              <div class="trap" aria-hidden="true">
+                <label for="hp_note">leave this empty</label
+                ><input id="hp_note" name="hp_note" tabindex="-1" autocomplete="off" />
               </div>
-              <p class="join-status" aria-live="polite" role="status"></p>
-            </form>
-            <p class="privacy-note">
-              we’ll email you when access opens. read the <a href="/privacy">privacy notice</a>.
-            </p>
-          </div>
+              <button class="button" type="submit">
+                <span>join the waitlist</span>
+                <svg
+                  class="button-arrow"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M2.5 8h10"
+                    stroke="currentColor"
+                    stroke-width="1.3"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    d="M8.5 4l4 4-4 4"
+                    stroke="currentColor"
+                    stroke-width="1.3"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </button>
+            </div>
+            <p class="status" aria-live="polite" role="status"></p>
+          </form>
+          <p class="fine rise">
+            we’ll email you when access opens. read the <a href="/privacy">privacy notice</a>.
+          </p>
         </div>
       </main>
-      <footer class="footer"><span>made for what’s next</span></footer>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -16,6 +16,14 @@ interface Member {
   name: string
 }
 
+/**
+ * A member's body as it sits inside the room block. A body is one message, so its own line breaks
+ * never start a line at the margin: otherwise a reply quoting "User:" would read as the owner.
+ */
+function asBlockBody(text: string): string {
+  return text.replaceAll(/\n(?=.)/gu, "\n ")
+}
+
 /** Whether the handle at `at` is a whole word: nothing name-like glued before or after it. */
 function standsAlone(text: string, at: number, length: number): boolean {
   const before = text[at - 1] ?? ""
@@ -114,10 +122,11 @@ export function roomTurn(input: {
     if (available < 0) return
 
     const marker = "… [truncated]"
+    const body = asBlockBody(message.text)
     const text =
-      message.text.length <= available
-        ? message.text
-        : `${message.text.slice(0, Math.max(0, available - marker.length))}${marker.slice(0, available)}`
+      body.length <= available
+        ? body
+        : `${body.slice(0, Math.max(0, available - marker.length))}${marker.slice(0, available)}`
     const line = `${prefix}${text}${suffix}`
 
     selected.push({ index, message, line: `${prefix}${text}` })

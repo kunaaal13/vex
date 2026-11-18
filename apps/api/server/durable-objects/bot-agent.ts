@@ -90,7 +90,7 @@ import type {
 import { type SecretSummary } from "@vex/core/vault/schema"
 import type { BotDiagnostics } from "@vex/core/vector/snapshot"
 import { disconnectBlockedAccount } from "@vex/server/auth/workos"
-import { isDisabled } from "@vex/server/usage/monthly-turns"
+import { AccountAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import { Agent, type Connection, type ConnectionContext } from "agents"
 
 import {
@@ -226,6 +226,7 @@ import { cancelOrphanSchedules } from "./schedules"
 export class BotAgent extends Agent<Env> {
   /** What this bot's area modules work with (`bot-agent/host.ts`). */
   private readonly host: BotHost
+  private accessInstance: AccountAccess | undefined
 
   override async fetch(request: Request): Promise<Response> {
     await this.lifecycle.start()
@@ -250,6 +251,11 @@ export class BotAgent extends Agent<Env> {
     })
   }
 
+  /** The owner's account-policy verdict, memoized for this socket's per-message path. */
+  private access(userId: string): AccountAccess {
+    return (this.accessInstance ??= new AccountAccess(this.env, userId))
+  }
+
   override getConnectionTags(_connection: Connection, { request }: ConnectionContext): string[] {
     return agentSessionTags(request)
   }
@@ -267,7 +273,7 @@ export class BotAgent extends Agent<Env> {
 
     const owner = parseBotAgentName(this.name)
 
-    if (!owner || (await isDisabled(this.env, owner.userId))) {
+    if (!owner || (await this.access(owner.userId).disabled(Date.now()))) {
       socket.close(1008, "Account disabled")
 
       if (owner) this.ctx.waitUntil(disconnectBlockedAccount(this.env, owner.userId))

@@ -81,7 +81,7 @@ export function InlineLinkChip({ url }: { url: string }) {
       target="_blank"
       rel="noopener noreferrer"
       title={url}
-      className="mx-0.5 inline max-w-full font-medium [overflow-wrap:anywhere] text-info-foreground underline-offset-2 hover:underline"
+      className="mx-0.5 inline max-w-full font-medium [overflow-wrap:anywhere] text-info underline-offset-2 hover:underline"
     >
       <LinkIcon url={url} />
       {describeLink(url).label}
@@ -90,5 +90,4 @@ export function InlineLinkChip({ url }: { url: string }) {
 }
 
 /** Link class for authored `[label](https://…)` links: accent text, underline on hover. */
-export const EXTERNAL_LINK_CLASS =
-  "inline font-medium text-info-foreground underline-offset-2 hover:underline"
+export const EXTERNAL_LINK_CLASS = "inline font-medium text-info underline-offset-2 hover:underline"

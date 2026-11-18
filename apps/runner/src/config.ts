@@ -42,7 +42,7 @@ export function readConfig(): RunnerConfig {
   const file = configFile()
 
   if (file === null) {
-    console.error("Not paired yet. In Vex: Settings → Runners → Add runner.")
+    console.error("Not paired yet. In Vex: Settings → Computers → Add computer.")
     process.exit(1)
   }
 

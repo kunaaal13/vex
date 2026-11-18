@@ -129,6 +129,8 @@ ${FORM}
       const state = await door.purchaseFor(parsed.data)
 
       if (state === "unknown") {
+        console.error("welcome: the payment check did not answer")
+
         return problem(
           503,
           "We cannot check that right now",

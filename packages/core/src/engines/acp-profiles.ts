@@ -86,7 +86,7 @@ export function acpLaunch(
         }
       }
 
-      throw new Error("Sign in to Codex in Settings → Engines, or add an OpenAI key")
+      throw new Error("Sign in to Codex in Settings → Models & Plans, or add an OpenAI key")
     }
 
     case "claude-code": {
@@ -123,7 +123,7 @@ export function acpLaunch(
         }
       }
 
-      throw new Error("Sign in to Claude in Settings → Engines, or add an Anthropic key")
+      throw new Error("Sign in to Claude in Settings → Models & Plans, or add an Anthropic key")
     }
 
     default: {

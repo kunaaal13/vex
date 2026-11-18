@@ -38,12 +38,12 @@ function firstRunner(runners: readonly RunnerSummary[], thisComputer: string | n
 
 /** Why a runner cannot be browsed now, or null when it can. */
 function runnerProblem(runner: RunnerSummary | undefined): string | null {
-  if (!runner) return "Add a runner in Settings → Runners first."
+  if (!runner) return "Add a computer in Settings → Computers first."
 
   if (!runner.online) return `${runner.name} is offline. Start it, then try again.`
 
   if (!runnerTakesProjects(runner)) {
-    return `${runner.name} needs an update to work in projects. Update the runner, then try again.`
+    return `${runner.name} needs an update to work in projects. Update it from Settings → Computers, then try again.`
   }
 
   return null
