@@ -129,7 +129,7 @@ export const pages = new Hono<{ Bindings: Env }>()
       `<h1>Vex is a desktop app</h1>
 <p>There is no public build yet. Join the waitlist and we will send you the app.</p>
 <a class="button" href="${WAITLIST_URL}">Join the waitlist</a>
-<a class="link" href="/sign-in">Invited already? Sign in, no waitlist needed</a>`,
+<p>Invited already? Open the invitation in your email to set up your account.</p>`,
     ),
   )
   // The UserHub's MCP OAuth callback lands here, then hands the user back to the desktop app.
@@ -160,7 +160,7 @@ ${legacyLink(MCP_SETTINGS_LINK)}`,
       `<h1>Nothing here</h1>
 <p>Vex lives in the desktop app now.</p>
 <a class="button" href="${WAITLIST_URL}">Join the waitlist</a>
-<a class="link" href="/sign-in">Invited already? Sign in, no waitlist needed</a>`,
+<p>Invited already? Open the invitation in your email to set up your account.</p>`,
       404,
     ),
   )
