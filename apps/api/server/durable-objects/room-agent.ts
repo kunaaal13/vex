@@ -34,6 +34,7 @@ import {
   agentSessionLive,
   agentSessionReady,
   agentSessionTags,
+  agentUpgradeLive,
   broadcastToAgentSessions,
   closeAgentSessions,
 } from "../transport/agents"
@@ -93,6 +94,10 @@ export class RoomAgent extends Agent<Env, RoomState> {
 
       if (!owner || (await isDisabled(this.env, owner.userId)))
         return new Response("Unauthorized", { status: 401 })
+
+      const current = await agentUpgradeLive(this.env, owner.userId, request)
+
+      if (!current) return new Response("Unauthorized", { status: 401 })
 
       const response = await super.fetch(request)
 

@@ -170,6 +170,7 @@ import {
   agentSessionLive,
   agentSessionReady,
   agentSessionTags,
+  agentUpgradeLive,
   broadcastToAgentSessions,
 } from "../transport/agents"
 import { cancelOrphanSchedules } from "./schedules"
@@ -450,6 +451,10 @@ export class UserHub extends Agent<Env> {
     return this.ctx.blockConcurrencyWhile(async () => {
       if (await isDisabled(this.env, this.name))
         return new Response("Unauthorized", { status: 401 })
+
+      const current = await agentUpgradeLive(this.env, this.name, request)
+
+      if (!current) return new Response("Unauthorized", { status: 401 })
 
       const response = await super.fetch(request)
 

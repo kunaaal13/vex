@@ -23,16 +23,19 @@ export function agentSessionTags(request: Request): string[] {
   return SESSION_TAG.test(tag) ? [tag] : []
 }
 
+function parseSessionTag(tag: string) {
+  const [, hash, expiresAt] = SESSION_TAG.exec(tag) ?? []
+
+  return hash && expiresAt ? { hash, expiresAt: Number(expiresAt) } : null
+}
+
 function sessionFromTags(tags: readonly string[]) {
   // Agents always adds the connection ID as a tag. It may come from the client.
   if (tags.length < 2) return null
 
   const sessionTags = tags.filter((tag) => tag.startsWith(SESSION_TAG_PREFIX))
-  const [, hash, expiresAt] = SESSION_TAG.exec(sessionTags[0] ?? "") ?? []
 
-  return sessionTags.length === 1 && hash && expiresAt
-    ? { hash, expiresAt: Number(expiresAt) }
-    : null
+  return sessionTags.length === 1 ? parseSessionTag(sessionTags[0] ?? "") : null
 }
 
 function activeAgentSession(tags: readonly string[]) {
@@ -44,6 +47,21 @@ function activeAgentSession(tags: readonly string[]) {
 /** Check the fixed expiry before the SDK sends a new connection its initial state. */
 export function agentSessionReady(connection: Connection): boolean {
   return Boolean(activeAgentSession(connection.tags))
+}
+
+/** Recheck the Worker's credential at socket admission before the agent sends any state. */
+export async function agentUpgradeLive(
+  env: Env,
+  userId: string,
+  request: Request,
+): Promise<boolean> {
+  if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return true
+
+  const session = parseSessionTag(request.headers.get(SESSION_HEADER) ?? "")
+
+  if (!session || session.expiresAt <= Date.now()) return false
+
+  return accountSessionLive(env, userId, session.hash)
 }
 
 /** An open socket can dispatch only while the particular session that opened it is live. */
