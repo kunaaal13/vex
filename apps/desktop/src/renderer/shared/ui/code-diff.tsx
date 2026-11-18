@@ -12,6 +12,7 @@ import {
   pierreThemeLoader,
   subscribeCodeTheme,
 } from "@/shared/lib/code-theme"
+import { PLAIN_LINE_DIFF_LENGTH, proseMarkLength } from "@/shared/lib/prose-word-diff"
 import { currentTheme, subscribeTheme } from "@/shared/lib/theme"
 import { ChevronRight, FileText } from "@/shared/ui/icons"
 
@@ -236,9 +237,9 @@ export function CodeDiff({
   // → "back the way"), so a rewritten sentence reads as one changed phrase; code keeps the marks
   // it has always had.
   const prose = isProsePath(fileDiff.name)
-  // Pierre skips the marks past 1,000 characters; a prose paragraph is often longer, and the marks
-  // cost about a millisecond per 4,000 characters.
-  const maxLineDiffLength = prose ? 4000 : 1000
+  // A prose paragraph is often longer than Pierre's 1,000-character mark limit, so it gets more
+  // room up to the length its own edits can pay for; code keeps the line diff it always had.
+  const maxLineDiffLength = prose ? proseMarkLength(fileDiff) : PLAIN_LINE_DIFF_LENGTH
 
   return (
     <FileDiff
