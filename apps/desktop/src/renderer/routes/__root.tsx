@@ -1,14 +1,8 @@
 import { TanStackDevtools } from "@tanstack/react-devtools"
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import {
-  type ErrorComponentProps,
-  Link,
-  Outlet,
-  createRootRouteWithContext,
-  useRouterState,
-} from "@tanstack/react-router"
+import { Link, Outlet, createRootRouteWithContext, useRouterState } from "@tanstack/react-router"
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools"
-import { errorMessage } from "@vex/core/shared/errors"
+import { describeFailure } from "@vex/core/shared/failure"
 
 import { useDesktopNavigation } from "@/shared/hooks/use-desktop-navigation"
 import { useThemeSync } from "@/shared/hooks/use-theme-sync"
@@ -27,28 +21,32 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   notFoundComponent: NotFound,
 })
 
-/** Any page that throws lands here instead of a blank screen. */
-function RootError({ error, reset }: ErrorComponentProps) {
+/**
+ * Any page that throws lands here instead of a blank screen: what could not load, the app's words
+ * for why, and two ways on — render the page again, or reload the app.
+ */
+export function RootError({ error, reset }: { error: unknown; reset: () => void }) {
+  const failure = describeFailure(error, "This page could not load. Try again.")
+
   return (
     <main data-error-page className="grid min-h-svh place-items-center px-4 py-12 sm:px-6">
       <div className="grid w-full max-w-md justify-items-center gap-6 text-center">
         <PageHeader
           align="center"
           spaceAfter="none"
-          title="Something went wrong"
-          description={
-            <span className="break-words">{errorMessage(error, "The page failed to load.")}</span>
-          }
+          title={failure.signIn ? "Your session ended" : "This page could not load"}
+          description={<span className="break-words">{failure.message}</span>}
         />
-        <Button
-          variant="outline"
-          onClick={() => {
-            reset()
-            window.location.reload()
-          }}
-        >
-          Reload
-        </Button>
+        <div className="flex flex-wrap justify-center gap-2">
+          {failure.signIn ? (
+            <Button render={<Link to="/sign-in" />}>Sign in</Button>
+          ) : (
+            <Button onClick={reset}>Try again</Button>
+          )}
+          <Button variant="outline" onClick={() => window.location.reload()}>
+            Reload the app
+          </Button>
+        </div>
       </div>
     </main>
   )
