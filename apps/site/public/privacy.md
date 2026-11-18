@@ -1,15 +1,13 @@
 ---
 title: Vex privacy
-description: What the Vex site collects, and how payment works.
+description: What the Vex site collects.
 canonical: https://tryvex.cc/privacy
 ---
 
 # Privacy
 
-The site is a few pages. It sets no cookies and stores nothing about a visit.
+When you join the waitlist, we store your email address and the time you signed up so we can contact you about access. We use your IP address to limit repeated requests. Earlier waitlist records may include an IP address.
 
-Payment is handled by Whop on Whop's own page. Vex never sees your card number. Whop passes us the address you paid with, so we can send your invitation.
-
-Addresses submitted to the earlier waitlist are still stored in our database. Nothing new is collected there, and the waitlist form is gone.
+For paid access, Whop handles card payments on its own site. Whop shares the checkout email with Vex so we can send an invitation.
 
 Return to the [homepage](https://tryvex.cc/) or read [about Vex](https://tryvex.cc/about).

@@ -1,6 +1,6 @@
 ---
 title: About Vex
-description: What Vex is, what it costs, and how you get in.
+description: What Vex is and how to get access.
 canonical: https://tryvex.cc/about
 ---
 
@@ -12,6 +12,4 @@ You type what you want in ordinary sentences. Each agent keeps its own memory, s
 
 They run in the cloud, and you use them from a browser.
 
-Vex costs $29 a month. Pay on the [homepage](https://tryvex.cc/), then [request your invitation](https://app.tryvex.cc/welcome) with the email you used at checkout.
-
-Payment is handled by Whop. What the site stores is described in the [privacy notice](https://tryvex.cc/privacy).
+Visit the [homepage](https://tryvex.cc/) for early access. See the [privacy notice](https://tryvex.cc/privacy) for what we collect.
