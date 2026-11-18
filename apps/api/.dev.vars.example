@@ -16,7 +16,7 @@ WORKOS_COOKIE_PASSWORD=
 MASTER_KEY=
 # Optional during a MASTER_KEY rotation: the old key, so stored secrets stay readable.
 # MASTER_KEY_PREVIOUS=
-# Signs /gw/mcp turn tokens. Any long random string.
+# Signs /gw/mcp turn tokens and runner pairing tokens. Any long random string.
 GATEWAY_SECRET=
 # Optional: the Gmail and Google Calendar connectors. A Google OAuth web client, marked
 # "Use this client for an AI-powered agent"; redirect URI: <VEX_ORIGIN>/connectors/oauth/callback.

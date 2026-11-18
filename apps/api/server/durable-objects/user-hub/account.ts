@@ -6,6 +6,7 @@ import { type Person } from "@vex/core/usage/schema"
 import { isUndefined } from "@vex/core/utils/guards"
 import { deleteOrphanUploads } from "@vex/server/attachments/cleanup"
 import { roleOf } from "@vex/server/auth/accounts"
+import { mintPairToken } from "@vex/server/auth/pair-token"
 import { pruneCommitmentCommands } from "@vex/server/commitments/store"
 import { pruneNotices } from "@vex/server/notify/outbox"
 import { listPeople, setLimit } from "@vex/server/usage/monthly-turns"
@@ -14,7 +15,10 @@ import { type Agent, type Connection, getAgentByName } from "agents"
 import { closeAgentSessions } from "../../transport/agents"
 
 interface AccountCapabilities {
-  env: Pick<Env, "DB" | "USER_HUB" | "RUNNER_HUB" | "BOT_AGENT" | "ROOM_AGENT" | "BLOBS">
+  env: Pick<
+    Env,
+    "DB" | "USER_HUB" | "RUNNER_HUB" | "BOT_AGENT" | "ROOM_AGENT" | "BLOBS" | "GATEWAY_SECRET"
+  >
   name(): string
   storage: DurableObjectStorage
   sql: Agent<Env>["sql"]
@@ -171,15 +175,16 @@ export class HubAccount {
     if (removed > 0) console.log("deleted unreferenced uploads", { count: removed })
   }
   /**
-   * A pairing token for `bun run runner pair <token>`: the user id (so the Worker can route it)
-   * and a one-time code that works for 10 minutes.
+   * A pairing token for `bun run runner pair <token>`: the user id (so the Worker can route it), a
+   * one-time code that works for 10 minutes, and the signature that proves both are ours.
    */
   async createRunnerPairing(): Promise<{ pairToken: string; expiresAt: number }> {
     const { code, expiresAt } = await this.deps.env.RUNNER_HUB.getByName(
       this.deps.name(),
     ).createPairCode()
+    const pairToken = await mintPairToken(this.deps.env.GATEWAY_SECRET, this.deps.name(), code)
 
-    return { pairToken: `${this.deps.name()}.${code}`, expiresAt }
+    return { pairToken, expiresAt }
   }
 
   listRunners(): Promise<RunnerSummary[]> {

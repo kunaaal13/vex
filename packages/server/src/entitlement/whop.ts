@@ -154,15 +154,18 @@ export async function whopPaidUntil(
   env: WhopEnv,
   memberId: string,
   now: number,
+  send?: WhopSend,
 ): Promise<number | null> {
   if (!env.WHOP_PLAN_ID) return null
 
   const variant = env.WHOP_PLAN_ID
-  const memberships = await whopRead(env, Memberships, "memberships", {
-    member_id: memberId,
-    variant_id: variant,
-    first: "10",
-  })
+  const memberships = await whopRead(
+    env,
+    Memberships,
+    "memberships",
+    { member_id: memberId, variant_id: variant, first: "10" },
+    send,
+  )
 
   if (!memberships || memberships.page_info.has_next_page) return null
 
@@ -182,14 +185,20 @@ export async function whopPaidUntil(
   for (const term of current) {
     // Orders and their current term can be recorded seconds apart during checkout.
     const earliest = term.start - 5 * 60_000
-    const payments = await whopRead(env, Payments, "payments", {
-      membership_id: term.id,
-      variant_id: variant,
-      status: "paid",
-      order: "paid_at",
-      direction: "desc",
-      first: "1",
-    })
+    const payments = await whopRead(
+      env,
+      Payments,
+      "payments",
+      {
+        membership_id: term.id,
+        variant_id: variant,
+        status: "paid",
+        order: "paid_at",
+        direction: "desc",
+        first: "1",
+      },
+      send,
+    )
 
     if (!payments) return null
 

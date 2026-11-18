@@ -25,7 +25,7 @@ import { headAttachment } from "@vex/server/attachments/store"
 import { disconnectBlockedAccount } from "@vex/server/auth/workos"
 import { ROOM_AGENT_MIGRATIONS } from "@vex/server/database/room-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
-import { isDisabled } from "@vex/server/usage/monthly-turns"
+import { AccountAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import { Agent, type Connection, type ConnectionContext, getAgentByName } from "agents"
 import { z } from "zod"
 
@@ -87,6 +87,11 @@ const toMessage = (row: MessageRow): RoomMessage => ({
 export class RoomAgent extends Agent<Env, RoomState> {
   override initialState: RoomState = { messages: [], pinned: [], working: null }
 
+  private accessInstance: AccountAccess | undefined
+  private access(userId: string): AccountAccess {
+    return (this.accessInstance ??= new AccountAccess(this.env, userId))
+  }
+
   override async fetch(request: Request): Promise<Response> {
     await this.lifecycle.start()
 
@@ -127,7 +132,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
 
     const owner = parseRoomAgentName(this.name)
 
-    if (!owner || (await isDisabled(this.env, owner.userId))) {
+    if (!owner || (await this.access(owner.userId).disabled(Date.now()))) {
       socket.close(1008, "Account disabled")
 
       if (owner) this.ctx.waitUntil(disconnectBlockedAccount(this.env, owner.userId))

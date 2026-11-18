@@ -1,5 +1,8 @@
 import { AttachmentId } from "@vex/core/attachments/schema"
+import { isUndefined } from "@vex/core/utils/guards"
 import { getAttachment } from "@vex/server/attachments/store"
+import { accountExists } from "@vex/server/auth/accounts"
+import { type PairToken, verifyPairToken } from "@vex/server/auth/pair-token"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
 import { z } from "zod"
 
@@ -7,9 +10,24 @@ import { readBody } from "./read-body"
 
 /** `POST /runner/pair`'s body. */
 const PairRunnerRequest = z.object({
-  pairToken: z.string().min(8).max(200),
+  pairToken: z.string().min(8).max(320),
   name: z.string().trim().min(1).max(80),
 })
+
+/**
+ * `<userId>.<code>` as minted before pairing tokens carried a signature. It still spends a real
+ * code, so it is accepted while its account exists; the existence read is what keeps an unknown id
+ * from waking a Durable Object.
+ */
+async function legacyPairToken(env: Env, token: string): Promise<PairToken | null> {
+  const [userId = "", code = "", extra] = token.split(".")
+
+  if (!userId || !code || !isUndefined(extra)) return null
+
+  const exists = await accountExists(env.DB, userId)
+
+  return exists ? { userId, code } : null
+}
 
 /**
  * `GET /runner/attachments/<id>`: a file the user attached, for their runner to put in the bot's
@@ -18,8 +36,9 @@ const PairRunnerRequest = z.object({
 async function runnerAttachment(request: Request, env: Env, id: string): Promise<Response> {
   const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? ""
   const [userId = "", runnerId = "", secret = ""] = token.split(".")
+  const exists = userId ? await accountExists(env.DB, userId) : false
 
-  const valid = userId
+  const valid = exists
     ? await env.RUNNER_HUB.getByName(userId).verifyRunner(runnerId, secret)
     : false
 
@@ -45,9 +64,10 @@ async function runnerAttachment(request: Request, env: Env, id: string): Promise
 
 /**
  * `/runner/...`: the headless installer, runner pairing and authenticated runner traffic.
- * `POST /runner/pair` spends a pairing token from Settings
- * (`<userId>.<code>`) and returns the runner's credentials; `/runner/connect` is its WebSocket,
- * authorised by `Bearer <userId>.<runnerId>.<secret>`; `/runner/attachments/<id>` serves files.
+ * `POST /runner/pair` checks a pairing token from Settings (`<userId>.<code>.<signature>`) before
+ * it reaches any Durable Object, then returns the runner's credentials; `/runner/connect` is its
+ * WebSocket, authorised by `Bearer <userId>.<runnerId>.<secret>`; `/runner/attachments/<id>` serves
+ * files.
  */
 export async function runner(request: Request, env: Env, url: URL): Promise<Response> {
   const installer = url.pathname === "/runner/install.sh"
@@ -88,19 +108,25 @@ export async function runner(request: Request, env: Env, url: URL): Promise<Resp
     if (!body.success)
       return Response.json({ error: "Send a pairing code and a name" }, { status: 400 })
 
-    const [userId = "", code = ""] = body.data.pairToken.split(".")
+    const token = body.data.pairToken
+    const signed = await verifyPairToken(env.GATEWAY_SECRET, token)
+    const unsigned = signed ? null : await legacyPairToken(env, token)
+    const pairing = signed ?? unsigned
 
-    if (userId && (await isDisabled(env, userId))) {
+    if (!pairing)
+      return Response.json({ error: "That pairing code is wrong or expired" }, { status: 401 })
+
+    if (await isDisabled(env, pairing.userId)) {
       return Response.json({ error: "That pairing code is wrong or expired" }, { status: 401 })
     }
 
-    const paired = userId ? await env.RUNNER_HUB.getByName(userId).pair(code, body.data.name) : null
+    const paired = await env.RUNNER_HUB.getByName(pairing.userId).pair(pairing.code, body.data.name)
 
     if (!paired)
       return Response.json({ error: "That pairing code is wrong or expired" }, { status: 401 })
 
     return Response.json(
-      { userId, runnerId: paired.runnerId, secret: paired.secret },
+      { userId: pairing.userId, runnerId: paired.runnerId, secret: paired.secret },
       { headers: { "Cache-Control": "no-store" } },
     )
   }
@@ -110,6 +136,10 @@ export async function runner(request: Request, env: Env, url: URL): Promise<Resp
     const [userId = "", runnerId = "", secret = ""] = token.split(".")
 
     if (!userId || !runnerId || !secret) return new Response("Unauthorized", { status: 401 })
+
+    const exists = await accountExists(env.DB, userId)
+
+    if (!exists) return new Response("Unauthorized", { status: 401 })
 
     const forwarded = new Request(request)
 

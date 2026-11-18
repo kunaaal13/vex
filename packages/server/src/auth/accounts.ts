@@ -5,6 +5,17 @@ import { drizzle } from "drizzle-orm/d1"
 import { user } from "../database/d1/auth"
 import { userRoles } from "../database/d1/membership"
 
+/** Whether this account id names a user the instance provisioned. */
+export async function accountExists(db: D1Database, userId: string): Promise<boolean> {
+  const [row] = await drizzle(db)
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1)
+
+  return Boolean(row)
+}
+
 /** The user's display name, or null when they are gone. */
 export async function nameOf(db: D1Database, userId: string): Promise<string | null> {
   const [row] = await drizzle(db)
