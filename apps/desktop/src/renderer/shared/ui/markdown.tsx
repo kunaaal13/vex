@@ -17,6 +17,7 @@ import {
   useDeferredValue,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react"
@@ -24,6 +25,7 @@ import ReactMarkdown, { type Components, type Options } from "react-markdown"
 import remarkBreaks from "remark-breaks"
 import remarkGfm from "remark-gfm"
 
+import { useNearViewport } from "@/shared/hooks/use-near-viewport"
 import { useStreamingMarkdownChildren } from "@/shared/hooks/use-streaming-markdown-children"
 import { useThrottledValue } from "@/shared/hooks/use-throttled-value"
 import { currentCodeTheme, subscribeCodeTheme } from "@/shared/lib/code-theme"
@@ -217,6 +219,11 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
 
   const label = wrap ? "Turn off line wrap" : "Wrap long lines"
 
+  const body = useRef<HTMLDivElement>(null)
+  // A long thread holds many fences; tokenising only the ones a person can reach keeps opening
+  // it cheap. The plain text is the same pixels until the block is close enough to highlight.
+  const near = useNearViewport(body)
+
   const plain = useMemo(() => <PlainCode code={code} />, [code])
 
   return (
@@ -238,8 +245,8 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
           <CopyButton text={code} label="Copy code" />
         </div>
       </div>
-      <div className="chat-markdown-codeblock__body">
-        {code.length > MAX_HIGHLIGHT_CHARS ? (
+      <div ref={body} className="chat-markdown-codeblock__body">
+        {code.length > MAX_HIGHLIGHT_CHARS || !near ? (
           plain
         ) : (
           <Suspense fallback={plain}>
