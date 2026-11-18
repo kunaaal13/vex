@@ -205,6 +205,12 @@ describe("theme tokens", () => {
     // data series are why it stays that way. A colour the product genuinely needs belongs in a
     // theme preset, not in a component.
     const tokens = textTokens()
+
+    // A theme block that moves or is rewritten away would leave the scan matching nothing and
+    // passing quietly, so the inventory has a floor. Fewer names than this is a failure, not a
+    // quieter guard, and the pair test above reads the same file, so it fails with it.
+    expect(tokens.length).toBeGreaterThan(50)
+
     const diluted = new RegExp(`\\btext-(?:${tokens.join("|")})/`)
     const colour = new RegExp(`\\btext-(?:${tokens.join("|")})(?![\\w-])`)
     const offenders: string[] = []
