@@ -4,8 +4,8 @@ import { missingWhopSettings, whopEntitlement } from "./whop"
 
 const ENV = { WHOP_API_KEY: "apik_test", WHOP_PLAN_ID: "plan_test" }
 
-const members = (data: { email: string | null }[]) =>
-  new Response(JSON.stringify({ data }), { status: 200 })
+const members = (data: { email: string | null }[], hasNextPage = false) =>
+  new Response(JSON.stringify({ data, page_info: { has_next_page: hasNextPage } }), { status: 200 })
 
 test("a member on the plan under that exact address is a purchase", async () => {
   const asked: URL[] = []
@@ -34,6 +34,14 @@ test("a member with no readable address is not a purchase", async () => {
   const entitlement = whopEntitlement(ENV, async () => members([{ email: null }]))
 
   expect(await entitlement.purchaseFor("buyer@example.com")).toBe("unpaid")
+})
+
+test("a page that ends before the address could be on it is unknown", async () => {
+  const entitlement = whopEntitlement(ENV, async () =>
+    members([{ email: "someone@else.test" }], true),
+  )
+
+  expect(await entitlement.purchaseFor("buyer@example.com")).toBe("unknown")
 })
 
 test("a Whop refusal or outage is unknown, never a purchase", async () => {

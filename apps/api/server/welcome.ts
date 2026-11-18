@@ -5,6 +5,7 @@ import { Hono } from "hono"
 import { z } from "zod"
 
 import { escape, page } from "./page"
+import { readBody } from "./transport/read-body"
 
 /** What the welcome page needs from outside itself, so a test can stand in for every call. */
 export interface WelcomeDoor {
@@ -33,6 +34,9 @@ export interface WelcomeSettings extends WelcomeEnv {
 }
 
 const Email = z.email()
+
+/** One address is the whole form; anything larger is not this page's submission. */
+const WELCOME_BODY_MAX = 4 * 1024
 
 const FORM = `<form method="post" action="/welcome">
 <input type="email" name="email" autocomplete="email" inputmode="email" required placeholder="you@example.com" aria-label="Email you paid with">
@@ -86,7 +90,10 @@ ${FORM}`,
         )
       }
 
-      const parsed = Email.safeParse((await c.req.parseBody()).email)
+      const body = await readBody(c.req.raw.body, WELCOME_BODY_MAX)
+      const parsed = Email.safeParse(
+        body ? new URLSearchParams(new TextDecoder().decode(body)).get("email") : null,
+      )
 
       if (!parsed.success) {
         return problem(
