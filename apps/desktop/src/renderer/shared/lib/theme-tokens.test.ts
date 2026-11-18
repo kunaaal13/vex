@@ -187,18 +187,28 @@ describe("theme tokens", () => {
     }
   })
 
-  test("a text colour on a screen is a token, never a palette shade or a diluted token", () => {
+  test("a text colour is a token, undiluted, and never a palette shade", () => {
     // The pair a person reads is the class the component carries, and only the token itself is the
     // colour the contract above measured. A raw Tailwind shade sits outside the contract (the
-    // approval pill shipped amber-500, 1.99:1 on the composer), and an alpha on a text token is
-    // not that token's value (the turn footer shipped muted-foreground/80, 4.01:1 on the page).
+    // approval pill shipped amber-500, 1.99:1 on the composer), and a diluted token is not that
+    // token's value (the turn footer shipped muted-foreground/80, 4.01:1 on the page).
+    //
+    // The token names are read from the stylesheet, not listed here: a hand-kept copy of the
+    // inventory goes stale the moment a token is added, and then quietly covers less.
+    const tokens = textTokens()
+    const diluted = new RegExp(`\\btext-(?:${tokens.join("|")})/`)
+    const colour = new RegExp(`\\btext-(?:${tokens.join("|")})(?![\\w-])`)
     const offenders: string[] = []
 
     for (const file of rendererSources()) {
       const lines = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").split("\n")
 
       for (const [index, line] of lines.entries()) {
-        const found = line.match(PALETTE_TEXT) ?? line.match(DILUTED_TEXT) ?? line.match(TEXT_HEX)
+        const found =
+          line.match(PALETTE_TEXT) ??
+          line.match(TEXT_HEX) ??
+          line.match(diluted) ??
+          faded(line, colour)
 
         if (found) offenders.push(`${file}:${index + 1}: ${found[0]}`)
       }
@@ -401,12 +411,32 @@ test("stored colours fall back per variant when unreadable", () => {
 const PALETTE_TEXT =
   /\btext-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/
 
-/** A text token diluted with an alpha, which is a colour the contract never measured. */
-const DILUTED_TEXT =
-  /\btext-(?:foreground|card-foreground|popover-foreground|secondary-foreground|muted-foreground|primary-foreground|accent-foreground|sidebar-foreground|destructive|destructive-foreground|success|success-foreground|warning|warning-text|warning-foreground|info|info-foreground|skill|link|brand-text|status-[a-z]+)\/\d+\b/
-
 /** A hex written straight into a utility, which is the palette shade by another name. */
 const TEXT_HEX = /\btext-\[#[0-9a-f]{3,8}\]/i
+
+/** A static opacity: not a variant's, so it fades the element in every state. */
+const FADING = /(?<![:\w-])opacity-(\d+)\b/
+
+/** Every colour token a `text-` class can name, read from the stylesheet that authors them. */
+function textTokens(): string[] {
+  const stylesheet = readFileSync(new URL("../../app/styles/index.css", import.meta.url), "utf8")
+
+  return [...stylesheet.matchAll(/^\s+--color-([a-z0-9-]+):/gmu)]
+    .map((match) => match[1] as string)
+    .sort((left, right) => right.length - left.length)
+}
+
+/**
+ * A static opacity under 100 on a line that also names a text colour, which fades that text the
+ * way a slash alpha would. A faded element that names no colour is left alone: an icon or a key
+ * hint inherits a colour with room to spare, and the guard reads classes, not painted pixels.
+ */
+function faded(line: string, colour: RegExp): RegExpMatchArray | null {
+  const opacity = line.match(FADING)
+  const value = Number(opacity?.[1])
+
+  return opacity && value > 0 && value < 100 && colour.test(line) ? opacity : null
+}
 
 /** Every view and model file under the renderer, tests excluded: tests name the colours they check. */
 function rendererSources(): string[] {
