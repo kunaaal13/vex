@@ -22,38 +22,12 @@ import {
 import { Switch } from "@/shared/ui/switch"
 
 import { RULE_EXAMPLES, RULE_MULTI_TARGET_EXAMPLE } from "../model/rule-examples"
-
-/** Targets shown on one rule row before the rest are counted, so a long list stays one line. */
-const MAX_SHOWN_TARGETS = 3
+import { BoundTargets } from "./bound-targets"
 
 function ownerLabel(rule: StandingPermission, botsById: ReadonlyMap<number, Bot>): string {
   if (rule.scope === "team" || rule.botId === null) return "Everyone"
 
   return botsById.get(rule.botId)?.name ?? "One assistant"
-}
-
-/** What a saved rule is bound to, so the row shows the wall the gate actually holds. */
-function BoundTargets({ rule }: { rule: StandingPermission }) {
-  if (rule.targetGlobs.length === 0) return null
-
-  const hidden = rule.targetGlobs.length - MAX_SHOWN_TARGETS
-
-  return (
-    <>
-      {rule.targetGlobs.slice(0, MAX_SHOWN_TARGETS).map((glob) => (
-        <Badge key={glob} variant="outline" size="sm" className="max-w-48">
-          <span className="truncate" title={glob}>
-            {glob}
-          </span>
-        </Badge>
-      ))}
-      {hidden > 0 ? (
-        <Badge variant="outline" size="sm">
-          +{hidden}
-        </Badge>
-      ) : null}
-    </>
-  )
 }
 
 /**
