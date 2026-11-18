@@ -236,6 +236,15 @@ export interface FieldAttempt {
   canvas: HTMLCanvasElement
 }
 
+/**
+ * Hands a context back to the browser now instead of when it collects the canvas. A browser keeps
+ * only a handful of live WebGL contexts (16 in Chrome) and kills the oldest for each new one, so a
+ * context still held by a canvas nobody paints is one a later surface loses.
+ */
+function releaseContext(gl: WebGL2RenderingContext): void {
+  gl.getExtension("WEBGL_lose_context")?.loseContext()
+}
+
 /** GPU renderer: one full-canvas triangle per frame, nothing per dot on the CPU. */
 export function createFieldGl(canvas: HTMLCanvasElement): FieldRenderer | null {
   const gl = canvas.getContext("webgl2", {
@@ -304,7 +313,13 @@ export function createFieldGl(canvas: HTMLCanvasElement): FieldRenderer | null {
     return true
   }
 
-  if (!build()) return null
+  if (!build()) {
+    // The element keeps this context for the rest of its life, and `createField` moves on to a
+    // copy. Nothing else can reach the context on this one, so releasing it is the only way back.
+    releaseContext(gl)
+
+    return null
+  }
 
   const cornerRule = probeMinCover() ? 1 : 0
 
@@ -346,6 +361,8 @@ export function createFieldGl(canvas: HTMLCanvasElement): FieldRenderer | null {
       if (buffer) gl.deleteBuffer(buffer)
 
       if (program) gl.deleteProgram(program)
+
+      releaseContext(gl)
     },
   }
 }
