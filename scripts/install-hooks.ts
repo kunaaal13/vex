@@ -3,7 +3,7 @@
  * pre-push gate. Bun does not run the root `prepare` script, so `bun run hooks` is a required step
  * once per clone; the help text below says so instead of implying `bun install` is enough.
  */
-import { accessSync, chmodSync, constants, existsSync, lstatSync, readFileSync } from "node:fs"
+import { accessSync, chmodSync, constants, lstatSync, readFileSync } from "node:fs"
 
 const HOOKS_PATH = ".githooks"
 const HOOK_PATH = `${HOOKS_PATH}/pre-push`
@@ -23,14 +23,15 @@ function hookPath(): string {
 }
 
 /**
- * What keeps git from running the tracked gate, or null when git runs exactly that file. Four
- * things have to hold: git resolves the path to the tracked hook and nowhere else, that path is a
- * regular file rather than a directory or a symlink to something else, its bytes are the gate at
- * HEAD rather than a local edit, and the kernel says this process may execute it. Git asks the last
- * question itself, so this asks the same one instead of reading mode bits, which disagree under
- * ACLs, another owner or a mounted volume.
+ * Everything that makes the hook the wrong file, or null when the tracked gate is where git would
+ * look. Three things have to hold: git resolves the path to the tracked hook and nowhere else, that
+ * path is a regular file rather than a directory or a symlink to something else, and its bytes are
+ * the gate at HEAD rather than a local edit.
+ *
+ * Setting a mode cannot fix any of this, so the repair asks this first and stops here, which is what
+ * keeps it from chmodding a symlink's target on the way to refusing it.
  */
-function hookProblem(): string | null {
+function identityProblem(): string | null {
   const path = hookPath()
 
   if (path !== HOOK_PATH) {
@@ -51,10 +52,24 @@ function hookProblem(): string | null {
     return `${path} differs from the gate at HEAD, so what runs is not what was reviewed. Commit the change, or \`git checkout ${path}\`.`
   }
 
+  return null
+}
+
+/**
+ * What keeps git from running the tracked gate, or null when git runs exactly that file. The last
+ * question is git's own: whether this process may execute the hook. Git asks it itself, so this asks
+ * the same one instead of reading mode bits, which disagree under ACLs, another owner or a mounted
+ * volume.
+ */
+function hookProblem(): string | null {
+  const identity = identityProblem()
+
+  if (identity) return identity
+
   try {
-    accessSync(path, constants.X_OK)
+    accessSync(HOOK_PATH, constants.X_OK)
   } catch {
-    return `${path} is not executable for this user, so git skips it. Run \`bun run hooks\`, which sets the mode.`
+    return `${HOOK_PATH} is not executable for this user, so git skips it. Run \`bun run hooks\`, which sets the mode.`
   }
 
   return null
@@ -110,7 +125,14 @@ if (process.argv.includes("--check")) {
     }
   }
 
-  if (existsSync(HOOK_PATH)) chmodSync(HOOK_PATH, 0o755)
+  const identity = identityProblem()
+
+  if (identity) {
+    process.stderr.write(`install-hooks: ${identity}\n`)
+    process.exit(1)
+  }
+
+  chmodSync(HOOK_PATH, 0o755)
 
   const problem = hookProblem()
 
