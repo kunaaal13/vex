@@ -222,7 +222,10 @@ export function workosRoutes(pages: SignInPages) {
       const { WORKOS_WEBHOOK_SECRET } = c.env
       const signature = c.req.header("WorkOS-Signature")
 
-      if (!WORKOS_WEBHOOK_SECRET) return c.notFound()
+      // Not configured yet is a fault on our side, so WorkOS retries the delivery instead of
+      // recording it as refused. A 404 here would also read as "the router does not own this path"
+      // and hand the request to the page.
+      if (!WORKOS_WEBHOOK_SECRET) return c.text("Webhook is not configured", 503)
 
       if (!signature) return c.text("Invalid signature", 400)
 

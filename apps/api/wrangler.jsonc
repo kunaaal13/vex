@@ -24,6 +24,11 @@
     "run_worker_first": true,
   },
 
+  // The product's own host, and the origin above. `tryvex.cc` and `www` stay on the site Worker:
+  // only `app` is this one. A custom domain makes the deploy create the DNS record and its
+  // certificate, so a deploy either makes the host answer or fails saying what is missing.
+  "routes": [{ "pattern": "app.tryvex.cc", "custom_domain": true }],
+
   // Local dev needs Docker to build the sandbox image. Without Docker the whole dev server refuses
   // to start, even though the UI never touches a container. Set VEX_CONTAINERS=1 to turn them back
   // on when Docker is running and you are testing CLI engines.
@@ -44,7 +49,9 @@
   ],
 
   // OAuth grants, clients and tokens for MCP clients (@cloudflare/workers-oauth-provider; hashed).
-  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  // Pinned by id: an unpinned binding provisions an empty namespace, which drops every client,
+  // registration and grant the account already holds.
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "e5ba5f7af20741479d2637afd6356ded" }],
 
   // Blobs: chat attachments (and later large payloads), always under `u/<userId>/…`. Create the
   // bucket before the first deploy: `bunx wrangler r2 bucket create vex-blobs`.
@@ -72,11 +79,10 @@
   // if a cloud CLI turn is attempted before one is configured.
 
   // The Worker's own origin, which every redirect, cookie and absolute link is built from. It is a
-  // var, not a secret, because it is public and must match the host that answers: move it when
-  // `app.tryvex.cc` is attached as the custom domain.
+  // var, not a secret, because it is public and has to name the host that answers.
   "vars": {
     "AI_GATEWAY_ID": "default",
-    "VEX_ORIGIN": "https://vex-api.kartik-9f9.workers.dev",
+    "VEX_ORIGIN": "https://app.tryvex.cc",
   },
   // Secrets (set with `wrangler secret put`, locally in .dev.vars): OWNER_EMAIL, WORKOS_CLIENT_ID,
   // WORKOS_API_KEY, WORKOS_COOKIE_PASSWORD, WORKOS_WEBHOOK_SECRET, MASTER_KEY, GATEWAY_SECRET

@@ -119,10 +119,23 @@ const signInPages: SignInPages = {
 }
 
 /**
+ * Marks the answer this router gives a path it does not own, so the Worker entry knows to hand the
+ * path to the app. A status code cannot carry that meaning: a route may answer 404 on purpose, and
+ * the webhook does when it has no signing secret, so WorkOS has to receive that 404 rather than a
+ * page at 200 that it would record as delivered.
+ */
+export const PAGE_MISS_HEADER = "x-vex-unrouted"
+
+/** Whether this router did not own the request, and the app should answer it instead. */
+export function pageMissed(response: Response): boolean {
+  return response.headers.get(PAGE_MISS_HEADER) === "1"
+}
+
+/**
  * Vex's few server pages: where to get the desktop app, sign-in for people and for apps connecting
  * over MCP (OAuth needs a browser page), and WorkOS's callback. The Worker entry sends every path
- * this router does not own to the built page, so an app route here is a route the page does not
- * have.
+ * this router answers with `PAGE_MISS_HEADER` to the built page, so a route here is a route the
+ * page does not have.
  */
 export const pages = new Hono<{ Bindings: Env }>()
   .route("/", workosRoutes(signInPages))
@@ -158,3 +171,4 @@ ${legacyLink(MCP_SETTINGS_LINK)}`,
   // Hosted sign-in is the only way in: the app's own screen, the desktop app and MCP consent all
   // land on AuthKit.
   .get("/sign-in", (c) => signInRoute(c, signInPages))
+  .notFound(() => new Response("Not found", { status: 404, headers: { [PAGE_MISS_HEADER]: "1" } }))
