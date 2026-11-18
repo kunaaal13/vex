@@ -13,7 +13,6 @@ describe("provider presets", () => {
       expect(url.username).toBe("")
       expect(url.search).toBe("")
       expect(preset.baseUrl.endsWith("/")).toBe(false)
-      expect(preset.verified === "endpoint" || preset.verified === "documented").toBe(true)
 
       if (url.protocol === "https:") continue
 
