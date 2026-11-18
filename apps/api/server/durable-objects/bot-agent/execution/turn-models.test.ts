@@ -33,6 +33,34 @@ describe("the models a turn may not dispatch", () => {
     expect(asked).toEqual(["@cf/bad/model", "@cf/good/model", "@cf/unknown/model"])
   })
 
+  test("a stop or a thrown lookup leaves the choice unknown instead of refusing it", async () => {
+    const controller = new AbortController()
+    const { hub } = hubAnswering(() => {
+      controller.abort()
+
+      throw new Error("stub blew up")
+    })
+    const refused = await unsupportedModels(
+      hub,
+      [{ engineId: "workers-ai", model: "@cf/x/y" }],
+      controller.signal,
+    )
+
+    expect(refused.size).toBe(0)
+
+    const pending = hubAnswering(() => new Promise<boolean | null>(() => {}))
+    const stopped = new AbortController()
+    const waiting = unsupportedModels(
+      pending.hub,
+      [{ engineId: "workers-ai", model: "@cf/x/y" }],
+      stopped.signal,
+    )
+
+    stopped.abort()
+
+    expect((await waiting).size).toBe(0)
+  })
+
   test("a hub that fails or never answers refuses nothing", async () => {
     const failing = hubAnswering(async () => {
       throw new Error("DO RPC failed")

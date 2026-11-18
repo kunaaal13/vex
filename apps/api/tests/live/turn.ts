@@ -220,12 +220,9 @@ try {
   )
 
   // A fresh local D1 and Durable Object store per run, removed below, so nothing carries over.
-  // A previous build leaves the served bundle and a redirect to it here; the check runs the
-  // source it was started from, not whatever `bun run build` last wrote.
-  await rm(".wrangler/tmp", { recursive: true, force: true })
-  await rm(".wrangler/deploy", { recursive: true, force: true })
-
-  const persist = ["--persist-to", join(scratch, "state")]
+  // The config is named outright: without it, Wrangler follows the redirect a previous build
+  // leaves in .wrangler/deploy and serves that bundle instead of this tree.
+  const persist = ["--config", "./wrangler.jsonc", "--persist-to", join(scratch, "state")]
   const shell = {
     PATH: process.env.PATH ?? "",
     HOME: process.env.HOME ?? "",
