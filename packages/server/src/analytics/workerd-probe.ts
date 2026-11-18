@@ -1,4 +1,5 @@
 import { postgresLedger } from "./postgres"
+import type { AnalyticsEnv } from "./store"
 
 /**
  * The worker side of `workerd.test.ts`: a Durable Object that records one turn and reads the
@@ -8,7 +9,7 @@ import { postgresLedger } from "./postgres"
 export class LedgerProbe {
   constructor(
     private readonly state: DurableObjectState,
-    private readonly env: { ANALYTICS_DATABASE_URL?: string },
+    private readonly env: AnalyticsEnv,
   ) {}
 
   async fetch(): Promise<Response> {

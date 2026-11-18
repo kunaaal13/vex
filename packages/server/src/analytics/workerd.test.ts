@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 
-import { Miniflare, type Response as StandInResponse } from "miniflare"
+import { Miniflare, type Request as StandInRequest, Response as StandInResponse } from "miniflare"
+import { z } from "zod"
 
 /**
  * The assumption the whole ledger rests on: `@neondatabase/serverless` in HTTP mode, with
@@ -18,10 +19,16 @@ const BRANCH_URL = `postgresql://vex:standin-password@${HOST}:5432/vex-analytics
 interface Wire {
   url: string
   query: string
-  params: unknown[]
+  params: string[]
 }
 
 const requests: Wire[] = []
+
+/** One query as it arrives over the wire: the statement and its bound values, which travel as text. */
+const Query = z.object({
+  query: z.string(),
+  params: z.array(z.union([z.string(), z.number()])).transform((values) => values.map(String)),
+})
 
 const FIELDS = [
   { name: "day", dataTypeID: 25 },
@@ -32,21 +39,20 @@ const FIELDS = [
 ]
 const ROW = ["2026-11-19", "workerd_probe", 1, 900, 120]
 
-/** PlanetScale's HTTP answer for one query: fields and rows for a SELECT, a count for an insert. */
-/** The request as the gate reads it: the URL the driver built and the JSON body it sent. */
-async function standIn(request: {
-  url: string
-  json(): Promise<unknown>
-}): Promise<StandInResponse> {
-  const body = (await request.json()) as { query: string; params?: unknown[] }
+/**
+ * PlanetScale's side of the wire: the driver's one POST per query, answered with fields and rows for
+ * a SELECT and a count for an insert.
+ */
+async function standIn(request: StandInRequest): Promise<StandInResponse> {
+  const body = Query.parse(await request.json())
 
-  requests.push({ url: request.url, query: body.query, params: body.params ?? [] })
+  requests.push({ url: request.url, query: body.query, params: body.params })
 
   const payload = body.query.trimStart().startsWith("INSERT")
     ? { command: "INSERT", rowCount: 1, fields: [], rows: [] }
     : { command: "SELECT", rowCount: 1, fields: FIELDS, rows: [ROW] }
 
-  return Response.json(payload) as unknown as StandInResponse
+  return StandInResponse.json(payload)
 }
 
 let mf: Miniflare | undefined
@@ -58,7 +64,7 @@ beforeAll(async () => {
     format: "esm",
   })
 
-  if (!built.success) throw new Error(built.logs.map((log) => String(log)).join("\n"))
+  if (!built.success) throw new Error(built.logs.map((log) => JSON.stringify(log)).join("\n"))
 
   mf = new Miniflare({
     workers: [
