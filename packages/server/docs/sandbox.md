@@ -50,7 +50,7 @@ Two consequences of the table are worth naming:
 
 ## What a suspended box preserves
 
-Suspension keeps the disk and the image, so the next `resume` boots the same machine from what it had written. It does not keep memory: processes stop, open connections drop, and a job interrupted by suspension has to be restarted. The endpoint may change on resume, so `status` is the only source of a usable address, and a box that is starting, suspended or gone answers with no endpoint.
+Suspension keeps the disk and the image, so the next `resume` boots the same machine from what it had written. It does not keep memory: processes stop, open connections drop, and a job interrupted by suspension has to be restarted. The endpoint may change on resume, so `status` is the only source of a usable address, and a box that is starting or suspended answers with no endpoint.
 
 On Orble a suspended box costs nothing to compute and keeps billing $0.05 per GiB-month of disk, which is $1.00 a month for a 20 GiB box. Destroying it is the only way to stop that charge, and it is irreversible: a destroyed box is created again from scratch.
 

@@ -6,8 +6,8 @@
 import type { RateCard } from "./cost"
 import type { BoxSpec } from "./spec"
 
-/** What a provider says a box is doing now. A `gone` box has to be created again. */
-export type BoxState = "starting" | "running" | "suspended" | "gone"
+/** What a provider says a box is doing now. */
+export type BoxState = "starting" | "running" | "suspended"
 
 /** A box's state and, once it is running, the HTTP address that reaches it. */
 export interface BoxStatus {
@@ -27,7 +27,7 @@ export interface SandboxProvider {
   suspend(boxId: string): Promise<void>
   /** Throws the box and its disk away. */
   destroy(boxId: string): Promise<void>
-  /** What the box is doing now. An unknown id answers `gone`. */
+  /** What the box is doing now. An id the provider no longer knows fails as that provider's error. */
   status(boxId: string): Promise<BoxStatus>
 }
 
