@@ -35,7 +35,58 @@ test("a server failure of Vex's own never repeats the server's body", () => {
   const words = describeFailure(new ApiFailure(500, "D1_ERROR: no such column: bot.id"), FALLBACK)
 
   expect(words.message).toBe("Vex hit an unexpected problem. Try again.")
-  expect(words.retry).toBe(true)
+})
+
+test("a 500 offers no blind retry, since the write may already have landed", () => {
+  const words = describeFailure(new ApiFailure(500, "internal error"), FALLBACK)
+
+  expect(words.retry).toBe(false)
+})
+
+test("a socket that broke mid-write is not offered again either, for the same reason", () => {
+  const words = describeFailure(new Error("WebSocket connection closed"), FALLBACK)
+
+  expect(words.message).toBe("Could not reach Vex. Check your connection, then try again.")
+  expect(words.retry).toBe(false)
+})
+
+test("a write that timed out is not offered again, since it may have landed", () => {
+  const words = describeFailure(
+    new Error("RPC call to runRoutineNow timed out after 30000ms"),
+    "Could not run the routine. Try again.",
+  )
+
+  expect(words.retry).toBe(false)
+  expect(words.message).not.toContain("timed out after")
+})
+
+test("a server that gave up before reading the request is safe to try again", () => {
+  expect(describeFailure(new ApiFailure(408, "Request Timeout"), FALLBACK).retry).toBe(true)
+})
+
+test("a runner that is offline is not the person's connection, and retrying waits on it", () => {
+  const words = describeFailure(
+    new Error("MacBook is offline. Start it with: bun run runner"),
+    "Could not send.",
+  )
+
+  expect(words).toEqual({
+    kind: "runner",
+    message: "Your local runner is not connected. Start it on your computer, then try again.",
+    retry: false,
+    signIn: false,
+  })
+})
+
+test("a session that ended on the socket asks for a sign-in, not a reconnect", () => {
+  const words = describeFailure(new Error("Agent connection closed: Session ended"), FALLBACK)
+
+  expect(words).toEqual({
+    kind: "session",
+    message: "Your session ended. Sign in again to continue.",
+    retry: false,
+    signIn: true,
+  })
 })
 
 test("a refusal keeps the API's own words and does not pretend a retry would work", () => {
