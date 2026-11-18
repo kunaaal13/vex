@@ -7,6 +7,7 @@
     "./attachments/load": "./src/attachments/load.ts",
     "./attachments/store": "./src/attachments/store.ts",
     "./attachments/transcribe": "./src/attachments/transcribe.ts",
+    "./auth/beta": "./src/auth/beta.ts",
     "./auth/better-auth": "./src/auth/better-auth.ts",
     "./auth/desktop-handoff": "./src/auth/desktop-handoff.ts",
     "./auth/invites": "./src/auth/invites.ts",

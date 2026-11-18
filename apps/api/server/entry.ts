@@ -48,8 +48,9 @@ const app = {
     // The app's own server pages first: download, invites, the beta's sign-in form, MCP OAuth.
     const page = await pages.fetch(request, env)
 
-    // Anything else is the page itself: the renderer's built files, or its shell for a route.
-    return page.status === 404 ? env.ASSETS.fetch(request) : page
+    // Anything the page router does not own is the app itself: the renderer's built files, or its
+    // shell for a route.
+    return page.headers.get("x-vex-app-page") ? env.ASSETS.fetch(request) : page
   },
 } satisfies ExportedHandler<Env>
 

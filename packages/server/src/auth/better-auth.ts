@@ -43,6 +43,7 @@ export type Auth = ReturnType<typeof createAuth>
 
 const instances = new WeakMap<D1Database, Auth>()
 const openInstances = new WeakMap<D1Database, Auth>()
+const localInstances = new WeakMap<D1Database, Auth>()
 
 /** One Better Auth instance per isolate, keyed by the D1 binding. */
 export function getAuth(env: AuthEnv): Auth {
@@ -50,7 +51,7 @@ export function getAuth(env: AuthEnv): Auth {
 
   if (cached) return cached
 
-  const auth = createAuth(env, false)
+  const auth = createAuth(env, { openSignUp: false, localOwner: false })
 
   instances.set(env.DB, auth)
 
@@ -58,18 +59,35 @@ export function getAuth(env: AuthEnv): Auth {
 }
 
 /**
- * The same instance with sign-up open, which the sign-up policy otherwise refuses outside the
- * first owner and accepted invites. Whatever calls it owns the gate: local development, or the
- * web beta's access code.
+ * The same instance with sign-up open for members, which the policy otherwise refuses outside an
+ * accepted invite. The first owner still has to prove the address with `OWNER_SETUP_CODE`, so a
+ * caller that grants sign-up can never mint an owner: that is the web beta's door, whose access
+ * code anyone on the beta holds.
  */
 export function getOpenSignUpAuth(env: AuthEnv): Auth {
-  const cached = openInstances.get(env.DB)
+  return cachedInstance(openInstances, env, { openSignUp: true, localOwner: false })
+}
+
+/**
+ * The development instance: sign-up open AND the owner bootstrap open, so a fresh checkout can
+ * create its own owner. Only the route compiled out of release builds may reach it.
+ */
+export function getDevAuth(env: AuthEnv): Auth {
+  return cachedInstance(localInstances, env, { openSignUp: true, localOwner: true })
+}
+
+function cachedInstance(
+  cache: WeakMap<D1Database, Auth>,
+  env: AuthEnv,
+  flags: { openSignUp: boolean; localOwner: boolean },
+): Auth {
+  const cached = cache.get(env.DB)
 
   if (cached) return cached
 
-  const auth = createAuth(env, true)
+  const auth = createAuth(env, flags)
 
-  openInstances.set(env.DB, auth)
+  cache.set(env.DB, auth)
 
   return auth
 }
@@ -92,7 +110,7 @@ async function setupCodeMatches(
   return secretsMatch(actual, code)
 }
 
-function createAuth(env: AuthEnv, openSignUp: boolean) {
+function createAuth(env: AuthEnv, flags: { openSignUp: boolean; localOwner: boolean }) {
   const db = drizzle(env.DB)
 
   return betterAuth({
@@ -151,10 +169,10 @@ function createAuth(env: AuthEnv, openSignUp: boolean) {
               ownerExists: !isUndefined(owner),
               ownerAuthorized:
                 user.emailVerified ||
-                openSignUp ||
+                flags.localOwner ||
                 (await setupCodeMatches(code, env.OWNER_SETUP_CODE)),
               invite: invite ?? null,
-              accessGranted: openSignUp,
+              accessGranted: flags.openSignUp,
             })
 
             if (!decision.allowed) throw new APIError("FORBIDDEN", { message: decision.reason })

@@ -1,6 +1,7 @@
 import { hasKey, isString, isUndefined } from "@vex/core/utils/guards"
-import { secretsMatch, sha256Text } from "@vex/core/utils/hash"
-import { getAuth, getOpenSignUpAuth } from "@vex/server/auth/better-auth"
+import { secretsMatch } from "@vex/core/utils/hash"
+import { createBetaAccount } from "@vex/server/auth/beta"
+import { getAuth } from "@vex/server/auth/better-auth"
 import {
   HANDOFF_COOKIE,
   HANDOFF_COOKIE_SECONDS,
@@ -160,6 +161,26 @@ function fieldOf(form: FormData, name: string): string {
   return typeof value === "string" ? value : ""
 }
 
+/**
+ * What the door says when it will not create an account. One message for every refusal, so the
+ * answer never tells a caller whether an address already has one.
+ */
+const BETA_REFUSED =
+  "This beta door only creates new accounts, so nothing was created for that address. If you already have a Vex account, sign in with your email and password instead."
+
+/**
+ * Whether a form post came from a page of this deployment. `Sec-Fetch-Site` is set by the browser
+ * itself and cannot be set by a page, so a cross-site post that names `cross-site` is refused.
+ * `Origin` is not the check here: a page served with `Referrer-Policy: no-referrer` posts with
+ * `Origin: null`, and some proxies rewrite it. A request with no fetch metadata is not a browser
+ * page at all, and what it carries is the access code, which is its own credential.
+ */
+function sameSiteRequest(request: Request): boolean {
+  const site = request.headers.get("sec-fetch-site")
+
+  return site === null || site === "same-origin" || site === "none"
+}
+
 /** The web beta's way in: an email and the deployment's access code. */
 function betaForm(error: string | null, email = ""): Response {
   const message = error ? `<p class="error" role="alert">${escape(error)}</p>` : ""
@@ -183,14 +204,20 @@ ${message}
  * that open it, and sign-in for apps connecting over MCP (OAuth needs a browser page).
  */
 export const pages = new Hono<{ Bindings: Env }>()
-  // The web beta's way in until WorkOS sign-in lands: one email and the deployment's access
-  // code, and the same session cookie every other client already uses. Unsetting the code shuts
-  // the door, and the route then answers 404 like any page that does not exist.
-  .get("/beta", (c) => (betaCode(c.env) ? betaForm(null) : c.notFound()))
+  // The web beta's way in until WorkOS sign-in lands: an email and the deployment's access code.
+  // The code creates accounts; it never opens one. A returning person with no cookie signs in
+  // through the app's own screen, which is why the refusal points there. Unset the code and the
+  // door is not there at all.
+  .get("/beta", (c) =>
+    betaCode(c.env) ? betaForm(null) : page("Not found", "<h1>Nothing here</h1>", 404),
+  )
   .post("/beta", async (c) => {
     const code = betaCode(c.env)
 
-    if (!code) return c.notFound()
+    if (!code) return page("Not found", "<h1>Nothing here</h1>", 404)
+
+    // A post from another site never reaches the account it is trying to create.
+    if (!sameSiteRequest(c.req.raw)) return betaForm("Start again from the sign-in page.")
 
     const form = await c.req.formData()
     const email = fieldOf(form, "email").trim().toLowerCase()
@@ -204,26 +231,18 @@ export const pages = new Hono<{ Bindings: Env }>()
       return betaForm("That access code is not right.", email)
     }
 
-    const auth = getOpenSignUpAuth(c.env)
-    // One password per address, derived from the code, so a second visit finds the same account.
-    const password = await sha256Text(`${code}:${email}`)
-    const signedIn = await auth.api.signInEmail({ body: { email, password }, asResponse: true })
+    const result = await createBetaAccount(c.env, { email, name: betaName(email) })
 
-    const response = signedIn.ok
-      ? signedIn
-      : await auth.api.signUpEmail({
-          body: { email, password, name: betaName(email) },
-          asResponse: true,
-        })
-
-    if (!response.ok) return betaForm("Vex could not sign you in. Try again.", email)
+    if ("refused" in result) return betaForm(BETA_REFUSED, email)
 
     const headers = new Headers({ Location: "/" })
 
-    for (const cookie of response.headers.getSetCookie()) headers.append("Set-Cookie", cookie)
+    for (const cookie of result.created.headers.getSetCookie()) headers.append("Set-Cookie", cookie)
 
     return new Response(null, { status: 303, headers })
   })
+  // Not one of this Worker's pages, which is how the app's own routes reach the page itself.
+  .notFound(() => new Response(null, { status: 404, headers: { "x-vex-app-page": "1" } }))
   .get("/download", () =>
     page(
       "Download",
