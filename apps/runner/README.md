@@ -92,6 +92,10 @@ machine and the claim in the user's `RunnerHub` — rather than from anything a 
   made for, so the next turn takes the machine over without anyone being contacted. A turn the
   runner proves it no longer holds (the runner restarted mid-turn, or a stop arrived before the
   turn reached it) releases the claim at once, since nothing there can still be running.
+- **A claim the previous release wrote counts as free.** It was a bare lease id with no end, which
+  only ever meant a turn nobody could clear, so a claim that does not parse is read as absent and a
+  release deletes it. Deploying this lets one new turn start beside a pre-deploy job whose old lease
+  has not ended yet; the runner kills whatever the hub no longer holds on its next hello.
 - **The claim expires; it is never cleared by hand.** A hub that is evicted, redeployed or killed
   mid-turn cannot clean up after itself, so a claim that lived forever would strand the customer's
   machine. The one case that clears it early is removing the runner in Settings, since a runner that
