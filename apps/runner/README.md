@@ -46,6 +46,14 @@ bun run runner uninstall                               # stop it and remove the 
 
 The service runs this checkout's `src/main.ts` with the Bun and the `PATH` of the shell that installed it. After moving the checkout or changing Bun, run `install` again.
 
+## Add a Linux server from the web app
+
+On the server, use a non-root account with Bash, Bun, Node.js 22 or later, Git and a systemd user session. Use that account to sign in to Codex or Claude Code.
+
+Open **Settings → Computers → Add computer** in Vex. Run its install command and paste the pairing code when prompted. The installer verifies the runner archive, installs pinned adapters, and starts `vex-runner.service` for your user. Enable lingering for this account if the server stops user services when you sign out. When the computer is online in Vex, select it for a CLI bot or a new chat.
+
+The service keeps using this account's vendor logins. To stop it, run `systemctl --user stop vex-runner.service`. Remove the computer in Vex to revoke its pairing.
+
 ## Updating
 
 `git pull && bun install` in the Vex folder, then restart the runner (or `bun run runner install` again for the service). Settings → Runners shows each runner's version; a runner too old for the server is marked "Update needed", and its turns fail with the same hint.
