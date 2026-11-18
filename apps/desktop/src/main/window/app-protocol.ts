@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto"
 import { existsSync, statSync } from "node:fs"
 import { extname, join, normalize, relative } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -11,6 +10,7 @@ import { z } from "zod"
 
 import type { SessionToken } from "../credentials/session-token"
 import { pageCsp } from "./csp"
+import { provesLaunch } from "./launch-proof"
 import { ORIGIN_MIGRATION_PATH } from "./origin-storage"
 import { unreachablePageHtml } from "./unreachable-page"
 import {
@@ -126,6 +126,20 @@ async function serveDev(
 ) {
   const { devKey } = options
 
+  // No key means no dev server to trust: a launch that skipped `scripts/dev.ts` has nothing to
+  // prove against, so its requests are refused rather than forwarded to whatever is on the port.
+  if (!devKey) {
+    options.log.error(
+      `${url.pathname}: ${devServer} was given as the page server with no launch key`,
+    )
+
+    if (!wantsPage(request, url)) return new Response(null, { status: 502 })
+
+    return unreachablePage(
+      `The page did not load: Vex was started with ${devServer} but without the key its dev server proves itself with. Start it with bun run desktop.`,
+    )
+  }
+
   // A fresh challenge per request: only the server this launch started can answer it, because it
   // holds the key. Whoever takes the port once Vite lets it go cannot pass its own page off as
   // the app's, which the window would load with the app's origin and its bridge.
@@ -134,13 +148,10 @@ async function serveDev(
     redirect: "error",
     // The proof belongs to this challenge, so a cached response would carry an older one.
     cache: "no-store",
-    headers: devKey ? { [LAUNCH_CHALLENGE_HEADER]: challenge } : {},
+    headers: { [LAUNCH_CHALLENGE_HEADER]: challenge },
   })
 
-  const proved =
-    !devKey ||
-    response.headers.get(LAUNCH_PROOF_HEADER) ===
-      createHmac("sha256", devKey).update(challenge).digest("hex")
+  const proved = provesLaunch(devKey, challenge, response.headers.get(LAUNCH_PROOF_HEADER))
 
   const headers = new Headers(response.headers)
 

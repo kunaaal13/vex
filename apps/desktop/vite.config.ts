@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto"
 import { join } from "node:path"
 
 import tailwindcss from "@tailwindcss/vite"
@@ -7,6 +6,7 @@ import { isInteger } from "@vex/core/utils/guards"
 import viteReact from "@vitejs/plugin-react"
 import { defineConfig, type Plugin } from "vite"
 
+import { launchProof } from "./src/main/window/launch-proof"
 import { LAUNCH_CHALLENGE_HEADER, LAUNCH_PROOF_HEADER } from "./src/main/window/urls"
 
 const renderer = join(import.meta.dirname, "src/renderer")
@@ -28,6 +28,18 @@ const key = process.env["VEX_LAUNCH_KEY"]
 function launchProof(): Plugin {
   return {
     name: "vex-launch-proof",
+    // One port for the page and for its socket, or the launch is refused: split listeners mean a
+    // launch that loads the page and then fails hot reload, or the reverse. `--port` cannot move
+    // one without the other.
+    configResolved(config) {
+      const socket = config.server.ws
+
+      if (config.server.port !== port || (socket && socket.port !== port)) {
+        throw new Error(
+          `Vex's dev server must serve the page and its hot reload on one port: asked for ${config.server.port} and ${socket?.port}, configured for ${port}. Start it with bun run desktop.`,
+        )
+      }
+    },
     configureServer(server) {
       if (!key) return
 
