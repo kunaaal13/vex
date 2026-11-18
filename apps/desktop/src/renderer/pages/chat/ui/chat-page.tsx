@@ -1534,7 +1534,7 @@ function Conversation({
           ) : null}
           <header
             data-app-bar
-            className="flex h-(--app-header-height) shrink-0 items-center gap-1 px-3 max-md:pl-1.5"
+            className="flex h-(--app-header-height) shrink-0 items-center gap-1 px-3 transition-[padding] duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] max-md:pl-1.5"
           >
             <SidebarTrigger className="md:hidden" />
             <nav aria-label="Chat" className="flex min-w-0 flex-1 items-center gap-1">
