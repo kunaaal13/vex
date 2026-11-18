@@ -38,7 +38,7 @@ The published Worker (`vex-api`) stores `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `W
 
 ## Moving existing accounts
 
-Wrangler applies pending migrations in filename order, so `bun run db:migrate:remote` would run the destructive `0004_drop-better-auth.sql` before `0005_workos-revocations.sql` and before a single identity is imported. The cutover applies one file at a time with `wrangler d1 execute --file` and records each one in `d1_migrations` as it goes. Every command below runs from `apps/api` and names the migration by its path from there.
+Wrangler applies pending migrations in filename order, so `bun run db:migrate:remote` would run the destructive `0004_drop-better-auth.sql` before `0005_workos-revocations.sql` and before a single identity is imported. The cutover applies one file at a time with `wrangler d1 execute --file` and records each one in `d1_migrations`. Every command below runs from `apps/api` and names the migration by its path from there.
 
 1. Back up D1. `0004` drops tables and the only way back is this export.
 
@@ -46,18 +46,18 @@ Wrangler applies pending migrations in filename order, so `bun run db:migrate:re
    bunx wrangler d1 export kriyabot-core --remote --output ../../vex-cutover.sql
    ```
 
-2. Apply the first additive migration and record it.
+2. Apply the first additive migration and record it. The recording is `INSERT OR IGNORE`, so running it twice is harmless.
 
    ```sh
    bunx wrangler d1 execute kriyabot-core --remote --file=../../packages/server/migrations/0003_workos.sql
-   bunx wrangler d1 execute kriyabot-core --remote --command "INSERT INTO d1_migrations (name, applied_at) VALUES ('0003_workos.sql', CURRENT_TIMESTAMP)"
+   bunx wrangler d1 execute kriyabot-core --remote --command "INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0003_workos.sql')"
    ```
 
 3. Apply the second additive migration and record it.
 
    ```sh
    bunx wrangler d1 execute kriyabot-core --remote --file=../../packages/server/migrations/0005_workos-revocations.sql
-   bunx wrangler d1 execute kriyabot-core --remote --command "INSERT INTO d1_migrations (name, applied_at) VALUES ('0005_workos-revocations.sql', CURRENT_TIMESTAMP)"
+   bunx wrangler d1 execute kriyabot-core --remote --command "INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0005_workos-revocations.sql')"
    ```
 
 4. In the target WorkOS environment, import each account with its email, name, verification state, and its Vex `user.id` as the WorkOS `external_id`. That external id is the only thing that links an imported identity to its existing Vex rows; if a WorkOS account already exists for the email, review the match before setting it.
@@ -68,17 +68,33 @@ Wrangler applies pending migrations in filename order, so `bun run db:migrate:re
 
    ```sh
    bunx wrangler d1 execute kriyabot-core --remote --file=../../packages/server/migrations/0004_drop-better-auth.sql
-   bunx wrangler d1 execute kriyabot-core --remote --command "INSERT INTO d1_migrations (name, applied_at) VALUES ('0004_drop-better-auth.sql', CURRENT_TIMESTAMP)"
+   bunx wrangler d1 execute kriyabot-core --remote --command "INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0004_drop-better-auth.sql')"
    ```
 
-7. Confirm the ledger before trusting `migrations apply` as a check.
+7. Reconcile the ledger against the schema, then let wrangler confirm. This one command is both the check and the recovery: it records whatever is already true and skips what is already recorded, so it is safe at any point, including after a recording command was cut off. Nothing is ever re-applied by hand.
+
+   ```sh
+   bunx wrangler d1 execute kriyabot-core --remote --command "
+   INSERT OR IGNORE INTO d1_migrations (name) SELECT '0003_workos.sql'
+   WHERE EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'user' AND sql LIKE '%workos_user_id%')
+     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workos_sessions');
+   INSERT OR IGNORE INTO d1_migrations (name) SELECT '0005_workos-revocations.sql'
+   WHERE EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workos_revocations')
+     AND EXISTS (SELECT 1 FROM d1_migrations WHERE name = '0003_workos.sql');
+   INSERT OR IGNORE INTO d1_migrations (name) SELECT '0004_drop-better-auth.sql'
+   WHERE NOT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN ('session', 'account', 'verification', 'invites'))
+     AND EXISTS (SELECT 1 FROM d1_migrations WHERE name = '0003_workos.sql');
+   "
+   ```
+
+   Then confirm the ledger and let wrangler read it:
 
    ```sh
    bunx wrangler d1 execute kriyabot-core --remote --json --command "SELECT name FROM d1_migrations ORDER BY id"
    bunx wrangler d1 migrations apply kriyabot-core --remote
    ```
 
-   The first command must list `0000` through `0005`. The second must answer `No migrations to apply!`. If it instead fails on an existing table, a ledger row is missing: add the row for that file with the statement the step above uses, after checking the table it creates exists, then run the second command again.
+   The first must list `0000` through `0005` and the second must answer `No migrations to apply!`. If the second still tries to run a file, that file's schema is missing as well: apply it with the `--file` command from its step, then run this step again.
 
 8. Outstanding Vex invite codes do not survive `0004`. Send WorkOS invitations for anyone still waiting to join before step 6.
 
@@ -86,9 +102,7 @@ Wrangler applies pending migrations in filename order, so `bun run db:migrate:re
 
 10. Everyone signs in again. Check desktop sign-in and restart, browser sign-in for MCP consent, an invited member joining, sign-out, and a session revoked from the WorkOS dashboard.
 
-If the recording command in step 2, 3 or 6 is interrupted after the file applied, `0003` and `0005` can be re-run safely only after checking their objects exist, and `0004` cannot be re-run at all: insert the missing ledger row instead, which is the recovery the last check in step 7 describes.
-
-A database with no legacy accounts skips all of this: `bun run db:migrate:remote` applies the six files in order and there is nothing to strand.
+A database with no legacy accounts skips all of this: `bun run db:migrate:remote` applies the six files in order and there is nothing to strand. Step 7 is still the way to confirm the ledger afterwards.
 
 - [WorkOS environments](https://workos.com/docs/authkit/environments)
 - [Invite-only AuthKit](https://workos.com/docs/authkit/invite-only-signup)
