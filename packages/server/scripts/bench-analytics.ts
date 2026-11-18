@@ -126,6 +126,7 @@ async function measureD1(rows: Turn[]) {
       .run()
 
     const started = performance.now()
+    let rowsWritten = 0
 
     for (let at = 0; at < rows.length; at += 500) {
       const chunk = rows.slice(at, at + 500)
@@ -136,13 +137,15 @@ async function measureD1(rows: Turn[]) {
         )
         .join(", ")
 
-      await db
+      const written = await db
         .prepare(
           `INSERT INTO turn_ledger
             (bot_id, turn_id, user_id, thread_id, settled_at, input_tokens, output_tokens)
            VALUES ${values}`,
         )
         .run()
+
+      rowsWritten += written.meta.rows_written ?? 0
     }
 
     const wrote = performance.now() - started
@@ -191,13 +194,14 @@ async function measureD1(rows: Turn[]) {
 
     return {
       writeMs: wrote,
+      rowsWritten,
       readMs: median(durations),
       rowsRead,
       returned,
       requestAloneMs: median(alone),
       requestBesideMs: median(beside),
       costPerQuery: (rowsRead / 1_000_000) * ROWS_READ_PER_MILLION,
-      costPerWrite: ((rows.length * 2) / 1_000_000) * ROWS_WRITTEN_PER_MILLION,
+      costPerWrite: (rowsWritten / 1_000_000) * ROWS_WRITTEN_PER_MILLION,
     }
   } finally {
     await mf.dispose()
@@ -296,7 +300,7 @@ const d1 = await measureD1(data)
 
 console.log("D1 (local workerd, the deployed engine):")
 console.log(
-  `  insert        ${d1.writeMs.toFixed(0)} ms, billed ${(data.length * 2).toLocaleString()} rows written = $${d1.costPerWrite.toFixed(3)}`,
+  `  insert        ${d1.writeMs.toFixed(0)} ms, billed ${d1.rowsWritten.toLocaleString()} rows written (${(d1.rowsWritten / data.length).toFixed(1)} per turn) = $${d1.costPerWrite.toFixed(3)}`,
 )
 console.log(
   `  report query  ${d1.readMs.toFixed(1)} ms, ${d1.rowsRead.toLocaleString()} rows read = $${d1.costPerQuery.toFixed(5)}`,

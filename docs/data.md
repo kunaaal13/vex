@@ -92,17 +92,27 @@ compared honestly:
 
 | Accounts | Ledger rows written / month | Same table on D1 | On PlanetScale |
 | -------- | --------------------------- | ---------------- | -------------- |
-| 40       | 36,000 (5 MiB)              | $0.07            | $8.00          |
-| 400      | 360,000 (54 MiB)            | $0.72            | $8.00          |
-| 4,000    | 3.6M (520 MiB)              | $7.20            | $8.00          |
+| 40       | 36,000 (5 MiB)              | $0.14            | $8.00          |
+| 400      | 360,000 (54 MiB)            | $1.44            | $8.00          |
+| 4,000    | 3.6M (536 MiB)              | $14.40           | $8.00          |
+
+The D1 column is the marginal cost of those writes at $1 per million, and an insert costs four rows,
+not two: the table row plus the composite primary key and the two secondary indexes
+(`turn_ledger_settled` and `turn_ledger_user_settled`), all of which every insert writes.
+`bench-analytics.ts` reads `meta.rows_written` rather than assuming, and measures 4.0 rows per turn.
+The request path's table above bills $0.00 because its rows sit inside the 50 million written rows
+the plan includes; the ledger's column is the price those rows reach once the same shared allowance
+is spent.
 
 PlanetScale is $8 a month flat in every row — PS-10 arm, single node, in Mumbai, with 10 GiB of
 storage and 10 GB of egress included and no per-query charge — and it does not move when traffic
 doubles. A row costs 156 bytes on disk with both indexes, measured, so the included 10 GiB holds the
-ledger at 4,000 accounts for about eighteen months before storage itself becomes a line.
+ledger at 4,000 accounts for about nineteen months before storage itself becomes a line.
 
-The crossover is around 4 million turns a month purely on writes (two D1 rows per turn at $1 per
-million), and D1 is cheaper below it, which is where this product is today.
+The crossover on writes alone is about 2 million turns a month: at four D1 rows per turn and $1 per
+million, that is where the ledger's own write cost reaches the $8 the cluster costs. Below it D1 is
+cheaper, and inside the plan's included rows it bills nothing at all for this table, so the $8 buys
+isolation rather than a saving — which is where this product is today.
 
 ## What the benchmark says
 
@@ -116,10 +126,10 @@ bills; the PlanetScale leg runs against the real branch.
 | 60,000              | 130 ms          | 120,000               | $0.00012           | 328 ms                   | 42 ms                       |
 | 360,000             | 331 ms          | 720,000               | $0.00072           | 1,536 ms                 | 50 ms                       |
 
-The same 360,000 turns that cost $0.72 to write to D1 cost $8 of compute on PlanetScale, and the
-report scanning them is 4.6× slower there: SQLite does a sequential scan of 360,000 rows in 403 ms
-on the same core that takes the PS-10 cluster 1.2 s to aggregate. D1 counts two rows read per ledger
-row (index plus table), which is the number in the bill.
+The same 360,000 turns that cost $1.44 to write to D1 cost $8 of compute on PlanetScale, and the
+report scanning them is 4.6× slower there: 331 ms against 1,536 ms in the table above, a sequential
+scan in SQLite against an aggregate on the PS-10 cluster. D1 counts two rows read per ledger row
+(index plus table), which is the number in the bill.
 
 The "before" for this workload is not a slower query, it is no query: turns are inside each bot's
 Durable Object, and one Durable Object RPC round trip measured 4.2 ms median in workerd. Forty
@@ -140,7 +150,7 @@ that caps spend.** Hence:
 - D1 keeps every workload that exists today. Nothing was moved out of it.
 - The ledger exists in PlanetScale and is **off by default** (`ANALYTICS_DATABASE_URL` unset). While
   it is off it costs nothing and the report says so.
-- Turn it on when the ledger is wanted before 4 million turns a month (paying $8 for isolation),
+- Turn it on when the ledger is wanted before 2 million turns a month (paying $8 for isolation),
   or when a scan of it passes about a million rows a month (paying $8 instead of reading D1 rows
   that are also competing with the request path).
 
@@ -188,6 +198,9 @@ delete what they wrote).
   sixteenth of a vCPU, so the measured PS-10 is the one kept.
 - **No backfill.** Turns that happened before the URL is set are not in the ledger, and the report
   starts from the first recorded turn.
+- **No retention.** `turn_ledger` is append-only and nothing trims it. At 4,000 accounts it fills the
+  included 10 GiB in about nineteen months and keeps going, so the decision the storage line forces
+  is a daily rollup plus a delete, or a cluster sized to hold the history that is wanted.
 - **No second writer.** Only `recordTurn` writes the ledger. Nothing reads it to make a product
   decision — caps and the People page stay on D1's `usage_months`, so the ledger being down or empty
   cannot spend or refuse a turn.
