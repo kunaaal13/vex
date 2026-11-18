@@ -24,7 +24,7 @@ import {
 import { hasKey, isNumber, isString } from "@vex/core/utils/guards"
 import type { AcpBridge, AcpModel, AcpTurnResult } from "@vex/engines/acp-client"
 import { disconnectBlockedAccount } from "@vex/server/auth/workos"
-import { isDisabled } from "@vex/server/usage/monthly-turns"
+import { AccountAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import { DurableObject } from "cloudflare:workers"
 
 import { InstaBoxPilot } from "./runner-hub/instabox"
@@ -47,6 +47,7 @@ export class RunnerHub extends DurableObject<Env> {
   private readonly requests: RunnerRequests
   private readonly turns: RunnerTurns
   private readonly pilot: InstaBoxPilot | null
+  private readonly access: AccountAccess
   private pilotTurn: PilotTurn | null = null
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -60,6 +61,7 @@ export class RunnerHub extends DurableObject<Env> {
 
     this.requests = new RunnerRequests(this.registry, online, send)
     this.turns = new RunnerTurns(this.registry, online, send)
+    this.access = new AccountAccess(env, ctx.id.name)
     // Keepalive pings are answered without waking the hub from hibernation.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(RUNNER_PING, RUNNER_PONG))
   }
@@ -139,7 +141,7 @@ export class RunnerHub extends DurableObject<Env> {
   override async webSocketMessage(socket: WebSocket, data: string | ArrayBuffer): Promise<void> {
     await this.ctx.blockConcurrencyWhile(async () => {
       const userId = this.ctx.id.name
-      const disabled = !userId || (await isDisabled(this.env, userId).catch(() => true))
+      const disabled = await this.access.disabled(Date.now())
 
       if (disabled) {
         this.disconnectAccount()

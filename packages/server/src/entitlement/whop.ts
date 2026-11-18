@@ -97,12 +97,7 @@ async function memberFor(env: WhopEnv, email: string, send?: WhopSend) {
 
   if (!members || members.page_info.has_next_page) return "unknown"
 
-  const matched = members.data.find((member) => member.email?.trim().toLowerCase() === address)
-
-  if (matched) return matched
-
-  // Whop leaves the address off a member the key cannot read, so those rows cannot rule a buyer out.
-  return members.data.some((member) => !member.email?.trim()) ? "unknown" : null
+  return members.data.find((member) => member.email?.trim().toLowerCase() === address) ?? null
 }
 
 /** Whether Whop reports an active membership for the submitted address. */
@@ -168,11 +163,7 @@ export async function whopPaidUntil(
     env,
     Memberships,
     "memberships",
-    {
-      member_id: memberId,
-      variant_id: variant,
-      first: "10",
-    },
+    { member_id: memberId, variant_id: variant, first: "10" },
     send,
   )
 

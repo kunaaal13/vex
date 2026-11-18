@@ -137,6 +137,7 @@ export async function buyerAccessLive(
   env: BuyerEnv,
   userId: string,
   refresh = false,
+  send?: WhopSend,
 ): Promise<boolean | null> {
   const grant = await drizzle(env.DB)
     .select()
@@ -144,5 +145,5 @@ export async function buyerAccessLive(
     .where(eq(whopBuyers.userId, userId))
     .get()
 
-  return grant ? buyerGrantLive(env, grant, refresh) : true
+  return grant ? buyerGrantLive(env, grant, refresh, send) : true
 }

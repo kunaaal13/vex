@@ -155,7 +155,7 @@ import {
 } from "@vex/server/chat/permission-store"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
-import { isDisabled } from "@vex/server/usage/monthly-turns"
+import { AccountAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import {
   Agent,
   type AgentMcpOAuthProvider,
@@ -202,6 +202,11 @@ export interface AppliedStandingRule {
 
 /** Per-user Durable Object facade: validates RPC inputs and composes owner-local workflows. */
 export class UserHub extends Agent<Env> {
+  private accessInstance: AccountAccess | undefined
+  private get access(): AccountAccess {
+    return (this.accessInstance ??= new AccountAccess(this.env, this.name))
+  }
+
   private notificationsInstance: HubNotifications | undefined
   private get notifications(): HubNotifications {
     return (this.notificationsInstance ??= new HubNotifications({
@@ -481,7 +486,7 @@ export class UserHub extends Agent<Env> {
   override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
     await this.lifecycle.start()
 
-    if (await isDisabled(this.env, this.name)) {
+    if (await this.access.disabled(Date.now())) {
       socket.close(1008, "Account disabled")
 
       this.ctx.waitUntil(this.account.disconnectAccount())

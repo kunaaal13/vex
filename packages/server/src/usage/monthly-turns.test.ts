@@ -4,7 +4,16 @@ import { URL } from "node:url"
 
 import { Miniflare } from "miniflare"
 
-import { addTokens, claimTurn, listPeople, setLimit } from "./monthly-turns"
+import type { WhopSend } from "../entitlement/whop"
+import {
+  ACCESS_CACHE_MS,
+  AccountAccess,
+  addTokens,
+  claimTurn,
+  isDisabled,
+  listPeople,
+  setLimit,
+} from "./monthly-turns"
 
 const now = Date.UTC(2026, 10, 17)
 const mf = new Miniflare({
@@ -159,4 +168,48 @@ test("monthly allowances are isolated by user and UTC month", async () => {
     null,
     null,
   ])
+})
+
+test("a billing outage keeps a paid term and an ended term still locks the account", async () => {
+  const id = "outage-buyer"
+  const paidUntil = Date.now() + 30 * 86_400_000
+  const stale = Date.now() - 60_000
+
+  await createUser(id)
+  await db
+    .prepare(
+      "INSERT INTO whop_buyers (email, member_id, user_id, paid_until, checked_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(`${id}@example.com`, `mem_${id}`, id, paidUntil, stale)
+    .run()
+
+  const env = { DB: db, WHOP_API_KEY: "apik_test", WHOP_PLAN_ID: "plan_test" }
+  const outage: WhopSend = () => Promise.reject(new Error("Whop is unreachable"))
+  const ended: WhopSend = () =>
+    Promise.resolve(
+      new Response(JSON.stringify({ data: [], page_info: { has_next_page: false } }), {
+        headers: { "Content-Type": "application/json" },
+      }),
+    )
+
+  expect(await isDisabled(env, id, outage)).toBe(false)
+  expect(await isDisabled(env, id, ended)).toBe(true)
+})
+
+test("one object reuses an allowed verdict briefly and never a refused one", async () => {
+  const id = "cached-access"
+  const now = Date.now()
+
+  await createUser(id)
+
+  const access = new AccountAccess({ DB: db }, id)
+
+  expect(await access.disabled(now)).toBe(false)
+
+  await setLimit(db, id, { disabled: true })
+  expect(await access.disabled(now + ACCESS_CACHE_MS - 1)).toBe(false)
+  expect(await access.disabled(now + ACCESS_CACHE_MS)).toBe(true)
+
+  await setLimit(db, id, { disabled: false })
+  expect(await access.disabled(now + ACCESS_CACHE_MS + 1)).toBe(false)
 })
