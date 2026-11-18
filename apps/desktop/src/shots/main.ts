@@ -337,12 +337,14 @@ async function runCapture(): Promise<void> {
     }
   }
 
-  // The same screens again, unwritten: an animated screen never matches itself, so this pass is
-  // the floor a before and after difference has to beat to mean anything.
+  // The same screens again, twice and unwritten: an animated screen never matches itself, so
+  // the larger of the two is the floor a before and after difference has to beat to mean anything.
   for (const { route, shot } of captured) {
-    const again = await capture(window, route, shot.appearance, null, side.label)
+    const first = await capture(window, route, shot.appearance, null, side.label)
+    const second = await capture(window, route, shot.appearance, null, side.label)
+    const image = nativeImageFromFile(join(out, shot.file))
 
-    shot.noise = changedShare(nativeImageFromFile(join(out, shot.file)), again.image)
+    shot.noise = Math.max(changedShare(image, first.image), changedShare(image, second.image))
   }
 
   const shots = captured.map((entry) => entry.shot)
@@ -438,7 +440,7 @@ function differences(
     // Animated screens never match themselves, so a difference has to clear that floor first.
     const noise = Math.max(was.noise, is.noise)
 
-    if (pixels > noise + 0.002 && pixels > 0.003) {
+    if (pixels > noise * 1.25 + 0.002) {
       lines.push(
         `${appearance}: ${(pixels * 100).toFixed(1)}% of pixels differ (noise ${(noise * 100).toFixed(1)}%)`,
       )
