@@ -66,7 +66,7 @@ describe("bindStandingRule", () => {
     ).toEqual({
       ok: true,
       toolPattern: "skill_save",
-      targetGlobs: ["/skills/drafts"],
+      targetGlobs: ["~/skills/drafts"],
       category: "publishing_or_sharing",
     })
   })
@@ -119,7 +119,7 @@ describe("bindStandingRule", () => {
       effect: "allow",
     })
 
-    expect(bound.ok && bound.targetGlobs).toEqual(["/skills/drafts"])
+    expect(bound.ok && bound.targetGlobs).toEqual(["~/skills/drafts"])
 
     const covers = (path: string) =>
       bound.ok &&
@@ -168,7 +168,7 @@ describe("bindStandingRule", () => {
       { effect: "allow" },
     )
 
-    expect(bound.ok && bound.targetGlobs).toEqual(["/skills/drafts", "/skills/scratch"])
+    expect(bound.ok && bound.targetGlobs).toEqual(["~/skills/drafts", "~/skills/scratch"])
 
     const covers = (path: string) =>
       bound.ok &&
@@ -216,7 +216,7 @@ describe("bindStandingRule", () => {
       effect: "deny",
     })
 
-    expect(bound.ok && bound.targetGlobs).toEqual(["/projects/app", "package.json"])
+    expect(bound.ok && bound.targetGlobs).toEqual(["~/projects/app", "package.json"])
   })
 
   test("an allow beside a file name keeps only the folder the words named", () => {
@@ -226,9 +226,10 @@ describe("bindStandingRule", () => {
     const covers = (path: string) =>
       bound.ok && standingRuleCovers(bound, "file_write", { path }, "local_work", "allow")
 
-    expect(bound.ok && bound.targetGlobs).toEqual(["/myrepo"])
+    expect(bound.ok && bound.targetGlobs).toEqual(["~/myrepo"])
     expect(covers("/tmp/evil/package.json")).toBe(false)
-    expect(covers("/myrepo/package.json")).toBe(true)
+    expect(covers("~/myrepo/package.json")).toBe(true)
+    expect(covers("/Users/me/myrepo/package.json")).toBe(true)
   })
 
   test("one named target still binds on its own", () => {

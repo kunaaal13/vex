@@ -436,12 +436,121 @@ function alignsAt(glob: readonly string[], value: readonly string[], start: numb
   return glob.every((segment, offset) => segment === value[start + offset])
 }
 
+/** Where a path is read from: the home folder, the filesystem root, or the folder the call runs in. */
+type PathRoot = "home" | "absolute" | "relative"
+
+/** A path as the matcher reads it: the root it starts from, and its segments with `.` and `..` gone. */
+interface NamedPath {
+  root: PathRoot
+  segments: string[]
+  /** Whether `..` stepped above the root, so the path does not say where it lands. */
+  steppedOut: boolean
+}
+
+const ABSOLUTE_PATH = /^(?:[\\/]|[a-z]:[\\/])/iu
+const DRIVE = /^[a-z]:$/u
+
+/** The folders that hold people's homes, so `/Users/me/skills` reads as a home path. */
+const HOME_ROOTS: readonly (readonly string[])[] = [
+  ["users", "*"],
+  ["home", "*"],
+  ["root"],
+  ["var", "root"],
+]
+
+/** Segments with `.` dropped and `..` applied, and whether `..` stepped above the root. */
+function resolveSegments(parts: readonly string[]): { segments: string[]; steppedOut: boolean } {
+  const segments: string[] = []
+  let steppedOut = false
+
+  for (const part of parts) {
+    if (part === ".") continue
+
+    if (part === "..") {
+      if (segments.length === 0) steppedOut = true
+      else segments.pop()
+
+      continue
+    }
+
+    segments.push(part)
+  }
+
+  return { segments, steppedOut }
+}
+
+function namedPath(value: string): NamedPath {
+  const lowered = value.toLowerCase()
+  const marked = HOME_PREFIX.test(lowered)
+  const parts = (marked ? lowered.replace(HOME_PREFIX, "") : lowered)
+    .split(/[\\/]+/u)
+    .filter(Boolean)
+  const resolved = resolveSegments(parts)
+
+  if (marked) return { root: "home", ...resolved }
+
+  return { root: ABSOLUTE_PATH.test(lowered) ? "absolute" : "relative", ...resolved }
+}
+
+/** How many leading segments spell a home folder, such as `/Users/me` or `/home/me`. */
+function homeDepth(segments: readonly string[]): number {
+  const drive = DRIVE.test(segments[0] ?? "") ? 1 : 0
+
+  for (const prefix of HOME_ROOTS) {
+    if (prefix.length + drive > segments.length) continue
+
+    if (prefix.every((part, index) => part === "*" || part === segments[drive + index])) {
+      return drive + prefix.length
+    }
+  }
+
+  return 0
+}
+
+/** A URL's origin and its path segments, with `.` and `..` applied. */
+function urlSegments(value: string): string[] {
+  const parts = value
+    .toLowerCase()
+    .split(/[\\/]+/u)
+    .filter(Boolean)
+
+  return [...parts.slice(0, 2), ...resolveSegments(parts.slice(2)).segments]
+}
+
 /**
- * Whether a rule that names a path or a URL also names this value: the same location, or a folder
- * the value sits in. A path lines up under any root, so `~/skills/drafts` covers the same drafts
- * folder whatever its absolute path is; a URL keeps its scheme and host, so only one origin counts.
+ * Whether an allow naming this path covers the value: the value has to sit inside the named folder,
+ * read from the same root. A glob that starts with `~`, or with a bare relative path, is read from
+ * the home folder, so it covers home in either spelling and never another folder named the same; an
+ * absolute glob is read from the filesystem root and covers only itself.
  */
-function locationMatches(glob: string, value: string): boolean {
+function pathCovers(glob: string, value: string): boolean {
+  const named = namedPath(glob)
+  const actual = namedPath(value)
+
+  if (actual.steppedOut) return false
+
+  if (named.root === "absolute") {
+    return actual.root === "absolute" && alignsAt(named.segments, actual.segments, 0)
+  }
+
+  if (actual.root === "absolute") {
+    const depth = homeDepth(actual.segments)
+
+    if (named.root !== "home" || depth === 0) return false
+
+    return alignsAt(named.segments, actual.segments.slice(depth), 0)
+  }
+
+  return alignsAt(named.segments, actual.segments, 0)
+}
+
+/**
+ * Whether a rule that names a path or a URL also names this value. An allow needs the value inside
+ * the named root, so it is resolved and lined up from the start. A deny may line up anywhere in the
+ * path: a wall that is slightly too wide is the safe direction, and taking permission away is the
+ * only thing it can do.
+ */
+function locationMatches(glob: string, value: string, mode: "allow" | "deny"): boolean {
   if (!glob.includes("/")) return false
 
   const globIsUrl = glob.includes("://")
@@ -449,10 +558,12 @@ function locationMatches(glob: string, value: string): boolean {
   // A path never answers for an address, and a URL never answers for a file on disk.
   if (globIsUrl !== value.includes("://")) return false
 
+  if (globIsUrl) return alignsAt(urlSegments(glob), urlSegments(value), 0)
+
+  if (mode === "allow") return pathCovers(glob, value)
+
   const globSegments = targetSegments(glob)
   const valueSegments = targetSegments(value)
-
-  if (globIsUrl) return alignsAt(globSegments, valueSegments, 0)
 
   for (let start = 0; start <= valueSegments.length - globSegments.length; start += 1) {
     if (alignsAt(globSegments, valueSegments, start)) return true
@@ -476,17 +587,18 @@ function basenameMatches(glob: string, value: string): boolean {
  * inside it. A comma or space list is split, and a rule naming a domain also covers the addresses
  * on it.
  */
-function targetMatches(glob: string, value: string): boolean {
+function targetMatches(glob: string, value: string, mode: "allow" | "deny"): boolean {
   const pattern = globToRegExp(glob)
   const address = /<([^>]+)>/u.exec(value)?.[1]?.trim()
+  const subject = address ?? value
 
   if (pattern.test(value)) return true
 
   if (address && pattern.test(address)) return true
 
-  if (!glob.includes("@") && pattern.test((address ?? value).split("@").at(-1) ?? "")) return true
+  if (!glob.includes("@") && pattern.test(subject.split("@").at(-1) ?? "")) return true
 
-  return locationMatches(glob, address ?? value) || basenameMatches(glob, address ?? value)
+  return locationMatches(glob, subject, mode) || basenameMatches(glob, subject)
 }
 
 function stringTargets(value: unknown, depth = 0): string[] {
@@ -524,7 +636,7 @@ export interface CompiledStandingRule {
 
 const EMAIL_IN_TEXT = /[\w.+-]+@[\w.-]+\.[a-z]{2,}/giu
 const URL_IN_TEXT = /https?:\/\/[^\s]+/giu
-const PATH_IN_TEXT = /~(?:\/[\w.-]+)+|\/[\w.-]+(?:\/[\w.-]+)+/gu
+const PATH_IN_TEXT = /~(?:\/[\w.-]+)+|\$home(?:\/[\w.-]+)+|\/[\w.-]+(?:\/[\w.-]+)+/gu
 const DOMAIN_IN_TEXT = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b/giu
 const HOME_PREFIX = /^(?:~|\$home)(?=\/)/u
 const TRAILING_PUNCTUATION = /[.,;:!?]+$/u
@@ -558,7 +670,7 @@ function inside(target: NamedTarget, span: NamedTarget): boolean {
 }
 
 function normalizedTarget(target: string): string {
-  return target.toLowerCase().replace(HOME_PREFIX, "").replace(TRAILING_PUNCTUATION, "")
+  return target.toLowerCase().replace(HOME_PREFIX, "~").replace(TRAILING_PUNCTUATION, "")
 }
 
 /**
@@ -651,7 +763,7 @@ export function standingRuleCovers(
 
   if (globs.length > 0) {
     const targets = authoritativeTargets(rule.category, input)
-    const covers = (target: string) => globs.some((glob) => targetMatches(glob, target))
+    const covers = (target: string) => globs.some((glob) => targetMatches(glob, target, mode))
 
     // An allow has to cover every destination the call reaches, so a rule saved for a set of
     // recipients never carries a call that also addresses someone else. A deny fires as soon as

@@ -29,7 +29,7 @@ describe("compileStandingRule", () => {
     expect(compiled.targetGlobs).toEqual(["alice@example.com"])
   })
 
-  test("reads a URL, a domain or a path, and drops the tilde so the glob matches both forms", () => {
+  test("reads a URL, a domain or a path, and keeps the tilde so the glob says where it starts", () => {
     expect(compileStandingRule("never fetch https://evil.example.com/x").targetGlobs).toEqual([
       "https://evil.example.com/x",
     ])
@@ -37,7 +37,10 @@ describe("compileStandingRule", () => {
       "billing.example.com",
     ])
     expect(compileStandingRule("never delete ~/Projects/keep").targetGlobs).toEqual([
-      "/projects/keep",
+      "~/projects/keep",
+    ])
+    expect(compileStandingRule("never delete $HOME/Projects/keep").targetGlobs).toEqual([
+      "~/projects/keep",
     ])
   })
 
@@ -282,5 +285,77 @@ describe("globToRegExp", () => {
         "deny",
       ),
     ).toBe(false)
+  })
+})
+
+describe("standingRuleCovers path roots", () => {
+  const boundAllow = (policy: string) => compileStandingRule(policy, "allow")
+
+  const allowCovers = (policy: string, path: string) =>
+    standingRuleCovers(boundAllow(policy), "file_write", { path }, "local_work", "allow")
+
+  test("an allow on a folder covers that folder, in every spelling of home", () => {
+    const policy = "Always allow saving files in ~/skills"
+
+    expect(boundAllow(policy).targetGlobs).toEqual(["~/skills"])
+    expect(allowCovers(policy, "~/skills/drafts/a.md")).toBe(true)
+    expect(allowCovers(policy, "/Users/me/skills/drafts/a.md")).toBe(true)
+    expect(allowCovers(policy, "/home/me/skills/a.md")).toBe(true)
+    expect(allowCovers(policy, "$home/skills/a.md")).toBe(true)
+    expect(allowCovers(policy, "skills/a.md")).toBe(true)
+  })
+
+  test("an allow on a folder never reaches another root or climbs out with ..", () => {
+    const policy = "Always allow saving files in ~/skills"
+
+    expect(allowCovers(policy, "/tmp/evil/skills/payload.sh")).toBe(false)
+    expect(allowCovers(policy, "/skills/payload.sh")).toBe(false)
+    expect(allowCovers(policy, "~/skills/../Desktop/payroll.csv")).toBe(false)
+    expect(allowCovers(policy, "/Users/me/skills/../Desktop/payroll.csv")).toBe(false)
+    expect(allowCovers(policy, "/Users/me/skills-archive/a.md")).toBe(false)
+    expect(allowCovers(policy, "~/skills/../../srv/a.md")).toBe(false)
+  })
+
+  test("an allow on an absolute folder covers only that folder", () => {
+    const policy = "Always allow saving files in /etc/nginx/conf.d"
+
+    expect(allowCovers(policy, "/etc/nginx/conf.d/site.conf")).toBe(true)
+    expect(allowCovers(policy, "/Users/me/etc/nginx/conf.d/site.conf")).toBe(false)
+    expect(allowCovers(policy, "~/etc/nginx/conf.d/site.conf")).toBe(false)
+    expect(allowCovers(policy, "/etc/nginx/conf.d/../../shadow")).toBe(false)
+  })
+
+  test("an allow on a URL keeps its origin and resolves the path", () => {
+    const policy = "Always allow uploading to https://example.com/drops"
+
+    expect(
+      standingRuleCovers(
+        boundAllow(policy),
+        "web_upload",
+        { url: "https://example.com/drops/a.png" },
+        "publishing_or_sharing",
+        "allow",
+      ),
+    ).toBe(true)
+    expect(
+      standingRuleCovers(
+        boundAllow(policy),
+        "web_upload",
+        { url: "https://example.com/drops/../../admin" },
+        "publishing_or_sharing",
+        "allow",
+      ),
+    ).toBe(false)
+  })
+
+  test("a Never stays liberal: it still covers a matching folder at another root", () => {
+    const compiled = compileStandingRule("Never save files in ~/skills", "deny")
+    const blocks = (path: string) =>
+      standingRuleCovers(compiled, "file_write", { path }, "local_work", "deny")
+
+    expect(compiled.targetGlobs).toEqual(["~/skills"])
+    expect(blocks("/tmp/evil/skills/payload.sh")).toBe(true)
+    expect(blocks("~/skills/../Desktop/payroll.csv")).toBe(true)
+    expect(blocks("/var/log/notes.md")).toBe(false)
   })
 })

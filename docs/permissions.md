@@ -81,15 +81,22 @@ A rule may name one target or several, and every one of them is compiled: `never
 alice@a.com, bob@b.com, or carol@c.com` guards all three addresses. Words that name a target of one
 kind and a target of another — an address beside a path — are refused with a sentence, because one
 rule covers one kind of target and a row holding half of what was typed would read as a wall and
-not be one. A bare file name beside a folder is one kind: both are paths.
+not be one. A bare file name beside a folder is one kind: both are paths, and a Never keeps both,
+since blocking the file anywhere only takes permission away. An Always keeps the folder alone: it
+must never gain a location the words did not name.
 
 A `target_glob` matches one kind of thing. An address is anchored whole, so a rule for
-`alice@example.com` never covers `mallory@example.com`, and a rule naming a domain also covers the
-addresses on it. A path is a location: it covers the file or folder at that path and everything
-under it, at any root and in either home spelling, so `~/skills/drafts` covers
-`/Users/me/skills/drafts/a.md`, and a rule naming `package.json` covers that file wherever it sits.
-A URL is a location too, keeping its own scheme and host, so `https://example.com/drops` covers
-`https://example.com/drops/a.png` and never a nearby host. Trailing sentence punctuation is not
+`alice@example.com` never covers `mallory@example.com`. A path is a location, kept with the root it
+was written from: `~/skills/drafts` covers `~/skills/drafts/a.md`, `$home/skills/drafts/a.md`,
+`/Users/me/skills/drafts/a.md` and the relative `skills/drafts/a.md`. An Always rule needs the call
+inside the named root: both sides are resolved (`.` and `..`, repeated separators) and lined up from
+the start, so `~/skills` never covers `/tmp/evil/skills/payload.sh` or
+`~/skills/../Desktop/payroll.csv`, and an absolute rule such as `/etc/nginx` covers only that path.
+A Never rule is deliberately looser, lining its segments up anywhere in the path so `~/skills` also
+blocks `/srv/skills/x`: a wall that is slightly too wide only takes permission away. A rule naming a
+bare file, `package.json`, covers that file at any root. A URL is a location too, keeping its own
+scheme and host, so `https://example.com/drops` covers `https://example.com/drops/a.png`, never a
+nearby host, and never `https://example.com/drops/../admin`. Trailing sentence punctuation is not
 part of a target.
 
 Several targets are read with the effect in mind. A Never rule hard-blocks as soon as the call

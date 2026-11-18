@@ -784,6 +784,37 @@ describe("evaluatePermission", () => {
     expect(out.reviewer).toBe("standing-rule")
   })
 
+  it("an Always on a folder allows a write inside it and never one outside it", async () => {
+    const fileTool = toolDef({
+      name: "file_write",
+      description: "Write a file",
+      origin: { kind: "builtin" },
+    })
+    const policy = "Always allow saving files in ~/skills"
+    const compiled = compileStandingRule(policy, "allow")
+    const allow = standingRule({
+      id: "sr-folder",
+      effect: "allow",
+      policy,
+      category: compiled.category,
+      toolPattern: compiled.toolPattern,
+      targetGlobs: [...compiled.targetGlobs],
+      bound: true,
+    })
+    const verdictFor = async (path: string) =>
+      (
+        await evaluatePermission({
+          def: fileTool,
+          input: { path },
+          context: baseContext({ standingPermissions: [allow] }),
+        })
+      ).verdict
+
+    expect(await verdictFor("/Users/me/skills/drafts/a.md")).toBe("allow")
+    expect(await verdictFor("/tmp/evil/skills/payload.sh")).not.toBe("allow")
+    expect(await verdictFor("~/skills/../Desktop/payroll.csv")).not.toBe("allow")
+  })
+
   it("allows a matching Always rule with no model call when the call is clean", async () => {
     const fetchTool = toolDef({
       name: "web_fetch",
