@@ -29,6 +29,7 @@ import { useAbortable } from "@/shared/hooks/use-abortable"
 import { useBotStream } from "@/shared/hooks/use-bot-stream"
 import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { mergeChatMessages } from "@/shared/lib/merge-chat-messages"
+import { browserTimezone } from "@/shared/lib/timezone"
 
 import {
   initialThreadReplay,
@@ -381,7 +382,7 @@ export function useBotThread(
         text,
         clientId,
         attachments: [...attachments],
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        timezone: browserTimezone(),
       }
 
       if (compact) input.compact = true
