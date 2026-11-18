@@ -36,11 +36,8 @@ const LoginState = z.object({
 
 type DesktopHandoff = z.infer<typeof DesktopHandoff>
 
-/** Only paths back into the MCP sign-in flow; anything else could send a signed-in user away. */
-const ReturnTo = z
-  .string()
-  .regex(/^\/(?![/\\])[A-Za-z0-9/_?=&%.+-]*$/)
-  .optional()
+/** An app or MCP consent path on this origin. */
+const ReturnTo = z.string().regex(/^\/(?![/\\])[A-Za-z0-9/_?=&%.+#-]*$/)
 
 const stateCookieName = (state: string) => `vex_workos_${state}`
 const secureCookie = (env: WorkosEnv) => new URL(env.VEX_ORIGIN).protocol === "https:"
@@ -49,8 +46,6 @@ const secureCookie = (env: WorkosEnv) => new URL(env.VEX_ORIGIN).protocol === "h
 export interface SignInPages {
   /** Back into the desktop app, with a ticket or the reason sign-in stopped. */
   finishDesktop: (params: Record<string, string>) => Response
-  /** Signed in for an MCP client's consent, which continues in the browser. */
-  finishBrowser: () => Response
   /** The sign-in service did not answer; the page offers a retry. */
   unavailable: () => Response
   failed: () => Response
@@ -68,11 +63,13 @@ async function beginSignIn(c: WorkosContext, pages: SignInPages, desktop?: Deskt
     if (desktop) options.prompt = "login"
 
     const result = await client.userManagement.getAuthorizationUrlWithPKCE(options)
+    const returnTo = ReturnTo.safeParse(c.req.query("redirect"))
+
     const transaction = {
       codeVerifier: result.codeVerifier,
       expiresAt: Date.now() + SIGN_IN_STATE_SECONDS * 1000,
       desktop,
-      returnTo: ReturnTo.parse(c.req.query("redirect")),
+      returnTo: returnTo.data,
     }
 
     await setSignedCookie(
@@ -180,12 +177,10 @@ async function callback(c: WorkosContext, pages: SignInPages) {
     maxAge: WORKOS_SESSION_SECONDS,
   })
 
-  if (!returnTo) return withCookies(c, pages.finishBrowser())
-
   c.header("Cache-Control", "no-store")
   c.header("Referrer-Policy", "no-referrer")
 
-  return c.redirect(returnTo, 303)
+  return c.redirect(returnTo ?? "/", 303)
 }
 
 /** Make the account inert after its identity was deleted at the provider; the data stays. */

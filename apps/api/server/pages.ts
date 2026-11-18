@@ -48,11 +48,6 @@ const signInPages: SignInPages = {
     params.ticket
       ? backToApp("Signed in", "You can close this tab.", params)
       : backToApp("Sign-in didn't finish", "Go back to Vex and try again.", params),
-  finishBrowser: () =>
-    page(
-      "Signed in",
-      `<h1>Signed in to Vex</h1><a class="button" href="${SIGNED_IN_LINK}">Open Vex</a>`,
-    ),
   unavailable: () =>
     page(
       "Sign-in is unavailable",
