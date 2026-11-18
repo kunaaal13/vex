@@ -590,11 +590,6 @@
   border-radius: 9999px;
 }
 
-.vex-composer :is(.composer-send, .composer-tool, .composer-stop):focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
-}
-
 .vex-composer .composer-tool {
   background: var(--selection);
   color: var(--muted-foreground);

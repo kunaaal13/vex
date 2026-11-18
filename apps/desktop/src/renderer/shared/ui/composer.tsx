@@ -46,7 +46,7 @@ import { IconTooltip, Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
 
 // Coarse pointers get a 44px hit area, centred on the 26px visual control.
 const touchTarget =
-  "relative pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2"
+  "relative focus-visible:focus-ring pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2"
 
 /**
  * The prompt bar under a chat: a growing text field over one row of actions (attach and the
