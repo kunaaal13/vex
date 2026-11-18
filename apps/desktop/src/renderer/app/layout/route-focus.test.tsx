@@ -145,7 +145,6 @@ test("a route change under an open dialog leaves focus in the dialog", async () 
 
   modal = document.createElement("div")
   modal.setAttribute("role", "dialog")
-  modal.setAttribute("aria-modal", "true")
 
   const field = document.createElement("input")
 
@@ -158,6 +157,28 @@ test("a route change under an open dialog leaves focus in the dialog", async () 
 
   expect(modal.isConnected).toBe(true)
   expect(document.activeElement).toBe(field)
+})
+
+test("a dialog closing with the route change gives focus to the new screen", async () => {
+  const router = await twoScreens()
+
+  // Base UI keeps the popup mounted through its 200 ms exit, marked with this and still holding
+  // the button that was pressed, so it is in the page when the new screen arrives.
+  modal = document.createElement("div")
+  modal.setAttribute("role", "dialog")
+  modal.setAttribute("data-ending-style", "")
+
+  const opened = document.createElement("button")
+
+  modal.appendChild(opened)
+  document.body.appendChild(modal)
+  opened.focus()
+
+  await act(() => router.navigate({ to: "/inbox" }))
+  await settle()
+
+  expect(modal.isConnected).toBe(true)
+  expect(document.activeElement).toBe(document.querySelector("[data-route-view] h1"))
 })
 
 test("the first paint leaves focus and title alone", async () => {

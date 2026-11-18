@@ -14,10 +14,12 @@ const VIEW_HEADING = "h1"
 const VIEW_MAIN = "main, [role='main']"
 
 /**
- * Where focus stays while a dialog is open. The shell's dialogs mount beside `RouteFocus` and stay
- * open across a route change, so the person is still inside one when the path moves.
+ * Where focus stays while a dialog is open. Base UI marks a popup `data-ending-style` for the
+ * 200 ms it fades out after closing and only hands focus back when it unmounts, so a dialog that
+ * closes with the route change is still in the page while the new screen arrives: it is on its way
+ * out, and focus belongs on the screen the person asked for.
  */
-const OPEN_DIALOG = "[role='dialog'], [aria-modal='true']"
+const OPEN_DIALOG = "[role='dialog']:not([data-ending-style])"
 
 /** The window title for a view: its heading, then the app. */
 export function viewTitle(heading: string | null | undefined): string {
@@ -64,8 +66,8 @@ export function RouteFocus() {
 
       if (!target) return
 
-      // The dialog outlives the route change; pulling focus out of it would leave the person
-      // outside the modal they are still filling in.
+      // A dialog that stays open outlives the route change; pulling focus out of it would leave the
+      // person outside the modal they are still filling in.
       if (document.activeElement?.closest(OPEN_DIALOG)) return
 
       target.tabIndex = -1
