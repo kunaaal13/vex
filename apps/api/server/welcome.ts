@@ -1,16 +1,19 @@
-import { WorkosUnavailable, inviteBuyer } from "@vex/server/auth/workos"
+import { type WelcomeThrottle, recordWelcomeAttempt } from "@vex/server/auth/welcome-limit"
+import { type BuyerInvite, WorkosUnavailable, inviteBuyer } from "@vex/server/auth/workos"
 import { type PurchaseState, whopEntitlement } from "@vex/server/entitlement/whop"
 import { Hono } from "hono"
 import { z } from "zod"
 
 import { escape, page } from "./page"
 
-/** What the welcome page needs from outside itself, so a test can stand in for both calls. */
+/** What the welcome page needs from outside itself, so a test can stand in for every call. */
 export interface WelcomeDoor {
+  /** Counts this attempt and names the cap it exceeded, or null when it may go on. */
+  throttle(email: string, caller: string | null): Promise<WelcomeThrottle>
   /** Whether this address holds a live purchase of the plan. */
   purchaseFor(email: string): Promise<PurchaseState>
   /** Sends the invitation that opens an account for this address. */
-  invite(email: string): Promise<void>
+  invite(email: string): Promise<BuyerInvite>
 }
 
 /** The one Worker setting the welcome page itself reads: the origin a form may be posted from. */
@@ -37,7 +40,7 @@ const FORM = `<form method="post" action="/welcome">
 </form>`
 
 /** A page that says what went wrong and keeps the form, since nothing was sent. */
-function problem(status: 400 | 403 | 503, heading: string, message: string): Response {
+function problem(status: 400 | 403 | 429 | 503, heading: string, message: string): Response {
   return page(
     heading,
     `<h1>${heading}</h1>
@@ -94,6 +97,12 @@ ${FORM}`,
       }
 
       const door = doorFor(c.env)
+      const throttled = await door.throttle(parsed.data, c.req.header("CF-Connecting-IP") ?? null)
+
+      if (throttled) {
+        return problem(429, "Too many attempts", "Wait an hour before trying this address again.")
+      }
+
       const state = await door.purchaseFor(parsed.data)
 
       if (state === "unpaid") {
@@ -112,21 +121,34 @@ ${FORM}`,
         )
       }
 
+      let invite: BuyerInvite
+
       try {
-        await door.invite(parsed.data)
+        invite = await door.invite(parsed.data)
       } catch (error) {
         if (!(error instanceof WorkosUnavailable)) throw error
 
         return problem(503, "We could not send the invitation", "Try again in a minute.")
       }
 
+      // WorkOS cannot invite an address that already has an identity, and renewing customers do.
+      if (invite === "existing") {
+        return page(
+          "You already have an account",
+          `<h1>You already have an account</h1>
+<p>That address is already set up on Vex. Sign in with it instead of waiting for an invitation.</p>
+<a class="button" href="/sign-in">Sign in</a>`,
+        )
+      }
+
       return c.redirect("/welcome/sent", 303)
     })
 }
 
-/** The door Whop and WorkOS make: one purchase check, one invitation. */
+/** The door Whop and WorkOS make: one cap, one purchase check, one invitation. */
 export function welcomeDoorFor(env: WelcomeSettings): WelcomeDoor {
   return {
+    throttle: (email, caller) => recordWelcomeAttempt(env.DB, { caller, email }, Date.now()),
     purchaseFor: (email) => whopEntitlement(env).purchaseFor(email),
     invite: (email) => inviteBuyer(env, email),
   }
