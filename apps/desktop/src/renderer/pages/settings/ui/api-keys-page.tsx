@@ -175,7 +175,8 @@ export function ApiKeysPage() {
       (row) =>
         row.group === group.id &&
         (row.advanced !== true || advanced) &&
-        matches(needle, `${row.label} ${row.vendor} ${row.hint}`),
+        // The section's own title is searchable too, so finding a group by name works.
+        matches(needle, `${row.label} ${row.vendor} ${group.title} ${row.hint}`),
     )
 
     return rows.length > 0 ? [{ group, rows }] : []

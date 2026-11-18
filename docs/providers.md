@@ -9,11 +9,13 @@ A preset pins its base URL. Nothing fetches a provider list from a catalog and t
 Settings → Connections lists every provider in four sections, in the order people buy them:
 
 - **Subscriptions**: a plan already paid for, signed in through the provider's own account.
-- **Coding plans**: a coding subscription that also hands over an API key.
+- **Coding plans**: a plan already paid for that also hands over an API key.
 - **API keys**: a key from a provider or a gateway, billed by use.
 - **Custom**: any https base URL, model id and key.
 
-A row is in one of three states, and the screen never shows a fourth:
+TypeSafe is an API key row marked `advanced`: the default screen shows three provider sections plus Custom, and Advanced adds the fourth.
+
+A row offers one of three things, and never a fourth:
 
 | State        | What the row offers                                              | Rows today                                                               |
 | ------------ | ---------------------------------------------------------------- | ------------------------------------------------------------------------ |

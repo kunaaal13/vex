@@ -28,7 +28,7 @@ export const CONNECTION_GROUPS: readonly ConnectionGroupInfo[] = [
   {
     id: "coding-plan",
     title: "Coding plans",
-    description: "A coding subscription that also hands you an API key.",
+    description: "A plan you already pay for that also hands you an API key.",
   },
   {
     id: "api-key",
