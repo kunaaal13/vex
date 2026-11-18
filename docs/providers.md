@@ -6,7 +6,7 @@ A preset pins its base URL. Nothing fetches a provider list from a catalog and t
 
 ## What "checked" means here
 
-- **endpoint answered**: on 2026-11-18 the pinned URL answered a live request from this project. With no key to send, that answer was `401` or `403` (or, for OpenRouter, a model list), which proves the host and the path are real and that the provider gates them. It does **not** prove a chat completion: no turn was sent, because no key was available.
+- **endpoint answered**: on 2026-11-18 the pinned URL answered live requests from this project. An unauthenticated `GET baseUrl + modelsPath` answered `401` or `403` for every host here (OpenRouter answers its model list to anyone, and Google answers `403` for the missing key). An unauthenticated `POST <base>/chat/completions` then answered `401` (or `400`/`404` naming the model) for each of the eight added providers, which is the turn's own path. That proves the host and both paths are real. It does **not** prove a chat completion: no key was available, so no turn ran.
 - **documented**: read from the provider's own documentation and never called. Vex offers these only where the shape is the OpenAI chat API and the address is well known.
 
 No provider in this table is proven end to end. Say "usably declared" rather than "working" until a turn has run on it.

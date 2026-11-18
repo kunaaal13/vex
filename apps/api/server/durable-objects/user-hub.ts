@@ -379,6 +379,7 @@ export class UserHub extends Agent<Env> {
       saveSkill: (...args) => this.skills.saveSkill(...args),
       giveSkillToBot: (botId, skillId) => this.skills.giveSkillToBot(botId, skillId),
       setBotServers: (input) => this.connectors.setBotServers(input),
+      customProvider: () => this.credentials.customProvider(),
     }))
   }
 
