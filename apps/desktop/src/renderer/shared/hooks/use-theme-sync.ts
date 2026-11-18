@@ -1,6 +1,6 @@
 import { useEffect } from "react"
 
-import { applyTheme, currentTheme } from "@/shared/lib/theme"
+import { applyTheme } from "@/shared/lib/theme"
 
 import { useTheme } from "./use-theme"
 
@@ -19,9 +19,8 @@ export function useThemeSync(followSystem = false) {
     if (theme !== "system") return undefined
 
     const list = window.matchMedia("(prefers-color-scheme: dark)")
-    const follow = () => {
-      if (currentTheme() === "system") applyTheme("system")
-    }
+    // `theme` is what this page shows, which is the system here even when the saved one is Dark.
+    const follow = () => applyTheme(theme)
 
     list.addEventListener("change", follow)
 
