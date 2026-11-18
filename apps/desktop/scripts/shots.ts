@@ -11,14 +11,14 @@
  * overflow, clipping or contrast its entry in `routes.ts` declares; the pair's contact sheets,
  * `report.json` and `measurements.json` hold what changed per screen.
  */
-import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs"
-import { join } from "node:path"
+import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync } from "node:fs"
+import { dirname, join } from "node:path"
 
 import { electronBinary } from "./electron-binary"
 
 const root = join(import.meta.dir, "..")
 // The repository root: the screens that are not routes are read from each revision's own source.
-const repo = join(import.meta.dir, "..", "..")
+const repo = join(import.meta.dir, "..", "..", "..")
 const run = { before: "HEAD", after: "worktree", only: "", without: "" }
 
 for (let index = 2; index < Bun.argv.length; index += 1) {
@@ -39,6 +39,24 @@ for (let index = 2; index < Bun.argv.length; index += 1) {
 const slug = (ref: string) => ref.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "")
 
 const out = join(root, "screenshots", `${slug(run.before)}-to-${slug(run.after)}`)
+
+/** Every installed `node_modules` under the repo, as paths relative to it. */
+function nodeModulesFolders(base: string, prefix = ""): string[] {
+  const found: string[] = []
+
+  for (const entry of readdirSync(join(base, prefix), { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name === "node_modules" || entry.name.startsWith("."))
+      continue
+
+    const path = join(prefix, entry.name)
+
+    found.push(...nodeModulesFolders(base, path))
+  }
+
+  if (existsSync(join(base, prefix, "node_modules"))) found.push(join(prefix, "node_modules"))
+
+  return found
+}
 
 /** Builds a revision's page and preload, in place for the working tree or in a temporary worktree. */
 async function buildRevision(
@@ -63,13 +81,17 @@ async function buildRevision(
   await Bun.$`git worktree prune`.cwd(root).quiet()
   await Bun.$`git worktree add --detach ${worktree} ${ref}`.cwd(root).quiet()
 
-  // Bun's dependencies are symlinks relative to the checkout they were installed in; sharing the
-  // two folders keeps its layout valid without a second install.
-  for (const folder of ["node_modules", join("apps", "desktop", "node_modules")]) {
-    const source = join(root, folder)
+  // Bun's dependencies are symlinks relative to the checkout they were installed in; sharing each
+  // package's folder keeps its layout valid without a second install, including the ones the
+  // harness reaches for its own reads (the server's pages).
+  for (const folder of nodeModulesFolders(repo)) {
+    const source = join(repo, folder)
     const target = join(worktree, folder)
 
-    if (existsSync(source) && !existsSync(target)) symlinkSync(source, target, "dir")
+    if (existsSync(source) && !existsSync(target)) {
+      mkdirSync(dirname(target), { recursive: true })
+      symlinkSync(source, target, "dir")
+    }
   }
 
   await Bun.$`bun ${join(worktree, "apps", "desktop", "scripts", "build.ts")}`.cwd(worktree)

@@ -304,7 +304,7 @@ function changedRegions(before: NativeImage, after: NativeImage): Region[] {
 /** What the screen's numbers say about the route's declared expectations. */
 function breaches(route: ShotRoute, viewport: Viewport, reading: Reading): string[] {
   const lines: string[] = []
-  const declared = route.expect.column[viewport]
+  const declared = route.expect.column?.[viewport] ?? null
 
   if (declared) {
     if (!reading.column) lines.push("no content column to measure")
@@ -396,9 +396,16 @@ async function capture(
           ),
         ])
 
-      if (route.firstFrame) fixture.setLag(route.firstFrame.delayMs)
+      if (route.firstFrame) fixture.setLag(route.firstFrame.delayMs, route.firstFrame.hold)
 
       await load()
+
+      // A saved colour scheme in the profile outranks the system, so one screen's seed would
+      // otherwise decide the appearance of every screen captured after it. A page answered from a
+      // string has no storage to read.
+      const saved = route.source
+        ? null
+        : await window.webContents.executeJavaScript('localStorage.getItem("vex-theme")')
 
       if (route.savedTheme) {
         // A profile that already chose a scheme, opening while the system shows the other one.
@@ -406,11 +413,23 @@ async function capture(
           `localStorage.setItem("vex-theme", ${JSON.stringify(appearance === "light" ? "dark" : "light")})`,
         )
         await load()
+      } else if (saved !== null && !route.source) {
+        await window.webContents.executeJavaScript('localStorage.removeItem("vex-theme")')
+        await load()
       }
 
       await window.webContents.executeJavaScript(
         `Promise.race([document.fonts.ready, new Promise((resolve) => setTimeout(resolve, 3000))])`,
       )
+
+      if (route.firstFrame) {
+        // Paint before photographing: a frame taken before the first paint is a blank sheet, and
+        // says nothing about what the screen shows while it waits.
+        await window.webContents.executeJavaScript(
+          `new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`,
+        )
+      }
+
       // A first-frame capture photographs the screen while the data is still on its way.
       await wait(route.firstFrame ? route.firstFrame.at : SETTLE_MS)
 
@@ -486,6 +505,12 @@ async function capture(
       }
     }
 
+    for (const present of route.expect.present ?? []) {
+      if (!reading?.text.includes(present)) {
+        failures.push(`by then the screen does not say "${present}"`)
+      }
+    }
+
     failures.push(...errors)
 
     return {
@@ -508,6 +533,13 @@ async function capture(
     }
   } finally {
     fixture.setLag(0)
+
+    if (!route.source) {
+      await window.webContents
+        .executeJavaScript('localStorage.removeItem("vex-theme")')
+        .catch(() => null)
+    }
+
     window.webContents.off("console-message", fromPage)
     window.webContents.off("did-fail-load", loadFailed)
   }

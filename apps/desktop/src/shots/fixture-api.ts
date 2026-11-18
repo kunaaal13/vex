@@ -36,10 +36,11 @@ const WEB_SOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 export interface FixtureApi {
   origin: string
   /**
-   * Holds every answer back by this long, so a capture can be taken while the page is still
-   * waiting: the only way a still frame shows whether loading text is delayed.
+   * Holds the answers to `prefix` back by `ms`, so a capture can be taken while the page is still
+   * waiting: the only way a still frame shows whether loading text is delayed. Holding the shell's
+   * own reads back as well would photograph a blank window instead.
    */
-  setLag: (ms: number) => void
+  setLag: (ms: number, prefix?: string) => void
   /** What the page asked for, in order, so a run can show which reads it made. */
   requests: readonly string[]
   /** Stops the server and the sockets the page still holds. */
@@ -207,12 +208,15 @@ function readFrame(bytes: Buffer): { text: string; length: number } | null {
 export async function startFixtureApi(): Promise<FixtureApi> {
   const sockets = new Set<Socket>()
   const requests: string[] = []
-  let lag = 0
+  let lag = { ms: 0, prefix: "" }
   const server: Server = createServer((request, response) => {
     const pathname = new URL(request.url ?? "/", "http://fixture").pathname
 
     requests.push(pathname)
     const body = JSON.stringify(answer(pathname))
+    // The session is what a page waits on before it renders at all; a lag capture slows the reads
+    // a screen shows a loading state for, not the shell's own.
+    const held = lag.ms > 0 && pathname.startsWith(lag.prefix)
     const send = () => {
       response.writeHead(200, {
         "Content-Type": "application/json",
@@ -221,7 +225,7 @@ export async function startFixtureApi(): Promise<FixtureApi> {
       response.end(body)
     }
 
-    if (lag > 0) setTimeout(send, lag)
+    if (held) setTimeout(send, lag.ms)
     else send()
   })
 
@@ -327,8 +331,8 @@ export async function startFixtureApi(): Promise<FixtureApi> {
   return {
     origin: `http://127.0.0.1:${address.port}`,
     requests,
-    setLag: (ms) => {
-      lag = ms
+    setLag: (ms, prefix = "/api/") => {
+      lag = { ms, prefix }
     },
     stop: () =>
       new Promise<void>((resolve) => {

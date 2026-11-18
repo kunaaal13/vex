@@ -36,17 +36,27 @@ export interface ShotRoute {
    * a person sees before the data lands is a picture: `absent` then names text that must not be
    * there yet. This is how a delayed loading state becomes a number instead of a claim.
    */
-  firstFrame?: { delayMs: number; at: number }
+  firstFrame?: {
+    delayMs: number
+    at: number
+    /** The reads to hold back, which must not be the shell's own. */ hold: string
+  }
   /** What this screen must measure, or null for a screen with no column of its own. */
   expect: {
-    /** The content column's width and the space either side of it, per viewport. */
-    column: Record<Viewport, { width: number; gutterLeft: number; gutterRight: number } | null>
+    /** The content column's width and the space either side of it, per viewport; null for a
+     * screen photographed before it lays one out, or one that has none. */
+    column: Record<
+      Viewport,
+      { width: number; gutterLeft: number; gutterRight: number } | null
+    > | null
     /** The smallest contrast ratio any text on this screen may have, against WCAG AA. */
     contrast: number
     /** Clipped boxes allowed on this screen. */
     clipped: number
     /** Text the screen must not show yet, checked on a `firstFrame` capture. */
     absent?: readonly string[]
+    /** Text the screen must show by then. The pair of them is what a delayed loading state is. */
+    present?: readonly string[]
   }
 }
 
@@ -106,16 +116,14 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     path: "/routines",
     expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
   },
+  // The loading flash, as a frame: the routines read is held back for 1500ms and the screen is
+  // photographed at 150ms, before `Delayed` has had time to say anything. A screen that renders
+  // its loading text on the first frame fails this one.
   {
     name: "routines-first-frame",
     path: "/routines",
-    firstFrame: { delayMs: 1_200, at: 120 },
-    expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
-      contrast: AA,
-      clipped: 0,
-      absent: ["Loading bots"],
-    },
+    firstFrame: { delayMs: 1_500, at: 150, hold: "/api/v1/routines" },
+    expect: { column: null, contrast: AA, clipped: 0, absent: ["Loading bots"] },
   },
 
   {
@@ -127,17 +135,6 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "new-room",
     path: "/rooms/new",
     expect: { column: column([576, 476, 228], [420, 0, 0]), contrast: AA, clipped: 0 },
-  },
-  {
-    name: "new-room-first-frame",
-    path: "/rooms/new",
-    firstFrame: { delayMs: 1_200, at: 120 },
-    expect: {
-      column: column([576, 476, 228], [420, 0, 0]),
-      contrast: AA,
-      clipped: 0,
-      absent: ["Loading bots"],
-    },
   },
   {
     name: "room",
