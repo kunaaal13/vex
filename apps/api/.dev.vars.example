@@ -24,3 +24,8 @@ GATEWAY_SECRET=
 # GOOGLE_AGENT_CLIENT_SECRET=
 # Optional: platform-funded avatar selection and contextual greetings. Never put this in vars.
 # TYPESAFE_API_KEY=
+# Selling Vex: the welcome page checks a buyer's purchase against Whop before it invites them.
+# WHOP_API_KEY is an account API key from https://whop.com/dashboard/developer, WHOP_PLAN_ID the
+# plan that buys access (plan_…). Without both, /welcome answers that it cannot check, and says why.
+# WHOP_API_KEY=
+# WHOP_PLAN_ID=

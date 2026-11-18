@@ -508,6 +508,20 @@ export async function vexUserIdForWorkos(env: WorkosEnv, workosUserId: string) {
   return match?.id ?? null
 }
 
+/** One invitation per address: asking twice must not mail twice or stack up codes. */
+async function inviteOnce(env: WorkosEnv, address: string): Promise<void> {
+  const client = workosClient(env).userManagement
+  const open = await client.listInvitations({ email: address, limit: 1 }).catch(() => {
+    throw new WorkosUnavailable()
+  })
+
+  if (open.data.some((invite) => invite.state === "pending" && !invite.organizationId)) return
+
+  await client.sendInvitation({ email: address }).catch(() => {
+    throw new WorkosUnavailable()
+  })
+}
+
 /** Owners and admins invite people by email, through WorkOS. */
 export async function sendWorkosInvite(
   env: WorkosEnv,
@@ -518,18 +532,36 @@ export async function sendWorkosInvite(
 
   if (role !== "owner" && role !== "admin") return false
 
-  const address = email.trim().toLowerCase()
-  const client = workosClient(env).userManagement
-  const open = await client.listInvitations({ email: address, limit: 1 }).catch(() => {
-    throw new WorkosUnavailable()
-  })
-
-  // One open invitation per address: asking twice must not mail twice or stack up codes.
-  if (open.data.some((invite) => invite.state === "pending" && !invite.organizationId)) return true
-
-  await client.sendInvitation({ email: address }).catch(() => {
-    throw new WorkosUnavailable()
-  })
+  await inviteOnce(env, email.trim().toLowerCase())
 
   return true
+}
+
+/**
+ * The invitation a purchase buys. It takes no Vex role: the welcome page checked the purchase
+ * first, and WorkOS mails the address it was given, so nobody else can accept it.
+ */
+export async function inviteBuyer(env: WorkosEnv, email: string): Promise<void> {
+  const missing = missingWorkosSettings(env)
+
+  if (missing.length > 0) {
+    console.error(`welcome: WorkOS is not configured; missing ${missing.join(", ")}`)
+
+    throw new WorkosUnavailable()
+  }
+
+  await inviteOnce(env, email.trim().toLowerCase())
+}
+
+/** The WorkOS setting names this environment is missing, so a failure can name the one to set. */
+export function missingWorkosSettings(
+  env: Pick<WorkosEnv, "WORKOS_API_KEY" | "WORKOS_CLIENT_ID" | "WORKOS_COOKIE_PASSWORD">,
+): string[] {
+  return [
+    ...(env.WORKOS_CLIENT_ID ? [] : ["WORKOS_CLIENT_ID"]),
+    ...(env.WORKOS_API_KEY ? [] : ["WORKOS_API_KEY"]),
+    ...(env.WORKOS_COOKIE_PASSWORD && env.WORKOS_COOKIE_PASSWORD.length >= 32
+      ? []
+      : ["WORKOS_COOKIE_PASSWORD"]),
+  ]
 }
