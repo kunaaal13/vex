@@ -19,7 +19,7 @@ import { redactSecrets } from "@vex/core/memory/rules"
 import type { PendingConsent } from "@vex/core/protocol/permissions"
 import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@vex/core/routines/routine-tools"
 import { SaveRoutineInput } from "@vex/core/routines/schema"
-import { classifyToolCall } from "@vex/core/rules/classify"
+import { classifyToolCall, isMutatingToolCall } from "@vex/core/rules/classify"
 import { deterministicBlock } from "@vex/core/rules/evaluate"
 import { SKILL_WRITING_GUIDE } from "@vex/core/skills/bundled-skills"
 import { readSkill } from "@vex/core/skills/read"
@@ -543,11 +543,7 @@ export async function runTool(
   const outcome = await toolOutcome(async () => {
     if (turn.readOnly) {
       // A connector's published read hint cannot override the actual action and arguments.
-      const reads =
-        def.effect === "read" &&
-        (def.origin.kind !== "mcp" || classifyToolCall(def, call.input).category === "read_only")
-
-      if (!reads) {
+      if (isMutatingToolCall(def, call.input)) {
         return {
           ok: false,
           output: turn.checkId
@@ -586,7 +582,7 @@ export async function runTool(
       const blockedReply = await enqueuePermissionCheck(turn, def.effect !== "read", async () => {
         await refreshStandingPermissions(turn)
         // A Desk tap skips the ask, never the deterministic boundary or the audit trail.
-        const held = policyHoldReason(turn, { def })
+        const held = policyHoldReason(turn, { def, input: call.input })
 
         if (held) {
           const heldDescriptor = classifyToolCall(def, call.input)

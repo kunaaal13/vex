@@ -77,4 +77,87 @@ describe("bindStandingRule", () => {
     )
     expect(bindStandingRule("Always allow reading my notes", { effect: "allow" }).ok).toBe(false)
   })
+
+  test("a rule naming a file covers that file at any path, and only that file", () => {
+    const bound = bindStandingRule("Never delete package.json in the project", { effect: "deny" })
+
+    expect(bound.ok && bound.targetGlob).toBe("package.json")
+    expect(
+      bound.ok &&
+        standingRuleCovers(
+          bound,
+          "file_delete",
+          { path: "/Users/me/app/package.json" },
+          "destructive_or_irreversible",
+          "deny",
+        ),
+    ).toBe(true)
+    expect(
+      bound.ok &&
+        standingRuleCovers(
+          bound,
+          "file_delete",
+          { path: "~/app/package.json" },
+          "destructive_or_irreversible",
+          "deny",
+        ),
+    ).toBe(true)
+    expect(
+      bound.ok &&
+        standingRuleCovers(
+          bound,
+          "file_delete",
+          { path: "/Users/me/app/package.json.bak" },
+          "destructive_or_irreversible",
+          "deny",
+        ),
+    ).toBe(false)
+  })
+
+  test("a rule naming a directory covers what is inside it, at any root and in either spelling", () => {
+    const bound = bindStandingRule("Always allow saving skills to ~/skills/drafts", {
+      effect: "allow",
+    })
+
+    expect(bound.ok && bound.targetGlob).toBe("/skills/drafts")
+
+    const covers = (path: string) =>
+      bound.ok &&
+      standingRuleCovers(bound, "skill_save", { path }, "publishing_or_sharing", "allow")
+
+    expect(covers("~/skills/drafts/a.md")).toBe(true)
+    expect(covers("/Users/me/skills/drafts/a.md")).toBe(true)
+    expect(covers("/Users/me/skills/drafts-archive/a.md")).toBe(false)
+  })
+
+  test("a rule naming a URL covers what is under it, without the sentence's punctuation", () => {
+    const bound = bindStandingRule("never upload to https://example.com/drops.", { effect: "deny" })
+
+    expect(bound.ok && bound.targetGlob).toBe("https://example.com/drops")
+
+    const covers = (url: string) =>
+      bound.ok && standingRuleCovers(bound, "web_upload", { url }, "publishing_or_sharing", "deny")
+
+    expect(covers("https://example.com/drops/a.png")).toBe(true)
+    expect(covers("https://example.com/dropzone/a.png")).toBe(false)
+    expect(covers("https://evil.example.com/drops/a.png")).toBe(false)
+  })
+
+  test("a rule naming several targets is refused rather than silently protecting one", () => {
+    expect(
+      bindStandingRule("never send anything to alice@a.com, bob@b.com, or carol@c.com", {
+        effect: "deny",
+      }),
+    ).toEqual({
+      ok: false,
+      reason:
+        "That rule names more than one target, so I did not save it. A rule may name one target, so save one rule for each address, link or path.",
+    })
+    expect(bindStandingRule("never email bob@b.com", { effect: "deny" })).toEqual({
+      ok: true,
+      toolPattern: null,
+      targetGlob: "bob@b.com",
+      category: "external_communication",
+    })
+  })
 })

@@ -99,6 +99,10 @@ function scoreTool(def: ToolDef, tokens: readonly string[]): Candidate | null {
   return { def, score }
 }
 
+/** A rule is saved with one target, so words naming several are refused rather than half-saved. */
+const MULTIPLE_TARGETS_REFUSED =
+  "That rule names more than one target, so I did not save it. A rule may name one target, so save one rule for each address, link or path."
+
 /**
  * Binds one plain-English rule to a tool, a target or (for a Never) a category. Returns the reason
  * it cannot be bound when nothing the gate holds matches the words. Pure.
@@ -108,6 +112,9 @@ export function bindStandingRule(
   opts: { effect: PermissionEffect; tools?: readonly ToolDef[] | undefined },
 ): RuleBinding {
   const compiled = compileStandingRule(policy)
+
+  if (compiled.targets.length > 1) return { ok: false, reason: MULTIPLE_TARGETS_REFUSED }
+
   const tokens = [...new Set(stemsOf(policy))]
   const ranked = (opts.tools ?? RULE_TOOLS)
     .map((def) => scoreTool(def, tokens))
