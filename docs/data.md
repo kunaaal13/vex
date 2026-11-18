@@ -43,8 +43,11 @@ and admins only. No call site imports SQL, a driver or a hostname.
 
 The transport is [PlanetScale Postgres over HTTP](https://planetscale.com/docs/postgres/connecting/neon-serverless-driver)
 with the Neon serverless driver and `neonConfig.fetchEndpoint = https://<host>/sql`: one POST per
-query, no connection to pool, which is what a Worker needs. It was verified inside workerd (Miniflare
-5, `nodejs_compat`), not just in Bun, before anything was built on it. PlanetScale's `@planetscale/database`
+query, no connection to pool, which is what a Worker needs. `src/analytics/workerd.test.ts` is the
+gate for that claim: it bundles the driver into a module with the deployed `nodejs_compat` and
+`global_fetch_strictly_public` flags, calls it from inside a Durable Object, and proves one append
+and one report read round trip over `/sql` against a stand-in that answers PlanetScale's JSON. It
+runs on every `bun test` and needs no branch and no secret; it fails rather than skipping. PlanetScale's `@planetscale/database`
 HTTP driver is Vitess only; the Vitess cluster floor is $25/month in this region, so the Postgres
 engine is also the cheaper of the two.
 
@@ -160,9 +163,10 @@ billed cluster, so the `dev` branch used to test this migration was deleted once
 `main`; recreate one with `pscale branch create vex-analytics dev --from main` (it arrives with
 `turn_ledger` already) when the next schema change needs a place to try, and delete it again after.
 
-`bun test src/analytics` in `packages/server` covers the report and the seam with a fake store, and
-against a real branch when `ANALYTICS_DATABASE_URL` is set (those tests write into January 2001, where
-no real turn exists, and delete what they wrote).
+`bun test src/analytics` in `packages/server` covers the report and the seam with a fake store, the
+HTTP transport inside workerd (no database needed), and against a real branch when
+`ANALYTICS_DATABASE_URL` is set (those tests write into January 2001, where no real turn exists, and
+delete what they wrote).
 
 ## What is not done
 
