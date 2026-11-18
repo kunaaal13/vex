@@ -25,6 +25,14 @@ const OFFLINE_GRACE_MS = 3 * 60_000
 /** The hub acknowledges a turn's messages every this many, so the runner can free its buffer. */
 const ACK_EVERY = 32
 
+const LEASE_EXPIRED = "The InstaBox task lease expired during the turn."
+
+interface TurnLease {
+  expiresAt: number
+  /** False before sending a start, true only after a terminal reply. */
+  deliveryChanged: (settled: boolean) => void
+}
+
 /** A turn waiting on a runner: where its events go, how far it got, and how it ends. */
 interface PendingTurn {
   runnerId: string
@@ -41,6 +49,8 @@ interface PendingTurn {
   answers: Map<string, boolean>
   /** Whether the user stopped it: resent as `turn.cancel` when the runner reconnects. */
   cancelled: boolean
+  lease: TurnLease | undefined
+  deadline: ReturnType<typeof setTimeout> | null
   silence: ReturnType<typeof setTimeout>
   /** Running while the runner is disconnected; the turn fails when it fires. */
   offline: ReturnType<typeof setTimeout> | null
@@ -98,6 +108,10 @@ export class RunnerTurns {
         void Promise.resolve(turn.bridge.permission(ask))
           .catch(() => false)
           .then((allow) => {
+            if (this.turns.get(message.turnId) !== turn || turn.cancelled) return false
+
+            if (this.expireIfOverdue(message.turnId, turn)) return false
+
             turn.answers.set(message.askId, allow)
             this.send(turn.runnerId, { type: "permission.result", askId: message.askId, allow })
 
@@ -109,7 +123,10 @@ export class RunnerTurns {
       case "turn.done": {
         const turn = this.take(runnerId, message)
 
-        if (turn) this.finish(message.turnId)?.resolve(message.result)
+        if (turn) {
+          turn.lease?.deliveryChanged(true)
+          this.finish(message.turnId)?.resolve(message.result)
+        }
 
         break
       }
@@ -117,7 +134,10 @@ export class RunnerTurns {
       case "turn.failed": {
         const turn = this.take(runnerId, message)
 
-        if (turn) this.finish(message.turnId)?.reject(new Error(message.error))
+        if (turn) {
+          turn.lease?.deliveryChanged(true)
+          this.finish(message.turnId)?.reject(new Error(message.error))
+        }
 
         break
       }
@@ -138,6 +158,7 @@ export class RunnerTurns {
     turn: RunnerTurn,
     bridge: AcpBridge,
     stopKey: string,
+    lease?: TurnLease,
   ): Promise<AcpTurnResult> {
     const row = this.registry.rows().find((candidate) => candidate.id === runnerId)
     const name = row?.name ?? "This bot's runner"
@@ -159,6 +180,10 @@ export class RunnerTurns {
       return Promise.reject(new Error(tooOld(name, "make worktrees")))
     }
 
+    if (lease && lease.expiresAt <= Date.now()) {
+      return Promise.reject(new Error("The InstaBox task lease expired. Try again."))
+    }
+
     const turnId = crypto.randomUUID()
 
     this.stopKeys.set(stopKey, turnId)
@@ -174,9 +199,14 @@ export class RunnerTurns {
         acked: 0,
         answers: new Map(),
         cancelled: false,
+        lease,
+        deadline: lease
+          ? setTimeout(() => this.expire(turnId, LEASE_EXPIRED), lease.expiresAt - Date.now())
+          : null,
         silence: setTimeout(() => this.expire(turnId), TURN_SILENCE_MS),
         offline: null,
       })
+      lease?.deliveryChanged(false)
       this.send(runnerId, { type: "turn.start", turnId, turn })
     })
   }
@@ -232,8 +262,11 @@ export class RunnerTurns {
     for (const live of message.turns) {
       const turn = this.turns.get(live.turnId)
 
-      if (turn?.runnerId === runnerId) resume.push({ turnId: live.turnId, seq: turn.seq })
-      else drop.push(live.turnId)
+      if (turn?.runnerId === runnerId && !this.expireIfOverdue(live.turnId, turn)) {
+        resume.push({ turnId: live.turnId, seq: turn.seq })
+      } else {
+        drop.push(live.turnId)
+      }
     }
 
     this.send(runnerId, { type: "welcome", resume, drop })
@@ -241,10 +274,17 @@ export class RunnerTurns {
     for (const [turnId, turn] of this.turns) {
       if (turn.runnerId !== runnerId) continue
 
+      if (this.expireIfOverdue(turnId, turn)) continue
+
       const live = held.get(turnId)
 
       if (live) {
         this.reattach(turnId, turn, live.asks)
+        continue
+      }
+
+      if (turn.cancelled) {
+        this.finish(turnId)?.reject(new Error("The turn was stopped."))
         continue
       }
 
@@ -314,6 +354,10 @@ export class RunnerTurns {
       return null
     }
 
+    if (turn.runnerId !== runnerId) return null
+
+    if (!terminal && this.expireIfOverdue(message.turnId, turn)) return null
+
     if (message.seq <= turn.seq) return null
 
     if (message.seq > turn.seq + 1) {
@@ -347,14 +391,23 @@ export class RunnerTurns {
     turn.silence = setTimeout(() => this.expire(turnId), TURN_SILENCE_MS)
   }
 
-  private expire(turnId: string): void {
+  private expire(turnId: string, error = "The runner stopped answering"): void {
     const turn = this.finish(turnId)
 
     if (!turn) return
 
+    turn.reject(new Error(error))
     // In case it is still working on it: nobody is waiting any more.
     this.send(turn.runnerId, { type: "turn.cancel", turnId })
-    turn.reject(new Error("The runner stopped answering"))
+  }
+
+  /** Check the clock at the socket as well as using a timer, which can run after a reconnect. */
+  private expireIfOverdue(turnId: string, turn: PendingTurn): boolean {
+    if (!turn.lease || turn.lease.expiresAt > Date.now()) return false
+
+    this.expire(turnId, LEASE_EXPIRED)
+
+    return true
   }
 
   private finish(turnId: string): PendingTurn | null {
@@ -363,6 +416,8 @@ export class RunnerTurns {
     if (!turn) return null
 
     clearTimeout(turn.silence)
+
+    if (turn.deadline) clearTimeout(turn.deadline)
 
     if (turn.offline) clearTimeout(turn.offline)
 

@@ -59,7 +59,17 @@ curl -fsS https://app.tryvex.cc/runner/install.sh -o ./vex-runner-install.sh
 printf '%s\n' "$VEX_PAIRING_CODE" | bash ./vex-runner-install.sh https://app.tryvex.cc --pair
 ```
 
-The service keeps using this account's vendor logins. To stop it, run `systemctl --user stop vex-runner.service`. Remove the computer in Vex to revoke its pairing.
+The service keeps using this account's vendor logins. To stop it and prevent it from starting at login, run `systemctl --user disable --now vex-runner.service`. Remove the computer in Vex to revoke its pairing. An online runner exits when Vex revokes it.
+
+## Private InstaBox pilot
+
+Use a dedicated Linux machine in the customer's own InstaBox workspace. Install and pair the Linux runner above, enable lingering, and verify a normal CLI turn on that computer before testing auto-pause. Keep the machine's ports and remote desktop private.
+
+To opt in, set the `VEX_INSTABOX_PILOT` Worker secret to a JSON object with `userId`, `runnerId`, `machineId`, and `apiKey`. Use the IDs of the customer and their dedicated paired computer. The key needs `machines:read` and `machines:exec` in that workspace. Keep it in the Worker secret store. Select the existing computer for a CLI chat as usual. Reconnect the runner after configuring the pilot so it reports a fresh hello.
+
+The pilot accepts at most 4 vCPUs, 8 GiB of memory, and 20 GiB of persistent disk, with auto-pause within 5 idle minutes and a continuous runtime cap of 15 minutes or less. These limits require customer-approved InstaBox plan settings. Vex wakes the computer for one turn through a 10-minute task lease without renewals. A manually stopped or paused machine has to be started from InstaBox. See [auto-pause and runtime limits](https://instabox.sh/docs/machines/auto-pause) and [InstaBox pricing](https://instabox.sh/docs/pricing).
+
+If Vex reports an unconfirmed turn, stop the runner on the machine, remove its pairing from Vex, and re-pair it. Update the Worker secret to the new runner ID before sending another turn. To disable the pilot, remove the Worker secret. The computer then uses the normal runner connection.
 
 ## Updating
 

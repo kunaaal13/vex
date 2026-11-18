@@ -42,6 +42,7 @@ Domain-independent primitives live in `packages/core/src/utils`; reusable Worker
 | Background work | [Routines](../packages/server/docs/routines.md), [triggers](../packages/server/docs/triggers.md) |
 | Cloud execution or runner/project behavior | [Sandbox runtime](../apps/api/server/durable-objects/sandbox), [RunnerHub runtime](../apps/api/server/durable-objects/runner-hub), [runner](../packages/runner/README.md), [projects](../packages/server/docs/projects.md) |
 | Pairing and installing a computer | [Runner CLI and Linux installer](../apps/runner/README.md), [Worker runner routes](../apps/api/server/transport/runner.ts) |
+| Private InstaBox pilot | [RunnerHub wake and task lease](../apps/api/server/durable-objects/runner-hub.ts), [pilot setup](../apps/runner/README.md#private-instabox-pilot) |
 | Permission model, consent and invariants | [permissions](permissions.md) |
 | Cross-process messages | [Protocol](../packages/core/docs/protocol.md) |
 | Jev decision calls or key policy | [engines](../packages/engines/README.md), [UserHub bot utilities](../apps/api/server/durable-objects/user-hub/bots.ts) |
