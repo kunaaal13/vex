@@ -1,7 +1,11 @@
 import { pluginRowOf, pluginSections } from "@vex/core/plugins/catalog"
 import type { PluginRow } from "@vex/core/plugins/schema"
 import { errorMessage } from "@vex/core/utils/errors"
-import { type ComposioClient, ComposioUnconfigured } from "@vex/server/plugins/composio"
+import {
+  type ComposioClient,
+  ComposioRefused,
+  ComposioUnconfigured,
+} from "@vex/server/plugins/composio"
 import type { AddMcpServerOptions } from "agents"
 import { z } from "zod"
 
@@ -54,8 +58,17 @@ type ComposioSessionRow = z.infer<typeof ComposioSessionRow>
 /** The SDK id of the server serving the session, on its own: the row a bot's opt-in points at. */
 const SessionServerRow = z.object({ server_id: z.string().min(1).nullable() })
 
-/** A Connect Link attempt: the toolkit whose sign-in was started. */
-const ComposioLinkRow = z.object({ toolkit: z.string().min(1) })
+/** A Connect Link attempt: the toolkit whose sign-in was started, and when. */
+const ComposioLinkRow = z.object({ toolkit: z.string().min(1), created_at: z.number() })
+
+/** How long a started sign-in keeps a row saying "Waiting for sign-in" before a Connect returns. */
+const LINK_WINDOW_MS = 15 * 60_000
+
+/** How long a row set is served from memory: the rows change only when a sign-in lands. */
+const ROWS_TTL_MS = 30_000
+
+/** Connect Links one person may start a minute: each one writes a real attempt at Composio. */
+const LINK_STARTS_PER_MINUTE = 5
 
 /** Capabilities the plugins workflow uses. */
 export interface HubPluginsDependencies {
@@ -78,6 +91,12 @@ export interface HubPluginsDependencies {
 export class HubPlugins {
   /** The session being created or attached now, so concurrent turns share one call. */
   private attaching: Promise<ComposioSessionRow | null> | null = null
+
+  /** The row set last read, so a refetching screen does not spend the project key every focus. */
+  private rowsCache: { at: number; rows: PluginRow[] } | null = null
+
+  /** When each Connect Link of the last minute started, so one person cannot loop the link endpoint. */
+  private linkStarts: number[] = []
 
   constructor(private readonly deps: HubPluginsDependencies) {}
 
@@ -104,16 +123,33 @@ export class HubPlugins {
    * the screen shows exactly what it did before plugins existed.
    */
   async rows(): Promise<PluginRow[]> {
+    const cached = this.rowsCache
+
+    if (cached && Date.now() - cached.at < ROWS_TTL_MS) return cached.rows
+
+    const rows = await this.readRows()
+
+    this.rowsCache = { at: Date.now(), rows }
+
+    return rows
+  }
+
+  /** The rows as Composio publishes them now: the session's toolkits and this person's attempts. */
+  private async readRows(): Promise<PluginRow[]> {
     const session = await this.attached()
 
     if (!session || !this.deps.composio) return []
 
     const toolkits = await this.deps.composio.toolkits(session.session_id)
+    const now = Date.now()
     const pending = new Set(
-      this.deps.sql`SELECT toolkit FROM composio_links`.flatMap((row) => {
+      this.deps.sql`SELECT toolkit, created_at FROM composio_links`.flatMap((row) => {
         const parsed = ComposioLinkRow.safeParse(row)
 
-        return parsed.success ? [parsed.data.toolkit] : []
+        // An abandoned attempt stops counting as under way, so the row offers Connect again.
+        return parsed.success && now - parsed.data.created_at < LINK_WINDOW_MS
+          ? [parsed.data.toolkit]
+          : []
       }),
     )
 
@@ -140,6 +176,7 @@ export class HubPlugins {
 
     if (!composio) throw new ComposioUnconfigured()
 
+    this.reserveLinkStart()
     const session = await this.sessionOf(composio)
     const link = await composio.connectLink(session.session_id, toolkit, this.callbackUrl())
 
@@ -148,7 +185,33 @@ export class HubPlugins {
       ON CONFLICT (toolkit) DO UPDATE SET connected_account_id = excluded.connected_account_id,
         created_at = excluded.created_at`
 
+    // The attempt is a row now: the next read shows it instead of the cached set.
+    this.rowsCache = null
+
     return { redirectUrl: link.redirect_url, connectedAccountId: link.connected_account_id }
+  }
+
+  /** Keeps one person to a handful of Connect Links a minute, or refuses without calling Composio. */
+  private reserveLinkStart(): void {
+    const now = Date.now()
+
+    this.linkStarts = this.linkStarts.filter((at) => now - at < 60_000)
+
+    if (this.linkStarts.length >= LINK_STARTS_PER_MINUTE) {
+      throw new ComposioRefused("Too many sign-ins started. Give it a minute and try again.")
+    }
+
+    this.linkStarts.push(now)
+  }
+
+  /**
+   * The session's server, attached when a bot already holds it. A bot's tool listing goes through
+   * here, so reading one never registers a person with Composio before they ask for a plugin.
+   */
+  async attachedFor(botServerIds: readonly string[]): Promise<ComposioSessionRow | null> {
+    const serverId = this.serverId()
+
+    return serverId !== null && botServerIds.includes(serverId) ? this.attached() : null
   }
 
   /**

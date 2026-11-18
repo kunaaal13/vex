@@ -949,7 +949,7 @@ export function classifyToolCall(
   }
 }
 
-/** One call's severity as one number: the risk first, then how much the category can change. */
+/** One number to compare two actions by: the risk first, then the category's severity. */
 function severityOf(descriptor: ActionDescriptor): number {
   return (
     (RISK_SEVERITY.get(descriptor.risk) ?? 0) * 10 +

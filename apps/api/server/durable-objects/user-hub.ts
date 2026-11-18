@@ -1007,8 +1007,9 @@ export class UserHub extends Agent<Env> {
    * so the BotAgent parses them at its edge. DO RPC for the bot's own BotAgent.
    */
   async toolsForBot(botId: number): Promise<string> {
-    // A plugin's tools are the session's MCP tools, so its server is attached before they are read.
-    await this.plugins.attached()
+    // A plugin's tools are the session's MCP tools, so the server is attached first — but only for
+    // a bot that already holds it, so listing tools never registers a person with Composio.
+    await this.plugins.attachedFor(this.connectors.serverIdsOf(botId))
 
     return this.connectors.toolsForBot(botId)
   }

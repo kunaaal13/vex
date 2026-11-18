@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 
+import { errorMessage } from "@vex/core/utils/errors"
 import { ComposioClient, type ComposioTransport } from "@vex/server/plugins/composio"
 import type { AddMcpServerOptions } from "agents"
 
@@ -44,7 +45,7 @@ function fakeSql(seed: {
     }
 
     if (text.includes("INSERT INTO composio_links")) {
-      links.push({ toolkit: args[0], connected_account_id: args[1] })
+      links.push({ toolkit: args[0], connected_account_id: args[1], created_at: Number(args[2]) })
 
       return asRows<Row>([])
     }
@@ -182,7 +183,8 @@ test("a started link is kept, and the row shows the sign-in waiting", async () =
   const rows = await plugins.rows()
 
   expect(answer.redirectUrl).toBe("https://connect.composio.dev/link/lk_1")
-  expect(db.links).toEqual([{ toolkit: "gmail", connected_account_id: "ca_1" }])
+  expect(db.links[0]).toMatchObject({ toolkit: "gmail", connected_account_id: "ca_1" })
+  expect(db.links[0]?.created_at).toBeGreaterThan(0)
   expect(rows[0]?.state).toBe("sign-in-started")
 })
 
@@ -240,4 +242,101 @@ test("the session's server is named by its stored id, never by a name", async ()
 
   expect(attached.plugins.serverId()).toBe("agents-composio")
   expect(before.plugins.serverId()).toBeNull()
+})
+
+test("a row set is served from memory until a sign-in starts", async () => {
+  const { plugins, requests } = hub({
+    seed: {
+      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "agents-composio" }],
+    },
+    answers: [
+      { body: { items: [{ name: "Gmail", slug: "gmail" }], next_cursor: null } },
+      {
+        body: {
+          link_token: "lk_1",
+          redirect_url: "https://connect.composio.dev/link/lk_1",
+          connected_account_id: "ca_1",
+        },
+      },
+      { body: { items: [{ name: "Gmail", slug: "gmail" }], next_cursor: null } },
+    ],
+  })
+
+  await plugins.rows()
+  await plugins.rows()
+
+  expect(requests.length).toBe(1)
+
+  await plugins.connectLink({ toolkit: "gmail" })
+  await plugins.rows()
+
+  expect(requests.length).toBe(3)
+})
+
+test("one person cannot start Connect Links without end", async () => {
+  const answers = Array.from({ length: 6 }, () => ({
+    body: {
+      link_token: "lk_1",
+      redirect_url: "https://connect.composio.dev/link/lk_1",
+      connected_account_id: "ca_1",
+    },
+  }))
+  const { plugins, requests } = hub({
+    seed: {
+      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "agents-composio" }],
+    },
+    answers,
+  })
+
+  for (let attempt = 0; attempt < 5; attempt += 1) await plugins.connectLink({ toolkit: "gmail" })
+
+  await plugins.connectLink({ toolkit: "gmail" }).then(
+    () => {
+      throw new Error("the sixth link should not have been requested")
+    },
+    (cause: unknown) => expect(errorMessage(cause, "no error")).toContain("Too many sign-ins"),
+  )
+
+  expect(requests.length).toBe(5)
+})
+
+test("an abandoned sign-in stops saying so once its attempt is old", async () => {
+  const { plugins } = hub({
+    seed: {
+      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "agents-composio" }],
+      links: [
+        { toolkit: "gmail", connected_account_id: "ca_1", created_at: Date.now() - 3_600_000 },
+      ],
+    },
+    answers: [
+      {
+        body: {
+          items: [{ name: "Gmail", slug: "gmail", composio_managed_auth_schemes: ["OAUTH2"] }],
+          next_cursor: null,
+        },
+      },
+    ],
+  })
+
+  const rows = await plugins.rows()
+
+  expect(rows[0]?.state).toBe("connectable")
+})
+
+test("a bot's tool listing attaches the session only when that bot already holds it", async () => {
+  const session = {
+    session_id: SESSION_ID,
+    mcp_url: MCP_URL,
+    server_id: "agents-composio",
+  }
+  const idle = hub({ seed: { sessions: [session] }, answers: [] })
+  const wanted = hub({ seed: { sessions: [session] }, answers: [] })
+
+  expect(await idle.plugins.attachedFor([])).toBeNull()
+  expect(idle.sdk.getMcpServers().servers).toEqual({})
+
+  await wanted.plugins.attachedFor(["agents-composio"])
+
+  expect(Object.keys(wanted.sdk.getMcpServers().servers)).toEqual(["agents-composio"])
+  expect(idle.requests).toEqual([])
 })
