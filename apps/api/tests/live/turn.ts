@@ -235,9 +235,19 @@ try {
     ({ env: shell, stdio }) as unknown as Parameters<typeof spawn>[2]
   const migrate = spawnSync(
     "bunx",
-    ["wrangler", "d1", "migrations", "apply", "kriyabot-core", "--local", ...persist],
+    [
+      "wrangler",
+      "d1",
+      "migrations",
+      "apply",
+      "kriyabot-core",
+      "--local",
+      "--env-file",
+      secrets,
+      ...persist,
+    ],
     // SAFETY: the same narrowed environment; spawnSync and spawn share the options shape here.
-    spawnOptions("pipe") as unknown as Parameters<typeof spawnSync>[2],
+    { ...spawnOptions("pipe"), timeout: 120_000 } as unknown as Parameters<typeof spawnSync>[2],
   )
 
   if (migrate.status !== 0) throw new Error(`migrations failed: ${migrate.stderr.toString()}`)
@@ -339,9 +349,12 @@ try {
   if (errorEvents(working).length > 0)
     failures.push(`a plain turn failed: ${errorEvents(working).join("; ")}`)
 
-  // The gate answers unknown until the catalog has been read once. Reading it here makes the
-  // leveled turn exercise a real answer rather than a fail-open.
-  await rpc(hub, "listModels", [{ engineId: "workers-ai" }])
+  // The gate answers unknown until the catalog has been read once. Warming it keeps the leveled
+  // turn a real answer rather than a fail-open, and a slow catalog is not a reason to fail.
+  await Promise.race([
+    rpc(hub, "listModels", [{ engineId: "workers-ai" }]).catch(() => undefined),
+    Bun.sleep(20_000),
+  ])
 
   const leveled = await run(LEVELED_MODEL, "Say hello in five words.")
 

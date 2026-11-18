@@ -696,6 +696,9 @@ export async function runTurn(
       host.state.running.get(turnId)?.stop.signal,
     )
 
+    // A stop during the lookup ends here: nothing is refused, recorded or claimed for it.
+    if (host.state.running.get(turnId)?.stop.signal.aborted) throw new Error("The turn was stopped")
+
     // The bot's own model is a settings problem, not a provider failure: say so and stop. It goes
     // nowhere near the classifier, so it writes no engine health and no engine switch.
     if (unsupported.has(choiceKey(main))) {

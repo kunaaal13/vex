@@ -9,14 +9,17 @@ const entry = (name: string, functionCalling?: unknown, task = "Text Generation"
   task: { name: task },
   properties:
     functionCalling === undefined
-      ? []
+      ? [{ property_id: "context_window", value: "128000" }]
       : [{ property_id: "function_calling", value: functionCalling }],
 })
 
+/** A row with no metadata at all: what a trimmed catalog response looks like. */
+const bare = (name: string) => ({ name, task: { name: "Text Generation" }, properties: [] })
+
 const CAPTURE = [
   entry("@cf/example/base-chat", "true"),
-  entry("@cf/example/weak-chat", "false"),
   entry("@cf/example/unflagged"),
+  entry("@cf/example/explicit-no", "false"),
   entry("@cf/example/adapter-lora", "true"),
   entry("@cf/example/embeddings", "true", "Text Embeddings"),
 ]
@@ -25,9 +28,14 @@ describe("Workers AI catalog", () => {
   test("every chat model keeps its capability flag, so a stored row can answer for one", () => {
     expect(workersAiModels(CAPTURE).map(({ id, toolCalling }) => [id, toolCalling])).toEqual([
       ["@cf/example/base-chat", true],
+      ["@cf/example/explicit-no", false],
       ["@cf/example/unflagged", false],
-      ["@cf/example/weak-chat", false],
     ])
+  })
+
+  test("a model with no metadata at all stays unknown instead of becoming a no", () => {
+    expect(workersAiModels([bare("@cf/example/bare")])[0]?.toolCalling).toBeUndefined()
+    expect(toolCallingModels(workersAiModels([bare("@cf/example/bare")]))).toEqual([])
   })
 
   test("only a boolean or the exact string true counts as calling tools", () => {
@@ -39,7 +47,6 @@ describe("Workers AI catalog", () => {
     expect(flags(["false"])).toBe(false)
     expect(flags([1])).toBe(false)
     expect(flags([["true"]])).toBe(false)
-    expect(flags([undefined])).toBe(false)
   })
 
   test("the model a new bot starts on is one the picker offers", () => {
