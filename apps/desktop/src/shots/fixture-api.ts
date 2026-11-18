@@ -91,6 +91,9 @@ function answer(pathname: string): unknown {
 
   if (pathname === "/api/v1/api-keys") return API_KEYS
 
+  // Null, not an empty list: the page reads this as "no endpoint saved yet".
+  if (pathname === "/api/v1/custom-provider") return null
+
   if (pathname === "/api/v1/browser-sites") return BROWSER_SITES
 
   if (pathname === "/api/v1/templates") return TEMPLATES

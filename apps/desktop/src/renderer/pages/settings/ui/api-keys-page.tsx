@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
-import { PRESETS, presetFor } from "@vex/core/engines/presets"
+import { CONNECTIONS, CONNECTION_GROUPS, type Connection } from "@vex/core/engines/connections"
 import { errorMessage } from "@vex/core/shared/errors"
-import { ApiKeyProvider, type PresetProvider } from "@vex/core/vault/key-schema"
+import type { ApiKeyProvider } from "@vex/core/vault/key-schema"
 import { type FormEvent, useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -9,6 +9,7 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
 import { useSecretMutation } from "@/shared/hooks/use-secret-mutation"
+import { desktopBridge } from "@/shared/lib/desktop"
 import { formText } from "@/shared/lib/form-data"
 import { useAlert } from "@/shared/ui/alert"
 import { EngineLogo } from "@/shared/ui/brand-logo"
@@ -21,90 +22,58 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
+import { Search } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
-import { SettingsCard, SettingsRow } from "@/shared/ui/settings-panel"
+import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 
 import { SettingsHeader } from "./settings-layout"
 
-/** What the page shows for one key provider. */
-interface ProviderInfo {
+/** What the page searches for the custom endpoint, which is a form rather than a provider. */
+const CUSTOM_SEARCH = "custom endpoint base url key model"
+
+/** The last section's line, from the same catalog the other sections read. */
+const CUSTOM_DESCRIPTION = CONNECTION_GROUPS.find((group) => group.id === "custom")?.description
+
+/** A sign-in credential has no meaningful tail to show; an API key shows its last 4 characters. */
+function showsTail(row: Connection): boolean {
+  return row.kind !== "credential" || row.signIn === null
+}
+
+/** The key field's label and placeholder where a credential is not called an API key. */
+interface CredentialField {
   label: string
-  hint: string
-  logo: string
-  /** What a pasted key looks like, as the key field's placeholder. */
   placeholder: string
 }
 
-/** `https://api.groq.com/openai/v1` → `api.groq.com`: where that provider's key is sent. */
+const CREDENTIAL_FIELDS = new Map<ApiKeyProvider, CredentialField>([
+  ["codex-auth", { label: "auth.json", placeholder: '{ "tokens": … }' }],
+  ["claude-auth", { label: "Token", placeholder: "sk-ant-oat01-…" }],
+])
+
+/** `https://api.groq.com/openai/v1` → `api.groq.com`, for the stored endpoint line. */
 function hostOf(baseUrl: string): string {
   return new URL(baseUrl).host
 }
 
-/**
- * Every provider with a pinned URL, from the catalog's presets, so a new provider needs no edit
- * here. The hint names the host the key goes to, which is the page's whole promise.
- */
-const PRESET_ROWS = Object.fromEntries(
-  PRESETS.map((preset) => [
-    preset.id,
-    {
-      label: preset.label,
-      hint: preset.local
-        ? `Runs on ${hostOf(preset.baseUrl)} with no key`
-        : `Keys go to ${hostOf(preset.baseUrl)}`,
-      logo: preset.id,
-      placeholder: "API key",
-    },
-  ]),
-) as Record<PresetProvider, ProviderInfo>
-
-/** Providers whose credential is not a preset: two CLI logins and TypeSafe. */
-const OTHER_ROWS = {
-  typesafe: {
-    label: "TypeSafe",
-    hint: "Optional · avatar picks work without it",
-    logo: "typesafe",
-    placeholder: "API key",
-  },
-  "claude-auth": {
-    label: "Claude login",
-    logo: "claude-code",
-    hint: "Use Models & Plans to sign in, or paste a token from `claude setup-token`.",
-    placeholder: "sk-ant-oat01-…",
-  },
-  "codex-auth": {
-    label: "Codex login",
-    logo: "codex",
-    hint: "Use Models & Plans to sign in, or paste ~/.codex/auth.json from your own machine.",
-    placeholder: '{ "tokens": … }',
-  },
-} satisfies Record<Exclude<ApiKeyProvider, PresetProvider>, ProviderInfo>
-
-const PROVIDERS: Record<ApiKeyProvider, ProviderInfo> = { ...PRESET_ROWS, ...OTHER_ROWS }
-
-/** The rows this page offers: every provider that takes a key, so a loopback server is left out. */
-const KEY_ROWS = ApiKeyProvider.options.filter((id) => !presetFor(id)?.local)
-
-/** Login files (a pasted auth.json) have no meaningful tail; keys show their last 4 characters. */
-const LOGIN_PROVIDERS = new Set<ApiKeyProvider>(["codex-auth", "claude-auth"])
-
-/** The key field's label for providers whose credential is not called a key. */
-const KEY_LABEL: Partial<Record<ApiKeyProvider, string>> = {
-  "codex-auth": "auth.json",
-  "claude-auth": "Token",
+function matches(needle: string, text: string): boolean {
+  return needle.length === 0 || text.toLowerCase().includes(needle)
 }
 
-/** Bring-your-own API keys. Keys are sealed in the hub; only the last 4 characters come back. */
+/** Provider rows and the user's own endpoint, grouped by how each one is bought. */
 export function ApiKeysPage() {
   const { userId, actions } = useHubActions()
   const alert = useAlert()
   const [advanced] = useAdvancedMode()
   const keys = useQuery(hubQueries.apiKeys(userId))
   const custom = useQuery(hubQueries.customProvider(userId))
-  const [editing, setEditing] = useState<ApiKeyProvider | null>(null)
+  const [editing, setEditing] = useState<Connection | null>(null)
   const [customOpen, setCustomOpen] = useState(false)
   const [keyError, setKeyError] = useState<string | null>(null)
+  const [query, setQuery] = useState("")
+
+  const needle = query.trim().toLowerCase()
+  const inApp = desktopBridge() !== null
 
   const deletion = useActionMutation({
     mutationFn: actions.removeApiKey,
@@ -133,20 +102,24 @@ export function ApiKeysPage() {
     errorMessage: "Could not save endpoint",
   })
 
-  function openEditor(id: ApiKeyProvider) {
+  function openEditor(row: Connection) {
     setKeyError(null)
-    setEditing(id)
+    setEditing(row)
+  }
+
+  function closeEditor() {
+    if (!save.isPending) setEditing(null)
   }
 
   async function onSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (!editing) return
+    if (!editing || editing.kind === "declared") return
 
     const key = formText(new FormData(event.currentTarget), "key")
 
     try {
-      await save.submit({ provider: editing, key })
+      await save.submit({ provider: editing.provider, key })
       setEditing(null)
     } catch {
       // The mutation reports the failure and leaves the dialog open for retry.
@@ -170,9 +143,9 @@ export function ApiKeysPage() {
     }
   }
 
-  async function onRemove(id: ApiKeyProvider) {
+  async function onRemove(provider: ApiKeyProvider, label: string) {
     const remove = await alert.confirm({
-      title: `Remove the ${PROVIDERS[id].label} key?`,
+      title: `Remove the ${label} key?`,
       description: "Bots on this engine stop working until you add it again.",
       destructive: true,
       confirmLabel: "Remove key",
@@ -180,7 +153,7 @@ export function ApiKeysPage() {
 
     if (!remove) return
 
-    deletion.mutate(id)
+    deletion.mutate(provider)
   }
 
   async function onRemoveCustom() {
@@ -196,11 +169,28 @@ export function ApiKeysPage() {
     customRemoval.mutate(undefined)
   }
 
+  // A declared row has nothing to add, so it is skipped before its provider is ever read.
+  const sections = CONNECTION_GROUPS.flatMap((group) => {
+    if (group.id === "custom" || (!inApp && group.id === "subscription")) return []
+
+    const rows = CONNECTIONS.filter(
+      (row) =>
+        row.group === group.id &&
+        (row.advanced !== true || advanced) &&
+        // The section's own title is searchable too, so finding a group by name works.
+        matches(needle, `${row.label} ${row.vendor} ${group.title} ${row.hint}`),
+    )
+
+    return rows.length > 0 ? [{ group, rows }] : []
+  })
+
+  const showCustom = matches(needle, CUSTOM_SEARCH)
+
   return (
     <>
       <SettingsHeader
-        title="API keys"
-        description="Optional: add a provider's key to use its models; bots run on Workers AI without one."
+        title="Connections"
+        description="Add a key for your model provider. Bots can also use Workers AI."
       />
       {keys.error ? (
         <div className="mb-4 flex items-center gap-3">
@@ -212,29 +202,57 @@ export function ApiKeysPage() {
           </Button>
         </div>
       ) : null}
-      <SettingsCard>
-        {KEY_ROWS.map((id) => {
-          if (id === "typesafe" && !advanced) return null
-
-          const stored = keys.data?.find((key) => key.provider === id)
-
-          return (
+      <div className="relative mb-6 w-full">
+        <Search
+          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <Input
+          type="search"
+          aria-label="Search providers"
+          placeholder="Search providers"
+          className="pl-8"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </div>
+      {sections.length === 0 && !showCustom ? (
+        <p className="px-1 text-xs text-muted-foreground">No provider matches “{query.trim()}”.</p>
+      ) : null}
+      {sections.map(({ group, rows }) => (
+        <SettingsSection key={group.id} title={group.title} description={group.description}>
+          <SettingsCard>
+            {rows.map((row) => (
+              <ProviderRow
+                key={row.id}
+                row={row}
+                stored={keys.data?.find(
+                  (key) => row.kind !== "declared" && key.provider === row.provider,
+                )}
+                loading={keys.isPending}
+                failed={Boolean(keys.error)}
+                busy={save.isPending || deletion.isPending}
+                onAdd={() => openEditor(row)}
+                onRemove={(provider) => void onRemove(provider, row.label)}
+              />
+            ))}
+          </SettingsCard>
+        </SettingsSection>
+      ))}
+      {showCustom ? (
+        <SettingsSection title="Custom" description={CUSTOM_DESCRIPTION}>
+          <SettingsCard>
             <SettingsRow
-              key={id}
-              leading={<EngineLogo engine={PROVIDERS[id].logo} />}
-              title={PROVIDERS[id].label}
-              description={
-                id === "typesafe"
-                  ? "Optional fallback when no shared TypeSafe key is configured."
-                  : PROVIDERS[id].hint
-              }
+              leading={<EngineLogo engine="custom" />}
+              title="Custom endpoint"
+              description="Your own base URL, key and model. The key is sent to that URL and nowhere else."
               status={
-                keys.isPending ? (
+                custom.isPending ? (
                   "Loading…"
-                ) : keys.error ? (
-                  "Unavailable"
-                ) : stored ? (
-                  <StoredStatus id={id} last4={stored.last4} addedAt={stored.addedAt} />
+                ) : custom.data ? (
+                  <span className="tabular-nums">
+                    {hostOf(custom.data.baseUrl)} · ••••{custom.data.last4}
+                  </span>
                 ) : (
                   "Not set"
                 )
@@ -244,18 +262,18 @@ export function ApiKeysPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={keys.isPending || Boolean(keys.error) || save.isPending}
-                    onClick={() => openEditor(id)}
+                    disabled={custom.isPending || saveCustom.isPending}
+                    onClick={() => setCustomOpen(true)}
                   >
-                    {stored ? "Replace" : "Add"}
+                    {custom.data ? "Replace" : "Add"}
                   </Button>
-                  {stored ? (
+                  {custom.data ? (
                     <Button
                       variant="ghost"
                       size="sm"
                       className="text-muted-foreground hover:text-destructive"
-                      disabled={deletion.isPending}
-                      onClick={() => void onRemove(id)}
+                      disabled={customRemoval.isPending}
+                      onClick={() => void onRemoveCustom()}
                     >
                       Remove
                     </Button>
@@ -263,70 +281,28 @@ export function ApiKeysPage() {
                 </>
               }
             />
-          )
-        })}
-        <SettingsRow
-          leading={<EngineLogo engine="custom" />}
-          title="Custom endpoint"
-          description="Your own base URL, key and model. The key is sent to that URL and nowhere else."
-          status={
-            custom.isPending ? (
-              "Loading…"
-            ) : custom.data ? (
-              <span className="tabular-nums">
-                {hostOf(custom.data.baseUrl)} · ••••{custom.data.last4}
-              </span>
-            ) : (
-              "Not set"
-            )
-          }
-          control={
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={custom.isPending || saveCustom.isPending}
-                onClick={() => setCustomOpen(true)}
-              >
-                {custom.data ? "Replace" : "Add"}
-              </Button>
-              {custom.data ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-muted-foreground hover:text-destructive"
-                  disabled={customRemoval.isPending}
-                  onClick={() => void onRemoveCustom()}
-                >
-                  Remove
-                </Button>
-              ) : null}
-            </>
-          }
-        />
-      </SettingsCard>
+          </SettingsCard>
+        </SettingsSection>
+      ) : null}
 
-      <Dialog
-        open={editing !== null}
-        onOpenChange={(open) => {
-          if (!open && !save.isPending) setEditing(null)
-        }}
-      >
-        {editing ? (
+      <Dialog open={editing !== null} onOpenChange={(open) => !open && closeEditor()}>
+        {editing && editing.kind !== "declared" ? (
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>{PROVIDERS[editing].label}</DialogTitle>
-              <DialogDescription id="api-key-hint">{PROVIDERS[editing].hint}</DialogDescription>
+              <DialogTitle>{editing.label}</DialogTitle>
+              <DialogDescription id="api-key-hint">{editing.hint}</DialogDescription>
             </DialogHeader>
             <form className="grid gap-4" onSubmit={(event) => void onSave(event)}>
               <div className="grid gap-2">
-                <Label htmlFor="api-key">{KEY_LABEL[editing] ?? "API key"}</Label>
+                <Label htmlFor="api-key">
+                  {CREDENTIAL_FIELDS.get(editing.provider)?.label ?? "API key"}
+                </Label>
                 <Input
                   id="api-key"
                   name="key"
                   type="password"
                   autoComplete="off"
-                  placeholder={PROVIDERS[editing].placeholder}
+                  placeholder={CREDENTIAL_FIELDS.get(editing.provider)?.placeholder ?? "API key"}
                   minLength={8}
                   required
                   readOnly={save.isPending}
@@ -424,21 +400,86 @@ export function ApiKeysPage() {
   )
 }
 
-/** A saved key's status line: Saved, its last 4 characters (keys only) and when it was added. */
-function StoredStatus({
-  id,
-  last4,
-  addedAt,
+/** One provider: the key path, the sign-in path, or an honest statement that neither exists. */
+function ProviderRow({
+  row,
+  stored,
+  loading,
+  failed,
+  busy,
+  onAdd,
+  onRemove,
 }: {
-  id: ApiKeyProvider
-  last4: string
-  addedAt: number
+  row: Connection
+  stored: { last4: string; addedAt: number } | undefined
+  loading: boolean
+  failed: boolean
+  busy: boolean
+  onAdd: () => void
+  onRemove: (provider: ApiKeyProvider) => void
 }) {
-  const tail = LOGIN_PROVIDERS.has(id) ? "" : ` · ••••${last4}`
+  const saved = stored !== undefined
 
   return (
+    <SettingsRow
+      leading={<EngineLogo engine={row.id} />}
+      title={row.label}
+      description={row.hint}
+      status={
+        row.kind === "declared" ? (
+          "Cannot connect yet"
+        ) : loading ? (
+          "Loading…"
+        ) : failed ? (
+          "Unavailable"
+        ) : stored ? (
+          <StoredStatus last4={stored.last4} addedAt={stored.addedAt} showsTail={showsTail(row)} />
+        ) : (
+          "Not set"
+        )
+      }
+      control={
+        row.kind === "declared" ? null : (
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={loading || failed || busy}
+              onClick={onAdd}
+            >
+              {saved ? "Replace" : "Add"}
+            </Button>
+            {saved ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground hover:text-destructive"
+                disabled={busy}
+                onClick={() => onRemove(row.provider)}
+              >
+                Remove
+              </Button>
+            ) : null}
+          </>
+        )
+      }
+    />
+  )
+}
+
+/** A saved key's status line: Saved, its last 4 characters (keys only) and when it was added. */
+function StoredStatus({
+  last4,
+  addedAt,
+  showsTail,
+}: {
+  last4: string
+  addedAt: number
+  showsTail: boolean
+}) {
+  return (
     <span className="tabular-nums">
-      Saved{tail} · added {new Date(addedAt).toLocaleDateString()}
+      Saved{showsTail ? ` · ••••${last4}` : ""} · added {new Date(addedAt).toLocaleDateString()}
     </span>
   )
 }
