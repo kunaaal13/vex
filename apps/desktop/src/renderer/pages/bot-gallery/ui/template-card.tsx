@@ -46,7 +46,10 @@ export function TemplateCard({
           <span className="truncate text-sm leading-snug font-medium text-foreground">
             {template.name}
           </span>
-          <span className="truncate text-md text-muted-foreground" title={template.tagline}>
+          <span
+            className="line-clamp-2 min-h-9 text-md leading-snug text-muted-foreground"
+            title={template.tagline}
+          >
             {template.tagline}
           </span>
           {template.source === "published" ? (
