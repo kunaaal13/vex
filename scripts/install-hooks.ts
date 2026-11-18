@@ -3,9 +3,10 @@
  * pre-push gate. Bun does not run the root `prepare` script, so `bun run hooks` is a required step
  * once per clone; the help text below says so instead of implying `bun install` is enough.
  */
-import { accessSync, chmodSync, constants, existsSync } from "node:fs"
+import { accessSync, chmodSync, constants, existsSync, lstatSync, readFileSync } from "node:fs"
 
 const HOOKS_PATH = ".githooks"
+const HOOK_PATH = `${HOOKS_PATH}/pre-push`
 
 /** Runs git with no output, reporting the exit status and whatever stdout it produced. */
 function git(args: string[]) {
@@ -22,19 +23,32 @@ function hookPath(): string {
 }
 
 /**
- * What keeps git from running the hook, or null when it will. Git asks the kernel whether the path
- * is executable for this process, so this asks the same question instead of reading mode bits,
- * which can disagree under ACLs, a different owner, or a mounted volume.
+ * What keeps git from running the tracked gate, or null when git runs exactly that file. Four
+ * things have to hold: git resolves the path to the tracked hook and nowhere else, that path is a
+ * regular file rather than a directory or a symlink to something else, its bytes are the gate at
+ * HEAD rather than a local edit, and the kernel says this process may execute it. Git asks the last
+ * question itself, so this asks the same one instead of reading mode bits, which disagree under
+ * ACLs, another owner or a mounted volume.
  */
 function hookProblem(): string | null {
   const path = hookPath()
 
-  if (!path.startsWith(`${HOOKS_PATH}/`)) {
-    return `no pre-push gate in this checkout: git looks for ${path}. Run \`bun run hooks\` once.`
+  if (path !== HOOK_PATH) {
+    return `git would run ${path || "no hook"}, not ${HOOK_PATH}. Run \`bun run hooks\` once.`
   }
 
-  if (!existsSync(path)) {
+  const stat = lstatSync(path, { throwIfNoEntry: false })
+
+  if (!stat) {
     return `${path} is missing, so nothing refuses a red push. Restore it with \`git checkout ${path}\`.`
+  }
+
+  if (!stat.isFile()) {
+    return `${path} is not a regular file, so git may run something other than the tracked gate. Replace it with \`git checkout ${path}\`.`
+  }
+
+  if (readFileSync(path, "utf8").trim() !== git(["show", `HEAD:${HOOK_PATH}`]).out) {
+    return `${path} differs from the gate at HEAD, so what runs is not what was reviewed. Commit the change, or \`git checkout ${path}\`.`
   }
 
   try {
@@ -96,9 +110,7 @@ if (process.argv.includes("--check")) {
     }
   }
 
-  const path = hookPath()
-
-  if (path.startsWith(`${HOOKS_PATH}/`) && existsSync(path)) chmodSync(path, 0o755)
+  if (existsSync(HOOK_PATH)) chmodSync(HOOK_PATH, 0o755)
 
   const problem = hookProblem()
 
