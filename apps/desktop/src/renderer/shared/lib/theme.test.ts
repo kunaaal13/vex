@@ -66,14 +66,14 @@ test("runtime clears old boot tokens, keeps unrelated inline styles and refreshe
   chooseColors(DEFAULT_THEME_COLORS)
   style.setProperty("--link", "red")
   style.setProperty("--info", "red")
-  style.setProperty("--info-foreground", "red")
+  style.setProperty("--info-on-fill", "red")
   style.setProperty("--background", "red")
   style.setProperty("--unrelated", "kept")
   chooseColors(DEFAULT_THEME_COLORS)
 
   expect(style.getPropertyValue("--link")).toBe("")
   expect(style.getPropertyValue("--info")).toBe("")
-  expect(style.getPropertyValue("--info-foreground")).toBe("")
+  expect(style.getPropertyValue("--info-on-fill")).toBe("")
   expect(style.getPropertyValue("--background")).toBe("")
   expect(style.getPropertyValue("--unrelated")).toBe("kept")
   expect(JSON.parse(window.localStorage.getItem("vex-theme-variables-v4") ?? "null")).toEqual({

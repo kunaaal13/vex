@@ -26,7 +26,7 @@ It exits 1 when a screen fails to load, lands on another route, renders its erro
 
 A route added to `src/shots/routes.ts` is captured and gets its own sheet. A route that reads data needs an answer in `fixture-api.ts` first. Each revision's own build script runs, so use refs you trust. Delete the output folder when you are done with it.
 
-Pair from the app: Settings → Runners → **Use this computer**. Pairing turns on opening at login (a checkbox in the app menu). There is no tray icon: on macOS, closing the window hides it while the runner keeps going.
+Pair from the app: Settings → Computers → **Add computer**. Pairing turns on opening at login (a checkbox in the app menu). There is no tray icon: on macOS, closing the window hides it while the runner keeps going.
 
 | Path                                                                                                                                       | Contents                                                                                                                                                                                 |
 | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -95,7 +95,7 @@ Pair from the app: Settings → Runners → **Use this computer**. Pairing turns
 
 Pending; the offline checks above did not access staging. Use the identified packaged candidate, a disposable profile, a staging-only account and scratch threads.
 
-1. **Sign in and pair.** Point the packaged app at staging, sign in and select **Settings → Runners → Use this computer**. Open a test thread, quit fully and relaunch. Require the same session, runner online without re-pairing, and the same thread and history on reopening.
+1. **Sign in and pair.** Point the packaged app at staging, sign in and select **Settings → Computers → Add computer**. Open a test thread, quit fully and relaunch. Require the same session, runner online without re-pairing, and the same thread and history on reopening.
 2. **Recover the socket.** With that thread open in the app, interrupt its connection to the staging Worker under the approved procedure. Require the app to reconnect and show a new test message exactly once without signing in again. Record separately whether the Durable Object actually restarted; disconnecting a client alone does not prove that.
 3. **Compare execution.** Use separate local-runner and hosted threads with the same approval policy and a harmless Vex tool action configured to ask. Record each column independently:
 

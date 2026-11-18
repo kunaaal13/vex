@@ -104,6 +104,17 @@ export function EnginesPage() {
         description="Run bots on your own subscriptions, signed in through each vendor's own login."
       />
       <SettingsCard>
+        <SettingsRow
+          title="API keys"
+          description="A key from any provider, billed by use, for when a plan is not connected."
+          control={
+            <Button variant="outline" render={<Link to="/settings/api-keys" />}>
+              Add a key
+            </Button>
+          }
+        />
+      </SettingsCard>
+      <SettingsCard>
         {ENGINE_CARDS.map((engine) => (
           <EngineLoginCard key={engine.engineId} engine={engine} />
         ))}

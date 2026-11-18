@@ -90,6 +90,9 @@ describe("theme tokens", () => {
     expect(variables).not.toHaveProperty("--text-secondary")
     expect(variables).not.toHaveProperty("--text-tertiary")
     expect(variables).not.toHaveProperty("--accent-tint")
+    // `-foreground` is the ink on a solid fill, so an info-foreground equal to info made
+    // `bg-info text-info-foreground` a 1:1 pair. Tint text is `--info`; solid fill is `--info-on-fill`.
+    expect(variables).not.toHaveProperty("--info-foreground")
   })
 
   test("semantic text and solid-fill ink contrast across shipped presets", () => {
@@ -118,6 +121,17 @@ describe("theme tokens", () => {
         expect(contrast(variables["--info-on-fill"], variables["--info"])).toBeGreaterThanOrEqual(
           4.5,
         )
+        // The tints chips put info text on, as the components name them: a badge's /8, a status
+        // pill's /10 and a tag's /12.
+
+        for (const alpha of [0.08, 0.1, 0.12]) {
+          const tinted = blend(colors.surface, variables["--info"], alpha)
+          const ratio = contrast(variables["--info"], tinted)
+
+          expect(`${preset.id} ${variant} info/${alpha} ${ratio >= 4.5}`).toBe(
+            `${preset.id} ${variant} info/${alpha} true`,
+          )
+        }
       }
     }
   })
@@ -126,6 +140,57 @@ describe("theme tokens", () => {
     for (const preset of ALL_PRESETS) {
       expect(`${preset.id} light ${Boolean(preset.light)}`).toBe(`${preset.id} light true`)
       expect(`${preset.id} dark ${Boolean(preset.dark)}`).toBe(`${preset.id} dark true`)
+    }
+  })
+
+  test("a hostile pair cannot make the page unreadable", () => {
+    // The Appearance page writes the pair a person reads straight from a text field, so a plausible
+    // edit (a dark scheme's ink typed into the light one) used to ship body text at 1.02:1 — on the
+    // page holding the switch that would undo it.
+    const hostile = { ...presetColors("kriyabot", "light"), surface: "#ffffff", ink: "#fdfdfd" }
+    const dark = { ...presetColors("kriyabot", "dark"), surface: "#0a0a0a", ink: "#0b0b0b" }
+
+    for (const [colors, variant] of [
+      [hostile, "light"],
+      [dark, "dark"],
+    ] as const) {
+      const variables = tokens(colors, variant)
+      const surface = channels(token(variables, "--background"))
+      const fills = ["--background", "--card", "--muted", "--popover"].map((name) =>
+        composite(channels(token(variables, name)), surface),
+      )
+
+      expect(contrast(colors.ink, colors.surface)).toBeLessThan(4.5)
+      expect(
+        contrastRatio(composite(channels(token(variables, "--foreground")), surface), surface),
+      ).toBeGreaterThanOrEqual(4.5)
+
+      for (const name of ["--foreground", "--muted-foreground"]) {
+        for (const fill of fills) {
+          const ratio = contrastRatio(composite(channels(token(variables, name)), fill), fill)
+
+          expect(`${variant} ${name} on ${fill.join(",")} ${ratio >= 4.5}`).toBe(
+            `${variant} ${name} on ${fill.join(",")} true`,
+          )
+        }
+      }
+
+      // The controls that undo it keep their own ink and edges: the button that resets the look,
+      // and the field the pair was typed into.
+      expect(
+        contrastRatio(
+          composite(channels(token(variables, "--primary-foreground")), surface),
+          composite(channels(token(variables, "--primary")), surface),
+        ),
+      ).toBeGreaterThanOrEqual(4.5)
+
+      for (const name of ["--input", "--ring"]) {
+        const line = composite(channels(token(variables, name)), surface)
+
+        expect(`${variant} ${name} ${contrastRatio(line, surface) >= 3}`).toBe(
+          `${variant} ${name} true`,
+        )
+      }
     }
   })
 

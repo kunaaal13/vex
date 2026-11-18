@@ -26,7 +26,7 @@ export function setAppMenu(options: { openSettings: () => void; openRunners: () 
       { role: "about", label: `About ${name}` },
       { type: "separator" },
       { label: "Settings…", accelerator: "CmdOrCtrl+,", click: options.openSettings },
-      { label: "Runner settings…", click: options.openRunners },
+      { label: "Computer settings…", click: options.openRunners },
       openAtLoginItem(),
       { type: "separator" },
       { role: "services" },
@@ -48,7 +48,7 @@ export function setAppMenu(options: { openSettings: () => void; openRunners: () 
             label: "File",
             submenu: [
               { label: "Settings…", accelerator: "CmdOrCtrl+,", click: options.openSettings },
-              { label: "Runner settings…", click: options.openRunners },
+              { label: "Computer settings…", click: options.openRunners },
               openAtLoginItem(),
               { type: "separator" as const },
               { role: "quit" as const },

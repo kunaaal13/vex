@@ -94,7 +94,7 @@ export interface RunnerOptions {
   config: RunnerConfig
   /** The folder bots work in; each gets `<root>/bot-<id>`. */
   root: string
-  /** This runner's version, shown in Settings → Runners. */
+  /** This runner's version, shown in Settings → Computers. */
   version: string
   launch: AdapterLauncher
   log?: RunnerLog

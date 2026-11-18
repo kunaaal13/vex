@@ -21,15 +21,15 @@ function token(name: string): string {
 }
 
 /**
- * The app's colours for a beam: the brand accent (`--brand`), its softer tint
- * (`--info-foreground`) and the text colour, read from the live theme.
+ * The app's colours for a beam: the brand accent (`--brand`), its cooler companion (`--info`) and
+ * the text colour, read from the live theme.
  */
 export function beamColors(tone: BjorkTone): BeamColors {
   const fallback = FALLBACK[tone]
 
   return {
     accent: token("--brand") || fallback.accent,
-    accentSoft: token("--info-foreground") || fallback.accentSoft,
+    accentSoft: token("--info") || fallback.accentSoft,
     text: token("--foreground") || fallback.text,
   }
 }
