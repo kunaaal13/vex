@@ -296,8 +296,32 @@ export class HubEngines {
 
     if (!engine) throw new Error(`Unknown engine: ${engineId}`)
 
+    return HubEngines.attachFacts(engineId, await this.storedModels(engine))
+  }
+
+  /**
+   * Whether a bot's Workers AI model can run a chat. The stored list keeps only the models the
+   * catalog marks function-calling, so a bot pointed at anything else is refused before it runs
+   * rather than answering with its own template text. Null when the catalog is out of reach.
+   */
+  async workersModelSupported(model: string): Promise<boolean | null> {
+    const engine = engineById("workers-ai")
+
+    if (!engine) return null
+
+    try {
+      const models = await this.storedModels(engine)
+
+      return models.some((entry) => entry.id === model)
+    } catch {
+      return null
+    }
+  }
+
+  /** An engine's list: the stored copy at once, a stale one refreshed behind the reply. */
+  private async storedModels(engine: EngineProfile): Promise<ModelInfo[]> {
     const [row] = this.deps.sql<{ models: string; fetched_at: number }>`
-      SELECT models, fetched_at FROM model_lists WHERE engine_id = ${engineId}`
+      SELECT models, fetched_at FROM model_lists WHERE engine_id = ${engine.id}`
 
     // Stale-while-revalidate: a saved list comes back at once; an old one is refreshed behind it.
     if (row) {
@@ -309,13 +333,13 @@ export class HubEngines {
 
       if (age > MODEL_LIST_TTL_MS || thin) this.refreshModels(engine)
 
-      return HubEngines.attachFacts(engineId, models)
+      return models
     }
 
     const models = await this.fetchModels(engine)
 
-    this.saveModels(engineId, models)
+    this.saveModels(engine.id, models)
 
-    return HubEngines.attachFacts(engineId, models)
+    return models
   }
 }

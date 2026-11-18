@@ -1039,6 +1039,11 @@ export class UserHub extends Agent<Env> {
     return this.engines.listModels(parsed)
   }
 
+  /** Whether a bot's Workers AI model can run a chat; null when the catalog is out of reach. */
+  async workersModelSupported(model: string): Promise<boolean | null> {
+    return this.engines.workersModelSupported(model)
+  }
+
   /** The plaintext key, for this user's own BotAgents over DO RPC only; never a browser callable. */
   async getApiKey(provider: ApiKeyProvider): Promise<string | null> {
     return this.credentials.getApiKey(provider)
