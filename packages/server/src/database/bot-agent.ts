@@ -530,14 +530,6 @@ export const MessageRow = z.object({
 
 export type MessageRow = z.infer<typeof MessageRow>
 
-export const RuleRow = z.object({
-  action_class: z.string(),
-  mode: z.enum(["allow", "ask", "block"]),
-  updated_at: z.int(),
-})
-
-export type RuleRow = z.infer<typeof RuleRow>
-
 export const CardRow = z.object({
   id: z.string(),
   thread_id: z.int().positive(),
