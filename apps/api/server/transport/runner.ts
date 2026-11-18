@@ -3,6 +3,8 @@ import { getAttachment } from "@vex/server/attachments/store"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
 import { z } from "zod"
 
+import { readBody } from "./read-body"
+
 /** `POST /runner/pair`'s body. */
 const PairRunnerRequest = z.object({
   pairToken: z.string().min(8).max(200),
@@ -52,7 +54,10 @@ export async function runner(request: Request, env: Env, url: URL): Promise<Resp
   if (attachment && request.method === "GET") return runnerAttachment(request, env, attachment)
 
   if (url.pathname === "/runner/pair" && request.method === "POST") {
-    const body = PairRunnerRequest.safeParse(await request.json().catch(() => null))
+    const payload = await readBody(request.body, 2_048)
+    const body = PairRunnerRequest.safeParse(
+      payload ? await new Response(payload).json().catch(() => null) : null,
+    )
 
     if (!body.success)
       return Response.json({ error: "Send a pairing code and a name" }, { status: 400 })
@@ -68,7 +73,10 @@ export async function runner(request: Request, env: Env, url: URL): Promise<Resp
     if (!paired)
       return Response.json({ error: "That pairing code is wrong or expired" }, { status: 401 })
 
-    return Response.json({ userId, runnerId: paired.runnerId, secret: paired.secret })
+    return Response.json(
+      { userId, runnerId: paired.runnerId, secret: paired.secret },
+      { headers: { "Cache-Control": "no-store" } },
+    )
   }
 
   if (url.pathname === "/runner/connect") {
