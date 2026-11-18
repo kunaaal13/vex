@@ -65,6 +65,7 @@ import { CommandPalette } from "./command-palette"
 import { MobileTabBar } from "./mobile-tab-bar"
 import { PlanUsage } from "./plan-usage"
 import { ProjectNav } from "./project-nav"
+import { RouteFocus } from "./route-focus"
 import { SettingsNav } from "./settings-nav"
 import { ACTIVE_ROW, NewRow, RAIL, RailFace } from "./sidebar-rows"
 import { UpdateReady } from "./update-ready"
@@ -496,6 +497,7 @@ export function AppShell({ user }: { user: SessionUser }) {
         <MobileTabBar needsYou={needsYou} />
       </SidebarInset>
       <TitleBarToggle />
+      <RouteFocus />
       <CommandPalette userId={user.id} open={paletteOpen} onOpenChange={setPaletteOpen} />
       <ShortcutsSheet />
     </SidebarProvider>
