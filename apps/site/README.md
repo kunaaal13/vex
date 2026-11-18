@@ -27,6 +27,6 @@ Verify that `https://tryvex.cc/welcome` directs buyers to `https://app.tryvex.cc
 
 ## Rollback
 
-`vex-site` and `vex-retired` are independent Workers. Rolling back one restores only its own routes: `bunx wrangler deployments list`, then `bunx wrangler rollback <deployment-id>` (add `--config retired.wrangler.toml` for the redirect Worker).
+Run `bunx wrangler versions list` and `bunx wrangler rollback <version-id>` for the Worker you need to roll back. Use `--config retired.wrangler.toml` for `vex-retired`. To restore a custom domain assignment, use the Cloudflare dashboard and verify the hostname after the change. Worker version rollback leaves domain assignments in place.
 
 The D1 database `vex-waitlist` is no longer bound to anything. It still holds the addresses people submitted to the old waitlist form; nothing reads or writes it. Delete it from the Cloudflare dashboard when those addresses are no longer wanted.
