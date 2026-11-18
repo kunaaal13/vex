@@ -25,8 +25,9 @@ import { z } from "zod"
 import { SessionToken } from "../main/credentials/session-token"
 import { handlePageProtocol, registerPageScheme } from "../main/window/app-protocol"
 import { PAGE_ORIGIN } from "../main/window/urls"
+import { clickRoute } from "./click"
 import { startFixtureApi, type FixtureApi } from "./fixture-api"
-import { clickByText, MEASURE } from "./measure"
+import { MEASURE } from "./measure"
 import { ALL_SHOT_ROUTES, SHOT_ROUTES, WITHHELD, type ShotRoute } from "./routes"
 import { Reading, Shot, VIEWPORTS, type Viewport } from "./shot"
 
@@ -552,7 +553,10 @@ async function capture(
       await wait(route.firstFrame ? route.firstFrame.at : SETTLE_MS)
 
       if (route.click) {
-        await window.webContents.executeJavaScript(clickByText(route.click))
+        const miss = await clickRoute(window.webContents, route.click)
+
+        if (miss) add(miss)
+
         await wait(ACT_MS)
       }
 
