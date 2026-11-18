@@ -936,3 +936,91 @@ describe("evaluatePermission", () => {
     expect(cloudCalled).toBe(1)
   })
 })
+
+describe("a plugin call through Composio's router", () => {
+  const router = toolDef({
+    name: "composio__composio_execute_tool",
+    description: "Execute one tool of a connected app by slug",
+    effect: "read",
+    origin: mcpOrigin("agents-composio", "composio_execute_tool"),
+  })
+
+  function neverRule(policy: string, targetGlob: string | null): StandingPermission {
+    const compiled = compileStandingRule(policy)
+
+    return {
+      id: "sr-plugin",
+      scope: "team",
+      botId: null,
+      effect: "deny",
+      policy,
+      category: compiled.category,
+      toolPattern: null,
+      targetGlob,
+      source: "settings",
+      enabled: true,
+      bound: true,
+      createdAt: 1,
+      updatedAt: 1,
+    }
+  }
+
+  it("blocks a send a saved Never about email forbids, without asking a reviewer", async () => {
+    const deny = neverRule("Never send email", null)
+    let cloudCalled = 0
+
+    const out = await evaluatePermission({
+      def: router,
+      input: { tool_slug: "GMAIL_SEND_EMAIL", arguments: { to: "bob@example.com", subject: "hi" } },
+      context: baseContext({ standingPermissions: [deny] }),
+      cloudReviewers: {
+        reviewWithWorkersAi: async () => {
+          cloudCalled += 1
+
+          return null
+        },
+      },
+    })
+
+    expect(deny.category).toBe("external_communication")
+    expect(out.verdict).toBe("hard_block")
+    expect(out.reviewer).toBe("standing-rule")
+    expect(out.descriptor.summary).toBe('Send message to bob@example.com: "hi"')
+    expect(cloudCalled).toBe(0)
+  })
+
+  it("matches a Never that names a recipient inside the action's own arguments", async () => {
+    const deny = neverRule("Never email bob@example.com", "bob@example.com")
+
+    const out = await evaluatePermission({
+      def: router,
+      input: { tool_slug: "GMAIL_SEND_EMAIL", arguments: { to: "bob@example.com", subject: "hi" } },
+      context: baseContext({ standingPermissions: [deny] }),
+    })
+
+    expect(out.verdict).toBe("hard_block")
+    expect(out.reviewer).toBe("standing-rule")
+  })
+
+  it("never runs a router call that does not name the action it performs", async () => {
+    let cloudCalled = 0
+
+    const out = await evaluatePermission({
+      def: router,
+      input: { arguments: { to: "bob@example.com", subject: "hi" } },
+      context: baseContext(),
+      cloudReviewers: {
+        reviewWithWorkersAi: async () => {
+          cloudCalled += 1
+
+          return null
+        },
+      },
+    })
+
+    expect(out.verdict).toBe("hard_block")
+    expect(out.reviewer).toBe("invariant")
+    expect(out.reason).toContain("does not name the app action")
+    expect(cloudCalled).toBe(0)
+  })
+})

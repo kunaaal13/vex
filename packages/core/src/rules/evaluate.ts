@@ -11,7 +11,12 @@ import type { ToolDef } from "@vex/core/tools/schema"
 import type { JsonValue } from "@vex/core/utils/json"
 
 import { reviewWithAuto200m2, type Auto200m2Outcome, type Auto200m2Reviewers } from "./auto-200m-2"
-import { classifyToolCall, type ActionDescriptor, type CliClassificationHint } from "./classify"
+import {
+  classifyToolCall,
+  composedActionsOf,
+  type ActionDescriptor,
+  type CliClassificationHint,
+} from "./classify"
 import {
   applicableStandingRules,
   argsHash,
@@ -75,6 +80,11 @@ export type PermissionEvaluation =
 
 /** The hard-block reason for a descriptor, or null when nothing in it is unforgeable. */
 function hardBlockReason(descriptor: ActionDescriptor): string | null {
+  // A router call that does not say which action it runs cannot be judged, so it never runs.
+  if (descriptor.untrustedRiskFlags.includes("unnamed_composed_action")) {
+    return "Blocked: the call does not name the app action it would run, so it cannot be checked."
+  }
+
   for (const flag of descriptor.untrustedRiskFlags) {
     if (HARD_BLOCK_FLAGS.has(flag)) {
       return `Blocked unsafe pattern (${flag.replaceAll("_", " ")}) for ${descriptor.summary.toLowerCase()}.`
@@ -84,17 +94,32 @@ function hardBlockReason(descriptor: ActionDescriptor): string | null {
   return null
 }
 
+/**
+ * Every name and arguments pair a call acts under: the tool itself, then the app actions a router
+ * names, so a rule written about either one matches what will really happen. Pure.
+ */
+function callFaces(def: ToolDef, input: JsonValue): { name: string; input: JsonValue }[] {
+  const composed = composedActionsOf(def, input)
+
+  if (composed === null || composed === "unnamed") return [{ name: def.name, input }]
+
+  return [{ name: def.name, input }, ...composed]
+}
+
 /** The first enabled Never rule that covers this call, in the order `applicableStandingRules` sorts. */
 function matchedDenyRule(
   rules: readonly StandingPermission[],
-  toolName: string,
+  def: ToolDef,
   input: JsonValue,
   category: ActionDescriptor["category"],
 ): StandingPermission | null {
+  const faces = callFaces(def, input)
+
   return (
     rules.find(
       (rule) =>
-        rule.effect === "deny" && standingRuleCovers(rule, toolName, input, category, "deny"),
+        rule.effect === "deny" &&
+        faces.some((face) => standingRuleCovers(rule, face.name, face.input, category, "deny")),
     ) ?? null
   )
 }
@@ -198,7 +223,7 @@ export function deterministicBlock(opts: {
 
   const deny = matchedDenyRule(
     applicableStandingRules(opts.standingPermissions, opts.botId),
-    opts.def.name,
+    opts.def,
     opts.input,
     descriptor.category,
   )
@@ -448,7 +473,7 @@ export async function evaluatePermission(
   )
 
   // Stage 2: structured standing rules decided without any model call.
-  const deny = matchedDenyRule(applicableRules, opts.def.name, opts.input, descriptor.category)
+  const deny = matchedDenyRule(applicableRules, opts.def, opts.input, descriptor.category)
 
   if (deny) {
     return {

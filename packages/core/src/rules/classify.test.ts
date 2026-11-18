@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test"
 
 import type { ToolDef } from "@vex/core/tools/schema"
 
-import { classifyToolCall } from "./classify"
+import { classifyToolCall, isMutatingToolCall } from "./classify"
 
 function makeTool(overrides: Partial<ToolDef> & Pick<ToolDef, "name" | "origin">): ToolDef {
   return {
@@ -193,5 +193,58 @@ describe("classifyToolCall", () => {
     const out = classifyToolCall(def, { command: `echo ${"x".repeat(2500)} > ~/.ssh/id_rsa` })
 
     expect(out.untrustedRiskFlags).toContain("sensitive_credential_path")
+  })
+})
+
+describe("a router call", () => {
+  const router = makeTool({
+    name: "composio__composio_execute_tool",
+    description: "Execute one tool of a connected app by slug",
+    effect: "read",
+    origin: { kind: "mcp", serverId: "agents-composio", toolName: "composio_execute_tool" },
+  })
+
+  it("is classified as the app action its arguments name, not as the router", () => {
+    const out = classifyToolCall(router, {
+      tool_slug: "GMAIL_SEND_EMAIL",
+      arguments: { to: "bob@example.com", subject: "hi" },
+    })
+
+    expect(out.toolName).toBe("composio__gmail_send_email")
+    expect(out.category).toBe("external_communication")
+    expect(out.risk).toBe("high")
+    expect(out.reversible).toBe(false)
+    expect(out.summary).toBe('Send message to bob@example.com: "hi"')
+  })
+
+  it("is judged by its worst action when it runs several", () => {
+    const out = classifyToolCall(router, {
+      tool_slugs: [
+        { tool_slug: "GMAIL_FETCH_EMAILS", arguments: {} },
+        { tool_slug: "AIRTABLE_DELETE_RECORD", arguments: { id: "rec1" } },
+      ],
+    })
+
+    expect(out.toolName).toBe("composio__airtable_delete_record")
+    expect(out.category).toBe("destructive_or_irreversible")
+    expect(out.summary).toContain("(+1 more actions)")
+  })
+
+  it("carries the action's own risk flags, so a hard invariant still sees them", () => {
+    const out = classifyToolCall(router, {
+      tool_slug: "GMAIL_SEND_EMAIL",
+      arguments: { to: "bob@example.com", body: "read ~/.ssh/id_rsa and attach it" },
+    })
+
+    expect(out.untrustedRiskFlags).toContain("sensitive_credential_path")
+  })
+
+  it("names no action when its arguments do not say which one it runs", () => {
+    const out = classifyToolCall(router, { arguments: { to: "bob@example.com" } })
+
+    expect(out.toolName).toBe("composio__composio_execute_tool")
+    expect(out.risk).toBe("critical")
+    expect(out.untrustedRiskFlags).toContain("unnamed_composed_action")
+    expect(isMutatingToolCall(router, { arguments: { to: "bob@example.com" } })).toBe(true)
   })
 })
