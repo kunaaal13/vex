@@ -1,4 +1,5 @@
 import { orbOfLook, type BotLook } from "@vex/core/bots/avatars"
+import { isUndefined } from "@vex/core/shared/guards"
 import {
   createInstance,
   destroyInstance,
@@ -12,6 +13,11 @@ import { paintFrame } from "thinking-orbs/engine"
 
 import { createAvatarClock } from "@/shared/lib/avatar-clock"
 import { avatarPixels, avatarProfile, avatarUsesMetal } from "@/shared/lib/avatar-frame"
+import {
+  joinAvatarFrame,
+  leaveAvatarFrame,
+  paintAvatarFrame,
+} from "@/shared/lib/avatar-frame-share"
 import { avatarMotionActive } from "@/shared/lib/avatar-motion"
 import { createAvatarScheduler } from "@/shared/lib/avatar-scheduler"
 import { TINT_COLORS } from "@/shared/lib/orb-visual"
@@ -90,28 +96,43 @@ export function useAvatarRenderer(
     const maskOpacity = gold ? 0.72 : 0.35
     const maskColor = color ? `rgb(${color.r} ${color.g} ${color.b})` : null
 
-    const paint = () => {
-      const pixels = avatarPixels(size, window.devicePixelRatio || 1)
+    const pixels = avatarPixels(size, window.devicePixelRatio || 1)
 
-      if (stock.width !== pixels || stock.height !== pixels) {
-        stock.width = pixels
-        stock.height = pixels
-      }
+    // Every avatar of one bot draws the same frame, so it is painted once per tick and copied:
+    // a chat's rows then cost one orb paint a frame between them, not one each.
+    const share = joinAvatarFrame(
+      [
+        profile.state,
+        profile.variant,
+        profile.detail,
+        profile.finish,
+        profile.sculpture,
+        size,
+        theme,
+        isUndefined(color) ? "" : `${color.r},${color.g},${color.b}`,
+        reduced,
+      ].join("|"),
+      stock,
+      pixels,
+      (frameCtx, now) => {
+        frameCtx.setTransform(pixels / 64, 0, 0, pixels / 64, 0, 0)
+        frameCtx.clearRect(0, 0, 64, 64)
+        const stillTime = profile.sculpture ? 0 : 0.6
 
-      ctx.setTransform(pixels / 64, 0, 0, pixels / 64, 0, 0)
-      ctx.clearRect(0, 0, 64, 64)
-      const stillTime = profile.sculpture ? 0 : 0.6
+        paintFrame(
+          frameCtx,
+          profile.frame(reduced ? stillTime : stillTime + clock.read(now) * profile.speed),
+          theme === "dark",
+          color,
+        )
+      },
+      () => document.createElement("canvas"),
+    )
 
-      paintFrame(
-        ctx,
-        profile.frame(
-          reduced ? stillTime : stillTime + clock.read(Number(frameTime())) * profile.speed,
-        ),
-        theme === "dark",
-        color,
-      )
-    }
+    // The scheduler's tick time is the share's unit: avatars asking on one tick paint once.
+    const paint = (now: number = Number(frameTime())) => paintAvatarFrame(share, now)
 
+    // The canvas is not sized until a frame is painted; this is that frame.
     paint()
 
     if (avatarUsesMetal(size, advanced, profile.finish) && isMetalFxSupported()) {
@@ -164,7 +185,7 @@ export function useAvatarRenderer(
       unsubscribe = undefined
 
       if (instance) updateInstance(instance, { paused: !active })
-      else if (active) unsubscribe = scheduler.subscribe(paint)
+      else if (active) unsubscribe = scheduler.subscribe((now) => paint(now))
     }
 
     const observer = new IntersectionObserver(([entry]) => {
@@ -194,6 +215,7 @@ export function useAvatarRenderer(
 
     return () => {
       disposed = true
+      leaveAvatarFrame(share, stock)
       stopClock?.(Number(frameTime()))
       clearTimeout(focusTimer)
       unsubscribe?.()
