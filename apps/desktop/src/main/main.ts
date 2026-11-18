@@ -4,7 +4,7 @@
  * computer>" take turns here with its own Codex and Claude Code logins.
  */
 import { existsSync, renameSync } from "node:fs"
-import { homedir, hostname } from "node:os"
+import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 
 import { DESKTOP_CHANNELS } from "@vex/core/protocol/desktop"
@@ -13,6 +13,7 @@ import type { AdapterCommand, AdapterLauncher } from "@vex/runner/adapter"
 import { findAdapterScript, findClaudeBinary, findCodexBinary } from "@vex/runner/adapter"
 import { app, type BrowserWindow, dialog, powerMonitor, session } from "electron"
 
+import { announceAlreadyRunning } from "./already-running"
 import { startAppIcon } from "./app-icon"
 import { appIdentity } from "./app-identity"
 import { createAppLog } from "./app-log"
@@ -26,14 +27,6 @@ import { loadShellEnvironment } from "./local-execution/shell-env"
 import { showNotice } from "./notifications"
 import { confirmQuit } from "./quit-confirmation"
 import { asksOnQuit, stopAskingOnQuit } from "./quit-prompt"
-import {
-  announceRunning,
-  chromiumLockIsStale,
-  claimInstance,
-  clearStaleChromiumLock,
-  holdClaim,
-  releaseClaim,
-} from "./single-instance"
 import { createUpdater } from "./updater"
 import { handlePageProtocol, registerPageScheme, signApiRequests } from "./window/app-protocol"
 import { adoptPreviousOriginStorage } from "./window/origin-storage"
@@ -260,9 +253,13 @@ let quitWithoutAsking = false
  * as a broken app.
  */
 async function reportAlreadyRunning(): Promise<void> {
+  log.info(
+    "another instance holds this data folder: showing the reason instead of exiting silently",
+  )
+
   await app.whenReady()
 
-  await announceRunning({
+  await announceAlreadyRunning({
     displayName: APP_DISPLAY_NAME,
     showMessageBox: (options) => dialog.showMessageBox(options),
   })
@@ -270,26 +267,11 @@ async function reportAlreadyRunning(): Promise<void> {
   app.quit()
 }
 
-// A crashed or force-quit instance leaves Chromium's lock naming a process that is gone, and the
-// request below then answers false forever. The claim decides who may clear that, so two launches
-// never remove each other's lock; the winner continues, and a live launch is handed the folder.
-const claim = claimInstance(dataFolder, hostname())
-
-if (claim.kind === "primary" && chromiumLockIsStale(dataFolder, hostname())) {
-  clearStaleChromiumLock(dataFolder)
-  log.info("cleared a single-instance lock left by a process that is gone")
-}
-
 const primary = app.requestSingleInstanceLock()
 
 if (!primary) {
-  // A live launch was handed this one and shows its window. Anything else would be silence.
-  if (claim.kind !== "held") void reportAlreadyRunning()
+  void reportAlreadyRunning()
 } else {
-  holdClaim(dataFolder, hostname())
-
-  app.on("will-quit", () => releaseClaim(dataFolder))
-
   // macOS hands links over here, even before the app is ready.
   app.on("open-url", (event, link) => {
     event.preventDefault()
