@@ -55,3 +55,17 @@ export const workosRevocations = sqliteTable("workos_revocations", {
   kind: text("kind").notNull(),
   revokedAt: integer("revoked_at").notNull(),
 })
+
+/**
+ * One attempt at the welcome page, kept for one window so the page can be capped per address and
+ * per caller. The subject is `address:<email>` or `caller:<sha256 of the client address>`.
+ */
+export const welcomeAttempts = sqliteTable(
+  "welcome_attempts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    subject: text("subject").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [index("welcome_attempts_subject_idx").on(table.subject, table.createdAt)],
+)

@@ -10,6 +10,7 @@
     "./auth/desktop-handoff": "./src/auth/desktop-handoff.ts",
     "./auth/accounts": "./src/auth/accounts.ts",
     "./auth/turn-token": "./src/auth/turn-token.ts",
+    "./auth/welcome-limit": "./src/auth/welcome-limit.ts",
     "./auth/workos": "./src/auth/workos.ts",
     "./browser/browser-tabs": "./src/browser/browser-tabs.ts",
     "./chat/attachment-cells": "./src/chat/attachment-cells.ts",

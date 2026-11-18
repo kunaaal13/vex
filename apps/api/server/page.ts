@@ -12,7 +12,7 @@ export function escape(value: string): string {
 export function page(
   title: string,
   body: string,
-  status: 200 | 400 | 401 | 403 | 404 | 503 = 200,
+  status: 200 | 400 | 401 | 403 | 404 | 429 | 503 = 200,
   openLink?: string,
 ): Response {
   const refresh = openLink ? `<meta http-equiv="refresh" content="0;url=${escape(openLink)}">` : ""

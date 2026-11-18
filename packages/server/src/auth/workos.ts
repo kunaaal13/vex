@@ -537,11 +537,15 @@ export async function sendWorkosInvite(
   return true
 }
 
+/** What a purchase invitation did: mailed a way in, or found an identity that already has one. */
+export type BuyerInvite = "sent" | "existing"
+
 /**
  * The invitation a purchase buys. It takes no Vex role: the welcome page checked the purchase
- * first, and WorkOS mails the address it was given, so nobody else can accept it.
+ * first, and WorkOS mails the address it was given, so nobody else can accept it. An address that
+ * already has a WorkOS identity cannot be invited, and says so rather than failing as an outage.
  */
-export async function inviteBuyer(env: WorkosEnv, email: string): Promise<void> {
+export async function inviteBuyer(env: WorkosEnv, email: string): Promise<BuyerInvite> {
   const missing = missingWorkosSettings(env)
 
   if (missing.length > 0) {
@@ -550,7 +554,17 @@ export async function inviteBuyer(env: WorkosEnv, email: string): Promise<void> 
     throw new WorkosUnavailable()
   }
 
-  await inviteOnce(env, email.trim().toLowerCase())
+  const address = email.trim().toLowerCase()
+  const client = workosClient(env).userManagement
+  const users = await client.listUsers({ email: address, limit: 1 }).catch(() => {
+    throw new WorkosUnavailable()
+  })
+
+  if (users.data.some((user) => user.email.trim().toLowerCase() === address)) return "existing"
+
+  await inviteOnce(env, address)
+
+  return "sent"
 }
 
 /** The WorkOS setting names this environment is missing, so a failure can name the one to set. */
