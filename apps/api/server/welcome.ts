@@ -1,7 +1,7 @@
 import { type WelcomeThrottle, recordWelcomeAttempt } from "@vex/server/auth/welcome-limit"
-import { type BuyerInvite, WorkosUnavailable, inviteBuyer } from "@vex/server/auth/workos"
+import { type BuyerInvite, inviteBuyer } from "@vex/server/auth/workos"
 import { type PurchaseState, type WhopEnv, whopEntitlement } from "@vex/server/entitlement/whop"
-import { Hono } from "hono"
+import { type Context, Hono } from "hono"
 import { z } from "zod"
 
 import { escape, page } from "./page"
@@ -60,6 +60,10 @@ ${FORM}`,
  */
 export function welcomeRoutes<Bindings extends WelcomeEnv>(
   doorFor: (env: Bindings) => WelcomeDoor,
+  complete: (
+    task: Promise<unknown>,
+    context: Context<{ Bindings: Bindings }>,
+  ) => void | Promise<unknown> = (task) => task,
 ) {
   return new Hono<{ Bindings: Bindings }>()
     .get("/welcome", () =>
@@ -77,7 +81,7 @@ ${FORM}
         `<h1>Check your email</h1>
 <p>If this is the email you used to buy Vex, look for a Vex invitation. Check spam if it is not in your inbox.</p>
 <p>Already set up? <a class="link" href="/sign-in">Sign in</a>.</p>
-<p>Need help? <a class="link" href="/welcome">Try again</a> or message us from your Whop order.</p>`,
+<p>If the invitation did not arrive, <a class="link" href="/welcome">try again</a> or message us from your Whop order.</p>`,
       ),
     )
     .post("/welcome", async (c) => {
@@ -121,15 +125,14 @@ ${FORM}
         )
       }
 
-      // Keep purchase and account status private from anyone who can submit an address.
+      // A paid-only WorkOS call must not delay the confirmation or change its response.
       if (state === "paid") {
-        try {
-          await door.invite(parsed.data)
-        } catch (error) {
-          if (!(error instanceof WorkosUnavailable)) throw error
-
-          console.error("welcome: WorkOS invitation did not complete")
-        }
+        await complete(
+          door.invite(parsed.data).catch(() => {
+            console.error("welcome: WorkOS invitation did not complete")
+          }),
+          c,
+        )
       }
 
       c.header("Cache-Control", "no-store")

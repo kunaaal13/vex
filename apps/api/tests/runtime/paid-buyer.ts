@@ -52,6 +52,7 @@ async function workosToken() {
 export async function checkPaidBuyer(directory: string) {
   const { token, jwks } = await workosToken()
   let invitationSent = false
+  const workosReady = Promise.withResolvers<void>()
   let accepted = false
   let challenge: string | null = null
   const invite = {
@@ -83,6 +84,7 @@ export async function checkPaidBuyer(directory: string) {
       switch (`${request.method} ${url.pathname}`) {
         case "GET /user_management/users":
           assert.equal(url.searchParams.get("email"), EMAIL)
+          await workosReady.promise
 
           return RuntimeResponse.json({ data: [], list_metadata: {} })
         case "POST /user_management/invitations": {
@@ -144,6 +146,13 @@ export async function checkPaidBuyer(directory: string) {
 
     assert.equal(submitted.status, 303, await submitted.text())
     assert.equal(submitted.headers.get("Location"), "/welcome/sent")
+    assert.equal(invitationSent, false, "Confirmation waits for the payment check only")
+    workosReady.resolve()
+
+    const invitationDeadline = Date.now() + 5000
+
+    while (!invitationSent && Date.now() < invitationDeadline) await Bun.sleep(25)
+
     assert.equal(invitationSent, true)
 
     const signIn = await worker.fetch(`${FIXTURE.origin}/sign-in?invitation_token=${INVITE}`, {
@@ -245,6 +254,8 @@ export async function checkPaidBuyer(directory: string) {
     assert.equal(reply, REPLY)
     console.log("PASS paid buyer completes WorkOS sign-in and receives a first Vector reply")
   } finally {
+    workosReady.resolve()
+
     try {
       for (const socket of sockets) socket.close(1000, "Buyer smoke finished")
     } finally {

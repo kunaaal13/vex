@@ -84,7 +84,10 @@ export function pageMissed(response: Response): boolean {
  */
 export const pages = new Hono<{ Bindings: Env }>()
   .route("/", workosRoutes(signInPages))
-  .route("/", welcomeRoutes(welcomeDoorFor))
+  .route(
+    "/",
+    welcomeRoutes(welcomeDoorFor, (task, c) => c.executionCtx.waitUntil(task)),
+  )
   .get("/download", (c) => c.redirect("/"))
   .get(
     VIEW_FRAME_PATH,
