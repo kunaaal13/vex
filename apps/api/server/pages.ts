@@ -4,8 +4,8 @@ import { Hono } from "hono"
 
 import { type SignInPages, signInRoute, workosRoutes } from "./workos"
 
-/** Where people ask for the app: there is no public build to download yet. */
-const WAITLIST_URL = "https://tryvex.cc"
+/** The marketing site: the price, and the one way to buy. */
+const SITE_URL = "https://tryvex.cc"
 
 /** The desktop app's link scheme. */
 const APP_SCHEME = "vex"
@@ -128,10 +128,10 @@ export const pages = new Hono<{ Bindings: Env }>()
   .get("/download", () =>
     page(
       "Download",
-      `<h1>Vex is a desktop app</h1>
-<p>There is no public build yet. Join the waitlist and we will send you the app.</p>
-<a class="button" href="${WAITLIST_URL}">Join the waitlist</a>
-<p>Invited already? Open the invitation in your email to set up your account.</p>`,
+      `<h1>Vex runs in your browser</h1>
+<p>Vex costs $29 a month. Pay on the site and we email your invitation.</p>
+<a class="button" href="${SITE_URL}">See Vex and the price</a>
+<p>Invited already? Open the invitation in your email to sign in.</p>`,
     ),
   )
   // The UserHub's MCP OAuth callback lands here, then hands the user back to the desktop app.
@@ -160,8 +160,8 @@ ${legacyLink(MCP_SETTINGS_LINK)}`,
     page(
       "Not found",
       `<h1>Nothing here</h1>
-<p>Vex lives in the desktop app now.</p>
-<a class="button" href="${WAITLIST_URL}">Join the waitlist</a>
+<p>Vex runs in the cloud, and you reach it from a browser.</p>
+<a class="button" href="${SITE_URL}">See Vex and the price</a>
 <p>Invited already? Open the invitation in your email to set up your account.</p>`,
       404,
     ),

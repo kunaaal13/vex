@@ -40,7 +40,7 @@
     },
     "apps/desktop": {
       "name": "@vex/desktop",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "dependencies": {
         "@agentclientprotocol/claude-agent-acp": "0.107.0",
         "@agentclientprotocol/codex-acp": "2.6.0",
@@ -118,15 +118,10 @@
       "name": "@vex/site",
       "version": "0.0.0",
       "dependencies": {
-        "metal-fx": "2.0.11",
-        "react": "^19.2.0",
-        "react-dom": "^19.2.0",
         "thinking-orbs": "0.3.2",
       },
       "devDependencies": {
         "@cloudflare/workers-types": "^5.20261106.1",
-        "@types/react": "^19.2.0",
-        "@types/react-dom": "^19.2.0",
         "vite": "^8.0.0",
         "wrangler": "^4.158.0",
       },

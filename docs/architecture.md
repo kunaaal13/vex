@@ -24,7 +24,7 @@ Indexes and executor copies are not new authoritative owners. The bot event log 
 
 Domain-independent primitives live in `packages/core/src/utils`; reusable Worker storage infrastructure lives in `packages/server/src/lib/sqlite`. Domain schemas and migration histories stay with their existing owners. The frontend keeps its current `shared/lib` organization; its existing core guard/error imports remain supported.
 
-The public waitlist is separate from the app backend: `apps/site` builds the site served by Worker `vex-site`, with its own D1 `vex-waitlist`. Worker `vex-retired` handles the retired app/API hosts. [Site setup and deployment](../apps/site/README.md) owns route, migration, privacy and rollback details; [site Worker](../apps/site/worker/index.ts) owns request handling.
+The public site is separate from the app backend: `apps/site` builds the pages served by Worker `vex-site`, which has no database and no state. Worker `vex-retired` handles the retired app/API hosts. [Site setup and deployment](../apps/site/README.md) owns route, payment, privacy and rollback details; [site Worker](../apps/site/worker/index.ts) owns request handling.
 
 ## Sources for changes
 
