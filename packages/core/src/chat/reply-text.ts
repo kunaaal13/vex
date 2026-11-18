@@ -89,7 +89,13 @@ export function showableText(held: string, delta: string): { show: string; held:
   const rest = trimmed.slice(end)
 
   // A Markdown label like [1] can also be valid JSON.
-  if (!isJsonLiteral(candidate) || (candidate.startsWith("[") && /^[([:]/u.test(rest))) {
+  const label = candidate.startsWith("[") && !/^\[\s*(?:\[|\{|")/u.test(candidate)
+
+  if (
+    !isJsonLiteral(candidate) ||
+    (candidate.startsWith("[") && /^[([:]/u.test(rest)) ||
+    (label && rest.trim() !== "")
+  ) {
     return { show: next, held: "" }
   }
 
