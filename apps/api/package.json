@@ -18,7 +18,8 @@
     "db:migrate:local": "wrangler d1 migrations apply kriyabot-core --local",
     "db:migrate:remote": "wrangler d1 migrations apply kriyabot-core --remote",
     "test": "bun test",
-    "test:runtime": "bun --no-env-file tests/runtime/run.ts"
+    "test:runtime": "bun --no-env-file tests/runtime/run.ts",
+    "test:live": "bun --no-env-file tests/live/turn.ts"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.2.4",

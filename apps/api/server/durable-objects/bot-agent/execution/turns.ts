@@ -1126,6 +1126,13 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
 
   const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
 
+  // A Workers AI model the catalog does not offer cannot run a turn: say so, rather than let it
+  // answer with its template text and no tool calls. The label, not the id: the chat hides paths.
+  if (profile.keyProvider === null && (await hub.workersModelSupported(bot.model)) === false)
+    throw new Error(
+      `${bot.model.replace(/^@cf\//, "")} cannot run a chat here. Pick another model in this bot's settings.`,
+    )
+
   turn.skillsRead = profile.protocol === "acp" ? null : new Set()
 
   // Near the model's window: older messages become a summary before this turn.

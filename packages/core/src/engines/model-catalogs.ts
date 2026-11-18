@@ -13,21 +13,24 @@ const WorkersAiModels = z.array(
   }),
 )
 
-/** Workers AI text-generation models, without LoRA bases (they need an adapter to answer). */
+/**
+ * The Workers AI chat models a bot can run on: text generation, not a LoRA base (it needs an
+ * adapter to answer), and marked `function_calling`. A turn here needs tools, and a model without
+ * the flag does not decline politely: it answers with whatever its template leaves in the text.
+ * `@cf/deepseek-ai/deepseek-r1-distill-qwen-32b` replied with ` thinking` markers wrapped round its
+ * chain of thought and `@cf/qwen/qwq-32b` with 1,200 characters of raw reasoning, both with no
+ * tool call, while `@cf/cloudflare/clef` and `clairic` are not chat models and reject the request.
+ */
 export function workersAiModels(raw: unknown): ModelInfo[] {
   return WorkersAiModels.parse(raw)
     .flatMap((model) =>
-      model.task.name === "Text Generation" && !model.name.endsWith("-lora")
-        ? [
-            {
-              id: model.name,
-              label: model.name.replace(/^@cf\//, ""),
-              toolCalling: model.properties.some(
-                (property) =>
-                  property.property_id === "function_calling" && String(property.value) === "true",
-              ),
-            },
-          ]
+      model.task.name === "Text Generation" &&
+      !model.name.endsWith("-lora") &&
+      model.properties.some(
+        (property) =>
+          property.property_id === "function_calling" && String(property.value) === "true",
+      )
+        ? [{ id: model.name, label: model.name.replace(/^@cf\//, ""), toolCalling: true }]
         : [],
     )
     .toSorted(byLabel)
