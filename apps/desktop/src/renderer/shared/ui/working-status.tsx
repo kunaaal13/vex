@@ -119,8 +119,9 @@ export function WorkingStatus({
 function WorkingAnnouncement() {
   const spoken = useRef<HTMLOutputElement>(null)
 
-  // Filled once the region is already in the page, since a live region's first content is not
-  // announced.
+  // A live region's first content is not announced, so the text lands in a commit after the region
+  // is in the page. Both commits fall in the same frame, leaving it unproven whether a screen
+  // reader saw the empty region first; only a region that outlives the turn would settle that.
   useEffect(() => {
     if (spoken.current) spoken.current.textContent = "Working"
   }, [])
