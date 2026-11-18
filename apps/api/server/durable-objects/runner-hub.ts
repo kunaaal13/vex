@@ -82,13 +82,18 @@ export class RunnerHub extends DurableObject<Env> {
    * loses its turn claim with it, so pairing it again starts clean.
    */
   async deleteRunner(runnerId: string): Promise<void> {
-    if (this.pilotTurns?.runnerId === runnerId) {
-      this.pilotTurns.cancel()
+    const pilot = this.pilotTurns?.runnerId === runnerId ? this.pilotTurns : null
 
-      await this.pilotTurns.forget()
-    }
+    pilot?.cancel()
 
+    // The removal lands first: its claim expires on its own, so clearing it cannot gate it.
     this.registry.deleteRunner(runnerId)
+
+    if (pilot) {
+      await pilot.forget().catch(() => {
+        console.warn("Could not clear the removed InstaBox runner's claim. It will expire.")
+      })
+    }
   }
 
   /** Whether a runner's id and secret match a paired runner: for its plain HTTPS calls. */
