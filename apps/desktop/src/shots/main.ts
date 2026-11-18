@@ -485,8 +485,15 @@ async function capture(
 
   window.webContents.on("console-message", fromPage)
   window.webContents.on("did-fail-load", loadFailed)
+  // The scheme a seeded profile holds, opposite to the one the system is forced to. A page that
+  // ignores it (sign-in, which has no account to have chosen one) still shows the system's.
+  const opposite = appearance === "light" ? "dark" : "light"
+  const expected = route.savedTheme === "wins" ? opposite : appearance
+
   nativeTheme.themeSource = appearance
-  window.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#101010" : "#ffffff")
+  // The page draws its glass over this colour, so a saved scheme needs the backdrop of the scheme
+  // it shows: the forced one would photograph a Light theme over Dark's.
+  window.setBackgroundColor(expected === "dark" ? "#101010" : "#ffffff")
   window.setContentSize(VIEWPORTS[viewport].width, VIEWPORTS[viewport].height)
   // The page's first paint reads the scheme, and keeps the class it read; give the engine the
   // appearance before asking it to load anything.
@@ -520,7 +527,7 @@ async function capture(
         // load before it is only there to reach the origin's storage: its requests are cancelled
         // by the reload, so what it logged is not this screen's.
         await window.webContents.executeJavaScript(
-          `localStorage.setItem("vex-theme", ${JSON.stringify(appearance === "light" ? "dark" : "light")})`,
+          `localStorage.setItem("vex-theme", ${JSON.stringify(opposite)})`,
         )
         await load()
         errors.length = 0
@@ -560,8 +567,6 @@ async function capture(
     // An offscreen window can answer with the frame it drew before the last load or resize: one
     // appearance behind, or blank. The expected pixels are known, so a frame that kept the old
     // scheme is reloaded once rather than reported as a screen that ignores its theme.
-    const opposite = appearance === "light" ? "dark" : "light"
-    const expected = route.savedTheme === "wins" ? opposite : appearance
     const shotFrame = async () => {
       const picture = await window.webContents.capturePage()
 
