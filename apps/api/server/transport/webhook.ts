@@ -15,7 +15,7 @@ export async function webhook(request: Request, env: Env, url: URL): Promise<Res
 
   if (!target) return new Response("Not found", { status: 404 })
 
-  if (await isDisabled(env.DB, target.userId)) return new Response("Not found", { status: 404 })
+  if (await isDisabled(env, target.userId)) return new Response("Not found", { status: 404 })
 
   if (request.method !== "POST") return new Response("Use POST", { status: 405 })
 

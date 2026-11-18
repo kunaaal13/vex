@@ -38,10 +38,12 @@ After paying through Whop, buyers enter the checkout email at `/welcome` to get 
 
 - Plan: `plan_YddLZ7vnfOv41` (`Vex Beta`, $29 monthly) in account `biz_pJYgbSR7jjfhce`. Checkout: <https://whop.com/checkout/plan_YddLZ7vnfOv41>.
 - In the Vex checkout link's **Advanced options**, set **Redirect after checkout** to `https://app.tryvex.cc/welcome`. The public site's `/welcome` also takes buyers there.
-- Bindings, both Worker secrets: `WHOP_API_KEY` is an account API key from <https://whop.com/dashboard/developer> with `member:basic:read` and `member:email:read`, and `WHOP_PLAN_ID` is the plan above. Until both are set, `/welcome` answers that it cannot check a purchase and logs which name is missing.
+- Bindings, both Worker secrets: `WHOP_API_KEY` is an account API key from <https://whop.com/dashboard/developer> with `member:basic:read`, `member:email:read`, and `payment:basic:read`, and `WHOP_PLAN_ID` is the plan above. Until both are set, `/welcome` answers that it cannot check a purchase and logs which name is missing.
 - The check is `GET https://api.whop.com/api/v1/members` using Whop API version `2026-10-27-2`, filtered to `membership_status=active` on that plan and queried by the submitted address. A member must come back with that exact address, so a name match, an address on another product in the same account, or a lapsed membership all refuse. A Whop outage refuses too, and says to try again.
 - Nothing else stands between the page and an invitation: no invoice number, no signed token from the checkout redirect. What stops a stranger is that the check only passes for a live subscription, and the invitation is mailed to the address that holds it, so filling the form in for a buyer's address sends that buyer mail and gives the sender nothing. To limit payment checks and invitation requests, the page is capped by `recordWelcomeAttempt` in `@vex/server/auth/welcome-limit`: 10 attempts per address and 30 per caller in an hour, counted in `welcome_attempts`, with keyed hashes for the email address and `CF-Connecting-IP`. An attempt over the cap never reaches Whop.
-- The form shows the same email confirmation for paid and unpaid addresses. WorkOS finishes in the background. A linked buyer can sign in directly.
+- The confirmation is the same for eligible and ineligible addresses. In the background Vex checks for a settled, unrefunded payment on the member’s current term before sending a WorkOS invite. A dedicated WorkOS user marks buyer invites through `WHOP_WORKOS_INVITER_ID`. Use that issuer only for this flow. Vex saves the exact invitation ID and can recover it at sign-in from the issuer if the first database write failed.
+- A purchase-linked account keeps access through the paid period if renewal is canceled. A refund on that term ends its access unless the buyer has another paid term. Vex checks Whop on use and caches the result for up to 30 seconds, bounded by the paid-through timestamp. A billing denial on a browser session or an app socket closes the account’s connections and stops its running work. A provider failure blocks purchase-linked access until a check succeeds. Manual invitations and already-linked accounts without purchase provenance keep their existing access rules.
+- Apply D1 migration `0007_whop-buyers.sql` and verify the Whop key has payment-read access and set `WHOP_WORKOS_INVITER_ID` for the target WorkOS environment before deploying. The migration starts with no grants. Backfill an older buyer only from a verified Whop member ID and purchase invitation record. An email match alone cannot distinguish someone who was invited manually.
 
 ## Production
 
@@ -53,7 +55,7 @@ AuthKit is free up to one million monthly active users; production needs billing
 
 `bun run deploy` from the repository root builds the renderer into `apps/api/web`, builds the Worker to `apps/api/dist/ssr`, points that config at the renderer build, and runs `wrangler deploy`. The page adds no secret of its own. The Worker's secrets are `OWNER_EMAIL`, `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `WORKOS_COOKIE_PASSWORD`, `WORKOS_WEBHOOK_SECRET`, `MASTER_KEY` and `GATEWAY_SECRET`, set with `wrangler secret put <name> -c dist/ssr/wrangler.json` from `apps/api`. A deploy runs from a machine with `CLOUDFLARE_ACCOUNT_ID=9f9caeb268766deda99bc580c775d50c` in the environment, because the login sees more than one account.
 
-The deploy uses D1 `vex-core` with migrations 0000 through 0006, R2 `vex-blobs`, and the `OAUTH_KV` namespace pinned in `wrangler.jsonc`. Workers AI and paired runners are available. Hosted CLI execution needs a sandbox backend.
+The deploy uses D1 `vex-core` with migrations 0000 through 0007, R2 `vex-blobs`, and the `OAUTH_KV` namespace pinned in `wrangler.jsonc`. Workers AI and paired runners are available. Hosted CLI execution needs a sandbox backend.
 
 ## Moving existing accounts
 
@@ -74,13 +76,15 @@ Three things this cutover does not do. Outstanding Vex invite codes do not survi
    bunx wrangler d1 execute vex-core --remote --command "INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0003_workos.sql')"
    ```
 
-3. Apply the revocation and welcome rate-limit migrations and record both.
+3. Apply and record the revocation, welcome rate-limit, and Whop buyer migrations.
 
    ```sh
    bunx wrangler d1 execute vex-core --remote --file=../../packages/server/migrations/0005_workos-revocations.sql
    bunx wrangler d1 execute vex-core --remote --command "INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0005_workos-revocations.sql')"
    bunx wrangler d1 execute vex-core --remote --file=../../packages/server/migrations/0006_welcome-attempts.sql &&
    bunx wrangler d1 execute vex-core --remote --command "INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0006_welcome-attempts.sql')"
+   bunx wrangler d1 execute vex-core --remote --file=../../packages/server/migrations/0007_whop-buyers.sql &&
+   bunx wrangler d1 execute vex-core --remote --command "INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0007_whop-buyers.sql')"
    ```
 
 4. In the target WorkOS environment, import each account with its email, name, verification state, and its Vex `user.id` as the WorkOS `external_id`. That external id is the only thing that links an imported identity to its existing Vex rows; if a WorkOS account already exists for the email, review the match before setting it.
@@ -111,6 +115,10 @@ Three things this cutover does not do. Outstanding Vex invite codes do not survi
    INSERT OR IGNORE INTO d1_migrations (name) SELECT '0006_welcome-attempts.sql'
    WHERE EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'welcome_attempts')
      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'welcome_attempts_subject_idx');
+   INSERT OR IGNORE INTO d1_migrations (name) SELECT '0007_whop-buyers.sql'
+   WHERE EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'whop_buyers')
+     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'whop_buyers_invitation_id_unique')
+     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'whop_buyers_user_id_unique');
    INSERT OR IGNORE INTO d1_migrations (name) SELECT '0004_drop-better-auth.sql'
    WHERE NOT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN ('session', 'account', 'verification', 'invites'))
      AND EXISTS (SELECT 1 FROM d1_migrations WHERE name = '0003_workos.sql');
@@ -121,7 +129,7 @@ Three things this cutover does not do. Outstanding Vex invite codes do not survi
 
    ```sh
    bunx wrangler d1 execute vex-core --remote --json --command "
-   SELECT stage.column1 AS missing FROM (VALUES ('0000_init.sql'), ('0001_bot-templates.sql'), ('0002_usage-caps.sql'), ('0003_workos.sql'), ('0004_drop-better-auth.sql'), ('0005_workos-revocations.sql'), ('0006_welcome-attempts.sql')) AS stage
+   SELECT stage.column1 AS missing FROM (VALUES ('0000_init.sql'), ('0001_bot-templates.sql'), ('0002_usage-caps.sql'), ('0003_workos.sql'), ('0004_drop-better-auth.sql'), ('0005_workos-revocations.sql'), ('0006_welcome-attempts.sql'), ('0007_whop-buyers.sql')) AS stage
    WHERE NOT EXISTS (SELECT 1 FROM d1_migrations WHERE d1_migrations.name = stage.column1)
    "
    ```
@@ -136,7 +144,7 @@ Three things this cutover does not do. Outstanding Vex invite codes do not survi
 
    It must answer `No migrations to apply!`.
 
-A database with no legacy accounts skips all of this: `bun run db:migrate:remote` applies the seven files in order and there is nothing to strand. Step 8 is still the way to confirm the ledger afterwards.
+A database with no legacy accounts skips all of this: `bun run db:migrate:remote` applies the eight files in order and there is nothing to strand. Step 8 is still the way to confirm the ledger afterwards.
 
 - [WorkOS environments](https://workos.com/docs/authkit/environments)
 - [Invite-only AuthKit](https://workos.com/docs/authkit/invite-only-signup)

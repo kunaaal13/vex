@@ -21,6 +21,7 @@ import {
 } from "@vex/core/protocol/runner"
 import { isString } from "@vex/core/utils/guards"
 import type { AcpBridge, AcpModel, AcpTurnResult } from "@vex/engines/acp-client"
+import { disconnectBlockedAccount } from "@vex/server/auth/workos"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
 import { DurableObject } from "cloudflare:workers"
 
@@ -93,7 +94,7 @@ export class RunnerHub extends DurableObject<Env> {
 
       const userId = request.headers.get("x-runner-user")
 
-      const disabled = !userId || (await isDisabled(this.env.DB, userId))
+      const disabled = !userId || (await isDisabled(this.env, userId))
 
       if (disabled) {
         return new Response("Unauthorized", { status: 401 })
@@ -118,10 +119,12 @@ export class RunnerHub extends DurableObject<Env> {
   override async webSocketMessage(socket: WebSocket, data: string | ArrayBuffer): Promise<void> {
     await this.ctx.blockConcurrencyWhile(async () => {
       const userId = this.ctx.id.name
-      const disabled = !userId || (await isDisabled(this.env.DB, userId).catch(() => true))
+      const disabled = !userId || (await isDisabled(this.env, userId).catch(() => true))
 
       if (disabled) {
         socket.close(1008, "Account unavailable")
+
+        if (userId) this.ctx.waitUntil(disconnectBlockedAccount(this.env, userId))
 
         return
       }

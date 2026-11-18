@@ -28,7 +28,7 @@ export const mcpApi = {
 
     if (!props.success) return new Response("Unauthorized", { status: 401 })
 
-    if (await isDisabled(env.DB, props.data.userId))
+    if (await isDisabled(env, props.data.userId))
       return new Response("Unauthorized", { status: 401 })
 
     const scopes =

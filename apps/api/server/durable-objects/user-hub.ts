@@ -433,12 +433,12 @@ export class UserHub extends Agent<Env> {
     await this.lifecycle.start()
 
     return this.ctx.blockConcurrencyWhile(async () => {
-      if (await isDisabled(this.env.DB, this.name))
+      if (await isDisabled(this.env, this.name))
         return new Response("Unauthorized", { status: 401 })
 
       const response = await super.fetch(request)
 
-      if (!(await isDisabled(this.env.DB, this.name))) return response
+      if (!(await isDisabled(this.env, this.name))) return response
 
       for (const connection of this.getConnections()) connection.close(1008, "Account disabled")
 
@@ -449,8 +449,10 @@ export class UserHub extends Agent<Env> {
   override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
     await this.lifecycle.start()
 
-    if (await isDisabled(this.env.DB, this.name)) {
+    if (await isDisabled(this.env, this.name)) {
       socket.close(1008, "Account disabled")
+
+      this.ctx.waitUntil(this.account.disconnectAccount())
 
       return
     }

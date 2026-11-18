@@ -13,7 +13,7 @@ export async function mcpSignInCallback(env: Env, url: URL): Promise<Response> {
   const userId = serverId ? await env.OAUTH_KV.get(callbackOwnerKey(serverId)) : null
   const done = new URL("/server-connected", env.VEX_ORIGIN)
 
-  if (!state || !userId || (await isDisabled(env.DB, userId))) {
+  if (!state || !userId || (await isDisabled(env, userId))) {
     done.searchParams.set("error", "expired")
 
     return Response.redirect(done.toString(), 302)

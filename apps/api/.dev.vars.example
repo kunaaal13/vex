@@ -27,6 +27,8 @@ GATEWAY_SECRET=
 # Selling Vex: the welcome page checks a buyer's purchase against Whop before it invites them.
 # WHOP_API_KEY is an account API key from https://whop.com/dashboard/developer, WHOP_PLAN_ID the
 # plan that buys access (plan_…). Without both, /welcome answers that it cannot check, and says why.
+# Read scopes: member:basic:read, member:email:read, payment:basic:read.
 # WHOP_API_KEY=
 # WHOP_PLAN_ID=
+# WHOP_WORKOS_INVITER_ID= # Dedicated WorkOS invitation issuer, reserved for buyer invites
 # WHOP_SANDBOX=1  # Only with a Whop sandbox key and an HTTP loopback VEX_ORIGIN.

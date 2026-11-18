@@ -9,7 +9,12 @@ import { FIXTURE, startWorker, tokenHash } from "./worker-harness"
 
 const EMAIL = "buyer@example.test"
 const USER = "user_fixture_buyer"
+const MANUAL_EMAIL = "manual@example.test"
+const MANUAL_USER = "user_fixture_manual"
+const MANUAL_CODE = "runtime-manual-code"
 const PLAN = "plan_runtime_fixture"
+const MEMBER = "mber_runtime_fixture"
+const MEMBERSHIP = "mem_runtime_fixture"
 const INVITE = "runtime-invitation-token"
 const CODE = "runtime-authorization-code"
 const REPLY = "The buyer can use Vex."
@@ -26,32 +31,43 @@ async function workosToken() {
   )
   const now = Math.floor(Date.now() / 1000)
   const kid = "runtime-signing-key"
-  const claims = {
-    iss: "https://api.workos.com/",
-    sub: USER,
-    sid: "session_fixture_buyer",
-    iat: now,
-    auth_time: now,
-    exp: now + 60 * 60,
+  const mint = async (userId: string) => {
+    const claims = {
+      iss: "https://api.workos.com/",
+      sub: userId,
+      sid: `session_${userId}`,
+      iat: now,
+      auth_time: now,
+      exp: now + 60 * 60,
+    }
+    const jwt = `${encode(JSON.stringify({ alg: "RS256", kid }))}.${encode(JSON.stringify(claims))}`
+    const signature = await crypto.subtle.sign(
+      algorithm.name,
+      privateKey,
+      new TextEncoder().encode(jwt),
+    )
+
+    return `${jwt}.${Buffer.from(signature).toString("base64url")}`
   }
-  const jwt = `${encode(JSON.stringify({ alg: "RS256", kid }))}.${encode(JSON.stringify(claims))}`
-  const signature = await crypto.subtle.sign(
-    algorithm.name,
-    privateKey,
-    new TextEncoder().encode(jwt),
-  )
   const key = await crypto.subtle.exportKey("jwk", publicKey)
 
   return {
-    token: `${jwt}.${Buffer.from(signature).toString("base64url")}`,
+    token: await mint(USER),
+    manualToken: await mint(MANUAL_USER),
     jwks: { keys: [{ ...key, kid }] },
   }
 }
 
 /** Follows the paid buyer from checkout return to a first persisted Vector reply. */
 export async function checkPaidBuyer(directory: string) {
-  const { token, jwks } = await workosToken()
+  const { token, manualToken, jwks } = await workosToken()
   let invitationSent = false
+  let billingLookups = 0
+  let cancelled = false
+  let refunded = false
+  const started = Date.now() - 60_000
+  const paidEnd = Date.now() + 86_400_000
+  let periodEnd = paidEnd
   const workosReady = Promise.withResolvers<void>()
   let accepted = false
   let challenge: string | null = null
@@ -60,6 +76,7 @@ export async function checkPaidBuyer(directory: string) {
     id: "invitation_fixture_buyer",
     email: EMAIL,
     organization_id: null,
+    inviter_user_id: "user_fixture_billing_issuer",
     token: INVITE,
   }
   const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory, {
@@ -75,8 +92,47 @@ export async function checkPaidBuyer(directory: string) {
         assert.equal(request.headers.get("Api-Version-Date"), "2026-10-27-2")
 
         return RuntimeResponse.json({
-          data: [{ email: EMAIL }],
+          data: [{ id: MEMBER, email: EMAIL }],
           page_info: { has_next_page: false },
+        })
+      }
+
+      if (url.origin === "https://api.whop.com" && url.pathname === "/api/v1/memberships") {
+        billingLookups += 1
+        assert.equal(url.searchParams.get("member_id"), MEMBER)
+        assert.equal(url.searchParams.get("variant_id"), PLAN)
+        assert.equal(url.searchParams.get("status"), null)
+
+        return RuntimeResponse.json({
+          data: [
+            {
+              id: MEMBERSHIP,
+              member_id: MEMBER,
+              variant_id: PLAN,
+              current_period_start: new Date(started).toISOString(),
+              current_period_end: new Date(periodEnd).toISOString(),
+              cancel_at_period_end: cancelled,
+            },
+          ],
+          page_info: { has_next_page: false },
+        })
+      }
+
+      if (url.origin === "https://api.whop.com" && url.pathname === "/api/v1/payments") {
+        assert.equal(url.searchParams.get("membership_id"), MEMBERSHIP)
+        assert.equal(url.searchParams.get("variant_id"), PLAN)
+
+        return RuntimeResponse.json({
+          data: [
+            {
+              membership_id: MEMBERSHIP,
+              status: "paid",
+              paid_at: new Date(started).toISOString(),
+              total: { amount: "29.00" },
+              refunded_at: refunded ? new Date().toISOString() : null,
+              refunded_amount: { amount: refunded ? "29.00" : "0.00" },
+            },
+          ],
         })
       }
 
@@ -89,15 +145,34 @@ export async function checkPaidBuyer(directory: string) {
 
           return RuntimeResponse.json({ data: [], list_metadata: {} })
         case "POST /user_management/invitations": {
-          const body = z.object({ email: z.string() }).parse(await request.json())
+          const body = z
+            .object({ email: z.string(), inviter_user_id: z.string() })
+            .parse(await request.json())
 
           assert.equal(body.email, EMAIL)
+          assert.equal(body.inviter_user_id, invite.inviter_user_id)
           invitationSent = true
 
           return RuntimeResponse.json({ ...invite, state: "pending" })
         }
 
         case "GET /user_management/invitations":
+          if (url.searchParams.get("email") === MANUAL_EMAIL) {
+            return RuntimeResponse.json({
+              data: [
+                {
+                  ...invite,
+                  id: "invitation_manual",
+                  email: MANUAL_EMAIL,
+                  inviter_user_id: null,
+                  state: "accepted",
+                  accepted_user_id: MANUAL_USER,
+                },
+              ],
+              list_metadata: {},
+            })
+          }
+
           assert.equal(url.searchParams.get("email"), EMAIL)
 
           return RuntimeResponse.json({
@@ -110,9 +185,24 @@ export async function checkPaidBuyer(directory: string) {
             .parse(await request.json())
           const proof = await tokenHash(body.code_verifier)
 
+          assert.equal(proof, challenge)
+
+          if (body.code === MANUAL_CODE) {
+            return RuntimeResponse.json({
+              user: {
+                id: MANUAL_USER,
+                email: MANUAL_EMAIL,
+                email_verified: true,
+                name: "Manual member",
+              },
+              access_token: manualToken,
+              refresh_token: "runtime-manual-refresh-token",
+              authentication_method: "Password",
+            })
+          }
+
           assert.equal(invitationSent, true)
           assert.equal(body.code, CODE)
-          assert.equal(proof, challenge)
           accepted = true
 
           return RuntimeResponse.json({
@@ -163,39 +253,54 @@ export async function checkPaidBuyer(directory: string) {
     assert.equal(attempts.results.length, 1)
     assert.match(attempts.results[0]?.subject ?? "", /^address:[a-f0-9]{64}$/)
 
-    const signIn = await worker.fetch(`${FIXTURE.origin}/sign-in?invitation_token=${INVITE}`, {
-      redirect: "manual",
-    })
-    const authorization = new URL(signIn.headers.get("Location") ?? "")
-    const state = authorization.searchParams.get("state")
-    const signInCookie = signIn.headers.get("Set-Cookie") ?? ""
-    const stateCookie = signInCookie.split(";")[0]
+    const signInWith = async (code: string, invitation: string) => {
+      const signIn = await worker.fetch(
+        `${FIXTURE.origin}/sign-in?invitation_token=${invitation}`,
+        {
+          redirect: "manual",
+        },
+      )
+      const authorization = new URL(signIn.headers.get("Location") ?? "")
+      const state = authorization.searchParams.get("state")
+      const signInCookie = signIn.headers.get("Set-Cookie") ?? ""
+      const stateCookie = signInCookie.split(";")[0]
 
-    assert.equal(signIn.status, 302)
-    assert.equal(authorization.searchParams.get("invitation_token"), INVITE)
-    assert.equal(authorization.searchParams.get("code_challenge_method"), "S256")
-    assert.match(signInCookie, /HttpOnly/i)
-    assert.ok(state)
-    assert.ok(stateCookie)
-    challenge = authorization.searchParams.get("code_challenge")
-    assert.ok(challenge)
-    const callback = new URL(authorization.searchParams.get("redirect_uri") ?? "")
+      assert.equal(signIn.status, 302)
+      assert.equal(authorization.searchParams.get("invitation_token"), invitation)
+      assert.equal(authorization.searchParams.get("code_challenge_method"), "S256")
+      assert.match(signInCookie, /HttpOnly/i)
+      assert.ok(state)
+      assert.ok(stateCookie)
+      challenge = authorization.searchParams.get("code_challenge")
+      assert.ok(challenge)
+      const callback = new URL(authorization.searchParams.get("redirect_uri") ?? "")
 
-    assert.equal(callback.href, `${FIXTURE.origin}/auth/workos/callback`)
-    callback.search = new URLSearchParams({ state, code: CODE }).toString()
-    const signedIn = await worker.fetch(callback.href, {
-      headers: { Cookie: stateCookie },
-      redirect: "manual",
-    })
+      assert.equal(callback.href, `${FIXTURE.origin}/auth/workos/callback`)
+      callback.search = new URLSearchParams({ state, code }).toString()
+      const signedIn = await worker.fetch(callback.href, {
+        headers: { Cookie: stateCookie },
+        redirect: "manual",
+      })
 
-    assert.equal(signedIn.status, 303, await signedIn.text())
-    assert.equal(signedIn.headers.get("Location"), "/")
-    const cookie = signedIn.headers.getSetCookie().find((value) => value.startsWith("vex_session="))
-    const credential = cookie?.split(";")[0]
+      assert.equal(signedIn.status, 303, await signedIn.text())
+      assert.equal(signedIn.headers.get("Location"), "/")
+      const cookie = signedIn.headers
+        .getSetCookie()
+        .find((value) => value.startsWith("vex_session="))
+      const credential = cookie?.split(";")[0]
 
-    assert.ok(credential)
-    assert.match(cookie ?? "", /HttpOnly/i)
-    assert.match(cookie ?? "", /Secure/i)
+      assert.ok(credential)
+      assert.match(cookie ?? "", /HttpOnly/i)
+      assert.match(cookie ?? "", /Secure/i)
+
+      return credential
+    }
+
+    await db
+      .prepare("UPDATE whop_buyers SET invitation_id = NULL WHERE email = ?")
+      .bind(EMAIL)
+      .run()
+    const credential = await signInWith(CODE, INVITE)
     const headers = { Cookie: credential, Origin: FIXTURE.origin }
     const session = await worker.fetch(`${FIXTURE.origin}/api/v1/session`, { headers })
 
@@ -261,6 +366,56 @@ export async function checkPaidBuyer(directory: string) {
 
     assert.equal(reply, REPLY)
     console.log("PASS paid buyer completes WorkOS sign-in and receives a first Vector reply")
+
+    const checkAccess = async (expected: number) => {
+      await db.prepare("UPDATE whop_buyers SET checked_at = 0 WHERE user_id = ?").bind(USER).run()
+      const response = await worker.fetch(`${FIXTURE.origin}/api/v1/session`, { headers })
+
+      assert.equal(response.status, expected, await response.text())
+    }
+
+    cancelled = true
+    await checkAccess(200)
+    const closed = Promise.withResolvers<number>()
+
+    hub.addEventListener("close", (event) => closed.resolve(event.code), { once: true })
+    refunded = true
+    await db.prepare("UPDATE whop_buyers SET checked_at = 0 WHERE user_id = ?").bind(USER).run()
+    const denied = callSocket(chat, "buyer-refunded", "listQueue", [{ threadId }]).catch(() => null)
+    const closeCode = await Promise.race([closed.promise, Bun.sleep(1000).then(() => 0)])
+
+    assert.equal(closeCode, 1008, "Refund detected on one socket must close the others")
+    assert.equal(await denied, null)
+    await checkAccess(401)
+    refunded = false
+    periodEnd = Date.now() - 1000
+    await checkAccess(401)
+
+    const refused = await worker.fetch(`${FIXTURE.origin}/agents/user-hub/${USER}`, {
+      headers: { ...headers, Upgrade: "websocket" },
+    })
+
+    assert.equal(refused.status, 401)
+
+    const before = billingLookups
+
+    // An unfinished purchase reservation for this email must not affect a real manual invite.
+    await db
+      .prepare(
+        "INSERT INTO whop_buyers (email, member_id, paid_until, checked_at) VALUES (?, ?, 0, 0)",
+      )
+      .bind(MANUAL_EMAIL, MEMBER)
+      .run()
+    const manual = await signInWith(MANUAL_CODE, "runtime-manual-invitation")
+    const manualResponse = await worker.fetch(`${FIXTURE.origin}/api/v1/session`, {
+      headers: { Cookie: manual },
+    })
+
+    assert.equal(manualResponse.status, 200, await manualResponse.text())
+    assert.equal(billingLookups, before, "A manual account must never query Whop")
+    console.log(
+      "PASS cancellation honors the paid boundary, refund blocks existing credentials, manual access stays live",
+    )
   } finally {
     workosReady.resolve()
 

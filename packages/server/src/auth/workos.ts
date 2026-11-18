@@ -4,8 +4,18 @@ import { WorkOS, type User } from "@workos-inc/node/worker"
 import { and, eq, gt, isNull, lt, or, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
-import { user, workosRevocations, workosSessions } from "../database/d1/auth"
+import { user, whopBuyers, workosRevocations, workosSessions } from "../database/d1/auth"
 import { userLimits, userRoles } from "../database/d1/membership"
+import {
+  type BuyerEnv,
+  buyerAccessLive,
+  buyerGrantLive,
+  buyerInvite,
+  claimBuyerInvite,
+  recordBuyerInvite,
+  reserveBuyerInvite,
+} from "../entitlement/buyer-access"
+import type { WhopPurchase } from "../entitlement/whop"
 import { roleOf } from "./accounts"
 import {
   HANDOFF_TOKEN_SECONDS,
@@ -15,8 +25,7 @@ import {
 } from "./desktop-handoff"
 
 /** The Worker bindings WorkOS sign-in needs; the app's generated `Env` satisfies it. */
-export interface WorkosEnv {
-  DB: D1Database
+export interface WorkosEnv extends BuyerEnv {
   /** The first account, created for this address once; also an allowed API origin. */
   OWNER_EMAIL: string
   /** The Worker's own origin: redirect targets, cookies and absolute links. */
@@ -26,6 +35,9 @@ export interface WorkosEnv {
   /** Seals the AuthKit session and signs the login state cookie: 32+ characters. */
   WORKOS_COOKIE_PASSWORD: string
   WORKOS_WEBHOOK_SECRET?: string
+  /** A dedicated WorkOS user used only as the issuer of paid invitations. */
+  WHOP_WORKOS_INVITER_ID?: string
+  USER_HUB?: { getByName(userId: string): { disconnectAccount(): Promise<void> } }
   /** The WorkOS emulator's loopback port; local HTTP development with a test key only. */
   WORKOS_DEV_PORT?: string
 }
@@ -114,7 +126,7 @@ async function verifiedClaims(client: WorkOS, accessToken: string) {
  * Whether this identity accepted an application-wide invitation for its own address. The accepted
  * user id is checked, not the address, so a different identity cannot ride someone else's invite.
  */
-async function hasAcceptedInvitation(env: WorkosEnv, profile: User): Promise<boolean> {
+async function acceptedInvitations(env: WorkosEnv, profile: User) {
   const email = profile.email.trim().toLowerCase()
   const invitations = await workosClient(env)
     .userManagement.listInvitations({ email, limit: 100 })
@@ -122,12 +134,13 @@ async function hasAcceptedInvitation(env: WorkosEnv, profile: User): Promise<boo
       throw new WorkosUnavailable()
     })
 
-  return invitations.data.some(
-    (invite) =>
-      invite.state === "accepted" &&
-      !invite.organizationId &&
-      invite.acceptedUserId === profile.id &&
-      invite.email.trim().toLowerCase() === email,
+  return invitations.data.flatMap((invite) =>
+    invite.state === "accepted" &&
+    !invite.organizationId &&
+    invite.acceptedUserId === profile.id &&
+    invite.email.trim().toLowerCase() === email
+      ? [invite]
+      : [],
   )
 }
 
@@ -163,8 +176,30 @@ async function accountFor(env: WorkosEnv, profile: User): Promise<string | null>
     !facts.unclaimedUserId &&
     !facts.externalId &&
     !(facts.ownerEmail && !facts.ownerExists)
-  const invited = checksInvite && (await hasAcceptedInvitation(env, profile))
-  const decision = decideAccount({ ...facts, invited })
+  const accepted = checksInvite ? await acceptedInvitations(env, profile) : []
+  const pending = accepted.length > 0 ? await buyerInvite(env.DB, email) : undefined
+
+  const isPaidInvite = (invite: (typeof accepted)[number]) =>
+    invite.id === pending?.invitationId ||
+    Boolean(env.WHOP_WORKOS_INVITER_ID && invite.inviterUserId === env.WHOP_WORKOS_INVITER_ID)
+  const issued = accepted.every(isPaidInvite) ? accepted[0] : undefined
+
+  if (issued) {
+    if (!pending) throw new WorkosUnavailable()
+
+    // The provider’s dedicated issuer proves this invite’s source even if recording its id failed.
+    if (!pending.invitationId) {
+      await recordBuyerInvite(env.DB, email, pending.checkedAt, issued.id)
+    } else if (pending.invitationId !== issued.id) {
+      return null
+    }
+
+    const live = await buyerGrantLive(env, pending, true)
+
+    if (!live) return null
+  }
+
+  const decision = decideAccount({ ...facts, invited: accepted.length > 0 })
 
   if (decision.action === "use") return decision.userId
 
@@ -185,6 +220,12 @@ async function accountFor(env: WorkosEnv, profile: User): Promise<string | null>
   }
 
   if (decision.action === "create") {
+    if (issued) {
+      const claimed = await claimBuyerInvite(env.DB, issued.id, profile.id)
+
+      if (!claimed) return null
+    }
+
     // The WorkOS id is the new account's id, so two first sign-ins share one Vex account.
     await db.batch([
       db
@@ -249,7 +290,7 @@ export async function startWorkosSession(
   const db = drizzle(env.DB)
   const limited = await db.select().from(userLimits).where(eq(userLimits.userId, userId)).get()
 
-  if (limited?.disabled) return null
+  if (limited?.disabled || !(await buyerAccessLive(env, userId))) return null
 
   const token = newHandoffSecret()
   const tokenHash = await handoffChallenge(token)
@@ -292,16 +333,35 @@ export async function redeemWorkosHandoff(
   ])
   const now = Date.now()
 
-  const redeemed = await drizzle(env.DB)
-    .update(workosSessions)
-    .set({ tokenHash, challenge: null, redeemBy: null })
+  const db = drizzle(env.DB)
+  const buyer = await db
+    .select({ userId: whopBuyers.userId })
+    .from(workosSessions)
+    .innerJoin(whopBuyers, eq(whopBuyers.userId, workosSessions.userId))
     .where(
       and(
         eq(workosSessions.tokenHash, ticketHash),
         eq(workosSessions.challenge, challenge),
         gt(workosSessions.redeemBy, now),
         gt(workosSessions.expiresAt, now),
+      ),
+    )
+    .get()
+
+  if (buyer?.userId && !(await buyerAccessLive(env, buyer.userId))) return null
+
+  const redeemedAt = Date.now()
+  const redeemed = await db
+    .update(workosSessions)
+    .set({ tokenHash, challenge: null, redeemBy: null })
+    .where(
+      and(
+        eq(workosSessions.tokenHash, ticketHash),
+        eq(workosSessions.challenge, challenge),
+        gt(workosSessions.redeemBy, redeemedAt),
+        gt(workosSessions.expiresAt, redeemedAt),
         sql`not exists (select 1 from ${userLimits} where ${userLimits.userId} = ${workosSessions.userId} and ${userLimits.disabled} = 1)`,
+        sql`not exists (select 1 from ${whopBuyers} where ${whopBuyers.userId} = ${workosSessions.userId} and ${whopBuyers.paidUntil} <= ${redeemedAt})`,
       ),
     )
     .returning({ tokenHash: workosSessions.tokenHash })
@@ -392,6 +452,15 @@ export interface Identity {
   name: string
 }
 
+/** Close live clients and stop outstanding work after an access check denies the account. */
+export async function disconnectBlockedAccount(env: WorkosEnv, userId: string): Promise<void> {
+  await env.USER_HUB?.getByName(userId)
+    .disconnectAccount()
+    .catch(() => {
+      console.error("Could not disconnect a blocked account")
+    })
+}
+
 /**
  * The user behind a browser cookie or a desktop bearer token, or null when no credential is
  * presented, it expired, WorkOS revoked it, or the owner turned the account off.
@@ -409,6 +478,19 @@ export async function identify(request: Request, env: WorkosEnv): Promise<Identi
     current.session.accessExpiresAt > Date.now() ? current : await refreshSession(env, current)
 
   if (!active || active.session.accessExpiresAt <= Date.now()) return null
+
+  const billingLive = await buyerAccessLive(env, active.id)
+
+  if (!billingLive) {
+    // This is a Worker ingress, so it can close already open Durable Object sockets safely.
+    await env.USER_HUB?.getByName(active.id)
+      .disconnectAccount()
+      .catch(() => {
+        console.error("Could not disconnect a blocked buyer")
+      })
+
+    return null
+  }
 
   return { id: active.id, email: active.email, name: active.name }
 }
@@ -591,6 +673,43 @@ export async function inviteBuyer(
   await inviteOnce(workos, address)
 
   return "sent"
+}
+
+/** Send a purchase invite with its provenance set aside before WorkOS delivers it. */
+export function invitePaidBuyer(
+  env: WorkosEnv,
+  email: string,
+  purchase: WhopPurchase,
+): Promise<BuyerInvite> {
+  const issuer = env.WHOP_WORKOS_INVITER_ID
+
+  if (!issuer) throw new WorkosUnavailable()
+
+  const client = workosClient(env).userManagement
+
+  return inviteBuyer(env, email, {
+    listUsers: (input) => client.listUsers(input),
+    listInvitations: async (input) => {
+      const list = await client.listInvitations({ ...input, limit: 100 })
+
+      // A previous manual grant stays manual, including before its first sign-in.
+      return {
+        data: list.data.map((invite) => ({
+          ...invite,
+          state: invite.state === "accepted" ? "pending" : invite.state,
+        })),
+      }
+    },
+    async sendInvitation({ email: address }) {
+      const reserved = await reserveBuyerInvite(env.DB, address, purchase)
+
+      if (!reserved) throw new WorkosUnavailable()
+
+      const invitation = await client.sendInvitation({ email: address, inviterUserId: issuer })
+
+      await recordBuyerInvite(env.DB, address, reserved, invitation.id)
+    },
+  })
 }
 
 /** The WorkOS setting names this environment is missing, so a failure can name the one to set. */

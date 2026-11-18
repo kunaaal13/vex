@@ -80,6 +80,7 @@ export async function startWorker(directory: string, buyer?: BuyerProviders) {
   if (buyer) {
     providers.WHOP_API_KEY = { type: "text", value: "fixture-whop-key" }
     providers.WHOP_PLAN_ID = { type: "text", value: buyer.plan }
+    providers.WHOP_WORKOS_INVITER_ID = { type: "text", value: "user_fixture_billing_issuer" }
     providers.AI = { type: "worker", worker: "buyer-model", exportName: "Model" }
 
     // The model fixture is a service binding, so it receives the turn's signal by RPC.

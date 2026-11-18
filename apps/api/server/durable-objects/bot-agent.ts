@@ -89,7 +89,7 @@ import type {
 } from "@vex/core/vault/schema"
 import { type SecretSummary } from "@vex/core/vault/schema"
 import type { BotDiagnostics } from "@vex/core/vector/snapshot"
-import { accountSessionLive } from "@vex/server/auth/workos"
+import { accountSessionLive, disconnectBlockedAccount } from "@vex/server/auth/workos"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
 import { Agent, callable } from "agents"
 
@@ -223,12 +223,12 @@ export class BotAgent extends Agent<Env> {
     return this.ctx.blockConcurrencyWhile(async () => {
       const owner = parseBotAgentName(this.name)
 
-      if (!owner || (await isDisabled(this.env.DB, owner.userId)))
+      if (!owner || (await isDisabled(this.env, owner.userId)))
         return new Response("Unauthorized", { status: 401 })
 
       const response = await super.fetch(request)
 
-      if (!(await isDisabled(this.env.DB, owner.userId))) return response
+      if (!(await isDisabled(this.env, owner.userId))) return response
 
       await this.disconnectAccount()
 
@@ -241,8 +241,10 @@ export class BotAgent extends Agent<Env> {
 
     const owner = parseBotAgentName(this.name)
 
-    if (!owner || (await isDisabled(this.env.DB, owner.userId))) {
+    if (!owner || (await isDisabled(this.env, owner.userId))) {
       socket.close(1008, "Account disabled")
+
+      if (owner) this.ctx.waitUntil(disconnectBlockedAccount(this.env, owner.userId))
 
       return
     }

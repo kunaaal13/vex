@@ -25,7 +25,7 @@ async function runnerAttachment(request: Request, env: Env, id: string): Promise
 
   if (!valid) return new Response("Unauthorized", { status: 401 })
 
-  if (await isDisabled(env.DB, userId)) return new Response("Unauthorized", { status: 401 })
+  if (await isDisabled(env, userId)) return new Response("Unauthorized", { status: 401 })
 
   const attachmentId = AttachmentId.safeParse(id)
 
@@ -90,7 +90,7 @@ export async function runner(request: Request, env: Env, url: URL): Promise<Resp
 
     const [userId = "", code = ""] = body.data.pairToken.split(".")
 
-    if (userId && (await isDisabled(env.DB, userId))) {
+    if (userId && (await isDisabled(env, userId))) {
       return Response.json({ error: "That pairing code is wrong or expired" }, { status: 401 })
     }
 

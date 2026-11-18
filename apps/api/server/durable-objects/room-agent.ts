@@ -22,7 +22,7 @@ import {
 } from "@vex/core/rooms/schema"
 import { errorMessage } from "@vex/core/utils/errors"
 import { headAttachment } from "@vex/server/attachments/store"
-import { accountSessionLive } from "@vex/server/auth/workos"
+import { accountSessionLive, disconnectBlockedAccount } from "@vex/server/auth/workos"
 import { ROOM_AGENT_MIGRATIONS } from "@vex/server/database/room-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
@@ -83,12 +83,12 @@ export class RoomAgent extends Agent<Env, RoomState> {
     return this.ctx.blockConcurrencyWhile(async () => {
       const owner = parseRoomAgentName(this.name)
 
-      if (!owner || (await isDisabled(this.env.DB, owner.userId)))
+      if (!owner || (await isDisabled(this.env, owner.userId)))
         return new Response("Unauthorized", { status: 401 })
 
       const response = await super.fetch(request)
 
-      if (!(await isDisabled(this.env.DB, owner.userId))) return response
+      if (!(await isDisabled(this.env, owner.userId))) return response
 
       this.disconnectAccount()
 
@@ -101,8 +101,10 @@ export class RoomAgent extends Agent<Env, RoomState> {
 
     const owner = parseRoomAgentName(this.name)
 
-    if (!owner || (await isDisabled(this.env.DB, owner.userId))) {
+    if (!owner || (await isDisabled(this.env, owner.userId))) {
       socket.close(1008, "Account disabled")
+
+      if (owner) this.ctx.waitUntil(disconnectBlockedAccount(this.env, owner.userId))
 
       return
     }

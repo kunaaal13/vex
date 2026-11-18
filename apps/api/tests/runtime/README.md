@@ -19,7 +19,7 @@ This opt-in script builds the current `apps/api/server/entry.ts` and all its rea
 
 ## Assertions
 
-The buyer smoke starts at the checkout return page, checks an active subscription, sends an invitation through the simulated WorkOS API, and signs in as a new member. It uses the session cookie to start a Vector chat and checks for the first reply over the real socket.
+The buyer smoke starts at the checkout return page, checks an active subscription, sends an invitation through the simulated WorkOS API, and signs in as a new member. It uses the session cookie to start a Vector chat and checks for the first reply over the real socket. It also checks that cancellation honors the paid boundary, a refund rejects the old session and socket, and a manually accepted invitation stays independent of a Whop invitation for the same email.
 
 1. Anonymous HTTP requests are rejected.
 2. A seeded WorkOS session row answers to a bearer token on locally migrated D1.

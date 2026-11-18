@@ -1,6 +1,11 @@
 import { type WelcomeThrottle, recordWelcomeAttempt } from "@vex/server/auth/welcome-limit"
-import { type BuyerInvite, inviteBuyer, workosCookiePassword } from "@vex/server/auth/workos"
-import { type PurchaseState, type WhopEnv, whopEntitlement } from "@vex/server/entitlement/whop"
+import { type BuyerInvite, invitePaidBuyer, workosCookiePassword } from "@vex/server/auth/workos"
+import {
+  type PurchaseState,
+  type WhopEnv,
+  whopBuyerFor,
+  whopEntitlement,
+} from "@vex/server/entitlement/whop"
 import { type Context, Hono } from "hono"
 import { z } from "zod"
 
@@ -14,7 +19,7 @@ export interface WelcomeDoor {
   /** Whether this address holds a live purchase of the plan. */
   purchaseFor(email: string): Promise<PurchaseState>
   /** Sends the invitation that opens an account for this address. */
-  invite(email: string): Promise<BuyerInvite>
+  invite(email: string): Promise<BuyerInvite | void>
 }
 
 /** The one Worker setting the welcome page itself reads: the origin a form may be posted from. */
@@ -139,7 +144,7 @@ ${FORM}
       if (state === "paid") {
         await complete(
           door.invite(parsed.data).catch(() => {
-            console.error("welcome: WorkOS invitation did not complete")
+            console.error("welcome: buyer invitation did not complete")
           }),
           c,
         )
@@ -161,6 +166,15 @@ export function welcomeDoorFor(env: WelcomeSettings): WelcomeDoor {
         Date.now(),
       ),
     purchaseFor: (email) => whopEntitlement(env).purchaseFor(email),
-    invite: (email) => inviteBuyer(env, email),
+    async invite(email) {
+      // Purchase details and WorkOS run after the uniform confirmation.
+      const purchase = await whopBuyerFor(env, email)
+
+      if (purchase === "unknown") throw new Error("Could not confirm the Whop payment")
+
+      if (purchase === "unpaid") return
+
+      return invitePaidBuyer(env, email, purchase)
+    },
   }
 }
