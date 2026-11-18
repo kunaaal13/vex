@@ -363,8 +363,10 @@ export function savePendingConsent(
   if (existingRaw) {
     const existing = PendingConsentRow.parse(existingRaw)
 
+    // A refresh is a new ask: it gets the new turn and loses its display record, so it is bound
+    // only once a message shows it again.
     storage.sql.exec(
-      "UPDATE pending_consents SET turn_id = ?, expires_at = ? WHERE id = ?",
+      "UPDATE pending_consents SET turn_id = ?, expires_at = ?, displayed_seq = NULL WHERE id = ?",
       opts.turnId,
       expiresAt,
       existing.id,
@@ -374,6 +376,7 @@ export function savePendingConsent(
       ...existing,
       turn_id: opts.turnId,
       expires_at: expiresAt,
+      displayed_seq: null,
     })
   }
 

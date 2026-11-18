@@ -124,7 +124,7 @@ describe("resolveConversationalMessage", () => {
   it("binds a reply to the request its message displayed, and to nothing else", () => {
     const consents = [
       { id: "c-old", turnId: 3, displayedSeq: 30, argsHash: "hash-old" },
-      { id: "c-new", turnId: 7, displayedSeq: null, argsHash: "hash-new" },
+      { id: "c-new", turnId: 7, displayedSeq: 70, argsHash: "hash-new" },
     ]
     const proposals = [{ id: "p-old", turnId: 3, displayedSeq: 30, draftHash: "draft-old" }]
 
@@ -147,6 +147,16 @@ describe("resolveConversationalMessage", () => {
       replyTarget({ reply: "none", shown: { turnId: 7, seq: 70 }, consents, proposals }),
     ).toEqual({})
     expect(replyTarget({ reply: "approve", shown: undefined, consents, proposals })).toEqual({})
+
+    // A row nobody has displayed yet cannot be settled by a reply.
+    expect(
+      replyTarget({
+        reply: "approve",
+        shown: { turnId: 7, seq: 70 },
+        consents: [{ id: "c-unshown", turnId: 7, displayedSeq: null }],
+        proposals: [],
+      }),
+    ).toEqual({})
   })
 
   it("refuses a reply that two requests displayed in one message could both claim", () => {

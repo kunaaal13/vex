@@ -92,6 +92,7 @@ import {
 import {
   legacyAllowedActionClasses,
   legacyBlockedActionClasses,
+  recordDisplayedAsk,
 } from "@vex/server/chat/permission-store"
 import { backfillThreadTitles, endTurn, openTurnOf, startTurn } from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
@@ -984,6 +985,16 @@ export async function runTurn(
     const stopped = host.state.running.get(turnId)?.stop.signal.aborted ?? false
 
     const endedAt = Date.now()
+
+    // The request the gate paused on is displayed by this turn's last message. Recording it now,
+    // while the person is reading that message, is what a later reply is checked against.
+    const shownSeq = threadMessages(host.storage, threadId).findLast(
+      (message) => message.turnId === turnId && message.role === "assistant",
+    )?.firstSeq
+
+    if (shownSeq !== undefined) {
+      recordDisplayedAsk(host.storage, { threadId, turnId, seq: shownSeq })
+    }
 
     outcome = finalizeTurn(outcome, outcome === "done" && !stopped && !background, {
       settleMemory: () => settleMemory(host, threadId, turnId, outcome === "done" && !stopped),
