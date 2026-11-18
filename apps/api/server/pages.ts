@@ -21,7 +21,7 @@ const legacyOf = (link: string) => link.replace(`${APP_SCHEME}://`, `${LEGACY_AP
 const legacyLink = (link: string) =>
   `<a class="link" href="${escape(legacyOf(link))}">Using an older version? Open it anyway</a>`
 
-/** Where a finished MCP server sign-in lands in the app: Settings → Connected apps. */
+/** Where a finished MCP server sign-in lands in the app: Settings → Plugins. */
 const MCP_SETTINGS_LINK = `${APP_SCHEME}://settings/mcp`
 
 /** Where sign-in hands the desktop app its ticket, or the reason it stopped. */
@@ -107,8 +107,8 @@ export const pages = new Hono<{ Bindings: Env }>()
     const heading = failed ? "Sign-in didn't finish" : "Server connected"
 
     const message = failed
-      ? "Go back to Vex and connect the server again from Settings → Connected apps."
-      : "You can close this tab. Vex shows the server in Settings → Connected apps."
+      ? "Go back to Vex and connect the server again from Settings → Plugins."
+      : "You can close this tab. Vex shows the server in Settings → Plugins."
     const desktop = !getCookie(c, WORKOS_SESSION_COOKIE)
     const settings = desktop ? MCP_SETTINGS_LINK : "/settings/mcp"
 

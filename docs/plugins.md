@@ -26,9 +26,9 @@ Both halves are the existing MCP path. Nothing about a plugin skips the [permiss
 
 ## The session is stored, not recreated
 
-`composio_sessions` holds one row per user: `session_id`, `mcp_url`, and `server_id` (the agents SDK's id for the MCP server serving that session). A turn reuses the row; only a user with no row creates a session, and concurrent turns share one in-flight create. Deleting the row is what makes the next turn start over, and it is the only way a session is replaced.
+`composio_sessions` holds one row per user: `session_id`, `mcp_url`, and `server_id` (the agents SDK's id for the MCP server serving that session). A turn reuses the row; only a user with no row creates a session, and concurrent turns share one in-flight create. Nothing replaces a session: if Composio invalidates one, the stored row keeps pointing at it and the Plugins rows stay empty, indistinguishable from a deployment with no key, until that row is deleted by hand. A reset is not built yet.
 
-`composio_links` holds a Connect Link attempt per toolkit. It exists so a row can say a sign-in is under way, and so a callback's `connected_account_id` can be checked against the attempt that produced it rather than trusted on its own.
+`composio_links` holds a Connect Link attempt per toolkit, so a row can say a sign-in is under way. Its `connected_account_id` is stored and never read back: the callback lands on the Plugins screen, which refetches, and a row's state comes only from the session's own `connected_account.status`. No query parameter is trusted, and an attempt row keeps saying "Waiting for sign-in" until the account it names is active.
 
 ## Auth is a Connect Link
 
@@ -52,11 +52,15 @@ Every row is built from what Composio publishes for that toolkit, so adding an a
 
 The four sections are the provider catalog's (`@vex/core/engines/connections`), and a toolkit lands in one by how its credential is obtained: an OAuth, OIDC, DCR or SAML scheme goes to **Sign-ins**, anything else to **API keys**. **Custom** stays the person's own MCP endpoint on the same screen.
 
+The catalog is read four pages at a time, 200 toolkits, and the screen's search filters that list in memory. Composio publishes over 1,800 toolkits, so a toolkit past the fourth page has no row and nothing on the screen says the list was cut.
+
 ## Composio is untrusted input
 
-Composio's responses are external data. Every payload is parsed by a zod schema at the boundary, and unknown extra keys are dropped. Two rules matter beyond parsing:
+Composio's responses are external data. Every payload is parsed by a zod schema at the boundary, and unknown extra keys are dropped. Four rules matter beyond parsing:
 
 - **The origin is pinned.** `COMPOSIO_API_ORIGIN` is the only host Vex sends the project key to. A session's MCP URL must be `https` on that same origin — its headers carry `x-api-key` — and a session that answers with any other host is refused rather than used. A catalog response never decides where a request goes.
+- **A redirect is refused, not followed.** Every request is sent with `redirect: "manual"` and any `3xx` becomes an error: following one would hand the key, and on `307`/`308` the body too, to whatever host the `Location` names.
+- **A Connect Link is held to Composio's hosts.** `redirect_url` must be `https` on `composio.dev` or `composio.ai` before the app opens it, because it is the one Composio answer the app navigates to.
 - **Tool metadata is a hint, not authority.** A plugin tool's effect comes from the same `effectOf` guess as any MCP server: an explicit hint wins, otherwise a read-looking name reads and everything else may change. A read hint never overrides a mutating call's arguments, and a read-only turn still refuses one.
 
 ## The key
@@ -68,6 +72,8 @@ Composio's responses are external data. Every payload is parsed by a zod schema 
 - `connectPlugin` throws `ComposioUnconfigured` with a sentence saying the deployment has no key.
 
 A Composio failure never blocks a turn: `attached()` logs and returns `null`, so the turn runs with the servers it already had.
+
+The key also reaches the agents SDK, which persists the transport it is handed: the session's server row in the user's own `cf_agents_mcp_servers` table carries `x-api-key` in `server_options`, which is how the SDK reconnects after a hibernation. So one per-user table holds a deployment-wide credential. Treat a hub storage dump, a backup or a migration as key-bearing, and keep the key out of any export built on hub storage until it is kept out of persisted state.
 
 ## Testing without the service
 

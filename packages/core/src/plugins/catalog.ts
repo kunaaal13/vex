@@ -12,9 +12,6 @@ export interface PluginToolkit {
   /** The toolkit slug. */
   id: string
   name: string
-  /** The app the toolkit belongs to, when Composio names one apart from the toolkit. */
-  app: string | null
-  description: string
   /** An absolute https logo URL, or null. */
   logo: string | null
   /** Auth method names as Composio publishes them (`OAUTH2`, `API_KEY`, …). */
@@ -65,7 +62,6 @@ export function pluginRowOf(toolkit: PluginToolkit): PluginRow {
   return {
     id: toolkit.id,
     label: toolkit.name,
-    vendor: toolkit.app ?? toolkit.name,
     group,
     logo: logoOf(toolkit.logo),
     ...pluginStateOf(toolkit, schemed),

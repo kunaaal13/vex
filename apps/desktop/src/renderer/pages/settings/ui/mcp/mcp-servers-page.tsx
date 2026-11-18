@@ -59,7 +59,11 @@ export function McpServersPage() {
     <>
       <SettingsHeader
         title="Plugins"
-        description="Your own connected apps, and the apps Vex reaches through Composio."
+        description={
+          plugins.data?.length
+            ? "Your own connected apps, and the apps Vex reaches through Composio."
+            : "Your own connected apps."
+        }
       />
       {servers.error ? (
         <p role="alert" className="text-md text-destructive">

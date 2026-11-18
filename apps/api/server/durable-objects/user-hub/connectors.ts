@@ -56,6 +56,8 @@ import { fetchSkillBundle } from "@vex/server/skills/skill-fetch"
 import { openWithAny, seal } from "@vex/server/vault/sealing"
 import { type AddMcpServerOptions, type Agent, type AgentMcpOAuthProvider } from "agents"
 
+import { COMPOSIO_SERVER_NAME } from "./plugins"
+
 /** One connected server, remote or native, as the hub reports it. */
 interface ConnectorServer {
   name: string
@@ -193,7 +195,7 @@ export class HubConnectors {
         url: nativeUrl(native.connector),
         state: signedIn ? "ready" : grant?.auth_url ? "authenticating" : "failed",
         authUrl: signedIn ? null : (grant?.auth_url ?? null),
-        error: signedIn || grant?.auth_url ? null : "Sign in again from Settings → Connected apps",
+        error: signedIn || grant?.auth_url ? null : "Sign in again from Settings → Plugins",
       }
 
       for (const tool of NATIVE_CONNECTORS[native.connector].tools) {
@@ -287,21 +289,27 @@ export class HubConnectors {
     this.deps.sql`DELETE FROM bot_mcp_tools_off WHERE server_id = ${serverId}`
   }
 
+  /**
+   * The servers the Plugins screen lists for this person. The plugin session's own server is left
+   * out: Vex registered it, no person added it, and disconnecting it would drop every bot's opt-in.
+   */
   listMcpServers(): McpServerSummary[] {
     const state = this.connectorState()
 
-    return Object.entries(state.servers).map(([id, server]) => ({
-      id,
-      name: server.name,
-      url: server.url,
-      state: server.state,
-      authUrl: server.authUrl,
-      error: server.error,
-      toolCount: state.tools.filter((tool) => tool.serverId === id).length,
-      tools: state.tools.flatMap((tool) =>
-        tool.serverId === id ? [{ name: tool.name, description: tool.description ?? "" }] : [],
-      ),
-    }))
+    return Object.entries(state.servers)
+      .filter(([, server]) => server.name !== COMPOSIO_SERVER_NAME)
+      .map(([id, server]) => ({
+        id,
+        name: server.name,
+        url: server.url,
+        state: server.state,
+        authUrl: server.authUrl,
+        error: server.error,
+        toolCount: state.tools.filter((tool) => tool.serverId === id).length,
+        tools: state.tools.flatMap((tool) =>
+          tool.serverId === id ? [{ name: tool.name, description: tool.description ?? "" }] : [],
+        ),
+      }))
   }
 
   /** Replaces the set of MCP servers a bot may use. */
@@ -393,7 +401,7 @@ export class HubConnectors {
     if (native) {
       const token = await this.grantAccessToken(call.serverId)
 
-      if (!token) throw new Error(`Sign in to ${native.name} again in Settings → Connected apps`)
+      if (!token) throw new Error(`Sign in to ${native.name} again in Settings → Plugins`)
 
       return runNativeTool(native.connector, call.toolName, JSON.parse(call.argsJson), token)
     }
@@ -500,7 +508,7 @@ export class HubConnectors {
     if (Date.now() - (row.started_at ?? 0) > SIGN_IN_WINDOW_MS) {
       await this.startGrant(parsed.serverId, parsed.nonce)
 
-      throw new Error("This sign-in took too long. Sign in again from Settings → Connected apps.")
+      throw new Error("This sign-in took too long. Sign in again from Settings → Plugins.")
     }
 
     const issuer = OAuthClientIssuer.parse(row.issuer)

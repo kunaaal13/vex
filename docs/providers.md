@@ -15,7 +15,7 @@ Settings → Connections groups providers by how people buy them. The web app sh
 
 Advanced shows the TypeSafe row in API keys.
 
-The same screen lists the apps Vex reaches through Composio, in the same four sections; [plugins](plugins.md) owns those rows.
+Settings → Plugins lists the apps Vex reaches through Composio, in the same four sections; [plugins](plugins.md) owns those rows.
 
 A row offers one of three things, and never a fourth:
 

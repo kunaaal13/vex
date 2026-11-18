@@ -8,8 +8,6 @@ function toolkit(overrides: Partial<PluginToolkit> = {}): PluginToolkit {
   return {
     id: "gmail",
     name: "Gmail",
-    app: "Gmail",
-    description: "Read and send mail",
     logo: "https://logos.composio.dev/api/gmail",
     authSchemes: ["OAUTH2"],
     noAuth: false,

@@ -14,7 +14,7 @@ const STATE_LABEL = {
   ready: "Needs no account",
   connectable: null,
   "sign-in-started": "Waiting for sign-in",
-  unavailable: "Cannot connect yet",
+  unavailable: "Unavailable",
 } satisfies Record<PluginRow["state"], string | null>
 
 /** The app's logo, or its first letter when Composio publishes none. */
@@ -53,7 +53,7 @@ export function PluginList({
 
   const needle = query.trim().toLowerCase()
   const matching = rows.filter(
-    (row) => needle.length === 0 || `${row.label} ${row.vendor}`.toLowerCase().includes(needle),
+    (row) => needle.length === 0 || row.label.toLowerCase().includes(needle),
   )
   const sections = pluginSections(matching)
 

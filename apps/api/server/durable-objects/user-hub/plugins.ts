@@ -105,8 +105,6 @@ export class HubPlugins {
       pluginRowOf({
         id: toolkit.slug,
         name: toolkit.name,
-        app: null,
-        description: toolkit.meta?.description ?? "",
         logo: toolkit.meta?.logo ?? null,
         authSchemes: toolkit.composio_managed_auth_schemes ?? [],
         noAuth: toolkit.is_no_auth === true || toolkit.meta?.isNoAuth === true,
