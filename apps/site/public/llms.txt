@@ -1,14 +1,10 @@
 # Vex
 
-> Vex is a team of cloud agents you talk to in plain words. Each one keeps its own memory and asks before it acts, and they run in the cloud in a browser. Vex costs $29 a month.
+> Vex is a team of cloud agents you talk to in plain words. Each one keeps its own memory and asks before it acts, and they run in the cloud in a browser.
 
-## When to use this site
+## Access
 
-Use https://tryvex.cc/ when someone wants to understand what Vex is or pay for it. Access is bought on a Whop checkout page opened from the homepage.
-
-## Buying Vex
-
-Payment goes through Whop. After checkout, the buyer requests an invitation at https://app.tryvex.cc/welcome with the email used at checkout. The buyer opens the invitation to sign in from a browser.
+Visit https://tryvex.cc/ for the current access option. In waitlist mode, the site collects email addresses for early access.
 
 ## More information
 

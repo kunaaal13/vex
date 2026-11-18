@@ -6,8 +6,4 @@ canonical: https://tryvex.cc/pricing.md
 
 # Vex pricing
 
-Vex costs $29 a month. There is no free plan and no trial.
-
-Pay on the [homepage](https://tryvex.cc/), then [request your invitation](https://app.tryvex.cc/welcome) with the email you used at checkout.
-
-Payment is handled by Whop.
+Joining the waitlist is free. Visit the [homepage](https://tryvex.cc/) for the current access option.

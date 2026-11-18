@@ -1,9 +1,8 @@
-// tryvex.cc Worker. The assets layer serves static files before this runs (see
-// run_worker_first in wrangler.toml): the home page and the markdown twins of
-// the few pages it owns, plus the agent view of the home page.
+import { type WaitlistBindings, waitlistRequest } from "./waitlist"
 
-export interface Env {
+export interface Env extends WaitlistBindings {
   ASSETS: Fetcher
+  VEX_SITE_MODE?: string
 }
 
 const MARKDOWN_PAGES: Record<string, string> = {
@@ -11,7 +10,7 @@ const MARKDOWN_PAGES: Record<string, string> = {
   "/privacy": "/privacy.md",
 }
 
-const HOME_MARKDOWN = `---
+const homeMarkdown = (access: string) => `---
 title: Vex
 description: A team of cloud agents you talk to in plain words.
 canonical: https://tryvex.cc/
@@ -24,23 +23,19 @@ before it acts.
 
 They run in the cloud. Use them in your browser and connect your own AI provider key if you need one.
 
-Vex costs $29 a month. Pay on the homepage at https://tryvex.cc/. After you pay, open
-https://app.tryvex.cc/welcome and enter the address you paid with to get your invitation.
+${access}
 
 For more information, see https://tryvex.cc/llms.txt.
 `
 
-const AGENT_MARKDOWN = `# Vex: agent information
+const agentMarkdown = (access: string) => `# Vex: agent information
 
 Vex is a team of cloud agents a person talks to in plain words. Each one keeps its own memory and
 asks before it acts. They run in the cloud and are used from a browser.
 
 ## Price and access
 
-Vex costs $29 a month. There is no free plan and no trial. Payment is taken on a Whop checkout page
-opened from the homepage, and the site stores nothing about a visitor and exposes no API. After
-payment, the buyer opens https://app.tryvex.cc/welcome and enters the address that paid.
-That page checks the purchase and sends an invitation. The invitee opens it to sign in.
+${access}
 
 ## What it does
 
@@ -58,6 +53,37 @@ That page checks the purchase and sends an invitation. The invitee opens it to s
 - Agent guidance: https://tryvex.cc/llms.txt
 - Sitemap: https://tryvex.cc/sitemap.xml
 `
+const WAITLIST_ACCESS =
+  "Vex is in early access. Join the free waitlist at https://tryvex.cc/ to hear when access opens."
+const CHECKOUT_ACCESS =
+  "Vex costs $29 a month. Pay at https://tryvex.cc/, then request your invitation at https://app.tryvex.cc/welcome with the email you used at checkout."
+const CHECKOUT_HTML = `
+<div class="buy">
+  <a class="buy-button t-learn" href="https://whop.com/checkout/plan_YddLZ7vnfOv41"
+    ><span>pay $29 a month</span
+    ><span class="t-learn-chevron" aria-hidden="true"
+      ><svg width="20" height="20" viewBox="0 0 16 16" fill="none">
+        <path d="M2.5 8h7.5" stroke="currentColor" stroke-width="1.3" />
+        <path
+          class="t-learn-arm t-learn-arm-top"
+          d="M6 4L10 8"
+          stroke="currentColor"
+          stroke-width="1.3"
+        />
+        <path
+          class="t-learn-arm t-learn-arm-bot"
+          d="M10 8L6 12"
+          stroke="currentColor"
+          stroke-width="1.3"
+        /></svg></span
+  ></a>
+</div>
+<p class="note"><a href="/welcome">already paid? get access</a></p>
+<p class="privacy-note">
+  payment goes through whop. read the <a href="/privacy">privacy notice</a>.
+</p>
+`
+
 const HOME_LINKS =
   '</index.md>; rel="alternate"; type="text/markdown", </sitemap.xml>; rel="sitemap", </llms.txt>; rel="describedby"; type="text/plain"'
 
@@ -93,6 +119,11 @@ export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url)
     const { pathname } = url
+    const checkout = env.VEX_SITE_MODE === "checkout"
+    const access = checkout ? CHECKOUT_ACCESS : WAITLIST_ACCESS
+
+    if (pathname === "/api/waitlist") return waitlistRequest(request, env, checkout)
+
     const isRead = request.method === "GET" || request.method === "HEAD"
     const markdown = isRead && acceptsMarkdown(request)
     const mdPath = MARKDOWN_PAGES[pathname]
@@ -100,7 +131,10 @@ export default {
     if (pathname === "/welcome" && isRead) {
       return new Response(null, {
         status: 302,
-        headers: { location: "https://app.tryvex.cc/welcome", "cache-control": "no-store" },
+        headers: {
+          location: checkout ? "https://app.tryvex.cc/welcome" : "/#waitlist",
+          "cache-control": "no-store",
+        },
       })
     }
 
@@ -110,10 +144,14 @@ export default {
       return markdownResponse(request, await md.text())
     }
 
-    if (pathname === "/index.md" && isRead) return markdownResponse(request, HOME_MARKDOWN)
+    if (pathname === "/pricing.md" && isRead) {
+      return markdownResponse(request, `# Vex pricing\n\n${access}\n`)
+    }
+
+    if (pathname === "/index.md" && isRead) return markdownResponse(request, homeMarkdown(access))
 
     if (pathname === "/" && isRead && url.searchParams.get("mode") === "agent") {
-      const response = markdownResponse(request, AGENT_MARKDOWN)
+      const response = markdownResponse(request, agentMarkdown(access))
 
       response.headers.set("link", HOME_LINKS)
 
@@ -121,14 +159,17 @@ export default {
     }
 
     if (pathname === "/" && markdown) {
-      const response = markdownResponse(request, HOME_MARKDOWN)
+      const response = markdownResponse(request, homeMarkdown(access))
 
       response.headers.set("link", HOME_LINKS)
 
       return response
     }
 
-    const asset = await env.ASSETS.fetch(request)
+    const home = pathname === "/" || pathname === "/index.html"
+    const assetRequest =
+      home && isRead ? new Request(new URL("/", request.url), { method: request.method }) : request
+    const asset = await env.ASSETS.fetch(assetRequest)
 
     if (asset.status === 404 && markdown) {
       return markdownResponse(
@@ -138,13 +179,27 @@ export default {
       )
     }
 
-    if (pathname !== "/" && asset.status !== 404 && mdPath === undefined) return asset
+    if (!home && asset.status !== 404 && mdPath === undefined) return asset
 
     const response = new Response(asset.body, asset)
 
     response.headers.append("vary", "Accept")
 
-    if (pathname === "/") response.headers.set("link", HOME_LINKS)
+    if (home) {
+      response.headers.set("link", HOME_LINKS)
+      response.headers.set("cache-control", "no-store")
+      response.headers.delete("etag")
+
+      if (checkout && asset.ok && response.body) {
+        return new HTMLRewriter()
+          .on("[data-access]", {
+            element: (el) => {
+              el.setInnerContent(CHECKOUT_HTML, { html: true })
+            },
+          })
+          .transform(response)
+      }
+    }
 
     return response
   },
