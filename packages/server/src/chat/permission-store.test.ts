@@ -14,6 +14,7 @@ import {
   openRuleProposals,
   pendingConsentsOf,
   recentPermissionAudits,
+  recordDisplayedAsk,
   recordPermissionAudit,
   revokeMatchingStandingAllow,
   savePendingConsent,
@@ -114,7 +115,7 @@ describe("standing_permissions store", () => {
 
 describe("migration ledger", () => {
   /** The entries this branch adds; an object that predates them has applied the rest. */
-  const ADDED_ENTRIES = 4
+  const ADDED_ENTRIES = 6
 
   test("an object that already applied the earlier entries upgrades without losing rows", () => {
     const { storage, close } = sqliteStorage()
@@ -126,18 +127,17 @@ describe("migration ledger", () => {
 
     const threadId = createThread(storage, 100)
 
-    savePendingConsent(storage, {
+    // Written with raw SQL, the way the older code wrote it: the row predates the columns these
+    // entries add, which is exactly what the upgrade has to cope with.
+    storage.sql.exec(
+      `INSERT INTO pending_consents (
+        id, thread_id, turn_id, tool_name, action_class, category, summary, detail,
+        args_hash, args_json, status, created_at, expires_at, settled_at
+      ) VALUES ('pc-before-upgrade', ?, 1, 'gmail__send_email', 'mcp:gmail',
+        'external_communication', 'Send email to alice@example.com', 'Subject: Hi',
+        'hash-before-upgrade', '{}', 'pending', 100, 900, NULL)`,
       threadId,
-      turnId: 1,
-      toolName: "gmail__send_email",
-      actionClass: "mcp:gmail",
-      category: "external_communication",
-      summary: "Send email to alice@example.com",
-      detail: "Subject: Hi",
-      argsHash: "hash-before-upgrade",
-      argsJson: "{}",
-      now: 100,
-    })
+    )
 
     // Starting up again, which is where a shifted version index used to fail.
     expect(() => applyMigrations(storage, BOT_AGENT_MIGRATIONS)).not.toThrow()
@@ -160,6 +160,31 @@ describe("migration ledger", () => {
     // these: anything inserted above them shifts a version that object has already run.
     expect(tail).toContain("pending_rule_proposals")
     expect(tail).toContain("ADD COLUMN basis")
+    expect(tail).toContain("ADD COLUMN displayed_seq")
+  })
+})
+
+describe("the message that displayed an ask", () => {
+  test("is recorded once, and a later message never takes it over", () => {
+    const { storage, threadId } = setupBotAgent()
+
+    savePendingConsent(storage, {
+      threadId,
+      turnId: 4,
+      toolName: "gmail__send_email",
+      actionClass: "mcp:gmail",
+      category: "external_communication",
+      summary: "Send email to alice@example.com",
+      detail: "Subject: Hi",
+      argsHash: "hash-shown",
+      argsJson: "{}",
+      now: 100,
+    })
+
+    recordDisplayedAsk(storage, { threadId, turnId: 4, seq: 40 })
+    recordDisplayedAsk(storage, { threadId, turnId: 4, seq: 41 })
+
+    expect(openPendingConsents(storage, threadId, 200).map((row) => row.displayedSeq)).toEqual([40])
   })
 })
 

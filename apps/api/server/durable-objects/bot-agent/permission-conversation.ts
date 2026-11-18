@@ -11,6 +11,7 @@ import { threadMessages } from "@vex/server/chat/history-store"
 import {
   openPendingConsents,
   openRuleProposals,
+  recordDisplayedAsk,
   recordPermissionAudit,
   saveRuleProposal,
   settlePendingConsentsWithArgs,
@@ -59,20 +60,31 @@ export async function resolveConversationalPermissions(
   const owner = parseBotAgentName(host.name)
 
   // What a reply can commit is decided here, with no model in it: a bare yes or no, read against
-  // the one item the assistant's previous message asked about. The classifier's opinion of the
+  // the one request the assistant's latest message put on screen. The classifier's opinion of the
   // reply is never consulted for a grant, only for proposing a rule.
-  const lastAssistantTurnId = threadMessages(host.storage, opts.threadId).findLast(
+  const shownMessage = threadMessages(host.storage, opts.threadId).findLast(
     (message) => message.role === "assistant",
-  )?.turnId
+  )
   const reply = readBareConfirmation(opts.userMessage)
   const target = replyTarget({
     reply,
-    askedTurnId: lastAssistantTurnId,
+    shown: shownMessage ? { turnId: shownMessage.turnId, seq: shownMessage.firstSeq } : undefined,
     consents: openConsents,
     proposals: openProposals,
   })
   const askedConsent = target.consent
   const askedProposal = target.proposal
+
+  // Keep the record of what was rendered: this message is the one that displayed the request, so
+  // the row names it and a reply from any other message cannot settle it.
+  if (shownMessage && (askedConsent || askedProposal)) {
+    recordDisplayedAsk(host.storage, {
+      threadId: opts.threadId,
+      turnId: shownMessage.turnId,
+      seq: shownMessage.firstSeq,
+    })
+  }
+
   const acceptingRule = reply === "approve" && askedProposal !== undefined
 
   // A bare yes with nothing it can be about, or a reply that is not a clear yes or no: name what
@@ -116,7 +128,7 @@ export async function resolveConversationalPermissions(
         category: proposal.draft.category,
         summary: `Rule the owner accepted: "${proposal.draft.policy}"`,
         verdict: "allow",
-        reason: "Saved after the owner accepted the rule this chat proposed.",
+        reason: "Saved after the owner accepted the rule this chat proposed and displayed.",
         reviewer: "consent",
         basis: {
           kind: "owner-instruction",
@@ -138,7 +150,7 @@ export async function resolveConversationalPermissions(
 
     for (const entry of approved) {
       notes.push(
-        `[Confirmed by user: you have one-time permission for "${entry.consent.summary}". Call tool "${entry.consent.toolName}" with exact arguments ${entry.argsJson} (do not change recipients, amounts, URLs, or commands).]`,
+        `[Confirmed by user, answering the request shown in message ${entry.consent.displayedSeq ?? "?"}: you have one-time permission for "${entry.consent.summary}". Call tool "${entry.consent.toolName}" with exact arguments ${entry.argsJson} (do not change recipients, amounts, URLs, or commands).]`,
       )
 
       recordPermissionAudit(host.storage, {
@@ -148,7 +160,7 @@ export async function resolveConversationalPermissions(
         category: entry.consent.category,
         summary: entry.consent.summary,
         verdict: "allow",
-        reason: "Approved by a reply in this chat, bound to this proposal.",
+        reason: "Approved by a reply to the message that displayed this request.",
         reviewer: "consent",
         basis: {
           kind: "owner-instruction",

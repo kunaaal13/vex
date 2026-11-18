@@ -96,6 +96,7 @@ describe("evaluatePermission", () => {
       createdAt: now - 5000,
       expiresAt: now + 60_000,
       settledAt: now - 1000,
+      displayedSeq: null,
     }
 
     const allowed = await evaluatePermission({
@@ -146,6 +147,7 @@ describe("evaluatePermission", () => {
       createdAt: now - 5000,
       expiresAt: now + 60_000,
       settledAt: now - 1000,
+      displayedSeq: null,
     }
 
     const out = await evaluatePermission({
@@ -184,6 +186,7 @@ describe("evaluatePermission", () => {
       createdAt: now - 5000,
       expiresAt: now + 60_000,
       settledAt: now - 1000,
+      displayedSeq: null,
     }
 
     const out = await evaluatePermission({
@@ -220,6 +223,7 @@ describe("evaluatePermission", () => {
       createdAt: now - 120_000,
       expiresAt: now - 1000,
       settledAt: now - 100_000,
+      displayedSeq: null,
     }
 
     const out = await evaluatePermission({
