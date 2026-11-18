@@ -35,7 +35,6 @@ import { TURN_ATTACHMENTS } from "@vex/core/engines/attachment-parts"
 import { engineById, type EngineProfile } from "@vex/core/engines/catalog"
 import { deliveryIdOf } from "@vex/core/engines/delivery"
 import { cliTurnKey } from "@vex/core/engines/delivery"
-import { splitEffort } from "@vex/core/engines/effort"
 import type { EngineRequest } from "@vex/core/engines/engine"
 import { modelFacts } from "@vex/core/engines/model-facts"
 import type { EngineChoice, EngineFailure, EngineSwitchReason } from "@vex/core/engines/status"
@@ -131,6 +130,7 @@ import { continueStalled } from "./continuation"
 import { takeDeskAllow } from "./desk-actions"
 import { edgeBlocked } from "./edge-retry"
 import { hitLimit, limitOf, publishLimit } from "./limits"
+import { choiceKey, modelUnsupported, unsupportedModels } from "./model-gate"
 import { drainQueue, watchTurn } from "./queue"
 import { publishQueue } from "./queue-state"
 import { finalizeTurn } from "./turn-finalization"
@@ -649,14 +649,6 @@ interface TurnSetup {
 const shortLabel = (profile: EngineProfile) => profile.label.split(" (")[0] ?? profile.label
 
 /**
- * What a chat says when its bot is pointed at a Workers AI model the catalog does not offer. Fixed
- * words: the answer is a settings problem, not the provider's, and a stored model id is user text
- * that must not reach the failure classifier or the chat.
- */
-const MODEL_UNSUPPORTED =
-  "This bot's model cannot run a chat in Vex. Pick another model in the bot's settings, then send your message again."
-
-/**
  * `background`: nobody is waiting (a routine), so asks become blocks except reads. `hops`: how
  * many bots deep this turn is. The turn runs on the bot's main engine, or on the next of its
  * fallbacks when that one hits a limit, runs out of credits, loses its sign-in or fails at the
@@ -677,11 +669,6 @@ export async function runTurn(
     const owner = parseBotAgentName(host.name)
 
     if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
-
-    // The owner's limits: a turned-off user or one at the monthly cap gets no turn.
-    const refused = await claimTurn(host.env.DB, owner.userId, Date.now())
-
-    if (refused) throw new Error(refusalText(refused))
 
     const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
     // A chat that picked where it runs (a runner or the cloud) runs there, not where the bot does.
@@ -889,21 +876,27 @@ export async function runTurn(
 
     // A guest answers on the engine it was asked for, so it never falls back.
     const main = { engineId: bot.engineId, model: bot.model }
+    const unsupported = await unsupportedModels(hub, engineCandidates(main, []))
 
-    // A Workers AI model the catalog does not offer cannot run a turn: say so, rather than let it
-    // answer with its template text and no tool calls. Fixed copy, because nothing here is the
-    // provider's answer and none of it should reach the failure classifier. A hub that cannot
-    // answer lets the turn run: only a positive no refuses it.
-    if (
-      engineById(main.engineId)?.keyProvider === null &&
-      (await hub.workersModelSupported(splitEffort(main.model).model).catch(() => null)) === false
-    ) {
-      append(host, threadId, turnId, { type: "error", message: MODEL_UNSUPPORTED })
+    // The bot's own model is a settings problem, not a provider failure: say so and stop. It goes
+    // nowhere near the classifier, so it writes no engine health and no engine switch.
+    if (unsupported.has(choiceKey(main))) {
+      append(host, threadId, turnId, { type: "error", message: modelUnsupported(main.model) })
 
       return
     }
 
-    const candidates = engineCandidates(main, guesting ? [] : bot.fallbacks)
+    // The owner's limits: a turned-off user or one at the monthly cap gets no turn. Claimed after
+    // the model check, so a bot that could not run does not spend one of the owner's turns.
+    const refused = await claimTurn(host.env.DB, owner.userId, Date.now())
+
+    if (refused) throw new Error(refusalText(refused))
+
+    // A fallback on an unusable model would reproduce the same defect the moment the main engine
+    // fails, so every candidate is checked once here, before any of them is dispatched.
+    const candidates = engineCandidates(main, guesting ? [] : bot.fallbacks).filter(
+      (choice) => !unsupported.has(choiceKey(choice)),
+    )
 
     // Only a bot with fallbacks needs the engines' state, so the others skip reading it.
     const statuses = candidates.length > 1 ? await hub.engineStatus().catch(() => []) : []

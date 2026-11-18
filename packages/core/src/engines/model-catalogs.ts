@@ -13,27 +13,42 @@ const WorkersAiModels = z.array(
   }),
 )
 
+/** The catalog's `function_calling` flag: only a boolean or the exact string counts. */
+const callsTools = (value: unknown) => value === true || value === "true"
+
 /**
- * The Workers AI chat models a bot can run on: text generation, not a LoRA base (it needs an
- * adapter to answer), and marked `function_calling`. A turn here needs tools, and a model without
- * the flag does not decline politely: it answers with whatever its template leaves in the text.
- * `@cf/deepseek-ai/deepseek-r1-distill-qwen-32b` replied with ` thinking` markers wrapped round its
- * chain of thought and `@cf/qwen/qwq-32b` with 1,200 characters of raw reasoning, both with no
- * tool call, while `@cf/cloudflare/clef` and `clairic` are not chat models and reject the request.
+ * Workers AI text-generation models, without LoRA bases (they need an adapter to answer), each
+ * with the catalog's function-calling flag. The flag is what tells a model a bot can run a turn on
+ * from one it cannot: without tools, `@cf/deepseek-ai/deepseek-r1-distill-qwen-32b` answers with
+ * ` thinking` markers wrapped round its chain of thought and `@cf/qwen/qwq-32b` with raw reasoning,
+ * both with no tool call, while `@cf/cloudflare/clef` and `clairic` are not chat models at all.
  */
 export function workersAiModels(raw: unknown): ModelInfo[] {
   return WorkersAiModels.parse(raw)
     .flatMap((model) =>
-      model.task.name === "Text Generation" &&
-      !model.name.endsWith("-lora") &&
-      model.properties.some(
-        (property) =>
-          property.property_id === "function_calling" && String(property.value) === "true",
-      )
-        ? [{ id: model.name, label: model.name.replace(/^@cf\//, ""), toolCalling: true }]
+      model.task.name === "Text Generation" && !model.name.endsWith("-lora")
+        ? [
+            {
+              id: model.name,
+              label: model.name.replace(/^@cf\//, ""),
+              toolCalling: model.properties.some(
+                (property) =>
+                  property.property_id === "function_calling" && callsTools(property.value),
+              ),
+            },
+          ]
         : [],
     )
     .toSorted(byLabel)
+}
+
+/**
+ * What the picker offers for Workers AI. The stored list keeps every model with its flag, so a
+ * stored row can still answer whether one model runs (the turn gate reads it), and only models
+ * that were seen calling tools are offered. Pure.
+ */
+export function toolCallingModels(models: readonly ModelInfo[]): ModelInfo[] {
+  return models.filter((model) => model.toolCalling === true)
 }
 
 const AnthropicModels = z.object({

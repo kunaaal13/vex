@@ -3,8 +3,13 @@ import { ENGINES, type EngineProfile, engineById } from "@vex/core/engines/catal
 import type { LoginPrompt } from "@vex/core/engines/cli-login"
 import type { EngineLoginInput, SubmitEngineLoginInput } from "@vex/core/engines/login-schema"
 import { type EngineLoginStatus } from "@vex/core/engines/login-schema"
+import { toolCallingModels } from "@vex/core/engines/model-catalogs"
 import { modelFacts, withFacts } from "@vex/core/engines/model-facts"
-import type { ListModelsInput, ModelFactsInput } from "@vex/core/engines/models-schema"
+import type {
+  ListModelsInput,
+  ModelFactsInput,
+  WorkersModelInput,
+} from "@vex/core/engines/models-schema"
 import { type ModelFacts, ModelInfo } from "@vex/core/engines/models-schema"
 import type { PlanUsage } from "@vex/core/engines/plan-usage-schema"
 import type { ClearEngineFailuresInput, NoteEngineFailureInput } from "@vex/core/engines/status"
@@ -296,18 +301,26 @@ export class HubEngines {
 
     if (!engine) throw new Error(`Unknown engine: ${engineId}`)
 
-    return HubEngines.attachFacts(engineId, await this.storedModels(engine))
+    const models = await this.storedModels(engine)
+
+    // The picker offers what a bot can run a turn on; the stored row keeps every model and its
+    // flag, so the turn gate can still answer for one the picker no longer shows.
+    return HubEngines.attachFacts(
+      engineId,
+      engine.keyProvider === null ? toolCallingModels(models) : models,
+    )
   }
 
   /**
-   * Whether a bot's Workers AI model can run a chat. Only a fresh, complete list may say no, and
-   * a turn never waits on the catalog for it: a missing, stale or thin list marks a refresh and
-   * answers null (unknown), which lets the turn run.
+   * Whether a bot's Workers AI model can run a chat, read from the stored catalog row: the model
+   * answers true or false only when that row is fresh and names it, so a model the row omits, and
+   * a row that is missing, stale or unreadable, answer null (unknown) and let the turn run. The
+   * stale case also schedules a refresh, so the next turn has a fresh answer.
    */
-  async workersModelSupported(model: string): Promise<boolean | null> {
+  async workersModelSupported(input: WorkersModelInput): Promise<boolean | null> {
     const engine = engineById("workers-ai")
 
-    if (!engine || typeof model !== "string" || model.length === 0) return null
+    if (!engine) return null
 
     try {
       const [row] = this.deps.sql<{ models: string; fetched_at: number }>`
@@ -319,24 +332,14 @@ export class HubEngines {
         return null
       }
 
-      const models = HubEngines.drivable(engine, ModelInfo.array().parse(JSON.parse(row.models)))
+      const found = ModelInfo.array()
+        .parse(JSON.parse(row.models))
+        .find((entry) => entry.id === input.model)
 
-      // A snapshot with a handful of entries can be a truncated answer, and it is not evidence
-      // that any omitted model is unusable.
-      return models.length > 1 ? models.some((entry) => entry.id === model) : null
+      return found?.toolCalling ?? null
     } catch {
       return null
     }
-  }
-
-  /**
-   * The models a bot can run on. A Workers AI row saved before the parser filtered by capability
-   * still holds its models with the flag they had, so the filter runs on the way out as well.
-   */
-  private static drivable(engine: EngineProfile, models: readonly ModelInfo[]): ModelInfo[] {
-    return engine.keyProvider === null
-      ? models.filter((model) => model.toolCalling !== false)
-      : [...models]
   }
 
   /** An engine's list: the stored copy at once, a stale one refreshed behind the reply. */
@@ -354,13 +357,13 @@ export class HubEngines {
 
       if (age > MODEL_LIST_TTL_MS || thin) this.refreshModels(engine)
 
-      return HubEngines.drivable(engine, models)
+      return models
     }
 
     const models = await this.fetchModels(engine)
 
     this.saveModels(engine.id, models)
 
-    return HubEngines.drivable(engine, models)
+    return models
   }
 }

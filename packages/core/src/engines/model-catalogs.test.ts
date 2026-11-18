@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test"
 
-import { workersAiModels } from "./model-catalogs"
+import { DEFAULT_ENGINE } from "./catalog"
+import { toolCallingModels, workersAiModels } from "./model-catalogs"
 
-/** A trimmed capture of `env.AI.models({ task: "Text Generation" })` from 2026-11-18. */
+/** Synthetic rows in the shape of `env.AI.models({ task: "Text Generation" })`; ids are invented. */
 const entry = (name: string, functionCalling?: unknown, task = "Text Generation") => ({
   name,
   task: { name: task },
@@ -13,30 +14,50 @@ const entry = (name: string, functionCalling?: unknown, task = "Text Generation"
 })
 
 const CAPTURE = [
-  entry("@cf/openai/gpt-oss-120b", "true"),
-  entry("@cf/meta/llama-3.3-70b-instruct-fp8-fast", "true"),
-  entry("@cf/meta/llama-3.2-3b-instruct", "false"),
-  entry("@cf/google/gemma-2b-it-lora", "true"),
-  entry("@cf/deepseek-ai/deepseek-r1-distill-qwen-32b"),
-  entry("@cf/cloudflare/clef"),
-  entry("@cf/baai/bge-m3", "true", "Text Embeddings"),
+  entry("@cf/example/base-chat", "true"),
+  entry("@cf/example/weak-chat", "false"),
+  entry("@cf/example/unflagged"),
+  entry("@cf/example/adapter-lora", "true"),
+  entry("@cf/example/embeddings", "true", "Text Embeddings"),
 ]
 
 describe("Workers AI catalog", () => {
-  test("offers only tool-calling chat models a turn can run on", () => {
-    expect(workersAiModels(CAPTURE).map((model) => model.id)).toEqual([
-      "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "@cf/openai/gpt-oss-120b",
+  test("every chat model keeps its capability flag, so a stored row can answer for one", () => {
+    expect(workersAiModels(CAPTURE).map(({ id, toolCalling }) => [id, toolCalling])).toEqual([
+      ["@cf/example/base-chat", true],
+      ["@cf/example/unflagged", false],
+      ["@cf/example/weak-chat", false],
     ])
   })
 
-  test("a flag that is absent or false keeps the model out, and a boolean true keeps it in", () => {
-    const ids = workersAiModels([
-      entry("@cf/absent"),
-      entry("@cf/false", "false"),
-      entry("@cf/boolean", true),
-    ]).map((model) => model.id)
+  test("only a boolean or the exact string true counts as calling tools", () => {
+    const flags = (values: unknown[]) =>
+      workersAiModels(values.map((value) => entry("@cf/example/model", value)))[0]?.toolCalling
 
-    expect(ids).toEqual(["@cf/boolean"])
+    expect(flags([true])).toBe(true)
+    expect(flags(["true"])).toBe(true)
+    expect(flags(["false"])).toBe(false)
+    expect(flags([1])).toBe(false)
+    expect(flags([["true"]])).toBe(false)
+    expect(flags([undefined])).toBe(false)
+  })
+
+  test("the model a new bot starts on is one the picker offers", () => {
+    // A recorded catalog: Cloudflare dropping the flag on the default model would leave bot
+    // creation and Vector on a model the turn gate refuses.
+    const recorded = [
+      entry("@cf/openai/gpt-oss-120b", "true"),
+      entry("@cf/meta/llama-3.2-3b-instruct", "false"),
+    ]
+
+    expect(toolCallingModels(workersAiModels(recorded)).map((model) => model.id)).toContain(
+      DEFAULT_ENGINE.defaultModel,
+    )
+  })
+
+  test("the picker offers only models a turn can run on", () => {
+    expect(toolCallingModels(workersAiModels(CAPTURE)).map((model) => model.id)).toEqual([
+      "@cf/example/base-chat",
+    ])
   })
 })

@@ -29,8 +29,8 @@ const OWNER = {
 }
 /** What a chat template leaves in the text when the model is not driven as a chat model. */
 const TEMPLATE_MARKERS = [
-  "<​think>",
-  "<​/think>",
+  "<think>",
+  "</think>",
   "<|im_start|>",
   "<|im_end|>",
   "<|start_header_id|>",
@@ -65,6 +65,7 @@ const Row = z.object({
     type: z.string(),
     delta: z.string().optional(),
     message: z.string().optional(),
+    name: z.string().optional(),
   }),
 })
 const Frame = z.object({ type: z.literal("events"), events: z.array(Row) })
@@ -169,8 +170,7 @@ async function turn(
 
 const replied = (turn: Turn) =>
   turn.rows
-    .filter((row) => row.event.type === "text")
-    .map((row) => String(row.event.delta))
+    .flatMap((row) => (row.event.type === "text" && row.event.delta ? [row.event.delta] : []))
     .join("")
 const toolEvents = (turn: Turn) => turn.rows.filter((row) => row.event.type === "tool_start")
 const errorEvents = (turn: Turn) =>
@@ -178,11 +178,30 @@ const errorEvents = (turn: Turn) =>
 /** Usage is written once inference answers, so a refused turn that has one reached the model. */
 const usedInference = (turn: Turn) => turn.rows.some((row) => row.event.type === "usage")
 
+/** Closes the sockets, ends this check's own child, and waits for it to go. */
+async function stop(child: ReturnType<typeof spawn> | undefined) {
+  for (const socket of sockets) socket.close(1000, "Live check finished")
+
+  if (child?.exitCode !== null) return
+
+  child?.kill("SIGTERM")
+
+  for (let wait = 0; child && child.exitCode === null && wait < 10_000; wait += 250)
+    await Bun.sleep(250)
+}
+
 const scratch = await mkdtemp(join(tmpdir(), "vex-live-turn-"))
 const failures: string[] = []
 let server: ReturnType<typeof spawn> | undefined
 const sockets = new Set<WebSocket>()
 const logs: string[] = []
+
+for (const signal of ["SIGINT", "SIGTERM"] as const)
+  process.on(signal, () => {
+    void stop(server)
+      .then(() => rm(scratch, { recursive: true, force: true }))
+      .finally(() => process.exit(130))
+  })
 
 try {
   const origin = `http://localhost:${await freePort()}`
@@ -231,6 +250,8 @@ try {
     [
       "wrangler",
       "dev",
+      "--ip",
+      "127.0.0.1",
       "--port",
       origin.split(":").pop()!,
       "--enable-containers=false",
@@ -310,11 +331,20 @@ try {
 
   if (markers.length > 0) failures.push(`a reply carried template markers: ${markers.join(", ")}`)
 
-  if (toolEvents(working).length === 0)
-    failures.push("a turn asked to use a tool emitted no tool event")
+  const called = toolEvents(working).map((row) => row.event.name)
+
+  if (!called.includes("memory_read"))
+    failures.push(`a turn asked to read memory called no such tool: ${called.join(", ") || "none"}`)
+
+  if (!working.rows.some((row) => row.event.type === "done"))
+    failures.push("a tool-using turn never finished")
 
   if (errorEvents(working).length > 0)
     failures.push(`a plain turn failed: ${errorEvents(working).join("; ")}`)
+
+  // The gate answers unknown until the catalog has been read once. Reading it here makes the
+  // leveled turn exercise a real answer rather than a fail-open.
+  await rpc(hub, "listModels", [{ engineId: "workers-ai" }])
 
   const leveled = await run(LEVELED_MODEL, "Say hello in five words.")
 
@@ -337,8 +367,10 @@ try {
 
   if (replied(refused).length > 0) failures.push("a refused model still wrote reply text")
 
-  if (!refusal.some((message) => message.includes("cannot run a chat in Vex")))
+  if (refusal.length !== 1 || !refusal[0]?.includes("a Workers AI model that cannot use tools"))
     failures.push(`a refused model did not say why: ${refusal.join("; ") || "no error"}`)
+
+  if (toolEvents(refused).length > 0) failures.push("a refused model still called a tool")
 
   if (usedInference(refused)) failures.push("a refused model still reached inference")
 } catch (cause) {

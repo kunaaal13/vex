@@ -53,7 +53,12 @@ import {
   type EngineLoginStatus,
 } from "@vex/core/engines/login-schema"
 import type { ModelInfo } from "@vex/core/engines/models-schema"
-import { ListModelsInput, type ModelFacts, ModelFactsInput } from "@vex/core/engines/models-schema"
+import {
+  ListModelsInput,
+  type ModelFacts,
+  ModelFactsInput,
+  WorkersModelInput,
+} from "@vex/core/engines/models-schema"
 import type { PlanUsage } from "@vex/core/engines/plan-usage-schema"
 import {
   ClearEngineFailuresInput,
@@ -1039,9 +1044,9 @@ export class UserHub extends Agent<Env> {
     return this.engines.listModels(parsed)
   }
 
-  /** Whether a bot's Workers AI model can run a chat; null when the catalog is out of reach. */
-  async workersModelSupported(model: string): Promise<boolean | null> {
-    return this.engines.workersModelSupported(model)
+  /** Whether a bot's Workers AI model can run a chat; null when the stored catalog cannot say. */
+  async workersModelSupported(input: WorkersModelInput): Promise<boolean | null> {
+    return this.engines.workersModelSupported(WorkersModelInput.parse(input))
   }
 
   /** The plaintext key, for this user's own BotAgents over DO RPC only; never a browser callable. */
