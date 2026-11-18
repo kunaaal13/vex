@@ -7,6 +7,7 @@ import {
   type Activity,
   activityOf,
   editLabel,
+  failureReason,
   subagentReport,
   subagentRowItems,
   subagentStatus,
@@ -61,15 +62,22 @@ import { type ProvideSecret, SecretCardView } from "./secret-card"
 /** Timeline items sit under the bot's text, past its 28px avatar and the 12px gap. */
 const INDENT = "ml-10"
 
-/** A running call spins; a failed one says so; a finished one shows nothing extra. */
-function CallStatus({ status }: { status: ToolCallView["status"] }) {
-  if (status === "running") {
+/** A running call spins; a failed one says so and why; a finished one shows nothing extra. */
+function CallStatus({ call }: { call: ToolCallView }) {
+  if (call.status === "running") {
     return <Loader2 className="size-3 shrink-0 animate-spin" aria-label="running" />
   }
 
-  if (status === "ok") return null
+  if (call.status === "ok") return null
 
-  return <span className="shrink-0 text-destructive">failed</span>
+  const reason = failureReason(call.output)
+
+  return (
+    <>
+      <span className="shrink-0 text-destructive">failed</span>
+      {reason ? <span className="min-w-0 truncate text-muted-foreground">· {reason}</span> : null}
+    </>
+  )
 }
 
 /** Fetches a call's whole input and result, for a chip whose events carried previews. */
@@ -220,7 +228,7 @@ export const ToolChip = memo(function ToolChip({
       <summary className={ROW}>
         <Icon className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="truncate">{callLabel(call)}</span>
-        <CallStatus status={call.status} />
+        <CallStatus call={call} />
         <RowChevron />
       </summary>
       <CallDetails call={call} loaded={loaded} />

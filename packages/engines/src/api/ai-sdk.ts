@@ -111,6 +111,10 @@ export async function* streamAiSdk(
 
   if (providerOptions) options.providerOptions = providerOptions
 
+  // A provider's error text is returned as a stream event below and never logged: an endpoint the
+  // user chose writes that text, so it is not something to print.
+  options.onError = () => undefined
+
   const result = streamText(options)
 
   // The last step's tokens: what the next request carries, so how full the context is.

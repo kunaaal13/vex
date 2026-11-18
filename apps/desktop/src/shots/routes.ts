@@ -26,13 +26,13 @@ export interface ShotRoute {
    */
   source?: "page" | "unreachable"
   /**
-   * Captures this screen with a colour scheme already saved in the profile, opposite to the
-   * system it opens on, so what a saved scheme does is a picture and a number rather than an
-   * assumption. `applied` is a page that shows the saved scheme; `ignored` is one that follows the
-   * system anyway (sign-in has no account to have chosen a scheme yet), and the capture then has
-   * to show the system's.
+   * Captures this screen with a colour scheme already saved in the profile, opposite to the system
+   * it opens on, so which scheme outranks which is a picture and a number rather than an
+   * assumption. `wins` is a page behind sign-in, where the saved scheme must be the one shown;
+   * `ignored` is the way in, which follows the system whatever is saved, so an old scheme cannot
+   * decide how the door looks.
    */
-  savedTheme?: "applied" | "ignored"
+  savedTheme?: "wins" | "ignored"
   /**
    * Holds every answer back and photographs the screen `firstFrame` milliseconds in, so the frame
    * a person sees before the data lands is a picture: `absent` then names text that must not be
@@ -56,10 +56,16 @@ export interface ShotRoute {
     /** Clipped boxes allowed on this screen. */
     clipped: number
     /**
-     * Whether this screen is designed to scroll. A screen declared not to scroll that is taller
-     * than its window fails the run, which is how content cut off below the fold becomes a line.
+     * The scrolling this screen is allowed: `false` for a sheet that has to fit its window, or the
+     * room its content reaches in CSS pixels. A page that grows past its number, or one that
+     * starts scrolling when it should not, is a different screen and fails the run.
      */
-    scrolls?: boolean
+    scrolls?: false | number
+    /**
+     * The share of its own colour every text box must paint, from the frame's own pixels. Declared
+     * where the screen has an entrance to finish, so a capture caught mid transition fails.
+     */
+    ink?: number
     /** Text the screen must not show yet, checked on a `firstFrame` capture. */
     absent?: readonly string[]
     /** Text the screen must show by then. The pair of them is what a delayed loading state is. */
@@ -87,18 +93,19 @@ const ALL_ROUTES: readonly ShotRoute[] = [
       column: column([384, 448, 448], [372, 24, 24]),
       contrast: AA,
       clipped: 0,
+      ink: 0.9,
       scrolls: false,
     },
   },
   {
     name: "sign-in-saved-theme",
     path: "/sign-in",
-    // No account yet, so sign-in follows the system whatever is saved: the capture proves that.
     savedTheme: "ignored",
     expect: {
       column: column([384, 448, 448], [372, 24, 24]),
       contrast: AA,
       clipped: 0,
+      ink: 0.9,
       scrolls: false,
     },
   },
@@ -116,28 +123,53 @@ const ALL_ROUTES: readonly ShotRoute[] = [
   {
     name: "home",
     path: "/",
-    expect: { column: column([960, 284, 36], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "inbox",
     path: "/inbox",
-    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: 157,
+    },
   },
   {
     name: "bots-gallery",
     path: "/bots/gallery",
-    expect: { column: column([896, 316, 68], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "new-bot",
     path: "/bots/new",
-    expect: { column: column([576, 476, 228], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([576, 476, 228], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
 
   {
     name: "routines",
     path: "/routines",
-    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   // The loading flash, as a frame: the routines read is held back for 1500ms and the screen is
   // photographed at 150ms, before `Delayed` has had time to say anything. A screen that renders
@@ -146,148 +178,284 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "routines-first-frame",
     path: "/routines",
     firstFrame: { delayMs: 1_500, at: 150, hold: "/api/v1/routines" },
-    expect: { column: null, contrast: AA, clipped: 0, absent: ["Loading bots"] },
+    expect: { column: null, contrast: AA, clipped: 0, absent: ["Loading bots"], scrolls: false },
   },
 
   {
     name: "chat",
     path: "/bots/1?thread=1",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([736, 396, 148], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "new-room",
     path: "/rooms/new",
-    expect: { column: column([576, 476, 228], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([576, 476, 228], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "room",
     path: "/rooms/1",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([736, 396, 148], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
 
   {
     name: "project",
     path: "/projects/1",
-    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "project-settings",
     path: "/projects/1",
     click: "Settings",
-    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
 
   {
     name: "bot-settings",
     path: "/bots/1/settings",
-    expect: { column: column([576, 476, 228], [388, 16, 16]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([576, 476, 228], [388, 16, 16]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: 256,
+    },
   },
   {
     name: "bot-settings-engine",
     path: "/bots/1/settings/engine",
-    expect: { column: column([576, 476, 228], [388, 16, 16]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([576, 476, 228], [388, 16, 16]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "bot-settings-memory",
     path: "/bots/1/settings/memory",
-    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "bot-settings-routines",
     path: "/bots/1/settings/routines",
-    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "bot-settings-skills",
     path: "/bots/1/settings/skills",
-    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "bot-settings-tools",
     path: "/bots/1/settings/tools",
-    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: 692,
+    },
   },
   {
     name: "bot-settings-webhooks",
     path: "/bots/1/settings/webhooks",
-    expect: { column: column([768, 380, 132], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "bot-settings-template",
     path: "/bots/1/settings/template",
-    expect: { column: column([576, 476, 228], [388, 16, 16]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([576, 476, 228], [388, 16, 16]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: 38,
+    },
   },
 
   {
     name: "settings",
     path: "/settings",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "settings-advanced",
     path: "/settings/advanced",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: 223,
+    },
   },
   {
     name: "settings-api-keys",
     path: "/settings/api-keys",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      // Four sections over a long list, so the narrow viewport is the taller of the two.
+      scrolls: 3876,
+    },
   },
   {
     name: "settings-appearance",
     path: "/settings/appearance",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: 784,
+    },
   },
   {
     name: "settings-appearance-saved-theme",
     path: "/settings/appearance",
-    savedTheme: "applied",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    savedTheme: "wins",
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: 784,
+    },
   },
   {
     name: "settings-browser",
     path: "/settings/browser",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "settings-engines",
     path: "/settings/engines",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "settings-mcp",
     path: "/settings/mcp",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: 3293,
+    },
   },
   {
     name: "settings-memory",
     path: "/settings/memory",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "settings-notifications",
     path: "/settings/notifications",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "settings-people",
     path: "/settings/people",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "settings-projects",
     path: "/settings/projects",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "settings-runners",
     path: "/settings/runners",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
   {
     name: "settings-skills",
     path: "/settings/skills",
-    expect: { column: column([736, 396, 148], [420, 0, 0]), contrast: AA, clipped: 0 },
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
   },
 
   // Not routes of the app: the server's own pages and the window's can't-load page, each rendered
@@ -319,7 +487,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     path: "/unreachable",
     source: "unreachable",
     expect: {
-      column: column([327, 476, 476], [327, 46, 46]),
+      column: column([232, 524, 524], [232, 94, 94]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -342,6 +510,9 @@ const listed = (value: string | undefined) =>
 export const WITHHELD: readonly string[] = listed(process.env["SHOTS_WITHOUT"])
 
 const only = listed(process.env["SHOTS_ONLY"])
+
+/** Every screen the table knows, whatever this run narrowed itself to. */
+export const ALL_SHOT_ROUTES: readonly ShotRoute[] = ALL_ROUTES
 
 export const SHOT_ROUTES: readonly ShotRoute[] = ALL_ROUTES.filter(
   (route) => !WITHHELD.includes(route.name) && (only.length === 0 || only.includes(route.name)),

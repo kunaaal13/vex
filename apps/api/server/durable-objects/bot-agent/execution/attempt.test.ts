@@ -17,6 +17,7 @@ function journal() {
     events,
     append: (event: EngineEvent) => events.push(event),
     unfinished: (message: string) => events.push({ type: "error", message }),
+    speak: () => undefined,
   }
 }
 
@@ -26,6 +27,55 @@ test("a successful primary streams its reply followed by one terminal event", as
 
   expect(await apiAttempt(reply, api, log)).toEqual({ kind: "ended", outcome: "done" })
   expect(log.events).toEqual([{ type: "text", delta: "hello" }, { type: "done" }])
+})
+
+test("a tool call a provider streams as text never reaches the chat", async () => {
+  const log = journal()
+  const reply = stream(
+    { type: "text", delta: '{ "question": "When?", "options": [ {"label": "6 P' },
+    { type: "text", delta: 'M"}] }' },
+    { type: "text", delta: " Saved it." },
+    { type: "done" },
+  )
+
+  expect(await apiAttempt(reply, api, log)).toEqual({ kind: "ended", outcome: "done" })
+  expect(log.events).toEqual([{ type: "text", delta: "Saved it." }, { type: "done" }])
+})
+
+test("a stream that ends without a terminal event still says what the gate did", async () => {
+  const spoken: string[] = []
+  const log = { ...journal(), speak: () => spoken.push("gate") }
+
+  await apiAttempt(
+    stream({ type: "text", delta: "Done." }, { type: "text", delta: " And" }),
+    api,
+    log,
+  )
+
+  expect(spoken).toEqual(["gate"])
+  expect(log.events.at(-1)).toEqual({
+    type: "error",
+    message: "The engine stopped without finishing",
+  })
+})
+
+test("what the gate did is said before the final failure", async () => {
+  const spoken: string[] = []
+  const log = {
+    ...journal(),
+    append: (event: EngineEvent) => spoken.push(event.type),
+    speak: () => spoken.push("gate"),
+  }
+
+  const failed = await apiAttempt(stream({ type: "error", message: "503 overloaded" }), api, log)
+
+  expect(spoken).toEqual([])
+
+  if (failed.kind !== "failed") throw new Error("Expected a fallback candidate")
+
+  await failed.settle()
+
+  expect(spoken).toEqual(["gate", "error"])
 })
 
 const primary = { engineId: "primary", model: "first" }
@@ -50,6 +100,7 @@ test.each([true, false])(
               unfinished: () => {
                 throw new Error("unexpected stream end")
               },
+              speak: () => undefined,
             },
           )
         }

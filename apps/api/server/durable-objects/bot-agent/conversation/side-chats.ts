@@ -27,6 +27,8 @@ import {
 import { engineById } from "@vex/core/engines/catalog"
 import { socketError } from "@vex/core/protocol/socket-error"
 import { errorMessage } from "@vex/core/utils/errors"
+import { sha256Text } from "@vex/core/utils/hash"
+import { SecretRedactor } from "@vex/core/vault/redact"
 import { generateNextPrompt } from "@vex/engines/next-prompt-gen"
 import { workersAiText } from "@vex/engines/summary-gen"
 import { lastSeqOf, threadMessages } from "@vex/server/chat/history-store"
@@ -239,11 +241,8 @@ export async function nextPrompt(host: BotHost, input: NextPromptInput): Promise
 
   if (!prompt) return none
 
-  const text = await suggest(host, prompt).catch((cause: unknown) => {
-    console.warn(`Next prompt for chat ${threadId} failed: ${errorMessage(cause, "unknown")}`)
-
-    return null
-  })
+  // The failure text comes from the provider, so it is not logged: the suggestion is optional.
+  const text = await suggest(host, threadId, prompt).catch(() => null)
 
   const result: NextPrompt = { turnId, text }
 
@@ -254,7 +253,7 @@ export async function nextPrompt(host: BotHost, input: NextPromptInput): Promise
 }
 
 /** One suggestion from the bot's model or Workers AI; null when the bot's engine has no key. */
-async function suggest(host: BotHost, prompt: string): Promise<string | null> {
+async function suggest(host: BotHost, threadId: number, prompt: string): Promise<string | null> {
   const owner = parseBotAgentName(host.name)
 
   if (!owner) return null
@@ -265,28 +264,40 @@ async function suggest(host: BotHost, prompt: string): Promise<string | null> {
 
   if (!bot || !profile) return null
 
-  const apiKey =
+  const credential =
     profile.protocol === "ai-sdk" && profile.keyProvider
-      ? await hub.getApiKey(profile.keyProvider)
+      ? await hub.engineKey(profile.keyProvider)
       : null
 
   const source: NextPromptSource = nextPromptSource({
     protocol: profile.protocol,
     keyProvider: profile.keyProvider,
-    hasKey: apiKey !== null,
+    hasKey: credential !== null,
   })
 
   if (source === null) return null
 
   const deps = { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID }
+  const sessionId =
+    profile.keyProvider === "opencode-go" || profile.keyProvider === "opencode-zen"
+      ? await sha256Text(`${host.name}:${threadId}`)
+      : undefined
 
   const raw = await generateNextPrompt(
     deps,
     prompt,
-    source === "bot" && apiKey
-      ? { profile, model: bot.backgroundModel ?? bot.model, apiKey }
+    source === "bot" && credential
+      ? {
+          profile,
+          model: bot.backgroundModel ?? bot.model,
+          ...credential,
+          sessionId,
+        }
       : null,
   )
 
-  return cleanNextPrompt(raw)
+  // Scrub a reflected key before shortening the suggestion, which could split the match.
+  const text = credential ? new SecretRedactor([credential.apiKey]).text(raw) : raw
+
+  return cleanNextPrompt(text)
 }

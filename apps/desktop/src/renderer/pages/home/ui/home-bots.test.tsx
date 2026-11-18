@@ -62,6 +62,7 @@ test("no bot shortcut block is shown when there are no bots", async () => {
   const view = await renderPage(() => <BotShortcuts bots={NO_BOTS} inbox={NO_INBOX} />)
 
   expect(view.queryByRole("navigation", { name: "Your bots" })).toBeNull()
+  expect(view.container.innerHTML).toBe("")
 })
 
 test("Home displays only three shortcuts while retaining the full ordered roster", async () => {

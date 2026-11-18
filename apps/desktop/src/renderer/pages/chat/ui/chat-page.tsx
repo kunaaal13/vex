@@ -25,6 +25,7 @@ import { readUserError } from "@vex/core/chat/user-errors"
 import { toolLabel } from "@vex/core/connectors/mcp/catalog"
 import { withoutCliNotices } from "@vex/core/engines/acp-events"
 import { engineById } from "@vex/core/engines/catalog"
+import { chatRunnerId } from "@vex/core/projects/chat-runner"
 import type { Project } from "@vex/core/projects/schema"
 import { isQuietReply } from "@vex/core/routines/watch"
 import type { AnswerInput } from "@vex/core/rules/schema"
@@ -85,7 +86,7 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { useLiveView } from "@/shared/api/live-view"
 import { useModelFacts } from "@/shared/api/model-facts"
 import { useTags } from "@/shared/api/tags"
-import type { SessionUser } from "@/shared/auth/session"
+import { canUseCloudCli, type SessionUser } from "@/shared/auth/session"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
 import { useDraftStash } from "@/shared/hooks/use-draft-stash"
@@ -119,6 +120,7 @@ import {
 } from "@/shared/ui/icons"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
+import { QUIET_LINK } from "@/shared/ui/page-header"
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
 import type { SlashAction } from "@/shared/ui/prompt-editor"
 import { SidebarTrigger } from "@/shared/ui/sidebar"
@@ -966,6 +968,15 @@ function Conversation({
 
   const support = attachmentSupport(bot.engineId, bot.model, facts)
   const cliBot = engineById(bot.engineId)?.kind === "cli"
+  const cloud = canUseCloudCli(user)
+  const runnerId = chatRunnerId(thread.runner, bot.runnerId)
+  const runners = useQuery({
+    ...hubQueries.runners(user.id),
+    enabled: cliBot && !cloud && runnerId !== null,
+    refetchInterval: false,
+  })
+  const runnerRemoved = runners.data?.some((runner) => runner.id === runnerId) === false
+  const runnerMissing = cliBot && !cloud && (runnerId === null || runnerRemoved)
   // Set by "Compact first" for the one send it starts.
   const compactNext = useRef(false)
   // Sending into a long, idle chat waits here for Resume, Compact first or Start fresh.
@@ -1374,6 +1385,8 @@ function Conversation({
   }
 
   function submit() {
+    if (runnerMissing) return
+
     if (viewingHistory) jumpToLatest()
 
     const question = files.items.length === 0 ? sideQuestion(draft) : null
@@ -1804,14 +1817,39 @@ function Conversation({
               <div>
                 {/* Where the chat works, over the trays that hang off the composer's top edge,
                     so the composer's own row keeps to mode, model and send. */}
-                {cliBot && (advanced || thread.project !== null || thread.runner !== null) ? (
+                {cliBot &&
+                (!cloud || advanced || thread.project !== null || thread.runner !== null) ? (
                   <ChatPlaceRow
                     bot={bot}
                     thread={thread}
                     chats={chats}
+                    cloud={cloud}
                     started={messages.length > 0}
                     busy={busy}
                   />
+                ) : null}
+                {runnerMissing && (messages.length > 0 || bot.runsOnly) ? (
+                  <p className="px-1.5 pb-1.5 text-xs text-muted-foreground">
+                    This chat needs a computer.{" "}
+                    {messages.length > 0 && thread.runner !== null ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => void startChat()}
+                      >
+                        Start a new chat
+                      </Button>
+                    ) : (
+                      <Link
+                        to="/bots/$botId/settings/engine"
+                        params={{ botId }}
+                        className={QUIET_LINK}
+                      >
+                        Choose a computer in bot settings
+                      </Link>
+                    )}
+                  </p>
                 ) : null}
                 {coldAsk ? (
                   <ColdResumeStrip
@@ -1852,7 +1890,7 @@ function Conversation({
                   label={`Message ${bot.name}`}
                   placeholder={composerHint(bot.name, asking, busy)}
                   suggestion={suggestion}
-                  canSend={composer.canSend}
+                  canSend={composer.canSend && !runnerMissing}
                   attach={{
                     onClick: files.openPicker,
                     disabled: support.reason !== null,

@@ -153,11 +153,6 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
       sandbox: true,
       nodeIntegration: false,
       webviewTag: false,
-      // A window that never shows (`--hidden`) is not composited by the window server, so it would
-      // paint one frame and stop. Rendering offscreen keeps it drawing, which is what a hidden
-      // capture reads.
-      offscreen: options.hidden,
-      backgroundThrottling: !options.hidden,
       // Off: macOS autocorrect rides on the spellchecker and rewrites names, commands and code
       // as they are typed.
       spellcheck: false,

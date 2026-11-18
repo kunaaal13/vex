@@ -22,7 +22,8 @@ import type {
 import { type Bot } from "@vex/core/bots/schema"
 import { engineCandidates } from "@vex/core/chat/engine-fallback"
 import { mcpToolKey } from "@vex/core/connectors/mcp/schema"
-import { DEFAULT_ENGINE, engineById } from "@vex/core/engines/catalog"
+import { DEFAULT_ENGINE, engineById, engineDefaultModel } from "@vex/core/engines/catalog"
+import type { CustomProviderSummary } from "@vex/core/engines/custom-provider"
 import type { GreetingContextInput } from "@vex/core/jev/greeting-schema"
 import { GREETING_JEV_ENABLED, type GreetingContext } from "@vex/core/jev/greeting-schema"
 import { hasKey, isNonEmptyString, isUndefined } from "@vex/core/utils/guards"
@@ -55,6 +56,8 @@ export interface UserHubBotsDependencies {
   toolsOffOf: (botId: number) => string[]
   skillIdsOf: (botId: number) => number[]
   getApiKey: (provider: "typesafe") => Promise<string | null>
+  /** The user's own endpoint, when one is stored: its model is the only default for that engine. */
+  customProvider: () => CustomProviderSummary | null
   broadcastDesk: () => void
 }
 
@@ -373,7 +376,12 @@ export class UserHubBots {
 
     const model =
       patch.model ??
-      (engine && engine.id !== current.engineId ? engine.defaultModel : current.model)
+      (engine && engine.id !== current.engineId
+        ? engineDefaultModel(engine, this.dependencies.customProvider()?.model ?? null)
+        : current.model)
+
+    // The custom endpoint's model is the user's own, so there is nothing to fall back to.
+    if (!model.trim()) throw new Error("Set up your custom endpoint in Settings first")
 
     // A background model belongs to its engine: switching engine drops it unless one is given.
     const switched = engine !== undefined && engine.id !== current.engineId

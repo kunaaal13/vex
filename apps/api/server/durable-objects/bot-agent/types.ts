@@ -38,10 +38,11 @@ export interface TurnTools {
   trustedPrompt: string
   /** Untrusted external observations captured earlier in this turn (MCP, browser, web, email). */
   untrustedObservations: string[]
-  /** Active standing permissions for the user's team and this bot, read at turn start. */
+  /** Active standing permissions for the user's team and this bot. */
   standingPermissions: readonly StandingPermission[]
   /** The standing rules could not be read, so anything that changes state is refused. */
   policyUnavailable: boolean
+  loadStanding?: () => Promise<{ rules: StandingPermission[]; ok: boolean }>
   /** Action classes an older saved rule blocks; enforced until those rows are migrated. */
   legacyDenied: Set<string>
   /** Action classes an older saved rule allows; a citable basis, not a pre-gate shortcut. */
@@ -64,6 +65,11 @@ export interface TurnTools {
   turnRuleAllows: Map<string, { observations: number; basis?: PermissionBasis | undefined }>
   /** Plain-English note about a consent or standing-rule change handled at turn start. */
   permissionNote: string
+  /**
+   * What the gate did in this turn, in one sentence for the chat (an approval that ran, a request
+   * the person declined). Said before the reply closes; cleared once it has been said.
+   */
+  gateNote: string | null
   /** Gateway calls by stable call id, so a resent `tools/call` shares the first run's result. */
   gatewayCalls: Map<string, Promise<ToolCallOutcome>>
   /** Aborted by Stop (or Steer): ends the engine call; a CLI turn is also cancelled where it runs. */

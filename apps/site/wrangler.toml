@@ -1,9 +1,11 @@
-# Waitlist site; the legacy database is separate and is not bound here.
+# Public site with waitlist and checkout modes.
 name = "vex-site"
 account_id = "9f9caeb268766deda99bc580c775d50c"
 main = "worker/index.ts"
 compatibility_date = "2026-08-01"
 workers_dev = false
+preview_urls = false
+keep_vars = true
 routes = [
   { pattern = "tryvex.cc/*", zone_name = "tryvex.cc" },
   { pattern = "www.tryvex.cc/*", zone_name = "tryvex.cc" },
@@ -12,7 +14,16 @@ routes = [
 [assets]
 directory = "./dist"
 binding = "ASSETS"
-run_worker_first = ["/", "/api/*", "/about", "/privacy"]
+run_worker_first = [
+  "/",
+  "/index.html",
+  "/about",
+  "/privacy",
+  "/welcome",
+  "/pricing.md",
+  "/api/waitlist",
+]
+
 
 [[d1_databases]]
 binding = "DB"

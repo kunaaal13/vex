@@ -7,7 +7,7 @@ import { BotConnectionProvider } from "@/shared/api/bot-connection"
 import { HubProvider } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { keepReadError } from "@/shared/api/route-reads"
-import { getSessionUser } from "@/shared/auth/session"
+import { getSessionUser, type SessionUser } from "@/shared/auth/session"
 import { AlertProvider } from "@/shared/ui/alert"
 import { ToastViewport } from "@/shared/ui/toast"
 
@@ -16,9 +16,9 @@ const SESSION_RECHECK_MS = 60_000
 
 /**
  * A session can end while a page is open: signed out elsewhere, revoked, or expired. The shell
- * then checks again and leaves, so a dead session never keeps a signed-in screen on the display.
+ * then checks again and leaves, or reloads if the browser now holds a different account or role.
  */
-function useSessionWatched(userId: string) {
+function useSessionWatched(userId: string, role: SessionUser["role"]) {
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -27,8 +27,16 @@ function useSessionWatched(userId: string) {
     const check = async () => {
       const user = await getSessionUser().catch(() => undefined)
 
-      // A failed read is not a sign-out; only an answer that names no session is.
-      if (!stopped && user === null) await navigate({ to: "/sign-in" })
+      if (stopped) return
+
+      if (user === null) {
+        await navigate({ to: "/sign-in" })
+
+        return
+      }
+
+      // A full reload drops sockets and cached data owned by the previous session.
+      if (user && (user.id !== userId || user.role !== role)) window.location.reload()
     }
 
     const timer = setInterval(() => void check(), SESSION_RECHECK_MS)
@@ -43,7 +51,7 @@ function useSessionWatched(userId: string) {
       clearInterval(timer)
       document.removeEventListener("visibilitychange", onVisible)
     }
-  }, [navigate, userId])
+  }, [navigate, userId, role])
 }
 
 /**
@@ -63,7 +71,7 @@ export const Route = createFileRoute("/_authed")({
   component: function AuthedLayout() {
     const { user } = Route.useRouteContext()
 
-    useSessionWatched(user.id)
+    useSessionWatched(user.id, user.role)
 
     return (
       <BotConnectionProvider key={user.id} userId={user.id}>

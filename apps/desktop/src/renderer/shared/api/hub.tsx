@@ -21,6 +21,7 @@ import type {
 } from "@vex/core/connectors/mcp/schema"
 import type { ActOnDeskCardInput, UpdateDeskCardInput } from "@vex/core/desk/schema"
 import type { LoginPrompt } from "@vex/core/engines/cli-login"
+import type { CustomProviderInput } from "@vex/core/engines/custom-provider"
 import type { EngineLoginStatus, LoginEngineId } from "@vex/core/engines/login-schema"
 import {
   type InboxThreadState,
@@ -109,6 +110,8 @@ export interface HubActions {
   restoreInboxThread: (input: RestoreInboxThreadInput) => Promise<void>
   setApiKey: (input: SetApiKeyInput) => Promise<void>
   removeApiKey: (provider: ApiKeySummary["provider"]) => Promise<void>
+  setCustomProvider: (input: CustomProviderInput) => Promise<void>
+  removeCustomProvider: () => Promise<void>
   connectMcpServer: (input: ConnectMcpServerInput) => Promise<McpServerSummary>
   disconnectMcpServer: (serverId: string) => Promise<void>
   setBotServers: (botId: number, serverIds: string[]) => Promise<void>
@@ -365,6 +368,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       restoreInboxThread: (input) => call("restoreInboxThread", [input]),
       setApiKey: (input) => call("setApiKey", [input]),
       removeApiKey: (provider) => call("removeApiKey", [{ provider }]),
+      setCustomProvider: (input) => call("setCustomProvider", [input]),
+      removeCustomProvider: () => call("removeCustomProvider"),
       connectMcpServer: (input) => call("connectMcpServer", [input]),
       disconnectMcpServer: (serverId) => call("disconnectMcpServer", [{ serverId }]),
       setBotServers: (botId, serverIds) => call("setBotServers", [{ botId, serverIds }]),

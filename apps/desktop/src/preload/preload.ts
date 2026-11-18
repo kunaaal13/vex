@@ -23,6 +23,7 @@ const bridge: DesktopBridge = {
   setTheme: (theme) => ipcRenderer.invoke(DESKTOP_CHANNELS.setTheme, theme),
   planUsage: () => ipcRenderer.invoke(DESKTOP_CHANNELS.planUsage),
   pickFolder: () => ipcRenderer.invoke(DESKTOP_CHANNELS.pickFolder),
+  openExternal: (url: string) => ipcRenderer.invoke(DESKTOP_CHANNELS.openExternal, url),
   setBadge: (input) => ipcRenderer.invoke(DESKTOP_CHANNELS.setBadge, { count: input.count }),
   setWindowBlur: (input) =>
     ipcRenderer.invoke(DESKTOP_CHANNELS.setWindowBlur, { radius: input.radius }),

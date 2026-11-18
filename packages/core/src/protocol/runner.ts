@@ -154,10 +154,18 @@ export const RUNNER_PROTOCOL = 3
  */
 export const MIN_RUNNER_PROTOCOL = 2
 
+/** Paired runners receive this close code when the account loses access. */
+export const RUNNER_ACCOUNT_DISABLED_CLOSE = 4002
+
+/** A disconnected turn can resume within this window. */
+export const RUNNER_OFFLINE_GRACE_MS = 3 * 60_000
+
 /** What this build's runner can do, sent in `hello`; the hub gates features on these flags. */
 export const RunnerCapability = z.enum([
   /** Turns outlive a dropped socket: numbered messages, replayed after `welcome`. */
   "resume",
+  /** Enforces managed compute deadlines on the runner itself. */
+  "turn-deadline",
   /** Downloads `RunnerTurn.attachments` before the turn. */
   "attachments",
   /** Writes `RunnerTurn.skills` as project skills. */
@@ -235,7 +243,12 @@ export type RunnerGitInput = z.infer<typeof RunnerGitInput>
 
 /** Vex → runner. */
 export const ToRunner = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("turn.start"), turnId: z.string(), turn: RunnerTurn }),
+  z.object({
+    type: z.literal("turn.start"),
+    turnId: z.string(),
+    turn: RunnerTurn,
+    expiresAt: z.number().int().positive().optional(),
+  }),
   /** Stop a running turn: the runner cancels its prompt; the turn ends with `cancelled`. */
   z.object({ type: z.literal("turn.cancel"), turnId: z.string() }),
   /** Send `text` into a running turn; only to runners with the `steer` capability. */

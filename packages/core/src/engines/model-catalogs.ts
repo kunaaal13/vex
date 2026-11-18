@@ -13,7 +13,34 @@ const WorkersAiModels = z.array(
   }),
 )
 
-/** Workers AI text-generation models, without LoRA bases (they need an adapter to answer). */
+/**
+ * The catalog's `function_calling` flag: `true` when it says so, `false` when it says otherwise,
+ * and undefined for a value this code does not recognize, which is no evidence either way.
+ */
+function callsTools(value: unknown): boolean | undefined {
+  if (value === true || value === "true") return true
+
+  if (value === false || value === "false") return false
+
+  return undefined
+}
+
+/** A model's tool-calling flag: its own recognized value, or false when it has metadata but none. */
+function toolCallingFlag(properties: readonly { property_id: string; value: unknown }[]) {
+  const flag = properties.find((property) => property.property_id === "function_calling")
+
+  if (flag) return callsTools(flag.value)
+
+  return properties.length === 0 ? undefined : false
+}
+
+/**
+ * Workers AI text-generation models, without LoRA bases (they need an adapter to answer), each
+ * with the catalog's function-calling flag. The flag is what tells a model a bot can run a turn on
+ * from one it cannot: without tools, `@cf/deepseek-ai/deepseek-r1-distill-qwen-32b` answers with
+ * ` thinking` markers wrapped round its chain of thought and `@cf/qwen/qwq-32b` with raw reasoning,
+ * both with no tool call, while `@cf/cloudflare/clef` and `clairic` are not chat models at all.
+ */
 export function workersAiModels(raw: unknown): ModelInfo[] {
   return WorkersAiModels.parse(raw)
     .flatMap((model) =>
@@ -22,15 +49,26 @@ export function workersAiModels(raw: unknown): ModelInfo[] {
             {
               id: model.name,
               label: model.name.replace(/^@cf\//, ""),
-              toolCalling: model.properties.some(
-                (property) =>
-                  property.property_id === "function_calling" && String(property.value) === "true",
-              ),
+              // A model with metadata and no function-calling flag does not call tools. An entry
+              // with no metadata at all says nothing either way, and locking a bot out over a
+              // trimmed catalog row would be worse than running the turn.
+              ...(toolCallingFlag(model.properties) === undefined
+                ? {}
+                : { toolCalling: toolCallingFlag(model.properties) }),
             },
           ]
         : [],
     )
     .toSorted(byLabel)
+}
+
+/**
+ * What the picker offers for Workers AI. The stored list keeps every model with its flag, so a
+ * stored row can still answer whether one model runs (the turn gate reads it), and only models
+ * that were seen calling tools are offered. Pure.
+ */
+export function toolCallingModels(models: readonly ModelInfo[]): ModelInfo[] {
+  return models.filter((model) => model.toolCalling === true)
 }
 
 const AnthropicModels = z.object({
@@ -53,11 +91,53 @@ const OPENAI_CHAT = /^(gpt-|chatgpt-|o\d)/
 const OPENAI_NOT_CHAT = /(audio|realtime|tts|transcribe|search|image|embedding|moderation|instruct)/
 
 /** OpenAI lists every model it has; keep the chat ones, newest first. */
-export function openAiModels(raw: unknown): ModelInfo[] {
+export function openAiChatModels(raw: unknown): ModelInfo[] {
   return OpenAiModels.parse(raw)
     .data.filter((model) => OPENAI_CHAT.test(model.id) && !OPENAI_NOT_CHAT.test(model.id))
     .toSorted((a, b) => (b.created ?? 0) - (a.created ?? 0))
     .map((model) => ({ id: model.id, label: model.id, toolCalling: true }))
+}
+
+/** An OpenAI-compatible server's own naming, unfiltered: these vendors say what is a chat model. */
+export function openAiListedModels(raw: unknown): ModelInfo[] {
+  return OpenAiModels.parse(raw).data.map((model) => ({ id: model.id, label: model.id }))
+}
+
+const OpenCodeModels = z.object({
+  data: z.array(
+    z.object({
+      id: z.string().min(1).max(200),
+      name: z.string().optional(),
+      type: z.string(),
+      capabilities: z.object({ tools: z.object({ supported: z.boolean() }).optional() }).optional(),
+      cost: z
+        .object({
+          text: z
+            .object({
+              input: z.object({ price: z.number() }),
+              output: z.object({ price: z.number() }),
+            })
+            .optional(),
+        })
+        .optional(),
+    }),
+  ),
+})
+
+/** OpenCode Console chat models with tool support. Zen's free chat tier requires its own client. */
+export function openCodeModels(raw: unknown, paidOnly: boolean): ModelInfo[] {
+  return OpenCodeModels.parse(raw)
+    .data.flatMap((model) => {
+      if (model.type !== "chat" || model.capabilities?.tools?.supported !== true) return []
+
+      const pricing = model.cost?.text
+      const paid = (pricing?.input.price ?? 0) > 0 || (pricing?.output.price ?? 0) > 0
+
+      if (paidOnly && !paid) return []
+
+      return [{ id: model.id, label: model.name ?? model.id, toolCalling: true }]
+    })
+    .toSorted(byLabel)
 }
 
 const GoogleModels = z.object({

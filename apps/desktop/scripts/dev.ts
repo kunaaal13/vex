@@ -111,7 +111,7 @@ async function macDevBundle(): Promise<string> {
   return join(app, "Contents", "MacOS", "Electron")
 }
 
-const binary = await electronBinary(root)
+await electronBinary(root)
 
 await Bun.$`bun ${join(import.meta.dir, "build.ts")} --no-renderer`
 
@@ -190,7 +190,11 @@ const LAUNCH_KEY = crypto.randomUUID()
 
 const vite = Bun.spawn(["bunx", "vite", "dev"], {
   cwd: root,
-  env: { ...Bun.env, VEX_RENDERER_PORT: String(PORT), VEX_LAUNCH_KEY: LAUNCH_KEY },
+  env: {
+    ...Bun.env,
+    VEX_RENDERER_PORT: String(PORT),
+    VEX_LAUNCH_KEY: LAUNCH_KEY,
+  },
   stdio: ["ignore", "pipe", "inherit"],
 })
 
@@ -222,7 +226,10 @@ if (!bound) {
 
 const RENDERER_URL = bound
 
-const electron = process.platform === "darwin" ? await macDevBundle() : binary
+const electron =
+  process.platform === "darwin"
+    ? await macDevBundle()
+    : join(electronDir, "dist", readFileSync(join(electronDir, "path.txt"), "utf8").trim())
 
 if (stopped) {
   console.error(

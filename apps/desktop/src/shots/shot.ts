@@ -72,8 +72,21 @@ export const Reading = z.object({
     failures: z.array(ContrastFailure),
     worst: z.object({ ratio: z.number(), text: z.string() }).nullable(),
   }),
+  /** The ink each text box owes, as the luminance its own colour paints against its background. */
+  ink: z.array(
+    z.object({
+      text: z.string(),
+      x: z.number(),
+      y: z.number(),
+      width: z.number(),
+      height: z.number(),
+      ink: z.number(),
+      back: z.number(),
+    }),
+  ),
   /** The boxes of the controls on the screen, for a moved control to be a number. */
   boxes: z.array(Box),
+  /** The text that painted the least of the ink its own colour promises, and how much of it. */
   /** The page's visible text, to tell a rendered screen from an error page. */
   text: z.string(),
 })
@@ -97,6 +110,10 @@ export const Shot = z.object({
   scroll: Reading.shape.scroll,
   contrast: Reading.shape.contrast,
   boxes: z.array(Box),
+  /** How many finite animations were running at the instant the frame was taken. */
+  animations: z.number(),
+  /** The text that painted the least ink it owes, when the frame caught it fading in. */
+  inkWorst: z.object({ text: z.string(), coverage: z.number() }).nullable(),
   /** The page's visible text, so a screen's copy can be read without opening the PNG. */
   text: z.string(),
   /** Console errors and load failures, with duplicates removed. */

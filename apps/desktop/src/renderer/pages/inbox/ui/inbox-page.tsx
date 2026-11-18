@@ -16,7 +16,7 @@ import { useNow } from "@/shared/hooks/use-now"
 import { ROVING_ITEM, useRovingFocus } from "@/shared/hooks/use-roving-focus"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
-import { useDelayed } from "@/shared/ui/delayed"
+import { Delayed } from "@/shared/ui/delayed"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -173,9 +173,8 @@ export function InboxPage() {
     ) : null
 
   const pendingInbox = !inboxFilterReady("all", ready) && !hasError
-  const showPending = useDelayed()
 
-  if (pendingInbox) summary = showPending ? "Loading inbox…" : null
+  if (pendingInbox) summary = <Delayed>Loading inbox…</Delayed>
 
   const pending = (item: InboxEntry) =>
     update.isPending &&

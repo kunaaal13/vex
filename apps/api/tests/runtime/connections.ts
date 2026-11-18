@@ -1,0 +1,531 @@
+import assert from "node:assert/strict"
+
+import { ThreadReplay } from "@vex/core/chat/history-schema"
+import { ModelInfo } from "@vex/core/engines/models-schema"
+import type { JsonValue } from "@vex/core/utils/json"
+import { ApiKeySummary } from "@vex/core/vault/key-schema"
+import { Response } from "miniflare"
+import { z } from "zod"
+
+import { callSocket, type RuntimeSocket } from "./socket"
+import { FIXTURE, seedOwnerSession, startWorker, tokenHash } from "./worker-harness"
+
+const USER = "user_connections"
+const CUSTOM = "https://api.example.com/v1"
+const OLD_KEY = "fixture-custom-old"
+const NEW_KEY = "fixture-custom-new"
+const GATEWAY_TOKEN = "fixture-cloudflare-gateway-token"
+const ACCOUNT = "0123456789abcdef0123456789abcdef"
+const GATEWAY = "fixture-gateway"
+const GATEWAY_MODEL = "openai/gpt-4.1-mini"
+const FIXTURE_REPLY = "Reply from the provider fixture"
+const STOP_PROMPT = "Pause this fixture response before sending text."
+
+const PROVIDERS = [
+  {
+    id: "openai",
+    key: "fixture-openai-key",
+    listing: "https://api.openai.com/v1/models",
+    chat: "https://api.openai.com/v1/responses",
+    model: "gpt-5.5",
+  },
+  {
+    id: "google",
+    key: "fixture-google-key",
+    listing: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+    chat: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+    model: "gemini-2.5-flash",
+  },
+  {
+    id: "openrouter",
+    key: "fixture-openrouter-key",
+    listing: "https://openrouter.ai/api/v1/models",
+    chat: "https://openrouter.ai/api/v1/chat/completions",
+    check: "https://openrouter.ai/api/v1/key",
+    model: "openrouter/auto",
+  },
+  {
+    id: "vercel-gateway",
+    key: "fixture-token-pass-key",
+    listing: "https://ai-gateway.vercel.sh/v1/models",
+    chat: "https://ai-gateway.vercel.sh/v1/chat/completions",
+    check: "https://ai-gateway.vercel.sh/v1/credits",
+    model: "moonshotai/kimi-k3.1-pro",
+  },
+  {
+    id: "opencode-zen",
+    key: "fixture-opencode-zen-key",
+    listing: "https://opencode.ai/inference/v1/models",
+    chat: "https://opencode.ai/inference/openai/v1/chat/completions",
+    model: "gpt-6.2-sol",
+  },
+  {
+    id: "opencode-go",
+    key: "fixture-opencode-go-key",
+    listing: "https://opencode.ai/inference/go/v1/models",
+    chat: "https://opencode.ai/inference/go/openai/v1/chat/completions",
+    model: "qwen4-max",
+  },
+] as const
+
+const OpenCodeEntry = (id: string, price: number) => ({
+  id,
+  type: "chat",
+  capabilities: { tools: { supported: true } },
+  cost: { text: { input: { price }, output: { price } } },
+})
+
+function streamingReply(...chunks: JsonValue[]) {
+  const body = chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("")
+
+  return new Response(body, { headers: { "Content-Type": "text/event-stream" } })
+}
+
+function chatReply() {
+  return streamingReply(
+    {
+      id: "fixture-chat",
+      choices: [{ index: 0, delta: { content: FIXTURE_REPLY }, finish_reason: null }],
+    },
+    { id: "fixture-chat", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
+  )
+}
+
+function responsesReply() {
+  const item = { id: "fixture-message", type: "message", phase: "final_answer" }
+
+  return streamingReply(
+    { type: "response.output_item.added", output_index: 0, item },
+    { type: "response.output_text.delta", item_id: item.id, output_index: 0, delta: FIXTURE_REPLY },
+    { type: "response.output_item.done", output_index: 0, item },
+    { type: "response.completed", response: {} },
+  )
+}
+
+function googleReply() {
+  return streamingReply({
+    candidates: [
+      { content: { role: "model", parts: [{ text: FIXTURE_REPLY }] }, finishReason: "STOP" },
+    ],
+  })
+}
+
+/** Exercises BYOK through the real Worker and records only test credentials on local provider fixtures. */
+export async function checkConnections(directory: string) {
+  const sockets: RuntimeSocket[] = []
+  const oldDiscovery = Promise.withResolvers<void>()
+  const releaseDiscovery = Promise.withResolvers<void>()
+  const replyStarted = Promise.withResolvers<void>()
+  const releaseReply = Promise.withResolvers<void>()
+  const expiryDiscovery = Promise.withResolvers<void>()
+  const releaseExpiry = Promise.withResolvers<void>()
+  const sessions: string[] = []
+  const started = new Set<string>()
+  let oldReads = 0
+  let expiryReads = 0
+
+  const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory, {
+    plan: "connections",
+    reply: "Fixture text for title generation",
+    async respond(request) {
+      const auth = request.headers.get("Authorization")
+
+      if (request.url === "https://models.dev/api.json") return Response.json({})
+
+      if (request.url === `${CUSTOM}/redirect/models`) {
+        assert.equal(auth, `Bearer ${NEW_KEY}`)
+
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "https://redirect.example.com/models" },
+        })
+      }
+
+      if (request.url === `${CUSTOM}/expiry/models`) {
+        expiryReads++
+
+        if (expiryReads > 1) {
+          expiryDiscovery.resolve()
+          await releaseExpiry.promise
+        }
+
+        return Response.json({ data: [{ id: "expiry-model" }] })
+      }
+
+      if (request.url === `${CUSTOM}/models`) {
+        if (auth === `Bearer ${OLD_KEY}`) {
+          oldReads++
+
+          if (oldReads > 1) {
+            oldDiscovery.resolve()
+            await releaseDiscovery.promise
+          }
+
+          return Response.json({ data: [{ id: "old-model" }] })
+        }
+
+        assert.equal(auth, `Bearer ${NEW_KEY}`)
+
+        return Response.json({ data: [{ id: "new-model" }, { id: NEW_KEY }] })
+      }
+
+      if (request.url === `${CUSTOM}/chat/completions`) {
+        assert.equal(auth, `Bearer ${NEW_KEY}`)
+        const body = await request.text()
+
+        assert.equal(z.object({ model: z.string() }).parse(JSON.parse(body)).model, "new-model")
+        started.add("custom")
+
+        if (body.includes(STOP_PROMPT)) {
+          replyStarted.resolve()
+          await releaseReply.promise
+        }
+
+        return chatReply()
+      }
+
+      if (
+        request.url ===
+        `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/ai/v1/chat/completions`
+      ) {
+        assert.equal(auth, `Bearer ${GATEWAY_TOKEN}`)
+        assert.equal(request.headers.get("cf-aig-gateway-id"), GATEWAY)
+        assert.equal(request.headers.get("cf-aig-authorization"), null)
+        assert.equal(
+          z.object({ model: z.string() }).parse(await request.json()).model,
+          GATEWAY_MODEL,
+        )
+        started.add("cloudflare-gateway")
+
+        return chatReply()
+      }
+
+      for (const provider of PROVIDERS) {
+        if ("check" in provider && request.url === provider.check) {
+          assert.equal(auth, `Bearer ${provider.key}`)
+
+          if (provider.id === "vercel-gateway") return new Response(null, { status: 401 })
+
+          return Response.json({})
+        }
+
+        if (request.url === provider.listing) {
+          if (provider.id === "google") {
+            assert.equal(auth, null)
+            assert.equal(request.headers.get("x-goog-api-key"), provider.key)
+
+            return Response.json({
+              models: [
+                {
+                  name: `models/${provider.model}`,
+                  supportedGenerationMethods: ["generateContent"],
+                },
+              ],
+            })
+          }
+
+          assert.equal(auth, provider.id === "openai" ? `Bearer ${provider.key}` : null)
+
+          const data = provider.id.startsWith("opencode")
+            ? [OpenCodeEntry(provider.model, 1), OpenCodeEntry("free-model", 0)]
+            : [{ id: provider.model }]
+
+          return Response.json({ data })
+        }
+
+        if (request.url !== provider.chat) continue
+
+        if (provider.id === "google") {
+          assert.equal(auth, null)
+          assert.equal(request.headers.get("x-goog-api-key"), provider.key)
+          started.add(provider.id)
+
+          return googleReply()
+        }
+
+        assert.equal(auth, `Bearer ${provider.key}`)
+        assert.equal(
+          z.object({ model: z.string() }).parse(await request.json()).model,
+          provider.model,
+        )
+
+        if (provider.id.startsWith("opencode")) {
+          const session = request.headers.get("x-opencode-session") ?? ""
+
+          assert.match(request.headers.get("User-Agent") ?? "", /Vex/)
+          assert.match(session, /^[a-f0-9]{64}$/)
+
+          if (provider.id === "opencode-go") sessions.push(session)
+        }
+
+        started.add(provider.id)
+
+        return provider.id === "openai" ? responsesReply() : chatReply()
+      }
+
+      return null
+    },
+  })
+
+  try {
+    const token = await seedOwnerSession(db, {
+      userId: USER,
+      email: FIXTURE.email,
+      token: FIXTURE.token,
+    })
+    const headers = { Authorization: `Bearer ${token}`, Origin: FIXTURE.origin }
+    const connect = async (path: string, credential = token) => {
+      const response = await worker.fetch(`${FIXTURE.origin}/agents/${path}`, {
+        headers: { ...headers, Authorization: `Bearer ${credential}`, Upgrade: "websocket" },
+      })
+
+      assert.equal(response.status, 101)
+      const socket = response.webSocket
+
+      assert.ok(socket)
+      sockets.push(socket)
+      socket.accept()
+
+      return socket
+    }
+    const hub = await connect(`user-hub/${USER}`)
+    const editor = await connect(`user-hub/${USER}`)
+    const old = await callSocket(editor, crypto.randomUUID(), "setCustomProvider", [
+      { baseUrl: CUSTOM, model: "old-model", key: OLD_KEY },
+    ])
+
+    assert.equal(old.success, true, old.error ?? "RPC failed")
+    const race = callSocket(hub, crypto.randomUUID(), "listModels", [{ engineId: "custom" }])
+
+    await Promise.race([
+      oldDiscovery.promise,
+      race.then((result) => {
+        throw new Error(`Expected an in-flight discovery: ${JSON.stringify(result)}`)
+      }),
+    ])
+
+    const replaced = await callSocket(editor, crypto.randomUUID(), "setCustomProvider", [
+      { baseUrl: CUSTOM, model: "new-model", key: NEW_KEY },
+    ])
+
+    assert.equal(replaced.success, true, replaced.error ?? "RPC failed")
+    releaseDiscovery.resolve()
+
+    const discovered = await race
+
+    assert.equal(discovered.success, true, discovered.error ?? "RPC failed")
+    assert.deepEqual(
+      ModelInfo.array()
+        .parse(discovered.result)
+        .map((model) => model.id),
+      ["new-model"],
+    )
+    const cached = await callSocket(hub, crypto.randomUUID(), "listModels", [
+      { engineId: "custom" },
+    ])
+
+    assert.deepEqual(cached.result, discovered.result)
+
+    const gateway = await callSocket(hub, crypto.randomUUID(), "setApiKey", [
+      {
+        provider: "cloudflare-gateway",
+        key: GATEWAY_TOKEN,
+        accountId: ACCOUNT,
+        gatewayId: GATEWAY,
+        model: GATEWAY_MODEL,
+      },
+    ])
+
+    assert.equal(gateway.success, true, gateway.error ?? "RPC failed")
+    assert.equal(ApiKeySummary.parse(gateway.result).last4, GATEWAY_TOKEN.slice(-4))
+    const custom = await worker.fetch(`${FIXTURE.origin}/api/v1/custom-provider`, { headers })
+
+    assert.equal(custom.status, 200)
+    assert.equal(z.object({ model: z.string() }).parse(await custom.json()).model, "new-model")
+    const cloudflareModels = await callSocket(hub, crypto.randomUUID(), "listModels", [
+      { engineId: "cloudflare-gateway" },
+    ])
+
+    assert.deepEqual(
+      ModelInfo.array()
+        .parse(cloudflareModels.result)
+        .map((model) => model.id),
+      [GATEWAY_MODEL],
+    )
+
+    for (const provider of PROVIDERS) {
+      const saved = await callSocket(hub, crypto.randomUUID(), "setApiKey", [
+        { provider: provider.id, key: provider.key },
+      ])
+      const listed = await callSocket(hub, crypto.randomUUID(), "listModels", [
+        { engineId: provider.id },
+      ])
+
+      assert.equal(saved.success, true, saved.error ?? "RPC failed")
+      assert.equal(listed.success, true, listed.error ?? "RPC failed")
+      const ids = ModelInfo.array()
+        .parse(listed.result)
+        .map((model) => model.id)
+
+      assert.ok(ids.includes(provider.model))
+
+      if (provider.id === "opencode-zen") assert.ok(!ids.includes("free-model"))
+    }
+
+    const roster = await callSocket(hub, crypto.randomUUID(), "listBots")
+    const bot = z
+      .array(z.object({ id: z.int(), kind: z.string() }))
+      .parse(roster.result)
+      .find((entry) => entry.kind === "vector")
+
+    assert.ok(bot)
+    const chat = await connect(`bot-agent/${USER}:${bot.id}`)
+    const thread = await callSocket(chat, crypto.randomUUID(), "createThread")
+    const { id: threadId } = z.object({ id: z.int().positive() }).parse(thread.result)
+
+    for (const [engineId, model] of [
+      ["custom", "new-model"],
+      ["cloudflare-gateway", "default"],
+      ...PROVIDERS.map((provider) => [provider.id, provider.model] as const),
+      ["opencode-go", "qwen4-max"],
+    ] as const) {
+      const changed = await callSocket(hub, crypto.randomUUID(), "updateBot", [
+        { botId: bot.id, engineId, model },
+      ])
+
+      assert.equal(changed.success, true, changed.error ?? "RPC failed")
+      const sent = await callSocket(chat, crypto.randomUUID(), "send", [
+        { threadId, clientId: crypto.randomUUID(), text: "Explain this fixture’s project." },
+      ])
+
+      assert.equal(sent.success, true, sent.error ?? "RPC failed")
+      const { turnId } = z.object({ turnId: z.int().positive() }).parse(sent.result)
+      const deadline = Date.now() + 5000
+      let reply = ""
+
+      while (Date.now() < deadline) {
+        const replay = await callSocket(chat, crypto.randomUUID(), "subscribe", [
+          { threadId, fromSeq: 0 },
+        ])
+        const events = ThreadReplay.parse(replay.result).events.flatMap((record) =>
+          record.turnId === turnId ? [record.event] : [],
+        )
+        const failure = events.find((event) => event.type === "error")
+
+        assert.equal(failure, undefined, `${engineId}: ${JSON.stringify(failure)}`)
+
+        if (events.some((event) => event.type === "done")) {
+          reply = events.map((event) => (event.type === "text" ? event.delta : "")).join("")
+          break
+        }
+
+        await Bun.sleep(25)
+      }
+
+      assert.equal(reply, FIXTURE_REPLY, engineId)
+      assert.ok(started.has(engineId), engineId)
+    }
+
+    const switched = await callSocket(hub, crypto.randomUUID(), "updateBot", [
+      { botId: bot.id, engineId: "custom", model: "new-model" },
+    ])
+
+    assert.equal(switched.success, true, switched.error ?? "Could not choose the custom provider")
+    const sending = await callSocket(chat, crypto.randomUUID(), "send", [
+      { threadId, clientId: crypto.randomUUID(), text: STOP_PROMPT },
+    ])
+    const waitingTurn = z.object({ turnId: z.int().positive() }).parse(sending.result).turnId
+    const ready = await Promise.race([replyStarted.promise.then(() => true), Bun.sleep(5000)])
+
+    assert.equal(ready, true, "custom provider never received the stopped turn")
+    const stopped = await callSocket(chat, crypto.randomUUID(), "stop", [{ threadId }])
+
+    assert.equal(stopped.success, true, stopped.error ?? "Stop failed")
+    releaseReply.resolve()
+
+    const deadline = Date.now() + 5000
+
+    while (true) {
+      const replay = await callSocket(chat, crypto.randomUUID(), "subscribe", [
+        { threadId, fromSeq: 0 },
+      ])
+      const events = ThreadReplay.parse(replay.result).events.filter(
+        (record) => record.turnId === waitingTurn,
+      )
+
+      assert.ok(events.every((record) => record.event.type !== "text"))
+
+      if (events.some((record) => record.event.type === "done")) break
+
+      assert.ok(Date.now() < deadline, "the stopped turn did not end")
+      await Bun.sleep(25)
+    }
+
+    const redirect = await callSocket(hub, crypto.randomUUID(), "setCustomProvider", [
+      {
+        baseUrl: `${CUSTOM}/redirect`,
+        model: "manual-model",
+        key: NEW_KEY,
+      },
+    ])
+
+    assert.equal(redirect.success, true, redirect.error ?? "Redirected probe should not block save")
+    const redirected = await callSocket(hub, crypto.randomUUID(), "listModels", [
+      { engineId: "custom" },
+    ])
+
+    assert.deepEqual(
+      ModelInfo.array()
+        .parse(redirected.result)
+        .map((model) => model.id),
+      ["manual-model"],
+    )
+    const expiryProvider = await callSocket(hub, crypto.randomUUID(), "setCustomProvider", [
+      { baseUrl: `${CUSTOM}/expiry`, model: "expiry-model", key: NEW_KEY },
+    ])
+
+    assert.equal(expiryProvider.success, true, expiryProvider.error ?? "RPC failed")
+    const shortToken = "expiry-session-token-0123456789abcdefghijkl"
+    const shortHash = await tokenHash(shortToken)
+    const expiresAt = Date.now() + 1500
+
+    await db
+      .prepare(
+        "INSERT INTO workos_sessions (token_hash, user_id, workos_session_id, sealed_session, access_expires_at, expires_at) VALUES (?, ?, ?, 'sealed_smoke', ?, ?)",
+      )
+      .bind(shortHash, USER, "expiry-discovery", expiresAt, expiresAt + 3_600_000)
+      .run()
+
+    const expiring = await connect(`user-hub/${USER}`, shortToken)
+    const pending = assert.rejects(
+      callSocket(expiring, crypto.randomUUID(), "listModels", [{ engineId: "custom" }]),
+      /Socket closed before listModels answered/,
+    )
+
+    assert.equal(
+      await Promise.race([expiryDiscovery.promise.then(() => true), Bun.sleep(3500)]),
+      true,
+      "The expiring session did not start its callable",
+    )
+    await Bun.sleep(Math.max(0, expiresAt - Date.now() + 20))
+    releaseExpiry.resolve()
+    await pending
+    console.log("PASS a callable started before WorkOS access expiry sends no late result")
+
+    assert.equal(sessions.length, 2)
+    assert.equal(sessions[0], sessions[1])
+    assert.deepEqual(outbound, [])
+    assert.deepEqual(backgroundErrors, [])
+    console.log(
+      "PASS connection keys, catalog rotation, isolated provider routing, and streamed replies",
+    )
+  } finally {
+    releaseDiscovery.resolve()
+    releaseReply.resolve()
+    releaseExpiry.resolve()
+
+    for (const socket of sockets) socket.close(1000, "Connections smoke finished")
+
+    await mf.dispose()
+  }
+}

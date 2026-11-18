@@ -343,12 +343,43 @@ const PHRASES: Readonly<Record<Exclude<Activity, "other">, (count: number) => st
   browse: (count) => `used the browser ${count === 1 ? "once" : `${count} times`}`,
 }
 
+/** The gate's own instruction to the model when it paused to ask; a person reads it as "needs you". */
+const ASK_PREFIX = "PAUSE AND ASK THE USER FIRST:"
+
+/**
+ * Why a failed call failed, in one short line a person can read: the tool's own first line with the
+ * gate's "Blocked:" label removed, or null when it reported nothing readable. Machine output (a
+ * JSON blob) is never shown as a reason. Pure.
+ */
+export function failureReason(output: string | null): string | null {
+  const first = (output ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .find(Boolean)
+
+  if (!first) return null
+
+  if (first.startsWith(ASK_PREFIX)) return "needs your approval"
+
+  const text = first
+    .replace(/^Blocked:\s*/iu, "")
+    .replaceAll(/\s+/gu, " ")
+    .trim()
+
+  if (!text || text.startsWith("{") || text.startsWith("[")) return null
+
+  return capText(text, 90)
+}
+
 /**
  * One line for a run of finished calls, in the order the work happened: "Read 2 files, ran 3
- * commands · 1 failed". Edits count distinct files changed; other tools are named by `label`. Pure.
+ * commands · 1 failed: the file is gone". Edits count distinct files changed; other tools are named
+ * by `label`. A failure always carries its reason, so "failed" is never the whole story. Pure.
  */
 export function summarizeActivity(
-  calls: readonly Pick<ToolCallView, "kind" | "name" | "status" | "diffs">[],
+  calls: readonly (Pick<ToolCallView, "kind" | "name" | "status" | "diffs"> & {
+    output?: string | null
+  })[],
   label: (name: string) => string,
 ): string {
   const counts = new Map<Activity, number>()
@@ -377,8 +408,10 @@ export function summarizeActivity(
   })
 
   const text = parts.join(", ")
-  const failed = calls.filter((call) => call.status === "failed").length
-  const failures = failed > 0 ? ` · ${failed} failed` : ""
+  const failed = calls.find((call) => call.status === "failed")
+  const count = calls.filter((call) => call.status === "failed").length
+  const reason = failed ? failureReason(failed.output ?? null) : null
+  const failures = count > 0 ? ` · ${count} failed${reason ? `: ${reason}` : ""}` : ""
 
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}${failures}`
 }
