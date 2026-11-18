@@ -245,15 +245,27 @@ describe("theme tokens", () => {
         // A bordered field rings two pixels inside its own border, in the foreground rather than
         // in `--ring`: `--ring` and `--input` are the same colour, and a ring the same colour as
         // the edge beside it is no ring at all. The ring is the page's ink, so it clears the fill
-        // it sits in on every look; how far it stands off a look's own border follows from how
-        // much ink that border carries, which the default look's test below pins.
-        const field = composite(channels(token(variables, "--background")), surface)
-        const fieldRing = composite(channels(token(variables, "--foreground")), field)
-        const ringRatio = contrastRatio(fieldRing, field)
+        // the field paints, not the page behind it: an input is `bg-background`, the dark variant
+        // washes `--control` at 32% over it, and a select is `--control` outright. Every fill a
+        // control can sit on is measured; how far the ring stands off a look's own border follows
+        // from how much ink that border carries, which the default look's test below pins.
+        const control = composite(channels(token(variables, "--control")), surface)
+        const fieldRing = composite(channels(token(variables, "--foreground")), surface)
+        const input =
+          variant === "dark"
+            ? composite([control[0], control[1], control[2], 0.32], surface)
+            : surface
 
-        expect(`${preset.id} ${variant} field ring ${ringRatio >= 4.5}`).toBe(
-          `${preset.id} ${variant} field ring true`,
-        )
+        for (const [name, fill] of [
+          ["select", control],
+          ["input", input],
+        ] as const) {
+          const ringRatio = contrastRatio(fieldRing, fill)
+
+          expect(`${preset.id} ${variant} ${name} field ring ${ringRatio >= 4.5}`).toBe(
+            `${preset.id} ${variant} ${name} field ring true`,
+          )
+        }
 
         // A slider thumb's edge is drawn over the thumb and read against the track under it, so
         // what has to clear 3:1 is the painted edge, not the token against the surface it is not
@@ -296,24 +308,56 @@ describe("theme tokens", () => {
     // that spends `focus-ring-inset` draws `--ring` two pixels inside `--input`, a ring the same
     // colour as the edge beside it.
     const shadowRing = /focus-(?:visible|within):ring(?!-offset)/
+    // The same dead cue in border form, in a class or in the stylesheet: `--ring` is `--input`
+    // (1.04:1) and 1.40:1 off `--border`, so a control whose only focus state was that swap
+    // showed no focus at all. The composer and the input group both shipped it.
+    const borderCue = /\bborder-ring\b|border-color:\s*var\(--ring\)/
+    // A field that hides the native outline owes a ring in the same class string: its own, or the
+    // shell's `has-[…focus-visible]` when the shell draws the edge. An overlay menu is not a
+    // field; its rows ring, and its own surface carries no focus.
+    const fieldEdge = /(?<![\w-])border(?:-input|-border)?(?=\s|$|")/
+    const hiddenOutline = /(?<![\w-])outline-(?:none|hidden)(?=\s|$)/
+    const ring = /focus-ring(?:-inset|-field)?/
+    const overlay = /bg-popover/
     const offenders: string[] = []
 
-    for (const file of rendererSources()) {
+    for (const file of [...rendererSources(), "app/styles/index.css"]) {
       const lines = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").split("\n")
 
       for (const [index, line] of lines.entries()) {
-        const found = line.match(shadowRing)
+        const found = line.match(shadowRing) ?? line.match(borderCue)
 
         if (found) offenders.push(`${file}:${index + 1}: ${found[0]}`)
+
+        if (
+          fieldEdge.test(line) &&
+          hiddenOutline.test(line) &&
+          !ring.test(line) &&
+          !overlay.test(line)
+        ) {
+          offenders.push(`${file}:${index + 1}: a bordered field hides the outline with no ring`)
+        }
       }
     }
 
     expect(offenders.join("\n")).toBe("")
 
-    for (const file of ["shared/ui/input.tsx", "shared/ui/textarea.tsx", "shared/ui/select.tsx"]) {
+    // The field surfaces: the shared controls, the group that shells one, and the two shells that
+    // draw a field's edge around a borderless control (the composer and the markdown card), whose
+    // ring lands on the edge `focus-within`/`has-[…]` reaches rather than on the editor itself.
+    // Each owes the ring measured above; a module here that loses it fails here, and a new inline
+    // bordered field that hides an outline fails the scan above.
+    for (const file of [
+      "shared/ui/input.tsx",
+      "shared/ui/textarea.tsx",
+      "shared/ui/select.tsx",
+      "shared/ui/input-group.tsx",
+      "shared/ui/composer.tsx",
+      "shared/ui/markdown-editor.tsx",
+    ]) {
       const source = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8")
 
-      expect(`${file} ${source.includes("focus-ring-field")}`).toBe(`${file} true`)
+      expect(`${file} ${source.includes("focus-ring")}`).toBe(`${file} true`)
     }
   })
 
