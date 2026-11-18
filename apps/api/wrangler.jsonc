@@ -12,6 +12,22 @@
   "observability": { "enabled": true },
   "upload_source_maps": true,
 
+  // The product's own host. The page and `/api` are the same Worker on the same origin, so a
+  // browser's session cookie and sockets need no cross-origin handling. It is a custom domain, so
+  // whichever Worker holds it now has to let go first (see apps/site/retired.wrangler.toml).
+  "routes": [{ "pattern": "app.tryvex.cc", "custom_domain": true }],
+
+  // The product itself: the desktop app's renderer, built into `web` by `scripts/build-web.ts`.
+  // Every request reaches the Worker first, which serves these files for anything that is not its
+  // own route, and answers an app route with the page shell. The page and `/api` share this
+  // origin, so the session cookie and the agents sockets need no cross-origin handling at all.
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "./web",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true,
+  },
+
   // Local dev needs Docker to build the sandbox image. Without Docker the whole dev server refuses
   // to start, even though the UI never touches a container. Set VEX_CONTAINERS=1 to turn them back
   // on when Docker is running and you are testing CLI engines.
@@ -67,7 +83,7 @@
   "vars": {
     "AI_GATEWAY_ID": "default",
   },
-  // Secrets (set with `wrangler secret put`, locally in .dev.vars): OWNER_EMAIL, OWNER_SETUP_CODE, BETTER_AUTH_SECRET, BETTER_AUTH_URL, MASTER_KEY, GATEWAY_SECRET
+  // Secrets (set with `wrangler secret put`, locally in .dev.vars): OWNER_EMAIL, OWNER_SETUP_CODE, BETTER_AUTH_SECRET, BETTER_AUTH_URL, MASTER_KEY, GATEWAY_SECRET, WEB_BETA_ACCESS_CODE
   // Optional: TYPESAFE_API_KEY (funds Jev avatar picks before falling back to the user key)
   // Optional during a MASTER_KEY rotation: MASTER_KEY_PREVIOUS (see packages/server/docs/vault.md)
 }

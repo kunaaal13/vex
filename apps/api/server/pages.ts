@@ -1,5 +1,6 @@
 import { hasKey, isString, isUndefined } from "@vex/core/utils/guards"
-import { getAuth } from "@vex/server/auth/better-auth"
+import { secretsMatch, sha256Text } from "@vex/core/utils/hash"
+import { getAuth, getOpenSignUpAuth } from "@vex/server/auth/better-auth"
 import {
   HANDOFF_COOKIE,
   HANDOFF_COOKIE_SECONDS,
@@ -114,7 +115,7 @@ const SafeRedirect = z
   .regex(/^\/oauth\/[A-Za-z0-9/_?=&%.+-]*$/)
   .catch("/download")
 
-/** The sign-in form, for MCP clients' OAuth only; people use the desktop app. */
+/** The sign-in form, for MCP clients' OAuth only; people sign in on the app's own screen. */
 function signInForm(redirect: string, error: string | null): Response {
   const message = error ? `<p class="error" role="alert">${escape(error)}</p>` : ""
 
@@ -123,11 +124,55 @@ function signInForm(redirect: string, error: string | null): Response {
     `<h1>Sign in to Vex</h1>
 <p>An app is asking to connect to your Vex. Sign in to continue.</p>
 ${message}
-<form method="post" action="/sign-in">
+<form method="post" action="/oauth/sign-in">
 <input type="hidden" name="redirect" value="${escape(redirect)}">
 <label>Email<input name="email" type="email" autocomplete="email" required></label>
 <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
 <button class="button" type="submit">Sign in</button>
+</form>`,
+    error ? 401 : 200,
+  )
+}
+
+/** Shorter than this and an access code is a guess rather than a gate. */
+const BETA_CODE_MIN = 16
+
+/** The deployment's access code, or null when the web beta's door is shut. */
+function betaCode(env: { WEB_BETA_ACCESS_CODE?: string }): string | null {
+  const code = env.WEB_BETA_ACCESS_CODE?.trim()
+
+  return code && code.length >= BETA_CODE_MIN ? code : null
+}
+
+/** The name a beta account starts with, taken from the address it signed up with. */
+function betaName(email: string): string {
+  const words = (email.split("@")[0] ?? "").replace(/[._-]+/g, " ").trim()
+
+  if (!words) return "Beta user"
+
+  return words.replace(/\b\p{Ll}/gu, (letter) => letter.toUpperCase()).slice(0, 60)
+}
+
+/** One text field of a submitted form, or an empty string when it holds a file or nothing. */
+function fieldOf(form: FormData, name: string): string {
+  const value = form.get(name)
+
+  return typeof value === "string" ? value : ""
+}
+
+/** The web beta's way in: an email and the deployment's access code. */
+function betaForm(error: string | null, email = ""): Response {
+  const message = error ? `<p class="error" role="alert">${escape(error)}</p>` : ""
+
+  return page(
+    "Sign in",
+    `<h1>Sign in to Vex</h1>
+<p>Vex is in private beta. Use the email you were invited with and its access code.</p>
+${message}
+<form method="post" action="/beta">
+<label>Email<input name="email" type="email" autocomplete="email" value="${escape(email)}" required></label>
+<label>Access code<input name="code" type="text" autocomplete="off" spellcheck="false" autocapitalize="characters" required></label>
+<button class="button" type="submit">Continue</button>
 </form>`,
     error ? 401 : 200,
   )
@@ -138,7 +183,47 @@ ${message}
  * that open it, and sign-in for apps connecting over MCP (OAuth needs a browser page).
  */
 export const pages = new Hono<{ Bindings: Env }>()
-  .get("/", (c) => c.redirect("/download"))
+  // The web beta's way in until WorkOS sign-in lands: one email and the deployment's access
+  // code, and the same session cookie every other client already uses. Unsetting the code shuts
+  // the door, and the route then answers 404 like any page that does not exist.
+  .get("/beta", (c) => (betaCode(c.env) ? betaForm(null) : c.notFound()))
+  .post("/beta", async (c) => {
+    const code = betaCode(c.env)
+
+    if (!code) return c.notFound()
+
+    const form = await c.req.formData()
+    const email = fieldOf(form, "email").trim().toLowerCase()
+    const supplied = fieldOf(form, "code")
+
+    if (!z.email().safeParse(email).success) {
+      return betaForm("That email does not look right.", email)
+    }
+
+    if (!(await secretsMatch(supplied, code))) {
+      return betaForm("That access code is not right.", email)
+    }
+
+    const auth = getOpenSignUpAuth(c.env)
+    // One password per address, derived from the code, so a second visit finds the same account.
+    const password = await sha256Text(`${code}:${email}`)
+    const signedIn = await auth.api.signInEmail({ body: { email, password }, asResponse: true })
+
+    const response = signedIn.ok
+      ? signedIn
+      : await auth.api.signUpEmail({
+          body: { email, password, name: betaName(email) },
+          asResponse: true,
+        })
+
+    if (!response.ok) return betaForm("Vex could not sign you in. Try again.", email)
+
+    const headers = new Headers({ Location: "/" })
+
+    for (const cookie of response.headers.getSetCookie()) headers.append("Set-Cookie", cookie)
+
+    return new Response(null, { status: 303, headers })
+  })
   .get("/download", () =>
     page(
       "Download",
@@ -296,8 +381,8 @@ ${legacyLink(MCP_SETTINGS_LINK)}`,
 
     return done
   })
-  .get("/sign-in", (c) => signInForm(SafeRedirect.parse(c.req.query("redirect")), null))
-  .post("/sign-in", async (c) => {
+  .get("/oauth/sign-in", (c) => signInForm(SafeRedirect.parse(c.req.query("redirect")), null))
+  .post("/oauth/sign-in", async (c) => {
     const form = await c.req.formData()
     const redirect = SafeRedirect.parse(form.get("redirect"))
     const email = form.get("email")
@@ -322,12 +407,3 @@ ${legacyLink(MCP_SETTINGS_LINK)}`,
 
     return new Response(null, { status: 302, headers })
   })
-  .notFound(() =>
-    page(
-      "Not found",
-      `<h1>Nothing here</h1>
-<p>Vex lives in the desktop app now.</p>
-<a class="button" href="${DOWNLOAD_URL}">Download Vex</a>`,
-      404,
-    ),
-  )

@@ -21,13 +21,13 @@ To deploy changes from this directory (`apps/site`), in order:
 
 Wrangler is a local dependency, so use `bunx wrangler` (not bare `wrangler`). Review migrations and both deployments before running them: they affect production.
 
-Verify after deploy: `https://tryvex.cc/` and `https://www.tryvex.cc/` serve the waitlist; `https://app.tryvex.cc/` 302-redirects to the waitlist on GET and HEAD; `https://api.tryvex.cc/` returns 410. To stream retired-Worker logs: `bunx wrangler tail --config retired.wrangler.toml`.
+Verify after deploy: `https://tryvex.cc/` and `https://www.tryvex.cc/` serve the waitlist; `https://api.tryvex.cc/` returns 410. `app.tryvex.cc` is the product, served by the API Worker (`apps/api`), and the retired Worker no longer holds it. To stream retired-Worker logs: `bunx wrangler tail --config retired.wrangler.toml`.
 
-The `vex-retired` Worker (`retired.wrangler.toml`) redirects the old app URL to the waitlist and returns 410 for old API requests. The old Workers, databases, and Durable Object namespaces remain in Cloudflare.
+The `vex-retired` Worker (`retired.wrangler.toml`) returns 410 for old API requests. The old Workers, databases, and Durable Object namespaces remain in Cloudflare.
 
 ## Rollback
 
-The two Workers are independent. Rolling back `vex-site` from Worker deployment history restores only its routes (`tryvex.cc/*`, `www.tryvex.cc/*`); it does not restore routes owned by `vex-retired` (`app.tryvex.cc`, `api.tryvex.cc/*`). Worker history never rolls back D1, so `vex-waitlist` keeps all its current signups.
+The two Workers are independent. Rolling back `vex-site` from Worker deployment history restores only its routes (`tryvex.cc/*`, `www.tryvex.cc/*`); it does not restore routes owned by `vex-retired` (`api.tryvex.cc/*`). Worker history never rolls back D1, so `vex-waitlist` keeps all its current signups.
 
 - Restore the site Worker: `bunx wrangler deployments list`, then `bunx wrangler rollback <deployment-id>` (default `wrangler.toml`, Worker `vex-site`).
 - Restore the retired Worker: `bunx wrangler deployments list --config retired.wrangler.toml`, then `bunx wrangler rollback <deployment-id> --config retired.wrangler.toml`. Run both steps if both Workers changed.

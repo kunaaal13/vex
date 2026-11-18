@@ -84,10 +84,6 @@ function pageEnv(pages: Record<string, string>) {
   return { env, state, requested }
 }
 
-function retiredGet(url: string, init?: RequestInit<IncomingRequestCfProperties>) {
-  return retired.fetch(typedRequest(url, init))
-}
-
 function jsonPost(body: string, headers: Record<string, string> = {}): SiteRequest {
   return typedRequest(WAITLIST_URL, {
     method: "POST",
@@ -446,28 +442,15 @@ describe("worker.fetch markdown pages", () => {
   })
 })
 
-describe("retired worker redirect", () => {
-  it("redirects GET on app.tryvex.cc", () => {
-    const res = retiredGet("https://app.tryvex.cc/")
-
-    expect(res.status).toBe(302)
-    expect(res.headers.get("location")).toBe("https://tryvex.cc/")
+describe("retired worker", () => {
+  it("answers every request with 410", () => {
+    expect(retired.fetch().status).toBe(410)
   })
 
-  it("redirects HEAD on app.tryvex.cc", () => {
-    const res = retiredGet("https://app.tryvex.cc/", { method: "HEAD" })
+  it("keeps its answer uncached and plain", () => {
+    const response = retired.fetch()
 
-    expect(res.status).toBe(302)
-    expect(res.headers.get("location")).toBe("https://tryvex.cc/")
-  })
-
-  it("returns 410 on api.tryvex.cc for GET and POST", () => {
-    expect(retiredGet("https://api.tryvex.cc/").status).toBe(410)
-    expect(retiredGet("https://api.tryvex.cc/", { method: "POST" }).status).toBe(410)
-  })
-
-  it("does not redirect POST or other hosts", () => {
-    expect(retiredGet("https://app.tryvex.cc/", { method: "POST" }).status).toBe(410)
-    expect(retiredGet("https://tryvex.cc/").status).toBe(410)
+    expect(response.headers.get("cache-control")).toBe("no-store")
+    expect(response.headers.get("content-type")).toBe("text/plain; charset=utf-8")
   })
 })

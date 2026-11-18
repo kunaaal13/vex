@@ -9,6 +9,8 @@ export interface SignUpFacts {
   ownerAuthorized: boolean
   /** The invite named by the sign-up request, or null when none was given or it does not exist. */
   invite: { email: string | null; usedAt: Date | null } | null
+  /** The deployment's own door is open (its access code, or a local checkout): members need no invite. */
+  accessGranted: boolean
 }
 
 export type SignUpDecision =
@@ -30,6 +32,8 @@ export function decideSignUp(facts: SignUpFacts): SignUpDecision {
 
     return { allowed: true, role: "owner", spendsInvite: false }
   }
+
+  if (facts.accessGranted) return { allowed: true, role: "member", spendsInvite: false }
 
   if (!facts.invite) return { allowed: false, reason: "A valid invite code is required" }
 

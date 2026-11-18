@@ -1,5 +1,6 @@
 import { decideSignUp } from "@vex/core/auth/sign-up-policy"
 import { hasKey, isNonEmptyString, isUndefined } from "@vex/core/utils/guards"
+import { secretsMatch } from "@vex/core/utils/hash"
 import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { APIError } from "better-auth/api"
@@ -41,7 +42,7 @@ function socialProviders(env: AuthEnv) {
 export type Auth = ReturnType<typeof createAuth>
 
 const instances = new WeakMap<D1Database, Auth>()
-const devInstances = new WeakMap<D1Database, Auth>()
+const openInstances = new WeakMap<D1Database, Auth>()
 
 /** One Better Auth instance per isolate, keyed by the D1 binding. */
 export function getAuth(env: AuthEnv): Auth {
@@ -56,15 +57,19 @@ export function getAuth(env: AuthEnv): Auth {
   return auth
 }
 
-/** The local-only dev sign-in's auth instance; its caller must gate it out of release builds. */
-export function getDevAuth(env: AuthEnv): Auth {
-  const cached = devInstances.get(env.DB)
+/**
+ * The same instance with sign-up open, which the sign-up policy otherwise refuses outside the
+ * first owner and accepted invites. Whatever calls it owns the gate: local development, or the
+ * web beta's access code.
+ */
+export function getOpenSignUpAuth(env: AuthEnv): Auth {
+  const cached = openInstances.get(env.DB)
 
   if (cached) return cached
 
   const auth = createAuth(env, true)
 
-  devInstances.set(env.DB, auth)
+  openInstances.set(env.DB, auth)
 
   return auth
 }
@@ -84,21 +89,10 @@ async function setupCodeMatches(
 
   if (!actual || !code || code.length < 32) return false
 
-  const encoder = new TextEncoder()
-  const [left, right] = await Promise.all([
-    crypto.subtle.digest("SHA-256", encoder.encode(actual)),
-    crypto.subtle.digest("SHA-256", encoder.encode(code)),
-  ])
-  const a = new Uint8Array(left)
-  const b = new Uint8Array(right)
-  let difference = 0
-
-  for (let i = 0; i < a.length; i++) difference |= (a[i] ?? 0) ^ (b[i] ?? 0)
-
-  return difference === 0
+  return secretsMatch(actual, code)
 }
 
-function createAuth(env: AuthEnv, localBootstrap: boolean) {
+function createAuth(env: AuthEnv, openSignUp: boolean) {
   const db = drizzle(env.DB)
 
   return betterAuth({
@@ -157,9 +151,10 @@ function createAuth(env: AuthEnv, localBootstrap: boolean) {
               ownerExists: !isUndefined(owner),
               ownerAuthorized:
                 user.emailVerified ||
-                localBootstrap ||
+                openSignUp ||
                 (await setupCodeMatches(code, env.OWNER_SETUP_CODE)),
               invite: invite ?? null,
+              accessGranted: openSignUp,
             })
 
             if (!decision.allowed) throw new APIError("FORBIDDEN", { message: decision.reason })

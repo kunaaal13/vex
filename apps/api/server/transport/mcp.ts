@@ -130,7 +130,7 @@ export async function authorize(
 
       return Response.redirect(
         new URL(
-          `/sign-in?redirect=${encodeURIComponent(back.pathname + back.search)}`,
+          `/oauth/sign-in?redirect=${encodeURIComponent(back.pathname + back.search)}`,
           request.url,
         ),
         302,

@@ -3,7 +3,4 @@ main = "worker/retired.ts"
 account_id = "9f9caeb268766deda99bc580c775d50c"
 compatibility_date = "2026-08-01"
 workers_dev = false
-routes = [
-  { pattern = "app.tryvex.cc", custom_domain = true },
-  { pattern = "api.tryvex.cc/*", zone_name = "tryvex.cc" },
-]
+routes = [{ pattern = "api.tryvex.cc/*", zone_name = "tryvex.cc" }]

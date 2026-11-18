@@ -1,17 +1,5 @@
 export default {
-  fetch(request): Response {
-    const url = new URL(request.url)
-
-    if (
-      url.hostname === "app.tryvex.cc" &&
-      (request.method === "GET" || request.method === "HEAD")
-    ) {
-      return new Response(null, {
-        status: 302,
-        headers: { location: "https://tryvex.cc/", "cache-control": "no-store" },
-      })
-    }
-
+  fetch(): Response {
     return new Response("This service is no longer available.", {
       status: 410,
       headers: {
