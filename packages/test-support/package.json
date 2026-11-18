@@ -3,10 +3,12 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./sqlite-storage": "./src/sqlite-storage.ts"
+    "./sqlite-storage": "./src/sqlite-storage.ts",
+    "./git": "./src/git.ts"
   },
   "scripts": {
-    "typecheck": "bun check"
+    "typecheck": "bun check",
+    "test": "bun test"
   },
   "dependencies": {},
   "devDependencies": {
