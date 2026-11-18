@@ -73,13 +73,14 @@ export async function startWorker(directory: string, buyer?: BuyerProviders) {
   const source = await buildWorker(directory)
   const outbound: string[] = []
   const backgroundErrors: Error[] = []
-  const providers: NonNullable<MiniflareWorkerConfig["env"]> = {}
-  const flags = ["nodejs_compat"]
+  const providers: NonNullable<MiniflareWorkerConfig["env"]> = {
+    WHOP_API_KEY: { type: "text", value: "fixture-whop-key" },
+    WHOP_PLAN_ID: { type: "text", value: buyer?.plan ?? "plan_unconfigured_fixture" },
+  }
+  const flags = ["nodejs_compat", "global_fetch_strictly_public"]
   const modelWorkers: NonNullable<MiniflareOptions["workers"]> = []
 
   if (buyer) {
-    providers.WHOP_API_KEY = { type: "text", value: "fixture-whop-key" }
-    providers.WHOP_PLAN_ID = { type: "text", value: buyer.plan }
     providers.WHOP_WORKOS_INVITER_ID = { type: "text", value: "user_fixture_billing_issuer" }
     providers.AI = { type: "worker", worker: "buyer-model", exportName: "Model" }
 

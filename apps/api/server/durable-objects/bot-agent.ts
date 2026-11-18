@@ -89,10 +89,18 @@ import type {
 } from "@vex/core/vault/schema"
 import { type SecretSummary } from "@vex/core/vault/schema"
 import type { BotDiagnostics } from "@vex/core/vector/snapshot"
-import { accountSessionLive, disconnectBlockedAccount } from "@vex/server/auth/workos"
+import { disconnectBlockedAccount } from "@vex/server/auth/workos"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
-import { Agent, callable } from "agents"
+import { Agent, type Connection, type ConnectionContext, callable } from "agents"
 
+import {
+  SocketSessionHash,
+  agentSessionLive,
+  agentSessionReady,
+  agentSessionTags,
+  broadcastToAgentSessions,
+  closeAgentSessions,
+} from "../transport/agents"
 import { commitmentChat, runCommitmentCheck } from "./bot-agent/automation/commitments"
 import {
   listRoutines,
@@ -236,6 +244,18 @@ export class BotAgent extends Agent<Env> {
     })
   }
 
+  override getConnectionTags(_connection: Connection, { request }: ConnectionContext): string[] {
+    return agentSessionTags(request)
+  }
+
+  override shouldSendProtocolMessages(connection: Connection): boolean {
+    return agentSessionReady(connection)
+  }
+
+  override broadcast(message: string | ArrayBuffer | ArrayBufferView, without?: string[]): void {
+    broadcastToAgentSessions(this.getConnections(), message, without)
+  }
+
   override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
     await this.lifecycle.start()
 
@@ -249,7 +269,9 @@ export class BotAgent extends Agent<Env> {
       return
     }
 
-    if (!(await accountSessionLive(this.env, owner.userId))) {
+    const signedIn = await agentSessionLive(this.env, owner.userId, this.ctx.getTags(socket))
+
+    if (!signedIn) {
       socket.close(1008, "Session ended")
 
       return
@@ -259,8 +281,10 @@ export class BotAgent extends Agent<Env> {
   }
 
   /** Closes this bot's sockets after their session ended; running turns continue. */
-  disconnectSessions(): void {
-    for (const connection of this.getConnections()) connection.close(1008, "Session ended")
+  disconnectSessions(input?: string): void {
+    const tokenHash = SocketSessionHash.parse(input)
+
+    closeAgentSessions(this.getConnections(), tokenHash)
   }
 
   /** Closes sockets and stops running turns when the user's account is disabled. */

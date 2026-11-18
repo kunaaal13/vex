@@ -64,7 +64,7 @@ export async function checkPaidBuyer(directory: string) {
   let invitationSent = false
   let billingLookups = 0
   let cancelled = false
-  let refunded = false
+  let refundedAmount = "0.00"
   const started = Date.now() - 60_000
   const paidEnd = Date.now() + 86_400_000
   let periodEnd = paidEnd
@@ -129,8 +129,8 @@ export async function checkPaidBuyer(directory: string) {
               status: "paid",
               paid_at: new Date(started).toISOString(),
               total: { amount: "29.00" },
-              refunded_at: refunded ? new Date().toISOString() : null,
-              refunded_amount: { amount: refunded ? "29.00" : "0.00" },
+              refunded_at: null,
+              refunded_amount: { amount: refundedAmount },
             },
           ],
         })
@@ -241,10 +241,18 @@ export async function checkPaidBuyer(directory: string) {
     workosReady.resolve()
 
     const invitationDeadline = Date.now() + 5000
+    const invitationRecord = db
+      .prepare("SELECT invitation_id FROM whop_buyers WHERE email = ?")
+      .bind(EMAIL)
+    let recorded = await invitationRecord.first<string>("invitation_id")
 
-    while (!invitationSent && Date.now() < invitationDeadline) await Bun.sleep(25)
+    while (!recorded && Date.now() < invitationDeadline) {
+      await Bun.sleep(25)
+      recorded = await invitationRecord.first<string>("invitation_id")
+    }
 
     assert.equal(invitationSent, true)
+    assert.equal(recorded, invite.id)
 
     const attempts = await db
       .prepare("SELECT subject FROM welcome_attempts")
@@ -379,7 +387,7 @@ export async function checkPaidBuyer(directory: string) {
     const closed = Promise.withResolvers<number>()
 
     hub.addEventListener("close", (event) => closed.resolve(event.code), { once: true })
-    refunded = true
+    refundedAmount = "5.00"
     await db.prepare("UPDATE whop_buyers SET checked_at = 0 WHERE user_id = ?").bind(USER).run()
     const denied = callSocket(chat, "buyer-refunded", "listQueue", [{ threadId }]).catch(() => null)
     const closeCode = await Promise.race([closed.promise, Bun.sleep(1000).then(() => 0)])
@@ -387,9 +395,15 @@ export async function checkPaidBuyer(directory: string) {
     assert.equal(closeCode, 1008, "Refund detected on one socket must close the others")
     assert.equal(await denied, null)
     await checkAccess(401)
-    refunded = false
+    refundedAmount = "0.00"
     periodEnd = Date.now() - 1000
-    await checkAccess(401)
+    await db
+      .prepare("UPDATE whop_buyers SET paid_until = ?, checked_at = ? WHERE user_id = ?")
+      .bind(periodEnd, Date.now(), USER)
+      .run()
+    const expired = await worker.fetch(`${FIXTURE.origin}/api/v1/session`, { headers })
+
+    assert.equal(expired.status, 401, await expired.text())
 
     const refused = await worker.fetch(`${FIXTURE.origin}/agents/user-hub/${USER}`, {
       headers: { ...headers, Upgrade: "websocket" },
@@ -414,7 +428,7 @@ export async function checkPaidBuyer(directory: string) {
     assert.equal(manualResponse.status, 200, await manualResponse.text())
     assert.equal(billingLookups, before, "A manual account must never query Whop")
     console.log(
-      "PASS cancellation honors the paid boundary, refund blocks existing credentials, manual access stays live",
+      "PASS cancellation honors the paid boundary, partial refund closes sockets, manual access stays live",
     )
   } finally {
     workosReady.resolve()

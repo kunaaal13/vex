@@ -43,7 +43,8 @@ try {
 
   assert.equal(welcomePost.status, 503)
   assert.match(await welcomePost.text(), /The payment check did not answer/)
-  console.log("PASS welcome form refuses to check payment without a Whop key")
+  assert.deepEqual(outbound, [], "Invalid welcome configuration must stop before contacting Whop")
+  console.log("PASS welcome reports unavailable when the paid WorkOS invitation issuer is missing")
 
   const token = await seedOwnerSession(db, {
     userId: "user_smoke_owner",
@@ -212,43 +213,115 @@ try {
     .run()
   await checkNormalSend(mf, botName, headers.Authorization)
 
-  // A revocation must stop a session that is already running, not only the next one.
-  await db.prepare("DELETE FROM workos_sessions WHERE user_id = ?").bind(identity.id).run()
-
-  const closedWith = new Promise<number>((resolve) =>
-    reopenedSocket.addEventListener("close", (event) => resolve((event as CloseEvent).code)),
+  const otherToken = "second-session-token-0123456789abcdefghijkl"
+  const shortToken = "shorter-session-token-0123456789abcdefghijk"
+  const otherHeaders = { Authorization: `Bearer ${otherToken}`, Origin: FIXTURE.origin }
+  const firstHash = await tokenHash(token)
+  const otherHash = await tokenHash(otherToken)
+  const shortHash = await tokenHash(shortToken)
+  const addSession = db.prepare(
+    "INSERT INTO workos_sessions (token_hash, user_id, workos_session_id, sealed_session, access_expires_at, expires_at) VALUES (?, ?, ?, 'sealed_smoke', ?, ?)",
   )
+  const now = Date.now()
+  const shortExpiry = now + 2000
 
-  reopenedSocket.send(
-    JSON.stringify({ type: "rpc", id: "revoked-session", method: "listBots", args: [] }),
-  )
-
-  assert.equal(await closedWith, 1008)
-  console.log("PASS a revoked credential closes a socket that was already running")
-
-  await db
-    .prepare(
-      "INSERT INTO workos_sessions (token_hash, user_id, workos_session_id, sealed_session, access_expires_at, expires_at) VALUES (?, ?, 'session_smoke', 'sealed_smoke', ?, ?)",
-    )
-    .bind(
-      await tokenHash(FIXTURE.token),
+  await db.batch([
+    addSession.bind(
+      otherHash,
       identity.id,
-      Date.now() + 60 * 60 * 1000,
-      Date.now() + 7 * 24 * 60 * 60 * 1000,
-    )
+      "other_session_smoke",
+      now + 3_600_000,
+      now + 86_400_000,
+    ),
+    addSession.bind(shortHash, identity.id, "short_session_smoke", now + 3_600_000, shortExpiry),
+  ])
+
+  const openAdditionalSocket = async (credential: string) => {
+    const response = await worker.fetch(`${FIXTURE.origin}/agents/user-hub/${identity.id}`, {
+      headers: {
+        Authorization: `Bearer ${credential}`,
+        Origin: FIXTURE.origin,
+        Upgrade: "websocket",
+      },
+      redirect: "manual",
+    })
+
+    assert.equal(response.status, 101)
+    const additional = response.webSocket
+
+    assert.ok(additional)
+    sockets.add(additional)
+    additional.accept()
+
+    return additional
+  }
+
+  const otherSocket = await openAdditionalSocket(otherToken)
+  const expiring = await openAdditionalSocket(shortToken)
+  const beforeExpiry = await callSocket(expiring, "before-expiry", "listBots")
+
+  assert.equal(beforeExpiry.success, true)
+  const expired = Promise.withResolvers<number>()
+  const liveUpdate = Promise.withResolvers<void>()
+  const permissionUpdate = '{"type":"permissions-changed"}'
+  const expiredUpdates: string[] = []
+
+  expiring.addEventListener("close", (event) => expired.resolve(event.code), { once: true })
+  expiring.addEventListener("message", (event) => {
+    if (event.data === permissionUpdate) expiredUpdates.push(event.data)
+  })
+  otherSocket.addEventListener("message", (event) => {
+    if (event.data === permissionUpdate) liveUpdate.resolve()
+  })
+  await mf.unsafeEvictDurableObject(FIXTURE.worker, "UserHub", {
+    name: identity.id,
+    webSockets: "hibernate",
+  })
+  await Bun.sleep(Math.max(0, shortExpiry - Date.now() + 25))
+
+  const update = await callSocket(otherSocket, "broadcast-after-expiry", "addStandingPermission", [
+    { effect: "allow", policy: "Always allow saving skills" },
+  ])
+
+  assert.equal(update.success, true, update.error ?? "The permission change did not broadcast")
+  assert.equal(await Promise.race([liveUpdate.promise.then(() => true), Bun.sleep(1000)]), true)
+  assert.equal(await Promise.race([expired.promise, Bun.sleep(1000).then(() => 0)]), 1008)
+  assert.deepEqual(expiredUpdates, [])
+  console.log(
+    "PASS a passive hibernating socket receives no account broadcast after its fixed expiry",
+  )
+
+  const invalidated = Promise.withResolvers<number>()
+
+  reopenedSocket.addEventListener("close", (event) => invalidated.resolve(event.code), {
+    once: true,
+  })
+  await db
+    .prepare("UPDATE workos_sessions SET access_expires_at = 0 WHERE token_hash = ?")
+    .bind(firstHash)
     .run()
+  const failedRefresh = await worker.fetch(`${FIXTURE.origin}/api/v1/session`, { headers })
+
+  assert.equal(failedRefresh.status, 401, await failedRefresh.text())
+  assert.equal(await Promise.race([invalidated.promise, Bun.sleep(1000).then(() => 0)]), 1008)
+  const otherAfterRefresh = await callSocket(otherSocket, "other-after-refresh", "listBots")
+
+  assert.equal(otherAfterRefresh.success, true)
+  console.log(
+    "PASS a terminal session refresh closes its idle socket and keeps the other session live",
+  )
 
   await db.prepare("UPDATE user_limits SET disabled = 1 WHERE user_id = ?").bind(identity.id).run()
 
   const disabled = await worker.fetch(`${FIXTURE.origin}/api/v1/session`, {
-    headers,
+    headers: otherHeaders,
     redirect: "manual",
   })
 
   assert.equal(disabled.status, 401)
   await disabled.text()
   const disabledSocket = await worker.fetch(`${FIXTURE.origin}/agents/user-hub/${identity.id}`, {
-    headers: { ...headers, Upgrade: "websocket" },
+    headers: { ...otherHeaders, Upgrade: "websocket" },
     redirect: "manual",
   })
 

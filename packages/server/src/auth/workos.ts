@@ -37,7 +37,12 @@ export interface WorkosEnv extends BuyerEnv {
   WORKOS_WEBHOOK_SECRET?: string
   /** A dedicated WorkOS user used only as the issuer of paid invitations. */
   WHOP_WORKOS_INVITER_ID?: string
-  USER_HUB?: { getByName(userId: string): { disconnectAccount(): Promise<void> } }
+  USER_HUB?: {
+    getByName(userId: string): {
+      disconnectAccount(): Promise<void>
+      disconnectSessions(tokenHash: string): Promise<void>
+    }
+  }
   /** The WorkOS emulator's loopback port; local HTTP development with a test key only. */
   WORKOS_DEV_PORT?: string
 }
@@ -423,7 +428,21 @@ async function refreshSession(env: WorkosEnv, current: Current) {
   if (!result.authenticated) {
     if (result.retryable) throw new WorkosUnavailable()
 
-    await db.delete(workosSessions).where(unchanged)
+    const deleted = await db
+      .delete(workosSessions)
+      .where(unchanged)
+      .returning({ tokenHash: workosSessions.tokenHash })
+      .get()
+
+    if (deleted) {
+      await env.USER_HUB?.getByName(current.id)
+        .disconnectSessions(deleted.tokenHash)
+        .catch(() => {
+          console.error("Could not disconnect an ended session")
+        })
+
+      return null
+    }
 
     // Another request may have refreshed this row first; use it rather than signing the user out.
     return sessionFor(env, session.tokenHash)
@@ -466,6 +485,13 @@ export async function disconnectBlockedAccount(env: WorkosEnv, userId: string): 
  * presented, it expired, WorkOS revoked it, or the owner turned the account off.
  */
 export async function identify(request: Request, env: WorkosEnv): Promise<Identity | null> {
+  const session = await identifySession(request, env)
+
+  return session?.identity ?? null
+}
+
+/** Authenticate an upgrade and return the hash that binds its socket to this exact session. */
+export async function identifySession(request: Request, env: WorkosEnv) {
   const tokenHash = await tokenHashOf(request)
 
   if (!tokenHash) return null
@@ -492,7 +518,9 @@ export async function identify(request: Request, env: WorkosEnv): Promise<Identi
     return null
   }
 
-  return { id: active.id, email: active.email, name: active.name }
+  const identity: Identity = { id: active.id, email: active.email, name: active.name }
+
+  return { identity, tokenHash, expiresAt: active.session.expiresAt }
 }
 
 /**
@@ -560,15 +588,19 @@ export async function revokeWorkosUserSessions(env: WorkosEnv, userId: string): 
 }
 
 /**
- * Whether the account still holds a live credential. An open socket rechecks this, so a session
- * that expired or was revoked cannot keep reading or writing.
+ * Whether the exact credential that opened a socket still belongs to its account and is live.
  */
-export async function accountSessionLive(env: WorkosEnv, userId: string): Promise<boolean> {
+export async function accountSessionLive(
+  env: WorkosEnv,
+  userId: string,
+  tokenHash: string,
+): Promise<boolean> {
   const live = await drizzle(env.DB)
     .select({ tokenHash: workosSessions.tokenHash })
     .from(workosSessions)
     .where(
       and(
+        eq(workosSessions.tokenHash, tokenHash),
         eq(workosSessions.userId, userId),
         gt(workosSessions.expiresAt, Date.now()),
         isNull(workosSessions.redeemBy),

@@ -1,8 +1,14 @@
 import { type WelcomeThrottle, recordWelcomeAttempt } from "@vex/server/auth/welcome-limit"
-import { type BuyerInvite, invitePaidBuyer, workosCookiePassword } from "@vex/server/auth/workos"
+import {
+  type BuyerInvite,
+  type WorkosEnv,
+  invitePaidBuyer,
+  missingWorkosSettings,
+  workosCookiePassword,
+} from "@vex/server/auth/workos"
 import {
   type PurchaseState,
-  type WhopEnv,
+  missingWhopSettings,
   whopBuyerFor,
   whopEntitlement,
 } from "@vex/server/entitlement/whop"
@@ -25,16 +31,6 @@ export interface WelcomeDoor {
 /** The one Worker setting the welcome page itself reads: the origin a form may be posted from. */
 export interface WelcomeEnv {
   VEX_ORIGIN: string
-}
-
-/** What the real door needs: the origin, the WorkOS settings, and the Whop settings it may not have. */
-export interface WelcomeSettings extends WhopEnv {
-  VEX_ORIGIN: string
-  DB: D1Database
-  OWNER_EMAIL: string
-  WORKOS_API_KEY: string
-  WORKOS_CLIENT_ID: string
-  WORKOS_COOKIE_PASSWORD: string
 }
 
 const Email = z.email()
@@ -157,7 +153,7 @@ ${FORM}
 }
 
 /** The door Whop and WorkOS make: one cap, one purchase check, one invitation. */
-export function welcomeDoorFor(env: WelcomeSettings): WelcomeDoor {
+export function welcomeDoorFor(env: WorkosEnv): WelcomeDoor {
   return {
     throttle: async (email, caller) =>
       recordWelcomeAttempt(
@@ -165,7 +161,19 @@ export function welcomeDoorFor(env: WelcomeSettings): WelcomeDoor {
         { caller, email, secret: workosCookiePassword(env) },
         Date.now(),
       ),
-    purchaseFor: (email) => whopEntitlement(env).purchaseFor(email),
+    async purchaseFor(email) {
+      const missing = [...missingWhopSettings(env), ...missingWorkosSettings(env)]
+
+      if (!env.WHOP_WORKOS_INVITER_ID?.trim()) missing.push("WHOP_WORKOS_INVITER_ID")
+
+      if (missing.length > 0) {
+        console.error(`welcome: missing ${missing.join(", ")}`)
+
+        return "unknown"
+      }
+
+      return whopEntitlement(env).purchaseFor(email)
+    },
     async invite(email) {
       // Purchase details and WorkOS run after the uniform confirmation.
       const purchase = await whopBuyerFor(env, email)
