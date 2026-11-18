@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { readFileSync, readdirSync } from "node:fs"
 
 import {
   ALL_PRESETS,
@@ -146,6 +146,8 @@ describe("theme tokens", () => {
           "--destructive",
           "--success",
           "--warning",
+          "--warning-text",
+          "--status-neutral",
           "--skill",
           "--link",
           "--brand-text",
@@ -183,6 +185,26 @@ describe("theme tokens", () => {
         )
       }
     }
+  })
+
+  test("a text colour on a screen is a token, never a palette shade or a diluted token", () => {
+    // The pair a person reads is the class the component carries, and only the token itself is the
+    // colour the contract above measured. A raw Tailwind shade sits outside the contract (the
+    // approval pill shipped amber-500, 1.99:1 on the composer), and an alpha on a text token is
+    // not that token's value (the turn footer shipped muted-foreground/80, 4.01:1 on the page).
+    const offenders: string[] = []
+
+    for (const file of rendererSources()) {
+      const lines = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").split("\n")
+
+      for (const [index, line] of lines.entries()) {
+        const found = line.match(PALETTE_TEXT) ?? line.match(DILUTED_TEXT)
+
+        if (found) offenders.push(`${file}:${index + 1}: ${found[0]}`)
+      }
+    }
+
+    expect(offenders.join("\n")).toBe("")
   })
 
   test("on-fill ink follows the fill even when a custom theme has an unusual surface", () => {
@@ -374,6 +396,23 @@ test("stored colours fall back per variant when unreadable", () => {
     parseThemeColors(JSON.stringify({ light: { preset: "monokai", colors: null, custom: {} } })),
   ).toEqual(DEFAULT_THEME_COLORS)
 })
+
+/** A Tailwind palette shade used as text: a colour the token contract never measured. */
+const PALETTE_TEXT =
+  /\btext-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/
+
+/** A text token diluted with an alpha, which is a colour the contract never measured. */
+const DILUTED_TEXT =
+  /\btext-(?:foreground|card-foreground|popover-foreground|secondary-foreground|muted-foreground|primary-foreground|accent-foreground|sidebar-foreground|destructive|destructive-foreground|success|success-foreground|warning|warning-text|warning-foreground|info|info-foreground|skill|link|brand-text|status-[a-z]+)\/\d+\b/
+
+/** Every view and model file under the renderer, tests excluded: tests name the colours they check. */
+function rendererSources(): string[] {
+  const root = new URL("../../", import.meta.url).pathname
+
+  return readdirSync(root, { recursive: true })
+    .filter((path): path is string => typeof path === "string" && /\.tsx?$/.test(path))
+    .filter((path) => !/\.test\.tsx?$/.test(path))
+}
 
 /** A colour in OKLab, where a Euclidean distance of 0.01 is about the perceptual floor. */
 function oklab(value: string): [number, number, number] {

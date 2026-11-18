@@ -88,7 +88,8 @@
   color-scheme: light;
 
   /* ── Shape ───────────────────────────────────────────── */
-  /* Every radius is a multiple of this one, so a rounder or squarer Vex is a single value. */
+  /* The radius scale steps off this base, so a rounder or squarer Vex moves here. Two sizes are
+   * set by hand: the user message bubble and the composer sit a step off the scale. */
   --radius: 0.625rem;
   --radius-user-message: 1rem;
   --composer-radius: 1.2rem;

@@ -139,7 +139,7 @@ function UsageDetails({ reading, now }: { reading: PlanReading; now: number }) {
               <span
                 className={cn(
                   "tabular-nums",
-                  isCritical(window) ? "text-red-500" : "text-foreground",
+                  isCritical(window) ? "text-destructive" : "text-foreground",
                 )}
               >
                 {remainingOf(window)}% left
@@ -149,7 +149,7 @@ function UsageDetails({ reading, now }: { reading: PlanReading; now: number }) {
               <div
                 className={cn(
                   "h-full rounded-full",
-                  isCritical(window) ? "bg-red-500" : "bg-foreground",
+                  isCritical(window) ? "bg-destructive" : "bg-foreground",
                 )}
                 style={{ width: `${remainingOf(window)}%` }}
               />
