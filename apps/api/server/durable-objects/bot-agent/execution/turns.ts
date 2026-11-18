@@ -32,7 +32,12 @@ import { FALLBACK_CARD_CALL, fallbackCard, fallbackCardNeeded } from "@vex/core/
 import { DESK_POST } from "@vex/core/desk/tools"
 import { GATEWAY_HOST } from "@vex/core/engines/acp-profiles"
 import { TURN_ATTACHMENTS } from "@vex/core/engines/attachment-parts"
-import { engineById, type EngineProfile } from "@vex/core/engines/catalog"
+import {
+  engineById,
+  type EngineKey,
+  type EngineKeyProvider,
+  type EngineProfile,
+} from "@vex/core/engines/catalog"
 import { deliveryIdOf } from "@vex/core/engines/delivery"
 import { cliTurnKey } from "@vex/core/engines/delivery"
 import type { EngineRequest } from "@vex/core/engines/engine"
@@ -69,7 +74,6 @@ import { ToolDef } from "@vex/core/tools/schema"
 import { errorMessage } from "@vex/core/utils/errors"
 import { isNonEmptyString, isUndefined } from "@vex/core/utils/guards"
 import { sha256Text } from "@vex/core/utils/hash"
-import type { ApiKeyProvider } from "@vex/core/vault/key-schema"
 import { credentialValues, SecretRedactor } from "@vex/core/vault/redact"
 import { VECTOR_ROLE } from "@vex/core/vector/role"
 import { setupNote } from "@vex/core/vector/snapshot"
@@ -642,7 +646,7 @@ interface TurnSetup {
   apps: boolean
   setupNoteText: string
   userMemory: string
-  apiKeyOf: (provider: ApiKeyProvider) => Promise<string | null>
+  engineKeyOf: (provider: EngineKeyProvider) => Promise<EngineKey | null>
 }
 
 /** An engine's name for messages: "Claude Code", not "Claude Code (your Claude plan …)". */
@@ -911,7 +915,7 @@ export async function runTurn(
       apps,
       setupNoteText,
       userMemory: (await hub.getUserMemory()).body,
-      apiKeyOf: (provider) => hub.getApiKey(provider),
+      engineKeyOf: (provider) => hub.engineKey(provider),
     }
 
     // Only a bot with fallbacks needs the engines' state, so the others skip reading it.
@@ -1257,11 +1261,14 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
 
   if (attachments) request.attachments = attachments
 
-  const apiKey = profile.keyProvider ? await setup.apiKeyOf(profile.keyProvider) : null
+  const key = profile.keyProvider ? await setup.engineKeyOf(profile.keyProvider) : null
 
-  if (apiKey) {
-    request.apiKey = apiKey
-    host.state.redactions.get(turnId)?.redactor.add([apiKey])
+  if (key) {
+    request.apiKey = key.apiKey
+
+    if (key.baseUrl) request.baseUrl = key.baseUrl
+
+    host.state.redactions.get(turnId)?.redactor.add([key.apiKey])
   }
 
   const stream = runEngine(profile, { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID }, request)

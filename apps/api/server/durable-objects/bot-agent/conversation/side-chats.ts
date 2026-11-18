@@ -265,15 +265,15 @@ async function suggest(host: BotHost, prompt: string): Promise<string | null> {
 
   if (!bot || !profile) return null
 
-  const apiKey =
+  const credential =
     profile.protocol === "ai-sdk" && profile.keyProvider
-      ? await hub.getApiKey(profile.keyProvider)
+      ? await hub.engineKey(profile.keyProvider)
       : null
 
   const source: NextPromptSource = nextPromptSource({
     protocol: profile.protocol,
     keyProvider: profile.keyProvider,
-    hasKey: apiKey !== null,
+    hasKey: credential !== null,
   })
 
   if (source === null) return null
@@ -283,8 +283,13 @@ async function suggest(host: BotHost, prompt: string): Promise<string | null> {
   const raw = await generateNextPrompt(
     deps,
     prompt,
-    source === "bot" && apiKey
-      ? { profile, model: bot.backgroundModel ?? bot.model, apiKey }
+    source === "bot" && credential
+      ? {
+          profile,
+          model: bot.backgroundModel ?? bot.model,
+          apiKey: credential.apiKey,
+          ...(credential.baseUrl ? { baseUrl: credential.baseUrl } : {}),
+        }
       : null,
   )
 

@@ -1,5 +1,5 @@
 import { botAgentName, parseBotAgentName } from "@vex/core/auth/access"
-import { ENGINES } from "@vex/core/engines/catalog"
+import { CUSTOM_ENGINE_ID, ENGINES } from "@vex/core/engines/catalog"
 import type { InstallTemplateInput } from "@vex/core/templates/template-schema"
 import { VECTOR_CHECK_IN } from "@vex/core/vector/role"
 import type { BotDiagnostics, Setup } from "@vex/core/vector/snapshot"
@@ -103,6 +103,7 @@ export async function vectorSetup(host: BotHost, userId: string): Promise<Setup>
   )
 
   const keys = new Set((await hub.listApiKeys()).map((key) => key.provider))
+  const custom = await hub.customProvider()
 
   const stored = await host.storage.get<string>(TIMEZONE_KEY)
   const fromRoutines = routines.flatMap(([, list]) => list).at(0)?.timezone ?? null
@@ -124,7 +125,13 @@ export async function vectorSetup(host: BotHost, userId: string): Promise<Setup>
     })),
     // CLI engines need a sign-in Vector cannot see; key engines are ready once a key is added.
     enginesReady: ENGINES.flatMap((engine) =>
-      (engine.keyProvider ? keys.has(engine.keyProvider) : engine.protocol !== "acp")
+      (
+        engine.keyProvider === null
+          ? engine.protocol !== "acp"
+          : engine.keyProvider === CUSTOM_ENGINE_ID
+            ? custom !== null
+            : keys.has(engine.keyProvider)
+      )
         ? [engine.id]
         : [],
     ),

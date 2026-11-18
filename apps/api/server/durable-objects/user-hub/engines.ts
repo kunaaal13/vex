@@ -1,5 +1,10 @@
 import type { AcpCredentials } from "@vex/core/engines/acp-profiles"
-import { ENGINES, type EngineProfile, engineById } from "@vex/core/engines/catalog"
+import {
+  CUSTOM_ENGINE_ID,
+  ENGINES,
+  type EngineProfile,
+  engineById,
+} from "@vex/core/engines/catalog"
 import type { LoginPrompt } from "@vex/core/engines/cli-login"
 import type { EngineLoginInput, SubmitEngineLoginInput } from "@vex/core/engines/login-schema"
 import { type EngineLoginStatus } from "@vex/core/engines/login-schema"
@@ -39,6 +44,8 @@ interface EngineCapabilities {
   waitUntil(task: Promise<void>): void
   getApiKey(provider: ApiKeyProvider): Promise<string | null>
   setApiKey(input: SetApiKeyInput): Promise<ApiKeySummary>
+  /** The user's own endpoint, when one is stored. */
+  customCredential(): Promise<{ baseUrl: string; model: string; apiKey: string } | null>
 }
 
 const MODEL_LIST_TTL_MS = 6 * 60 * 60_000
@@ -74,7 +81,7 @@ export class HubEngines {
     ).submitLoginCode(code)
     const provider = engineById(engineId)?.keyProvider
 
-    if (status.state === "done" && loginFile && provider) {
+    if (status.state === "done" && loginFile && provider && provider !== CUSTOM_ENGINE_ID) {
       await this.deps.setApiKey({ provider, key: loginFile })
     }
 
@@ -89,7 +96,7 @@ export class HubEngines {
     ).collectLogin()
     const provider = engineById(engineId)?.keyProvider
 
-    if (status.state === "done" && loginFile && provider) {
+    if (status.state === "done" && loginFile && provider && provider !== CUSTOM_ENGINE_ID) {
       await this.deps.setApiKey({ provider, key: loginFile })
     }
 
@@ -157,11 +164,18 @@ export class HubEngines {
       ),
     )
 
+    const custom = await this.deps.customCredential()
+
     return ENGINES.map((engine) => ({
       engineId: engine.id,
       label: engine.label.split(" (")[0] ?? engine.label,
       kind: engine.kind,
-      signedIn: engine.keyProvider === null || keys.has(engine.keyProvider),
+      signedIn:
+        engine.keyProvider === null
+          ? true
+          : engine.keyProvider === CUSTOM_ENGINE_ID
+            ? custom !== null
+            : keys.has(engine.keyProvider),
       plan: usage.find((reading) => reading.engineId === engine.id) ?? null,
       failures: failures.filter((failure) => failure.engineId === engine.id),
     }))
@@ -217,6 +231,12 @@ export class HubEngines {
             )
 
       return HubEngines.cliModelInfo(listed)
+    }
+
+    if (engine.keyProvider === CUSTOM_ENGINE_ID) {
+      const custom = await this.deps.customCredential()
+
+      return listModels(engine, { ai: this.deps.env.AI }, custom?.apiKey ?? null, custom?.baseUrl)
     }
 
     return listModels(

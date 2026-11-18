@@ -29,6 +29,11 @@ function fixture() {
 function enginesFor(
   db: ReturnType<typeof fixture>,
   getApiKey: (provider: ApiKeyProvider) => Promise<string | null>,
+  customCredential: () => Promise<{
+    baseUrl: string
+    model: string
+    apiKey: string
+  } | null> = async () => null,
 ) {
   return new HubEngines({
     ...db,
@@ -51,6 +56,7 @@ function enginesFor(
       throw new Error("Unexpected credential write")
     },
     getApiKey,
+    customCredential,
   })
 }
 

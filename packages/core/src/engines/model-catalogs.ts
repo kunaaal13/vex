@@ -91,11 +91,16 @@ const OPENAI_CHAT = /^(gpt-|chatgpt-|o\d)/
 const OPENAI_NOT_CHAT = /(audio|realtime|tts|transcribe|search|image|embedding|moderation|instruct)/
 
 /** OpenAI lists every model it has; keep the chat ones, newest first. */
-export function openAiModels(raw: unknown): ModelInfo[] {
+export function openAiChatModels(raw: unknown): ModelInfo[] {
   return OpenAiModels.parse(raw)
     .data.filter((model) => OPENAI_CHAT.test(model.id) && !OPENAI_NOT_CHAT.test(model.id))
     .toSorted((a, b) => (b.created ?? 0) - (a.created ?? 0))
     .map((model) => ({ id: model.id, label: model.id, toolCalling: true }))
+}
+
+/** An OpenAI-compatible server's own naming, unfiltered: these vendors say what is a chat model. */
+export function openAiListedModels(raw: unknown): ModelInfo[] {
+  return OpenAiModels.parse(raw).data.map((model) => ({ id: model.id, label: model.id }))
 }
 
 const GoogleModels = z.object({

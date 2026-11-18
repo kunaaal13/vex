@@ -1,12 +1,17 @@
 import type { BrowserProfile } from "@vex/core/browser/browser-profile"
 import { ENGINES, type EngineProfile } from "@vex/core/engines/catalog"
+import { CUSTOM_ENGINE_ID } from "@vex/core/engines/catalog"
+import type { CustomProviderInput, CustomProviderSummary } from "@vex/core/engines/custom-provider"
 import { hasKey, isNonEmptyString } from "@vex/core/utils/guards"
 import type { RemoveApiKeyInput, SetApiKeyInput } from "@vex/core/vault/key-schema"
 import { type ApiKeyProvider, type ApiKeySummary } from "@vex/core/vault/key-schema"
-import { ApiKeyRow } from "@vex/server/database/user-hub"
+import { ApiKeyRow, CustomProviderRow } from "@vex/server/database/user-hub"
 import { openWithAny, seal } from "@vex/server/vault/sealing"
 import { deriveUserKey } from "@vex/server/vault/user-key"
 import type { Agent } from "agents"
+
+/** Sealed-context prefix for the custom endpoint, so its row opens nowhere else. */
+const CUSTOM_CONTEXT = "custom_provider"
 
 /** Capabilities used by the credentials workflows. */
 export interface HubCredentialsDependencies {
@@ -16,6 +21,8 @@ export interface HubCredentialsDependencies {
   env: Pick<Env, "MASTER_KEY"> & { MASTER_KEY_PREVIOUS?: string }
   openSite(site: string): Promise<BrowserProfile | null>
   refreshModels(engine: EngineProfile): void
+  /** Proves a key against its preset's own path; null when it works or cannot be checked. */
+  checkKey(provider: ApiKeyProvider, key: string): Promise<string | null>
 }
 
 /** Owns this user's credentials workflows and their local state. */
@@ -67,6 +74,12 @@ export class HubCredentials {
 
   async setApiKey(input: SetApiKeyInput): Promise<ApiKeySummary> {
     const { provider, key } = input
+    const refused = await this.deps.checkKey(provider, key)
+
+    // A provider that answers and refuses the key means the key is wrong: say so instead of
+    // storing something the first turn will fail on. An unreachable provider is stored as it is.
+    if (refused) throw new Error(refused)
+
     const summary = await this.storeKey(provider, key)
 
     // A new key or login can see other models: drop the old lists, and fetch a CLI's list now so
@@ -106,6 +119,74 @@ export class HubCredentials {
     )
 
     return summary
+  }
+
+  /** Stores the user's own endpoint: its URL, its model and its key, sealed together. */
+  async setCustomProvider(input: CustomProviderInput): Promise<CustomProviderSummary> {
+    const sealed = await seal(await this.key(), input.key, CUSTOM_CONTEXT)
+    const summary: CustomProviderSummary = {
+      baseUrl: input.baseUrl,
+      model: input.model,
+      last4: input.key.slice(-4),
+      addedAt: Date.now(),
+    }
+
+    this.deps.storage.sql.exec(
+      `INSERT INTO custom_provider (id, base_url, model, ciphertext, iv, last4, added_at)
+        VALUES (1, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (id) DO UPDATE SET
+          base_url = excluded.base_url, model = excluded.model, ciphertext = excluded.ciphertext,
+          iv = excluded.iv, last4 = excluded.last4, added_at = excluded.added_at`,
+      summary.baseUrl,
+      summary.model,
+      sealed.ciphertext,
+      sealed.iv,
+      summary.last4,
+      summary.addedAt,
+    )
+
+    this.deps.sql`DELETE FROM model_lists WHERE engine_id = ${CUSTOM_ENGINE_ID}`
+
+    return summary
+  }
+
+  customProvider(): CustomProviderSummary | null {
+    const [row] = this.customRow()
+
+    return row
+      ? { baseUrl: row.base_url, model: row.model, last4: row.last4, addedAt: row.added_at }
+      : null
+  }
+
+  removeCustomProvider(): void {
+    this.deps.sql`DELETE FROM custom_provider WHERE id = 1`
+    this.deps.sql`DELETE FROM model_lists WHERE engine_id = ${CUSTOM_ENGINE_ID}`
+  }
+
+  /**
+   * The endpoint's URL, model and key for this user's own BotAgents over DO RPC only. The key is
+   * only ever handed out with the URL it was stored with.
+   */
+  async customCredential(): Promise<{
+    baseUrl: string
+    model: string
+    apiKey: string
+  } | null> {
+    const [row] = this.customRow()
+
+    if (!row) return null
+
+    const { plaintext } = await openWithAny(
+      await this.openingKeys(),
+      { ciphertext: row.ciphertext, iv: row.iv },
+      CUSTOM_CONTEXT,
+    )
+
+    return { baseUrl: row.base_url, model: row.model, apiKey: plaintext }
+  }
+
+  private customRow(): CustomProviderRow[] {
+    return CustomProviderRow.array().parse(this.deps.sql`SELECT * FROM custom_provider`)
   }
 
   removeApiKey(input: RemoveApiKeyInput): void {
