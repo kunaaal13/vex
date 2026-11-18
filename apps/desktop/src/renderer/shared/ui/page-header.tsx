@@ -45,7 +45,9 @@ export function PageHeader({
           {title}
         </h1>
         {description ? (
-          <p className="max-w-[60ch] text-md text-pretty text-muted-foreground">{description}</p>
+          <p className="max-w-[60ch] text-md text-pretty text-muted-foreground empty:hidden">
+            {description}
+          </p>
         ) : null}
       </div>
       {action ? (
