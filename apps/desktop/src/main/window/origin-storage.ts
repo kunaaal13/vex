@@ -135,6 +135,3 @@ const WINDOW_TIMEOUT_MS = 2_000
 
 /** The path the hidden window loads. It renders nothing; the handler answers it like any page. */
 export const ORIGIN_MIGRATION_PATH = "/origin-migration"
-
-/** The two origins this migration spans, for tests. */
-export const ORIGINS = { from: LEGACY_PAGE_ORIGIN, to: PAGE_ORIGIN } as const
