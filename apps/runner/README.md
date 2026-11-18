@@ -89,7 +89,9 @@ machine and the claim in the user's `RunnerHub` — rather than from anything a 
 - **One turn at a time, and the claim is the lock.** It is written before the machine is woken and
   deleted when the turn ends. A turn whose delivery was never confirmed leaves it in place, because a
   fresh job must not join a job that may still be running; it expires 60 s after the lease it was
-  made for, so the next turn takes the machine over without anyone being contacted.
+  made for, so the next turn takes the machine over without anyone being contacted. A turn the
+  runner proves it no longer holds (the runner restarted mid-turn, or a stop arrived before the
+  turn reached it) releases the claim at once, since nothing there can still be running.
 - **The claim expires; it is never cleared by hand.** A hub that is evicted, redeployed or killed
   mid-turn cannot clean up after itself, so a claim that lived forever would strand the customer's
   machine. The one case that clears it early is removing the runner in Settings, since a runner that
@@ -109,7 +111,7 @@ machine and the claim in the user's `RunnerHub` — rather than from anything a 
 
 | What happened                         | What the chat says                                        |
 | ------------------------------------- | --------------------------------------------------------- |
-| Another turn still holds the machine  | Wait a minute: its claim expires on its own               |
+| Another turn still holds the machine  | Wait: its claim lasts up to 12 minutes, then expires      |
 | The machine did not come back in 90 s | Start it from InstaBox, then send the message again       |
 | The runner is too old for a deadline  | Update Vex Runner on that computer                        |
 | The lease ran out mid-turn            | The task lease expired; send it again                     |

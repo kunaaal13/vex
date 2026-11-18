@@ -13,9 +13,12 @@ const RECONNECT_POLL_MS = 250
 const UNPAIRED = "Pair this InstaBox computer before using it."
 const OUTDATED = "Update the InstaBox runner and connect it before using automatic wake."
 
-/** A claim that is still live is a turn the machine may be working on right now. */
+/**
+ * A claim that is still live is a turn the machine may be working on right now. It is held until
+ * the lease of that turn ends, plus a minute of grace: never as little as a moment.
+ */
 const BUSY =
-  "This InstaBox computer is still finishing its last turn. Send this one again in a minute."
+  "This InstaBox computer is still finishing its last turn. Send this one again in about 12 minutes."
 
 const STOPPED = "The InstaBox turn was stopped before the runner was ready."
 
