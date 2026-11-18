@@ -23,8 +23,8 @@ goes through `sandbox.exec`. Call `sandbox.close()` from `afterAll`.
   worktree or a submodule looks sandboxed from its work tree while its objects and refs live in the
   repository it was cut from.
 - **The user's git does not reach it.** `GIT_DIR`, `GIT_WORK_TREE` and the rest of git's pointers are
-  removed, including the `GIT_CONFIG_*` overrides and the `GIT_AUTHOR_*` and `GIT_COMMITTER_*`
-  identity, which beat the config file. `HOME`, `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM` give
+  removed, including `GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS` (what `git -c` passes down) and
+  the `GIT_AUTHOR_*` and `GIT_COMMITTER_*` identity, all of which beat the config file. `HOME`, `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM` give
   the sandbox its own identity (`Vex Test <test@vex.invalid>`), so no test needs `-c user.name`.
 - **`sandbox.repository(prefix)`** makes a repository with one commit of `a.txt`;
   **`sandbox.directory(prefix)`** makes an empty directory for a test that initializes its own.
