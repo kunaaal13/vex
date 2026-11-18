@@ -2,7 +2,7 @@
 // own text streams in at its own pace and is left to be read in place.
 
 import type { ChatMessage } from "@vex/core/chat/messages"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { useOnChange } from "@/shared/hooks/use-on-change"
 
@@ -24,7 +24,9 @@ function lineFor(
 
 /**
  * Announces a bot's reply as it starts and finishes. Render it in the chat's `main`, mounted with
- * the chat, so the region is in place before there is anything to say.
+ * the chat, so the region is in place before there is anything to say. A reply already streaming
+ * when the conversation opens says its start once the region is in the page, since no change is
+ * left to observe for it.
  */
 export function ReplyAnnouncement({
   messages,
@@ -35,6 +37,7 @@ export function ReplyAnnouncement({
 }) {
   const [said, setSaid] = useState("")
   const latest = messages.findLast((message) => message.role === "assistant")
+  const joinedMidReply = useRef(latest?.status === "streaming")
 
   useOnChange(latest?.status, (next, previous) => {
     if (next === undefined) return
@@ -43,6 +46,13 @@ export function ReplyAnnouncement({
 
     if (line !== null) setSaid(line)
   })
+
+  useEffect(() => {
+    if (!joinedMidReply.current) return
+
+    joinedMidReply.current = false
+    setSaid(`${name} is replying`)
+  }, [name])
 
   return <output className="sr-only">{said}</output>
 }

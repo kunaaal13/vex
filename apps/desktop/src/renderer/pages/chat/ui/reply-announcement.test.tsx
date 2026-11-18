@@ -25,6 +25,19 @@ test("an opened conversation says nothing until the bot is asked", () => {
   expect(view.getByRole("status").textContent).toBe("")
 })
 
+test("opening a conversation mid-reply announces the start", () => {
+  const view = render(<ReplyAnnouncement messages={[reply("streaming")]} name="Scout" />)
+
+  expect(view.getByRole("status").textContent).toBe("Scout is replying")
+})
+
+test("a reply already streaming when the chat opens still says when it finishes", () => {
+  const view = render(<ReplyAnnouncement messages={[reply("streaming")]} name="Scout" />)
+
+  view.rerender(<ReplyAnnouncement messages={[reply("done")]} name="Scout" />)
+  expect(view.getByRole("status").textContent).toBe("Scout finished replying")
+})
+
 test("a reply start and finish are announced", () => {
   const view = render(<ReplyAnnouncement messages={[]} name="Scout" />)
 
