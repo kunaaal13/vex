@@ -1,48 +1,47 @@
-import type { MessageBoxOptions, MessageBoxReturnValue } from "electron"
+import { randomUUID } from "node:crypto"
+
+import {
+  DesktopQuitRequest,
+  type DesktopQuitAnswer,
+  type DesktopQuitTurn,
+} from "@vex/core/protocol/desktop"
+
+/** The most turns one question lists; the runner sets no limit on how many can run at once. */
+const MAX_LISTED_TURNS = 50
 
 interface QuitConfirmation {
+  /** A terminal's Ctrl-C or a system shutdown: never asks. */
   withoutAsking: boolean
+  /** Restarting into a downloaded update, which never asks while nothing runs. */
   restarting: boolean
-  activeTurns: number
-  displayName: string
+  /** The turns the quit would cut off; empty when nothing runs. */
+  turns: readonly DesktopQuitTurn[]
   asksOnQuit: () => boolean
-  stopAskingOnQuit: () => void
-  showMessageBox: (options: MessageBoxOptions) => Promise<MessageBoxReturnValue>
+  /** Asks in the app's own window; null when there is no page to ask. */
+  ask: (request: DesktopQuitRequest) => Promise<DesktopQuitAnswer | null>
 }
 
-/** Warns before quit or update restart interrupts local turns; system shutdown may bypass it. */
+/**
+ * Whether quitting may go ahead now: it warns while turns are running, and asks about an idle quit
+ * only when the person still wants to be asked. A window that cannot be asked quits rather than
+ * leaving the app running with no way out.
+ */
 export async function confirmQuit(options: QuitConfirmation): Promise<boolean> {
   if (options.withoutAsking) return true
 
-  const turns = options.activeTurns
+  const quiet = options.turns.length === 0 && (options.restarting || !options.asksOnQuit())
 
-  if (turns === 0) {
-    if (options.restarting || !options.asksOnQuit()) return true
+  if (quiet) return true
 
-    const answer = await options.showMessageBox({
-      type: "question",
-      buttons: ["Quit", "Cancel"],
-      defaultId: 0,
-      cancelId: 1,
-      message: `Quit ${options.displayName}?`,
-      detail:
-        "Your bots stop running on this computer and you won't get notifications until you open Vex again.",
-      checkboxLabel: "Don't ask again",
-    })
-
-    if (answer.response === 0 && answer.checkboxChecked) options.stopAskingOnQuit()
-
-    return answer.response === 0
-  }
-
-  const answer = await options.showMessageBox({
-    type: "warning",
-    buttons: ["Quit", "Keep running"],
-    defaultId: 1,
-    cancelId: 1,
-    message: `${turns === 1 ? "A bot is" : `${turns} bots are`} working on this computer.`,
-    detail: "Quitting stops their turns. Keep Vex running to let them finish.",
+  const request = DesktopQuitRequest.parse({
+    id: randomUUID(),
+    count: options.turns.length,
+    turns: options.turns.slice(0, MAX_LISTED_TURNS),
   })
 
-  return answer.response === 0
+  const answer = await options.ask(request)
+
+  if (!answer) return true
+
+  return answer.quit
 }

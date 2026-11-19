@@ -84,7 +84,8 @@ function ShimmerWord() {
   )
 }
 
-function Elapsed({ since }: { since: number }) {
+/** How long something has run, in the app's own words, refreshed every second. */
+export function Elapsed({ since }: { since: number }) {
   const now = useNow(1000)
 
   return (

@@ -2,6 +2,8 @@ import { Link, useRouteContext } from "@tanstack/react-router"
 
 import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
 import { useComposerMetal } from "@/shared/hooks/use-composer-metal"
+import { useDesktopQuitPreference } from "@/shared/hooks/use-desktop-quit-preference"
+import { desktopBridge } from "@/shared/lib/desktop"
 import { SETTINGS_SECTIONS } from "@/shared/lib/settings-sections"
 import { ChevronRight } from "@/shared/ui/icons"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
@@ -19,6 +21,7 @@ const ADVANCED_GROUPS = [
 export function AdvancedPage() {
   const [advanced, setAdvanced] = useAdvancedMode()
   const [metal, setMetal] = useComposerMetal()
+  const quit = useDesktopQuitPreference()
   const { user } = useRouteContext({ from: "/_authed" })
   const admin = user.role === "owner" || user.role === "admin"
 
@@ -34,6 +37,19 @@ export function AdvancedPage() {
               <Switch aria-label="Advanced mode" checked={advanced} onCheckedChange={setAdvanced} />
             }
           />
+          {desktopBridge() ? (
+            <SettingsRow
+              title="Ask before quitting"
+              description="Show the app's own question before Vex quits. Bots that are working always ask."
+              control={
+                <Switch
+                  aria-label="Ask before quitting"
+                  checked={quit.asks}
+                  onCheckedChange={quit.setAsks}
+                />
+              }
+            />
+          ) : null}
           <SettingsRow
             title="Metal composer"
             description={

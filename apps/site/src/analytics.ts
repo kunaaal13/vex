@@ -24,15 +24,6 @@ type SiteAction = (typeof ACTIONS)[number]
 
 type PendingAction = { action: SiteAction; timestamp: Date }
 
-const NAVIGATION_ACTIONS = new Set<SiteAction>([
-  "home",
-  "about",
-  "privacy",
-  "sign_in",
-  "checkout",
-  "get_access",
-])
-
 let siteAnalytics: PostHog | undefined
 let pendingActions: PendingAction[] | undefined
 let journeySessionId: string | undefined
@@ -62,13 +53,11 @@ function captureSiteEvent(
 /** Tracks a known site action before it can change the page. */
 export function trackSiteAction(action: SiteAction, timestamp = new Date()): void {
   if (siteAnalytics) {
-    const transport = NAVIGATION_ACTIONS.has(action) ? "sendBeacon" : undefined
-
     captureSiteEvent(
       siteAnalytics,
       "vex_site_action",
       { action },
-      { send_instantly: true, timestamp, transport },
+      { send_instantly: true, timestamp },
     )
     const sessionId = siteAnalytics.get_session_id()
 
@@ -91,33 +80,45 @@ function onClick(event: MouseEvent): void {
 }
 
 function trackSitePresence(analytics: PostHog): void {
-  let visibleMs = 0
-  let visibleSince = document.hidden ? null : performance.now()
+  let visibleSince: number | null = null
 
-  const update = () => {
-    const now = performance.now()
+  const report = () => {
+    if (visibleSince === null) return
 
-    if (visibleSince !== null) visibleMs += now - visibleSince
+    const visibleMs = Math.round(performance.now() - visibleSince)
 
-    visibleSince = document.hidden ? null : now
-  }
-
-  document.addEventListener("visibilitychange", update)
-  window.addEventListener("pagehide", () => {
-    update()
+    // A navigation may fire several lifecycle events for the same interval.
+    visibleSince = null
+    window.removeEventListener("beforeunload", report)
     captureSiteEvent(
       analytics,
       "vex_site_leave",
-      { visible_ms: Math.round(visibleMs) },
-      { send_instantly: true, transport: "sendBeacon" },
+      { visible_ms: visibleMs },
+      // The SDK uses keepalive for this small request so delivery can continue after navigation.
+      { send_instantly: true, transport: "fetch" },
     )
-    visibleSince = null
+  }
+
+  const start = () => {
+    if (visibleSince !== null) return
+
+    visibleSince = performance.now()
+    // Some navigations discard the page before it can report that it is hidden.
+    window.addEventListener("beforeunload", report)
+  }
+
+  if (!document.hidden) start()
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) report()
+    else start()
   })
+  window.addEventListener("pagehide", report)
   window.addEventListener("pageshow", (event) => {
     if (!event.persisted) return
 
-    visibleMs = 0
-    update()
+    if (!document.hidden) start()
+
     captureSiteEvent(analytics, "vex_site_view")
   })
 }
@@ -187,6 +188,12 @@ async function initializeSiteAnalytics(
   siteAnalytics = posthog.init(config.token, {
     api_host: config.host,
     bootstrap: { sessionID: sessionId },
+    // Some browsers discard queued beacons. The SDK falls back to keepalive fetch.
+    disable_beacon: true,
+    // The recorder already batches and compresses its frames. Send them without
+    // another queue or compression pass so the request can start during unload.
+    request_batching: false,
+    disable_compression: true,
     autocapture: false,
     capture_pageview: false,
     capture_pageleave: false,

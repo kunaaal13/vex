@@ -48,6 +48,11 @@ export interface MainWindowOptions {
   hidden: boolean
   /** True once the app is quitting, so closing the window really closes it. */
   quitting: () => boolean
+  /**
+   * Answers an open quit question with "no", when one is up; true when it did. Closing the window
+   * is a way to dismiss the question, never a way to agree to the quit it asks about.
+   */
+  cancelQuitQuestion: () => boolean
 }
 
 /** Shows a web link in the system browser; anything else is dropped. */
@@ -204,6 +209,8 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     if (options.quitting()) return
 
     event.preventDefault()
+
+    if (options.cancelQuitQuestion()) return
 
     if (process.platform === "darwin") window.hide()
     else app.quit()

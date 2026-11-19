@@ -31,7 +31,7 @@ interface PosthogEvent {
   distinct_id: string
   timestamp: string
   session_id?: string | undefined
-  options: { process_person_profile: boolean }
+  options: { process_person_profile: boolean; disable_skew_correction?: true }
   properties: {
     $geoip_disable: true
     $anon_distinct_id?: string
@@ -45,6 +45,9 @@ interface PosthogEvent {
 const CaptureResponse = z.object({
   results: z.record(z.string(), z.object({ result: z.string() })),
 })
+
+const RETRYABLE_CAPTURE_STATUSES = new Set([404, 408, 429, 500, 502, 503, 504])
+const MAX_CAPTURE_RETRY_DELAY_MS = 5000
 
 /** Whether product events can be sent without exposing a raw identifier. */
 export function posthogEnabled(env: PosthogEnv): boolean {
@@ -93,9 +96,24 @@ function waitlistId(secret: string, email: string): Promise<string> {
   return analyticsId(secret, "waitlist", email.trim().toLowerCase())
 }
 
+async function waitForCaptureRetry(retryAfter: string | null = null): Promise<boolean> {
+  const seconds = Number(retryAfter)
+  const requestedDelay = Number.isFinite(seconds)
+    ? seconds * 1000
+    : Date.parse(retryAfter ?? "") - Date.now()
+  const delay = Math.max(1000 + Math.random() * 250, requestedDelay || 0)
+
+  if (delay > MAX_CAPTURE_RETRY_DELAY_MS) return false
+
+  await new Promise<void>((resolve) => setTimeout(resolve, delay))
+
+  return true
+}
+
 async function capture(
   env: PosthogEnv,
   build: (secret: string) => Promise<PosthogEvent[]>,
+  maxAttempts = 1,
 ): Promise<void> {
   const token = env.POSTHOG_PROJECT_TOKEN?.trim()
   const secret = env.POSTHOG_IDENTITY_SECRET?.trim()
@@ -103,34 +121,63 @@ async function capture(
   if (!token || !secret) return
 
   try {
-    const batch = await build(secret)
+    let batch = await build(secret)
     const region = env.POSTHOG_REGION === "eu" ? "eu" : "us"
     const createdAt = new Date().toISOString()
-    const response = await fetch(`https://${region}.i.posthog.com/i/v1/analytics/events`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-        "User-Agent": "vex-worker/1.0",
-        "PostHog-Sdk-Info": "vex-worker/1.0",
-        "PostHog-Request-Id": crypto.randomUUID(),
-        "PostHog-Attempt": "1",
-        "PostHog-Request-Timestamp": createdAt,
-      },
-      body: JSON.stringify({ created_at: createdAt, batch }),
-      signal: AbortSignal.timeout(3000),
-    })
+    const requestId = crypto.randomUUID()
 
-    if (!response.ok) {
-      console.warn("posthog capture rejected", response.status)
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      let response: Response
 
-      return
-    }
+      try {
+        response = await fetch(`https://${region}.i.posthog.com/i/v1/analytics/events`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+            "User-Agent": "vex-worker/1.0",
+            "PostHog-Sdk-Info": "vex-worker/1.0",
+            "PostHog-Request-Id": requestId,
+            "PostHog-Attempt": String(attempt),
+            "PostHog-Request-Timestamp": new Date().toISOString(),
+          },
+          body: JSON.stringify({ created_at: createdAt, batch }),
+          signal: AbortSignal.timeout(3000),
+        })
+      } catch (cause) {
+        if (attempt === maxAttempts) throw cause
 
-    const { results } = CaptureResponse.parse(await response.json())
+        await waitForCaptureRetry()
+        continue
+      }
 
-    for (const event of batch) {
-      if (results[event.uuid]?.result !== "ok") console.warn("posthog capture issue", event.event)
+      if (!response.ok) {
+        if (attempt < maxAttempts && RETRYABLE_CAPTURE_STATUSES.has(response.status)) {
+          const retry = await waitForCaptureRetry(response.headers.get("Retry-After"))
+
+          if (retry) continue
+        }
+
+        console.warn("posthog capture rejected", response.status)
+
+        return
+      }
+
+      const { results } = CaptureResponse.parse(await response.json())
+
+      batch = batch.filter((event) => {
+        const result = results[event.uuid]?.result
+
+        if (result === "retry" && attempt < maxAttempts) return true
+
+        if (result !== "ok") console.warn("posthog capture issue", event.event)
+
+        return false
+      })
+
+      if (batch.length === 0) return
+
+      await waitForCaptureRetry()
     }
   } catch {
     console.warn("posthog capture failed")
@@ -144,17 +191,22 @@ export function trackWaitlistSignup(
   at: number,
   sessionId?: string,
 ): Promise<void> {
-  return capture(env, async (secret) => [
-    {
-      event: "vex_waitlist_joined",
-      uuid: crypto.randomUUID(),
-      distinct_id: await waitlistId(secret, email),
-      session_id: sessionId,
-      timestamp: new Date(at).toISOString(),
-      options: { process_person_profile: false },
-      properties: { $geoip_disable: true },
-    },
-  ])
+  return capture(
+    env,
+    async (secret) => [
+      {
+        event: "vex_waitlist_joined",
+        uuid: crypto.randomUUID(),
+        distinct_id: await waitlistId(secret, email),
+        session_id: sessionId,
+        timestamp: new Date(at).toISOString(),
+        // Keep the timestamp fixed when a capture request is retried.
+        options: { process_person_profile: false, disable_skew_correction: true },
+        properties: { $geoip_disable: true },
+      },
+    ],
+    2,
+  )
 }
 
 /** Counts a recorded WorkOS buyer invite on the same pseudonym as the waitlist. */

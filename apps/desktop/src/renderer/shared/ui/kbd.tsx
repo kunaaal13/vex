@@ -33,13 +33,11 @@ function ShortcutKbd({
   keys,
   label,
   className,
-}: {
-  keys: string
-  label?: string
-  className?: string
-}) {
+  ...props
+}: Omit<React.ComponentProps<"kbd">, "children"> & { keys: string; label?: string }) {
   return (
     <Kbd
+      {...props}
       aria-label={label ?? keys}
       className={cn("h-5 gap-0.5 rounded-full bg-hover px-2 text-2xs text-foreground", className)}
     >

@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client"
 
 import "@/app/styles/index.css"
 
+import { QuitConfirmation } from "./app/layout/quit-confirmation"
 import { getRouter } from "./router"
 
 const router = getRouter()
@@ -14,6 +15,8 @@ if (root) {
   createRoot(root).render(
     <StrictMode>
       <RouterProvider router={router} />
+      {/* Outside the router, so a page that failed to load still answers a quit. */}
+      <QuitConfirmation />
     </StrictMode>,
   )
 }

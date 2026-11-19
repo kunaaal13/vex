@@ -66,6 +66,39 @@ export const DesktopUpdate = z.object({
 
 export type DesktopUpdate = z.infer<typeof DesktopUpdate>
 
+/** One turn a quit would cut off, as the page lists it in the quit question. */
+export const DesktopQuitTurn = z.object({
+  /** The runner's id for the turn, so a row keeps its identity as the list changes. */
+  id: z.string().max(200),
+  /** What it is working on, on one line and already clipped by the runner. */
+  text: z.string().max(200),
+  /** When it started, in epoch milliseconds, for the elapsed time beside it. */
+  startedAt: z.number().int().nonnegative(),
+})
+
+export type DesktopQuitTurn = z.infer<typeof DesktopQuitTurn>
+
+/** A quit the app is waiting on the page to confirm. */
+export const DesktopQuitRequest = z.object({
+  /** Names this question, so the page cannot show the same one twice or answer it twice. */
+  id: z.string().min(1).max(100),
+  /** How many turns are running, even when `turns` lists only the first of them. */
+  count: z.number().int().nonnegative(),
+  /** The turns the quit would cut off, in the order the runner reports them. */
+  turns: z.array(DesktopQuitTurn).max(50),
+})
+
+export type DesktopQuitRequest = z.infer<typeof DesktopQuitRequest>
+
+/** The page's answer to a quit question. Whether to ask again lives in Settings, not here. */
+export const DesktopQuitAnswer = z.object({
+  /** The question it answers, so a stale dialog cannot settle a newer one. */
+  id: z.string().min(1).max(100),
+  quit: z.boolean(),
+})
+
+export type DesktopQuitAnswer = z.infer<typeof DesktopQuitAnswer>
+
 /** How strongly the window blurs the desktop behind its see-through surfaces (macOS), in points. */
 export const DesktopWindowBlur = z.object({ radius: z.number().int().min(0).max(64) })
 
@@ -109,6 +142,12 @@ export const DESKTOP_CHANNELS = {
   updateStatus: "kriyabot:update-status",
   updateReady: "kriyabot:update-ready",
   updateRestart: "kriyabot:update-restart",
+  quitRequest: "kriyabot:quit-request",
+  quitPending: "kriyabot:quit-pending",
+  quitWithdrawn: "kriyabot:quit-withdrawn",
+  quitAnswer: "kriyabot:quit-answer",
+  quitAsks: "kriyabot:quit-asks",
+  quitSetAsks: "kriyabot:quit-set-asks",
   accessibility: "kriyabot:accessibility",
   accessibilityChanged: "kriyabot:accessibility-changed",
   find: "kriyabot:find",
@@ -156,6 +195,24 @@ export interface DesktopBridge {
     onReady: (listener: (update: DesktopUpdate) => void) => () => void
     /** Quits through the app's usual quit (it asks first while bots work), then installs and relaunches. */
     restart: () => Promise<void>
+  }
+  /** Asking before quitting, in the page's own dialog rather than a native alert. */
+  readonly quit: {
+    /** Calls `listener` when the app is about to quit; the app waits for `answer`. */
+    onRequest: (listener: (request: DesktopQuitRequest) => void) => () => void
+    /** The question already waiting when the page mounted, or null; asks once on mount. */
+    pending: () => Promise<DesktopQuitRequest | null>
+    /**
+     * Calls `listener` when the app withdrew a question it stopped waiting on (a window close, or
+     * a page that never answered), so the page can take the question down.
+     */
+    onWithdrawn: (listener: (id: string) => void) => () => void
+    /** Answers the app's quit question; false when the app is no longer waiting on that one. */
+    answer: (answer: DesktopQuitAnswer) => Promise<boolean>
+    /** Whether quitting asks first (false once "Don't ask again" was ticked). */
+    asks: () => Promise<boolean>
+    /** Turns the quit question on or off for good, from Settings. */
+    setAsks: (asks: boolean) => Promise<void>
   }
   /** Whether native accessibility needs the full document, including offscreen rows. */
   readonly accessibility?: {
