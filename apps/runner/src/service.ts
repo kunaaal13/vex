@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -66,12 +67,28 @@ export function savedLinuxRoot(): string | undefined {
 /** The command the service runs: this Bun, this runner, the chosen workspace root. */
 function runnerCommand(root: string): [string, ...string[]] {
   return [
-    process.execPath,
+    serviceBun(),
     "--no-env-file",
     process.argv[1] ?? join(import.meta.dir, "main.ts"),
     "--root",
     root,
   ]
+}
+
+function serviceBun(): string {
+  const path = Bun.which("bun")
+
+  if (!path || !isAbsolute(path)) return process.execPath
+
+  // Installers such as Homebrew keep the PATH symlink stable across upgrades.
+  // Only use it when it identifies the Bun that is installing the service.
+  try {
+    if (realpathSync(path) === realpathSync(process.execPath)) return path
+  } catch {
+    // The PATH entry can disappear during an upgrade.
+  }
+
+  return process.execPath
 }
 
 function xml(text: string): string {
