@@ -1,5 +1,6 @@
 import { useRouter } from "@tanstack/react-router"
 import { isString } from "@vex/core/shared/guards"
+import type { PostHog as PostHogClient } from "posthog-js/dist/module.full.no-external"
 import { useEffect } from "react"
 
 import type { SessionUser } from "@/shared/auth/session"
@@ -13,6 +14,14 @@ const APP_ACTIONS = [
   "record_voice",
   "send",
 ] as const
+
+const MAX_PENDING_EVENTS = 32
+
+interface AppEvent {
+  name: "vex_screen_view" | "vex_app_action"
+  properties: { screen: string; action?: (typeof APP_ACTIONS)[number] }
+  timestamp: Date
+}
 
 /** Tracks resolved screens and records the signed-in renderer with private data masked. */
 export function useAppAnalytics(config: SessionUser["analytics"]): void {
@@ -29,21 +38,64 @@ export function useAppAnalytics(config: SessionUser["analytics"]): void {
       navigator.doNotTrack === "1" ||
       ("globalPrivacyControl" in navigator && navigator.globalPrivacyControl === true)
     )
-      return
+      return undefined
 
     let disposed = false
-    let stop: (() => void) | undefined
+    let analytics: PostHogClient | undefined
+    let lastPath: string | undefined
+    const pending: AppEvent[] = []
+
+    const capture = (name: AppEvent["name"], properties: AppEvent["properties"]) => {
+      const timestamp = new Date()
+
+      if (analytics) {
+        analytics.capture(name, properties, { send_instantly: true, timestamp })
+
+        return
+      }
+
+      if (pending.length < MAX_PENDING_EVENTS) pending.push({ name, properties, timestamp })
+    }
+
+    const screenViewed = (pathname: string) => {
+      const screen = router.state.matches.at(-1)?.routeId
+
+      if (!screen?.startsWith("/_authed") || pathname === lastPath) return
+
+      lastPath = pathname
+      capture("vex_screen_view", { screen })
+    }
+
+    const clicked = (event: MouseEvent) => {
+      if (!event.isTrusted || !(event.target instanceof Element)) return
+
+      const control = event.target.closest("button[data-analytics-action]")
+      const action = APP_ACTIONS.find(
+        (candidate) => candidate === control?.getAttribute("data-analytics-action"),
+      )
+      const screen = router.state.matches.at(-1)?.routeId
+
+      if (action && screen?.startsWith("/_authed") && !control?.matches("[aria-disabled=true]")) {
+        capture("vex_app_action", { action, screen })
+      }
+    }
+
+    screenViewed(router.state.location.pathname)
+    document.addEventListener("click", clicked, { capture: true, passive: true })
+    const unsubscribe = router.subscribe("onResolved", ({ pathChanged, toLocation }) => {
+      if (pathChanged) screenViewed(toLocation.pathname)
+    })
 
     const start = async () => {
       const { PostHog } = await import("posthog-js/dist/module.full.no-external")
 
       if (disposed) return
 
-      const analytics = new PostHog()
+      const client = new PostHog()
       const surface = desktopBridge() ? "desktop" : "web"
       const page = "https://app.tryvex.cc/"
 
-      analytics.init(token, {
+      client.init(token, {
         api_host: host,
         bootstrap: { distinctID: distinctId },
         autocapture: false,
@@ -121,45 +173,23 @@ export function useAppAnalytics(config: SessionUser["analytics"]): void {
         },
       })
 
-      const screenViewed = () => {
-        const routeId = router.state.matches.at(-1)?.routeId
+      analytics = client
 
-        if (routeId?.startsWith("/_authed"))
-          analytics.capture("vex_screen_view", { screen: routeId })
+      for (const { name, properties, timestamp } of pending) {
+        client.capture(name, properties, { send_instantly: true, timestamp })
       }
 
-      const clicked = (event: MouseEvent) => {
-        if (!event.isTrusted || !(event.target instanceof Element)) return
-
-        const control = event.target.closest("button[data-analytics-action]")
-        const action = APP_ACTIONS.find(
-          (candidate) => candidate === control?.getAttribute("data-analytics-action"),
-        )
-        const screen = router.state.matches.at(-1)?.routeId
-
-        if (action && screen?.startsWith("/_authed") && !control?.matches("[aria-disabled=true]")) {
-          analytics.capture("vex_app_action", { action, screen })
-        }
-      }
-
-      screenViewed()
-      document.addEventListener("click", clicked, { capture: true, passive: true })
-      const unsubscribe = router.subscribe("onResolved", ({ pathChanged }) => {
-        if (pathChanged) screenViewed()
-      })
-
-      stop = () => {
-        document.removeEventListener("click", clicked, true)
-        unsubscribe()
-        void analytics.shutdown().catch(() => console.warn("posthog could not stop"))
-      }
+      pending.length = 0
     }
 
     void start().catch(() => console.warn("posthog could not start"))
 
     return () => {
       disposed = true
-      stop?.()
+      document.removeEventListener("click", clicked, true)
+      unsubscribe()
+      pending.length = 0
+      void analytics?.shutdown().catch(() => console.warn("posthog could not stop"))
     }
   }, [router, token, host, distinctId])
 }
