@@ -36,3 +36,8 @@ GATEWAY_SECRET=
 # Leave unset to keep the ledger off. The Worker role needs SELECT and INSERT on turn_ledger.
 # See docs/data.md for the separate migration and test connection settings.
 # ANALYTICS_DATABASE_URL=
+# Optional: product analytics shared by vex-api and vex-site. See docs/data.md.
+# POSTHOG_PROJECT_TOKEN=
+# POSTHOG_IDENTITY_SECRET=
+# POSTHOG_REGION=us
+POSTHOG_REPLAY_ENABLED=0
