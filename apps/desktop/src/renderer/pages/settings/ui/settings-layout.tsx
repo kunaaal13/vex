@@ -47,7 +47,7 @@ export function MobileSettingsStrip({ pathname, admin }: { pathname: string; adm
     <nav
       ref={list}
       aria-label="Settings sections"
-      className="relative -mx-4 mb-5 flex items-center gap-1.5 overflow-x-auto px-4 pb-0.5 md:hidden"
+      className="relative -mx-4 mb-5 flex [scrollbar-width:none] items-center gap-1.5 overflow-x-auto px-4 pb-0.5 md:hidden [&::-webkit-scrollbar]:hidden"
     >
       {settingsSectionsFor(admin).map(({ to, label }) => (
         <Link
@@ -78,7 +78,6 @@ export function SettingsLayout() {
   const { user } = useRouteContext({ from: "/_authed" })
 
   const currentPath = pathname.replace(/\/$/, "")
-  const section = SETTINGS_SECTIONS.find((item) => item.to === currentPath)
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -88,14 +87,6 @@ export function SettingsLayout() {
             pathname={currentPath}
             admin={user.role === "owner" || user.role === "admin"}
           />
-          {section?.advancedOnly ? (
-            <Link
-              to="/settings/advanced"
-              className="mb-4 inline-flex text-md text-muted-foreground hover:text-foreground focus-visible:focus-ring"
-            >
-              ← Advanced
-            </Link>
-          ) : null}
           <Outlet />
         </div>
       </main>
