@@ -1,7 +1,7 @@
 import type { EventRecord, LogEvent } from "@vex/core/chat/events"
-import { TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
+import { type ChatMessage, TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
 import type { CheckpointRef } from "@vex/core/engines/events"
-import { isNumber, isString } from "@vex/core/utils/guards"
+import { isNumber, isString, isUndefined } from "@vex/core/utils/guards"
 import { EventRow, MessageRow } from "@vex/server/database/bot-agent"
 
 import { toChatMessage, toEventRecord } from "./rows"
@@ -234,12 +234,82 @@ export function threadToolEvents(storage: DurableObjectStorage, threadId: number
     .map((row) => toEventRecord(EventRow.parse(row)))
 }
 
+/** The newest `limit` of a thread's `tool_start` and `tool_end` records, oldest first. */
+export function threadToolEventsTail(
+  storage: DurableObjectStorage,
+  threadId: number,
+  limit: number,
+): EventRecord[] {
+  return storage.sql
+    .exec(
+      `SELECT * FROM (
+        SELECT * FROM events WHERE thread_id = ? AND type IN ('tool_start', 'tool_end')
+          ORDER BY seq DESC LIMIT ?
+      ) ORDER BY seq`,
+      threadId,
+      limit,
+    )
+    .toArray()
+    .map((row) => toEventRecord(EventRow.parse(row)))
+}
+
+/** Characters of a message the trail's preview keeps, as the chat rail shows it. */
+const TRAIL_PREVIEW_CHARS = 320
+
+/**
+ * The reply text the log holds for a message: the `text` deltas its seq range covers, joined in
+ * order. A message's row carries its text once it settles; until then this is where it lives.
+ */
+export function loggedText(
+  storage: DurableObjectStorage,
+  firstSeq: number,
+  lastSeq: number,
+): string {
+  const deltas = storage.sql
+    .exec<{ delta: string | null }>(
+      `SELECT json_extract(payload, '$.delta') AS delta FROM events
+        WHERE seq BETWEEN ? AND ? AND type = 'text' ORDER BY seq`,
+      firstSeq,
+      lastSeq,
+    )
+    .toArray()
+
+  let text = ""
+
+  for (const row of deltas) text += row.delta ?? ""
+
+  return text
+}
+
+/**
+ * Fills in a still-streaming message's text from the log, cut to `preview` when given. The row's
+ * `text` is written when the message settles, so a reader that can meet a running reply reads the
+ * deltas instead of a column it would otherwise grow on every flush.
+ */
+function withLoggedText(
+  storage: DurableObjectStorage,
+  messages: ChatMessage[],
+  preview?: number,
+): ChatMessage[] {
+  for (const message of messages) {
+    if (message.status !== "streaming") continue
+
+    const text = loggedText(storage, message.firstSeq, message.lastSeq)
+
+    message.text = isUndefined(preview) ? text : Array.from(text).slice(0, preview).join("")
+  }
+
+  return messages
+}
+
 /** A thread's projected messages, oldest first. */
 export function threadMessages(storage: DurableObjectStorage, threadId: number) {
-  return storage.sql
+  const messages = storage.sql
     .exec("SELECT * FROM messages WHERE thread_id = ? ORDER BY first_seq", threadId)
     .toArray()
     .map((row) => toChatMessage(MessageRow.parse(row)))
+
+  return withLoggedText(storage, messages)
 }
 
 /** Short previews of all chat messages, including those outside the replay window. */
@@ -248,17 +318,20 @@ export function threadMessageTrail(
   threadId: number,
   afterSeq: number,
 ) {
-  return storage.sql
+  const messages = storage.sql
     .exec(
-      `SELECT id, thread_id, turn_id, role, substr(text, 1, 320) AS text, status,
+      `SELECT id, thread_id, turn_id, role, substr(text, 1, ?) AS text, status,
               first_seq, last_seq, attachments, speaker
        FROM messages WHERE thread_id = ? AND first_seq > ? ORDER BY first_seq LIMIT ?`,
+      TRAIL_PREVIEW_CHARS,
       threadId,
       afterSeq,
       TRAIL_PAGE_SIZE,
     )
     .toArray()
     .map((row) => toChatMessage(MessageRow.parse(row)))
+
+  return withLoggedText(storage, messages, TRAIL_PREVIEW_CHARS)
 }
 
 /**
