@@ -1,3 +1,5 @@
+import { ANALYTICS_SESSION_COOKIE } from "@vex/core/analytics/session"
+import { browserAnalyticsSession, type PosthogEnv } from "@vex/server/analytics/posthog"
 import { type WelcomeThrottle, recordWelcomeAttempt } from "@vex/server/auth/welcome-limit"
 import {
   type BuyerInvite,
@@ -13,6 +15,7 @@ import {
   whopEntitlement,
 } from "@vex/server/entitlement/whop"
 import { type Context, Hono } from "hono"
+import { getCookie } from "hono/cookie"
 import { z } from "zod"
 
 import { escape, page } from "./page"
@@ -25,11 +28,11 @@ export interface WelcomeDoor {
   /** Whether this address holds a live purchase of the plan. */
   purchaseFor(email: string): Promise<PurchaseState>
   /** Sends the invitation that opens an account for this address. */
-  invite(email: string): Promise<BuyerInvite | void>
+  invite(email: string, analyticsSession?: string): Promise<BuyerInvite | void>
 }
 
-/** The one Worker setting the welcome page itself reads: the origin a form may be posted from. */
-export interface WelcomeEnv {
+/** The form origin and optional buyer-journey capture configuration. */
+export interface WelcomeEnv extends PosthogEnv {
   VEX_ORIGIN: string
 }
 
@@ -140,8 +143,14 @@ ${FORM}
 
       // A paid-only WorkOS call must not delay the confirmation or change its response.
       if (state === "paid") {
+        const analyticsSession = browserAnalyticsSession(
+          c.env,
+          c.req.raw,
+          getCookie(c, ANALYTICS_SESSION_COOKIE),
+        )
+
         await complete(
-          door.invite(parsed.data).catch(() => {
+          door.invite(parsed.data, analyticsSession).catch(() => {
             console.error("welcome: buyer invitation did not complete")
           }),
           c,
@@ -176,7 +185,7 @@ export function welcomeDoorFor(env: WorkosEnv): WelcomeDoor {
 
       return whopEntitlement(env).purchaseFor(email)
     },
-    async invite(email) {
+    async invite(email, analyticsSession) {
       // Purchase details and WorkOS run after the uniform confirmation.
       const purchase = await whopBuyerFor(env, email)
 
@@ -184,7 +193,7 @@ export function welcomeDoorFor(env: WorkosEnv): WelcomeDoor {
 
       if (purchase === "unpaid") return
 
-      return invitePaidBuyer(env, email, purchase)
+      return invitePaidBuyer(env, email, purchase, analyticsSession)
     },
   }
 }

@@ -4,7 +4,12 @@ import { WorkOS, type User } from "@workos-inc/node/worker"
 import { and, eq, gt, isNull, lt, or, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
-import { type PosthogEnv, posthogEnabled, trackSignIn } from "../analytics/posthog"
+import {
+  type PosthogEnv,
+  posthogEnabled,
+  trackBuyerInvite,
+  trackSignIn,
+} from "../analytics/posthog"
 import { user, whopBuyers, workosRevocations, workosSessions } from "../database/d1/auth"
 import { userLimits, userRoles } from "../database/d1/membership"
 import {
@@ -279,7 +284,12 @@ export async function accountFor(env: WorkosEnv, profile: User): Promise<string 
  */
 export async function startWorkosSession(
   env: WorkosEnv,
-  input: { code: string; codeVerifier: string; challenge?: string | undefined },
+  input: {
+    code: string
+    codeVerifier: string
+    challenge?: string | undefined
+    analyticsSession?: string | undefined
+  },
   defer?: (promise: Promise<void>) => void,
 ): Promise<string | null> {
   const client = workosClient(env)
@@ -350,7 +360,15 @@ export async function startWorkosSession(
   if (!input.challenge && posthogEnabled(env)) {
     const verifiedEmail = response.user.emailVerified ? response.user.email : undefined
 
-    defer?.(trackSignIn(env, { userId, verifiedEmail, at: now, surface: "web" }))
+    defer?.(
+      trackSignIn(env, {
+        userId,
+        verifiedEmail,
+        sessionId: input.analyticsSession,
+        at: now,
+        surface: "web",
+      }),
+    )
   }
 
   return token
@@ -775,6 +793,7 @@ export function invitePaidBuyer(
   env: WorkosEnv,
   email: string,
   purchase: WhopPurchase,
+  analyticsSession?: string,
 ): Promise<BuyerInvite> {
   const issuer = env.WHOP_WORKOS_INVITER_ID
 
@@ -803,6 +822,7 @@ export function invitePaidBuyer(
       const invitation = await client.sendInvitation({ email: address, inviterUserId: issuer })
 
       await recordBuyerInvite(env.DB, address, reserved, invitation.id)
+      await trackBuyerInvite(env, address, invitation.id, Date.now(), analyticsSession)
     },
   })
 }

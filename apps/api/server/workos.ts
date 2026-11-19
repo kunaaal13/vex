@@ -1,3 +1,5 @@
+import { ANALYTICS_SESSION_COOKIE } from "@vex/core/analytics/session"
+import { browserAnalyticsSession } from "@vex/server/analytics/posthog"
 import { SIGN_IN_STATE_SECONDS, isHandoffNonce } from "@vex/server/auth/desktop-handoff"
 import {
   WORKOS_SESSION_COOKIE,
@@ -13,7 +15,7 @@ import {
 } from "@vex/server/auth/workos"
 import { setLimit } from "@vex/server/usage/monthly-turns"
 import { type Context, Hono } from "hono"
-import { deleteCookie, getSignedCookie, setCookie, setSignedCookie } from "hono/cookie"
+import { deleteCookie, getCookie, getSignedCookie, setCookie, setSignedCookie } from "hono/cookie"
 import { z } from "zod"
 
 import { readBody } from "./transport/read-body"
@@ -32,6 +34,7 @@ const LoginState = z.object({
   expiresAt: z.number(),
   desktop: DesktopHandoff.optional(),
   returnTo: z.string().optional(),
+  analyticsSession: z.string().length(36).optional(),
 })
 
 type DesktopHandoff = z.infer<typeof DesktopHandoff>
@@ -72,11 +75,15 @@ async function beginSignIn(c: WorkosContext, pages: SignInPages, desktop?: Deskt
       authorization.searchParams.set("invitation_token", invitationToken.data)
     }
 
+    const analyticsSession = desktop
+      ? undefined
+      : browserAnalyticsSession(c.env, c.req.raw, getCookie(c, ANALYTICS_SESSION_COOKIE))
     const transaction = {
       codeVerifier: result.codeVerifier,
       expiresAt: Date.now() + SIGN_IN_STATE_SECONDS * 1000,
       desktop,
       returnTo: returnTo.data,
+      analyticsSession,
     }
 
     await setSignedCookie(
@@ -161,10 +168,10 @@ async function callback(c: WorkosContext, pages: SignInPages) {
     return withCookies(c, pages.failed())
   }
 
-  const { codeVerifier, desktop, returnTo } = transaction.data
+  const { codeVerifier, desktop, returnTo, analyticsSession } = transaction.data
   const code = c.req.query("code")
   const issued = code
-    ? await startSession(c, { code, codeVerifier, challenge: desktop?.challenge })
+    ? await startSession(c, { code, codeVerifier, challenge: desktop?.challenge, analyticsSession })
     : { token: null, unavailable: false }
 
   if (desktop) {

@@ -1,4 +1,8 @@
-import { type PosthogEnv, trackWaitlistSignup } from "@vex/server/analytics/posthog"
+import {
+  browserAnalyticsSession,
+  type PosthogEnv,
+  trackWaitlistSignup,
+} from "@vex/server/analytics/posthog"
 
 /** Storage and per-address throttling for the public signup. */
 export interface WaitlistBindings extends PosthogEnv {
@@ -7,7 +11,6 @@ export interface WaitlistBindings extends PosthogEnv {
 }
 
 const MAX_BODY_BYTES = 2048
-const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const EMAIL_MAX_LENGTH = 254
 // One @, a local part, and at least two domain labels separated by dots.
 // Each domain label is alphanumeric, may hold inner hyphens, but cannot start
@@ -167,8 +170,7 @@ async function joinWaitlist(
       .run()
 
     if (insert.meta.changes > 0) {
-      const input = fields.analytics_session
-      const sessionId = typeof input === "string" && SESSION_ID.test(input) ? input : undefined
+      const sessionId = browserAnalyticsSession(env, request, fields.analytics_session)
 
       ctx?.waitUntil(trackWaitlistSignup(env, email, createdAt, sessionId))
     }
