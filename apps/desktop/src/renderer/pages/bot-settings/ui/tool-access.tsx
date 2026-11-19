@@ -139,7 +139,7 @@ function ServerTools({
                 placeholder={`Filter ${tools.length} actions…`}
                 aria-label="Filter actions"
                 autoComplete="off"
-                className="h-9 w-full bg-transparent pr-3 pl-8 text-xs outline-none placeholder:text-muted-foreground"
+                className="h-9 w-full bg-transparent pr-3 pl-8 text-xs outline-none placeholder:text-muted-foreground focus-visible:focus-ring-field"
               />
             </div>
           ) : null}
