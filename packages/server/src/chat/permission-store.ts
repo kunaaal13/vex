@@ -215,16 +215,29 @@ export function updateStandingPermission(
   const nextEffect = input.effect ?? current.effect
   // Reworded rules are bound again from their new words, and refused when the new words bind to
   // nothing: a rule the gate cannot match must never exist, however it was edited.
-  const rebound =
-    input.policy === undefined ? null : bindStandingRule(nextPolicy, { effect: nextEffect, tools })
+  const effectChanged = nextEffect !== current.effect
+  const needsBinding = input.policy !== undefined || effectChanged
+  const rebound = needsBinding ? bindStandingRule(nextPolicy, { effect: nextEffect, tools }) : null
 
   if (rebound && !rebound.ok) throw new Error(rebound.reason)
 
-  // Reworded words are bound again; an update that supplies no policy keeps the stored matcher, so
-  // toggling a rule never widens or loses what it was bound to.
+  const currentTargets = targetGlobsOf(current)
+
+  if (
+    effectChanged &&
+    input.policy === undefined &&
+    rebound?.ok &&
+    (rebound.toolPattern !== current.tool_pattern ||
+      rebound.category !== current.category ||
+      rebound.targetGlobs.length !== currentTargets.length ||
+      rebound.targetGlobs.some((target) => !currentTargets.includes(target)))
+  ) {
+    throw new Error("Enter the rule again to change what it allows or blocks.")
+  }
+
   const nextCategory = rebound?.ok ? rebound.category : current.category
   const nextToolPattern = rebound?.ok ? rebound.toolPattern : current.tool_pattern
-  const nextTargetGlobs = rebound?.ok ? rebound.targetGlobs : targetGlobsOf(current)
+  const nextTargetGlobs = rebound?.ok ? rebound.targetGlobs : currentTargets
   const nextBound = rebound?.ok ? 1 : current.bound
 
   storage.sql.exec(
