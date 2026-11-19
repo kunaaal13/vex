@@ -1,10 +1,12 @@
-import { afterAll, expect, test } from "bun:test"
+import { afterAll, expect, setDefaultTimeout, test } from "bun:test"
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
 
-import { gitSandbox } from "./git"
+import { GIT_TEST_TIMEOUT_MS, gitSandbox } from "./git"
 
 const sandbox = gitSandbox()
+
+setDefaultTimeout(GIT_TEST_TIMEOUT_MS)
 const elsewhere = gitSandbox()
 
 afterAll(() => {

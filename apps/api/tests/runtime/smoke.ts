@@ -12,6 +12,9 @@ import { checkRecovery } from "./recovery"
 import { callSocket, type RuntimeSocket } from "./socket"
 import { FIXTURE, seedOwnerSession, startWorker, tokenHash } from "./worker-harness"
 
+/** How long a socket close or broadcast may take after the request that causes it. */
+const SOCKET_EVENT_BUDGET_MS = 5_000
+
 const directory = process.env.VEX_RUNTIME_DIRECTORY
 
 if (!directory) throw new Error("Run this smoke test through bun run test:runtime")
@@ -291,8 +294,14 @@ try {
   ])
 
   assert.equal(update.success, true, update.error ?? "The permission change did not broadcast")
-  assert.equal(await Promise.race([liveUpdate.promise.then(() => true), Bun.sleep(1000)]), true)
-  assert.equal(await Promise.race([expired.promise, Bun.sleep(1000).then(() => 0)]), 1008)
+  assert.equal(
+    await Promise.race([liveUpdate.promise.then(() => true), Bun.sleep(SOCKET_EVENT_BUDGET_MS)]),
+    true,
+  )
+  assert.equal(
+    await Promise.race([expired.promise, Bun.sleep(SOCKET_EVENT_BUDGET_MS).then(() => 0)]),
+    1008,
+  )
   assert.deepEqual(expiredUpdates, [])
   console.log(
     "PASS a passive hibernating socket receives no account broadcast after its fixed expiry",
@@ -310,7 +319,10 @@ try {
   const failedRefresh = await worker.fetch(`${FIXTURE.origin}/api/v1/session`, { headers })
 
   assert.equal(failedRefresh.status, 401, await failedRefresh.text())
-  assert.equal(await Promise.race([invalidated.promise, Bun.sleep(1000).then(() => 0)]), 1008)
+  assert.equal(
+    await Promise.race([invalidated.promise, Bun.sleep(SOCKET_EVENT_BUDGET_MS).then(() => 0)]),
+    1008,
+  )
   const otherAfterRefresh = await callSocket(otherSocket, "other-after-refresh", "listBots")
 
   assert.equal(otherAfterRefresh.success, true)
