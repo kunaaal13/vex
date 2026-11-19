@@ -5,6 +5,7 @@ import { Hono } from "hono"
 import { getCookie } from "hono/cookie"
 
 import { escape, page } from "./page"
+import { runnerDevicePages } from "./runner-device"
 import { welcomeDoorFor, welcomeRoutes } from "./welcome"
 import { type SignInPages, signInRoute, workosRoutes } from "./workos"
 
@@ -86,6 +87,7 @@ export function pageMissed(response: Response): boolean {
  */
 export const pages = new Hono<{ Bindings: Env }>()
   .route("/", workosRoutes(signInPages))
+  .route("/", runnerDevicePages)
   .get("/auth/landing-session", async (c) => {
     const origin = c.req.header("Origin")
 
