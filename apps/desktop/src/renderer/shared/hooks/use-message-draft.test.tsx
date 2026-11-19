@@ -30,7 +30,7 @@ test("failed sends preserve text and retry with the same client ID", async () =>
     useMessageDraft("a", key, async (_text, _files, clientId) => {
       ids.push(clientId)
 
-      if (ids.length === 1) throw new Error("Offline")
+      if (ids.length === 1) throw new Error("fetch failed")
     }),
   )
 
@@ -39,7 +39,9 @@ test("failed sends preserve text and retry with the same client ID", async () =>
     expect(await result.current.submit([])).toBe(false)
   })
   expect(result.current.draft).toBe("keep me")
-  expect(result.current.error).toBe("Could not reach Vex. Check your connection, then try again.")
+  expect(result.current.error).toBe(
+    "The connection to Vex dropped, so this may not have gone through. Check first.",
+  )
   expect(readDraft("a", key)).toBe("keep me")
   await act(async () => {
     expect(await result.current.submit([])).toBe(true)

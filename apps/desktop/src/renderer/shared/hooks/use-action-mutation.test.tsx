@@ -61,13 +61,13 @@ function SaveButton({ title, mutationFn }: { title: string; mutationFn: () => Pr
   )
 }
 
-test("a dropped connection says Vex was unreachable and retries the same write", async () => {
+test("a failed fetch warns the write may already have happened", async () => {
   let calls = 0
 
   const mutationFn = async () => {
     calls += 1
 
-    if (calls === 1) throw new Error("fetch failed")
+    throw new Error("fetch failed")
   }
 
   await renderWithToasts(() => (
@@ -76,12 +76,12 @@ test("a dropped connection says Vex was unreachable and retries the same write",
 
   await act(async () => screen.getByRole("button").click())
 
-  await screen.findByText("Could not reach Vex. Check your connection, then try again.")
+  await screen.findByText(
+    "The connection to Vex dropped, so this may not have gone through. Check first.",
+  )
   expect(screen.getByText("Could not save the routine")).toBeDefined()
-
-  await act(async () => screen.getByText("Try again").click())
-
-  await waitFor(() => expect(calls).toBe(2))
+  expect(screen.queryByText("Try again")).toBeNull()
+  expect(calls).toBe(1)
 })
 
 test("a failure Vex cannot explain keeps the caller's sentence and drops the driver text", async () => {
@@ -100,12 +100,12 @@ test("a failure Vex cannot explain keeps the caller's sentence and drops the dri
   expect(screen.queryByText("Try again")).toBeNull()
 })
 
-test("an ended session offers signing in instead of repeating the write", async () => {
+test("an ended session carries the failed write's page to sign-in", async () => {
   const mutationFn = async () => {
-    throw new SessionExpiredError("/settings/people")
+    throw new SessionExpiredError("/bots/1?thread=2")
   }
 
-  await renderWithToasts(() => (
+  const { router } = await renderWithToasts(() => (
     <SaveButton title="Could not save the project" mutationFn={mutationFn} />
   ))
 
@@ -114,4 +114,10 @@ test("an ended session offers signing in instead of repeating the write", async 
   await screen.findByText("Your session ended. Sign in again to continue.")
   expect(screen.getByText("Sign in")).toBeDefined()
   expect(screen.queryByText("Try again")).toBeNull()
+
+  await act(async () => screen.getByText("Sign in").click())
+
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({ redirect: "/bots/1?thread=2" }),
+  )
 })

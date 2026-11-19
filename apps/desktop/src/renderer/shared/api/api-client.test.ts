@@ -46,7 +46,7 @@ test("a server failure without a body still names what the person can do", async
 
   expect(describeFailure(failure, "Could not load.")).toMatchObject({
     kind: "server",
-    retry: false,
+    message: "Vex hit an unexpected problem, so this may not have gone through. Check first.",
   })
 })
 

@@ -23,8 +23,6 @@ export interface FailureWords {
   kind: FailureKind
   /** One sentence for the person. The caller's own sentence when the failure says nothing more. */
   message: string
-  /** The request never landed, so running the same thing again cannot repeat a write. */
-  retry: boolean
   /** The way out is signing in again. */
   signIn: boolean
 }
@@ -53,11 +51,11 @@ export class SessionExpiredError extends Error {
 }
 
 /**
- * A request that reads as never reaching the server: the connection was refused, the name did not
- * resolve, or the browser was offline. A reset right after sending looks the same from here, so
- * this is the clearest the text gets, not proof that nothing landed.
+ * A transport error with no indication of whether the server received or finished the request.
+ * Browsers report the same fetch failure for a lost request and a lost response.
  */
-const UNREACHED = /failed to fetch|network ?error|fetch failed|econnrefused|enotfound|offline|dns/i
+const NETWORK_FAILURE =
+  /failed to fetch|network ?error|fetch failed|load failed|econnrefused|enotfound|offline|dns/i
 
 /** The server never answered in time, so the request may have arrived and been carried out. */
 const UNANSWERED = /etimedout|timed? ?out|timeout/i
@@ -76,14 +74,12 @@ const ACCOUNT_OFF = /account (turned off|disabled|banned|suspended)/i
 export const OFFLINE_RUNNER =
   /runner (is )?(offline|not connected|disconnected|restarted)|is offline\. start it with/i
 
-/** The server answered, and said it has no room for the request right now. */
+/** The error text indicates a limit but cannot say whether a request finished. */
 const BUSY = /\b429\b|rate.?limit|too many requests|overloaded/i
 
-const NETWORK_WORDS = "Could not reach Vex. Check your connection, then try again."
 const UNANSWERED_WORDS = "Vex stopped answering, so this may not have gone through. Check first."
 const LOST_WORDS = "The connection to Vex dropped, so this may not have gone through. Check first."
-const BUSY_WORDS = "Vex is handling too much right now. Wait a moment, then try again."
-const TIMEOUT_WORDS = "Vex took too long to answer. Try again."
+const BUSY_WORDS = "Vex is handling too much right now. Wait a moment, then check the request."
 const SERVER_WORDS =
   "Vex hit an unexpected problem, so this may not have gone through. Check first."
 const SESSION_WORDS = "Your session ended. Sign in again to continue."
@@ -119,54 +115,43 @@ function words(message: string, fallback: string): string {
 /**
  * The app's words for a caught failure. `fallback` is the caller's sentence naming what failed
  * ("Could not load routines. Try again."); it is used whenever the failure itself is unreadable.
- * Only a failure that never reached the server offers a retry, since every write is an RPC over
- * that transport and a second run could apply it twice; the words never ask for one otherwise.
+ * Only callers that control how a write is deduplicated can safely offer to run it again.
  */
 export function describeFailure(cause: unknown, fallback: string): FailureWords {
   if (cause instanceof SessionExpiredError) {
-    return { kind: "session", message: SESSION_WORDS, retry: false, signIn: true }
+    return { kind: "session", message: SESSION_WORDS, signIn: true }
   }
 
   if (cause instanceof ApiFailure) {
-    if (cause.status === 429)
-      return { kind: "busy", message: BUSY_WORDS, retry: true, signIn: false }
+    if (cause.status === 429) return { kind: "busy", message: BUSY_WORDS, signIn: false }
 
-    // A server that gave up before reading the request left nothing behind: retrying is safe.
-    if (cause.status === 408)
-      return { kind: "timeout", message: TIMEOUT_WORDS, retry: true, signIn: false }
+    if (cause.status === 408) return { kind: "timeout", message: UNANSWERED_WORDS, signIn: false }
 
     if (cause.status >= 500) {
-      return { kind: "server", message: SERVER_WORDS, retry: false, signIn: false }
+      return { kind: "server", message: SERVER_WORDS, signIn: false }
     }
 
-    return { kind: "refused", message: words(cause.message, fallback), retry: false, signIn: false }
+    return { kind: "refused", message: words(cause.message, fallback), signIn: false }
   }
 
   const raw = errorMessage(cause, fallback)
   const closed = finalCloseReason(raw)
 
-  if (closed === "disabled")
-    return { kind: "account", message: ACCOUNT_OFF_WORDS, retry: false, signIn: false }
+  if (closed === "disabled") return { kind: "account", message: ACCOUNT_OFF_WORDS, signIn: false }
 
-  if (closed === "ended")
-    return { kind: "session", message: SESSION_WORDS, retry: false, signIn: true }
+  if (closed === "ended") return { kind: "session", message: SESSION_WORDS, signIn: true }
 
-  if (OFFLINE_RUNNER.test(raw))
-    return { kind: "runner", message: RUNNER_WORDS, retry: false, signIn: false }
+  if (OFFLINE_RUNNER.test(raw)) return { kind: "runner", message: RUNNER_WORDS, signIn: false }
 
-  if (BUSY.test(raw)) return { kind: "busy", message: BUSY_WORDS, retry: true, signIn: false }
-
-  if (UNREACHED.test(raw)) {
-    return { kind: "network", message: NETWORK_WORDS, retry: true, signIn: false }
-  }
+  if (BUSY.test(raw)) return { kind: "busy", message: BUSY_WORDS, signIn: false }
 
   if (UNANSWERED.test(raw)) {
-    return { kind: "timeout", message: UNANSWERED_WORDS, retry: false, signIn: false }
+    return { kind: "timeout", message: UNANSWERED_WORDS, signIn: false }
   }
 
-  if (CONNECTION_LOST.test(raw)) {
-    return { kind: "network", message: LOST_WORDS, retry: false, signIn: false }
+  if (NETWORK_FAILURE.test(raw) || CONNECTION_LOST.test(raw)) {
+    return { kind: "network", message: LOST_WORDS, signIn: false }
   }
 
-  return { kind: "unknown", message: fallback, retry: false, signIn: false }
+  return { kind: "unknown", message: fallback, signIn: false }
 }

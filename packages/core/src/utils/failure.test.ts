@@ -4,13 +4,12 @@ import { ApiFailure, describeFailure, SessionExpiredError } from "./failure"
 
 const FALLBACK = "Could not load routines. Try again."
 
-test("a dropped connection says Vex was unreachable and offers the same request again", () => {
+test("a failed fetch says the request may already have gone through", () => {
   const words = describeFailure(new Error("TypeError: fetch failed"), FALLBACK)
 
   expect(words).toEqual({
     kind: "network",
-    message: "Could not reach Vex. Check your connection, then try again.",
-    retry: true,
+    message: "The connection to Vex dropped, so this may not have gone through. Check first.",
     signIn: false,
   })
 })
@@ -25,8 +24,7 @@ test("a closed bot socket reads as unreachable, not as a broken reply", () => {
 test("a busy server asks the person to wait instead of retrying at once", () => {
   expect(describeFailure(new ApiFailure(429, "Too Many Requests"), FALLBACK)).toEqual({
     kind: "busy",
-    message: "Vex is handling too much right now. Wait a moment, then try again.",
-    retry: true,
+    message: "Vex is handling too much right now. Wait a moment, then check the request.",
     signIn: false,
   })
 })
@@ -43,7 +41,7 @@ test("a server failure of Vex's own never repeats the server's body", () => {
 test("a 500 offers no blind retry, since the write may already have landed", () => {
   const words = describeFailure(new ApiFailure(500, "internal error"), FALLBACK)
 
-  expect(words.retry).toBe(false)
+  expect(words.message).toContain("may not have gone through")
 })
 
 test("a 500 never tells the person to try again within the same breath", () => {
@@ -63,7 +61,7 @@ test("a socket that broke mid-write says the write may have landed, and offers n
   expect(words.message).toBe(
     "The connection to Vex dropped, so this may not have gone through. Check first.",
   )
-  expect(words.retry).toBe(false)
+  expect(words.message).toContain("may not have gone through")
 })
 
 test("a write that timed out is not offered again, since it may have landed", () => {
@@ -72,12 +70,14 @@ test("a write that timed out is not offered again, since it may have landed", ()
     "Could not run the routine. Try again.",
   )
 
-  expect(words.retry).toBe(false)
+  expect(words.message).toContain("may not have gone through")
   expect(words.message).not.toContain("timed out after")
 })
 
 test("a server that gave up before reading the request is safe to try again", () => {
-  expect(describeFailure(new ApiFailure(408, "Request Timeout"), FALLBACK).retry).toBe(true)
+  expect(describeFailure(new ApiFailure(408, "Request Timeout"), FALLBACK).message).toBe(
+    "Vex stopped answering, so this may not have gone through. Check first.",
+  )
 })
 
 test("a timeout is a timeout, never rate limiting", () => {
@@ -105,7 +105,6 @@ test("a runner that is offline is not the person's connection, and retrying wait
   expect(words).toEqual({
     kind: "runner",
     message: "Your local runner is not connected. Start it on your computer, then try again.",
-    retry: false,
     signIn: false,
   })
 })
@@ -116,7 +115,6 @@ test("a turned-off account is an account problem, and signing in again cannot fi
   expect(words).toEqual({
     kind: "account",
     message: "Your account is turned off. Ask the owner of this Vex to turn it back on.",
-    retry: false,
     signIn: false,
   })
 
@@ -130,7 +128,6 @@ test("a session that ended on the socket asks for a sign-in, not a reconnect", (
   expect(words).toEqual({
     kind: "session",
     message: "Your session ended. Sign in again to continue.",
-    retry: false,
     signIn: true,
   })
 })
@@ -141,7 +138,6 @@ test("a refusal keeps the API's own words and does not pretend a retry would wor
   expect(describeFailure(refusal, FALLBACK)).toEqual({
     kind: "refused",
     message: "Keep the name to 40 characters or fewer.",
-    retry: false,
     signIn: false,
   })
 })
@@ -156,7 +152,6 @@ test("an ended session points at signing in rather than at retrying", () => {
   expect(words).toEqual({
     kind: "session",
     message: "Your session ended. Sign in again to continue.",
-    retry: false,
     signIn: true,
   })
 })
@@ -169,7 +164,6 @@ test("an unreadable failure falls back to the caller's sentence, with no driver 
   expect(describeFailure(cause, FALLBACK)).toEqual({
     kind: "unknown",
     message: FALLBACK,
-    retry: false,
     signIn: false,
   })
 })
