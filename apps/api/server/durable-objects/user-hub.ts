@@ -191,6 +191,8 @@ import {
   ConnectPluginInput as ConnectPluginInputSchema,
   type ConnectPluginInput,
   HubPlugins,
+  ListPluginsInput as ListPluginsInputSchema,
+  type ListPluginsInput,
   type PluginConnectAnswer,
 } from "./user-hub/plugins"
 import { UserHubProjects } from "./user-hub/projects"
@@ -971,11 +973,14 @@ export class UserHub extends Agent<Env> {
 
   /**
    * The Plugins screen's rows, from this user's Composio session. Empty without a
-   * `COMPOSIO_API_KEY`, so the app shows what it showed before plugins existed.
+   * `COMPOSIO_API_KEY`, so the app shows what it showed before plugins existed. A search is
+   * answered by Composio, so it finds apps the screen has not read yet.
    */
   @callable()
-  async listPlugins(): Promise<PluginRow[]> {
-    return this.plugins.rows()
+  async listPlugins(input: ListPluginsInput = {}): Promise<PluginRow[]> {
+    const { search } = ListPluginsInputSchema.parse(input)
+
+    return this.plugins.rows(search)
   }
 
   /** Starts a sign-in for one plugin and returns the hosted page to open. */

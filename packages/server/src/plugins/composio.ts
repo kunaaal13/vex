@@ -29,7 +29,7 @@ export class ComposioUnconfigured extends Error {
 /** Composio answered, but not with what the call needs. The message is safe to show a person. */
 export class ComposioRefused extends Error {}
 
-/** How many pages of a session's toolkits one refresh reads before it stops and lets search work. */
+/** How many pages of a session's toolkits one read follows before it stops and returns what it has. */
 const MAX_TOOLKIT_PAGES = 4
 
 /** What a redirect is answered with: Vex never lets an answer move its key off the pinned origin. */
@@ -84,16 +84,17 @@ export class ComposioClient {
 
   /**
    * A session's toolkits with their connection state, over as many pages as
-   * {@link MAX_TOOLKIT_PAGES} covers — 200 toolkits. The screen filters these in memory; an app
-   * past the fourth page is not listed, and no row says so.
+   * {@link MAX_TOOLKIT_PAGES} covers — 200 toolkits. Composio publishes over 1,800, so the unbounded
+   * read is the screen's first pageful and a `search` is the one that reaches the rest: it filters
+   * at the service, where the whole catalog is, rather than in the rows this read happened to get.
    */
-  async toolkits(sessionId: string): Promise<ComposioSessionToolkit[]> {
+  async toolkits(sessionId: string, search?: string): Promise<ComposioSessionToolkit[]> {
     const toolkits: ComposioSessionToolkit[] = []
     let cursor: string | undefined
 
     for (let page = 0; page < MAX_TOOLKIT_PAGES; page += 1) {
       const answer = parseSessionToolkitsPage(
-        await this.json(sessionToolkitsRequest(sessionId, { cursor, limit: 50 })),
+        await this.json(sessionToolkitsRequest(sessionId, { cursor, limit: 50, search })),
       )
 
       toolkits.push(...answer.items)

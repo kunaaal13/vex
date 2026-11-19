@@ -26,16 +26,32 @@ export const PluginSlug = z
 
 export type PluginSlug = z.infer<typeof PluginSlug>
 
+/** What the Plugins screen asks for when it reads rows: the text typed into its search, if any. */
+export const ListPluginsInput = z.object({ search: z.string().trim().max(64).optional() })
+
+export type ListPluginsInput = z.infer<typeof ListPluginsInput>
+
 /** What the Plugins screen asks for when a person presses Connect. */
 export const ConnectPluginInput = z.object({ toolkit: PluginSlug })
 
 export type ConnectPluginInput = z.infer<typeof ConnectPluginInput>
 
-/** Where the Connect Link sends the person back: the Plugins screen they started on. */
-export const PLUGIN_CALLBACK_PATH = "/settings/mcp"
+/**
+ * Where the Connect Link sends the person back: the server page that says what happened and opens
+ * Settings → Plugins. A bare `/settings/mcp` is the app's own route, so a browser landing there
+ * from Composio gets the shell, not a page that can hand a desktop app back to its window.
+ */
+export const PLUGIN_CALLBACK_PATH = "/server-connected"
 
 /** The name Composio's session server has in a bot's list of connected apps. */
 export const COMPOSIO_SERVER_NAME = "composio"
+
+/**
+ * The SDK id the session's server is registered under. The SDK mints a fresh id per attach unless
+ * one is given, and a bot's opt-in stores that id: a re-attach would leave every opt-in pointing at
+ * a server that no longer exists, so the switch would show on while yielding nothing.
+ */
+export const COMPOSIO_SERVER_ID = "composio"
 
 /** What `connectPlugin` answers: the hosted page to open, and the account it will create. */
 export interface PluginConnectAnswer {
@@ -120,9 +136,15 @@ export class HubPlugins {
 
   /**
    * The rows the Plugins screen lists, in section order. Empty when there is no Composio key, so
-   * the screen shows exactly what it did before plugins existed.
+   * the screen shows exactly what it did before plugins existed. A `search` is answered by Composio
+   * itself, because the catalog is far larger than the pages a screen reads: filtering the loaded
+   * rows would tell a person their app is unsupported when it is only past the last page.
    */
-  async rows(): Promise<PluginRow[]> {
+  async rows(search?: string): Promise<PluginRow[]> {
+    const needle = search?.trim() ?? ""
+
+    if (needle) return this.readRows(needle)
+
     const cached = this.rowsCache
 
     if (cached && Date.now() - cached.at < ROWS_TTL_MS) return cached.rows
@@ -135,12 +157,12 @@ export class HubPlugins {
   }
 
   /** The rows as Composio publishes them now: the session's toolkits and this person's attempts. */
-  private async readRows(): Promise<PluginRow[]> {
+  private async readRows(search?: string): Promise<PluginRow[]> {
     const session = await this.attached()
 
     if (!session || !this.deps.composio) return []
 
-    const toolkits = await this.deps.composio.toolkits(session.session_id)
+    const toolkits = await this.deps.composio.toolkits(session.session_id, search)
     const now = Date.now()
     const pending = new Set(
       this.deps.sql`SELECT toolkit, created_at FROM composio_links`.flatMap((row) => {
@@ -178,7 +200,7 @@ export class HubPlugins {
 
     this.reserveLinkStart()
     const session = await this.sessionOf(composio)
-    const link = await composio.connectLink(session.session_id, toolkit, this.callbackUrl())
+    const link = await composio.connectLink(session.session_id, toolkit, this.callbackUrl(toolkit))
 
     this.deps.sql`INSERT INTO composio_links (toolkit, connected_account_id, created_at)
       VALUES (${toolkit}, ${link.connected_account_id}, ${Date.now()})
@@ -234,9 +256,24 @@ export class HubPlugins {
 
     try {
       const session = await this.sessionOf(composio)
+      const servers = this.deps.getMcpServers().servers
+      const known = session.server_id ? servers[session.server_id] : undefined
 
-      if (session.server_id && this.deps.getMcpServers().servers[session.server_id]) {
-        return session
+      if (known) return session
+
+      // A server already serving this session is the same server, whatever id it was stored
+      // under: the SDK keeps one per URL, and adopting it keeps every bot's opt-in working.
+      const existing = Object.entries(servers).find(
+        ([, server]) => server.server_url === session.mcp_url,
+      )
+
+      if (existing) {
+        const [id] = existing
+
+        this.deps
+          .sql`UPDATE composio_sessions SET server_id = ${id} WHERE user_id = ${this.deps.userId}`
+
+        return { ...session, server_id: id }
       }
 
       const { id } = await this.deps.addMcpServer(
@@ -287,10 +324,15 @@ export class HubPlugins {
 
   /** How the SDK reaches the session's MCP endpoint: Composio's key, on Composio's own origin. */
   private mcpOptions(composio: ComposioClient): AddMcpServerOptions {
-    return { transport: { headers: composio.mcpHeaders() } }
+    return { id: COMPOSIO_SERVER_ID, transport: { headers: composio.mcpHeaders() } }
   }
 
-  private callbackUrl(): string {
-    return new URL(PLUGIN_CALLBACK_PATH, this.deps.origin).toString()
+  /** Where Composio sends the person back, carrying the toolkit so the page can say what happened. */
+  private callbackUrl(toolkit: string): string {
+    const url = new URL(PLUGIN_CALLBACK_PATH, this.deps.origin)
+
+    url.searchParams.set("plugin", toolkit)
+
+    return url.toString()
   }
 }

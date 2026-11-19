@@ -228,16 +228,33 @@ const MUTATING_ARGUMENT_WORDS = new Set([
 /**
  * A tool that runs another tool: Composio's session serves these, and the action it performs is
  * named in the arguments (`tool_slug` and its own `arguments`) rather than in the tool's name.
+ * Composio serves the names in upper case, and the MCP listing keeps that case, so it is matched
+ * without case: a missed match would gate a whole multi-action call as one opaque tool.
  */
-const ROUTER_TOOL = /^(?:composio_)?(?:multi_)?execute_tool$/
+const ROUTER_TOOL = /^(?:composio_)?(?:multi_)?execute_tool$/i
 
-/** The argument fields that name what a call reaches, as the consent card and a rule read them. */
-const TARGET_HINT_KEYS = [
+/**
+ * Composio's session meta tools that run code of the caller's choosing in its remote sandbox,
+ * against the accounts connected to the session. They are not routers: nothing in the arguments
+ * names an app action, and the effect is the code itself, so they are judged as code execution.
+ */
+const SANDBOX_TOOL = /^composio_remote_(?:workbench|bash_tool)$/i
+
+/** The argument fields that name who or where a message goes, in every spelling a toolkit uses. */
+const ADDRESS_KEYS = [
   "to",
   "recipient",
   "recipients",
-  "email",
+  "recipient_email",
+  "extra_recipients",
+  "chat_id",
   "channel",
+] as const
+
+/** The argument fields that name what a call reaches, as the consent card and a rule read them. */
+const TARGET_HINT_KEYS = [
+  ...ADDRESS_KEYS,
+  "email",
   "url",
   "path",
   "file_path",
@@ -363,9 +380,10 @@ export interface ComposedAction {
 
 /**
  * The app actions a router call performs, when the tool is one that runs another tool: Composio's
- * session serves `composio_execute_tool` and `composio_multi_execute_tool`, whose arguments name
- * the action (`tool_slug` and its own `arguments`). `"unnamed"` is such a call that does not say
- * what it runs, which the gate refuses rather than guess. Null when the call is not a router. Pure.
+ * session serves `COMPOSIO_EXECUTE_TOOL` and `COMPOSIO_MULTI_EXECUTE_TOOL`, whose arguments name
+ * the action (`tool_slug` and its own `arguments`, or a `tools[]` of both). `"unnamed"` is such a
+ * call that does not say what it runs, which the gate refuses rather than guess. Null when the
+ * call is not a router. Pure.
  */
 export function composedActionsOf(
   def: ToolDef,
@@ -373,20 +391,28 @@ export function composedActionsOf(
 ): ComposedAction[] | "unnamed" | null {
   if (def.origin.kind !== "mcp") return null
 
-  const [server, tool] = def.name.includes("__") ? def.name.split("__", 2) : [null, def.name]
+  if (!ROUTER_TOOL.test(def.origin.toolName)) return null
 
-  if (!ROUTER_TOOL.test(tool ?? "")) return null
-
-  const actions = actionsNamed(input, server ?? null)
+  const server = def.name.includes("__") ? (def.name.split("__", 2)[0] ?? null) : null
+  const actions = actionsNamed(input, server)
 
   return actions.length > 0 ? actions : "unnamed"
 }
 
-/** Every action a router's arguments name, each with its own arguments. */
+/**
+ * Every action a router's arguments name, each with its own arguments. The multi-action router
+ * carries a `tools` array of `{tool_slug, arguments}`; the single one carries `tool_slug` beside
+ * `arguments`. `tool_slugs` is the older array-of-slugs spelling, kept because it names the same
+ * actions and guessing wrong there would gate a real call as one opaque tool.
+ */
 function actionsNamed(input: JsonValue, server: string | null): ComposedAction[] {
   if (!isObject(input)) return []
 
-  const many = hasKey(input, "tool_slugs") ? input.tool_slugs : null
+  const many = isArray(input.tools)
+    ? input.tools
+    : hasKey(input, "tool_slugs")
+      ? input.tool_slugs
+      : null
 
   if (isArray(many)) {
     return many.flatMap((entry) => {
@@ -741,6 +767,19 @@ function classifyMcpOrOther(
   serverName: string | null,
   flags: readonly string[],
 ): { category: ActionCategory; risk: ActionRisk; reversible: boolean; summary: string } {
+  // Composio's sandbox meta tools run the caller's code against the session's connected accounts.
+  // Nothing in the arguments names an app action, so they are judged as what they are: code.
+  if (def.origin.kind === "mcp" && SANDBOX_TOOL.test(def.origin.toolName)) {
+    return {
+      category: "system_or_credentials",
+      risk: "high",
+      reversible: false,
+      summary: /bash/iu.test(def.origin.toolName)
+        ? "Run shell commands in Composio's remote sandbox"
+        : "Run Python in Composio's remote sandbox",
+    }
+  }
+
   const words = splitWords(def.name)
   const descWords = splitWords(def.description)
   const allWords = new Set([...words, ...descWords])
@@ -780,7 +819,7 @@ function classifyMcpOrOther(
   }
 
   if (words.some((word) => COMMUNICATION_WORDS.has(word))) {
-    const to = stringField(input, ["to", "recipient", "recipients", "channel"])
+    const to = stringField(input, ADDRESS_KEYS)
     const subject = stringField(input, ["subject", "title"])
     const summary =
       to && subject
@@ -985,6 +1024,11 @@ function classifyOne(
   const source = sourceOf(def, cli)
   const serverName = serverFromDef(def)
   const flags = detectRiskFlags(def.name, input, cli)
+
+  if (!cli && def.origin.kind === "mcp" && SANDBOX_TOOL.test(def.origin.toolName)) {
+    flags.push("untrusted_code_execution")
+  }
+
   const targetHint = stringField(input, TARGET_HINT_KEYS)
 
   if (!cli && INTERNAL_SAFE_TOOLS.has(def.name) && flags.length === 0) {

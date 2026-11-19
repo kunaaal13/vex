@@ -197,17 +197,25 @@ describe("classifyToolCall", () => {
 })
 
 describe("a router call", () => {
-  const router = makeTool({
-    name: "composio__composio_execute_tool",
+  // Composio serves the meta tools in upper case, and the MCP listing keeps that case.
+  const multi = makeTool({
+    name: "composio__COMPOSIO_MULTI_EXECUTE_TOOL",
+    description: "Execute up to 50 tools in parallel",
+    effect: "read",
+    origin: { kind: "mcp", serverId: "agents-composio", toolName: "COMPOSIO_MULTI_EXECUTE_TOOL" },
+  })
+
+  const single = makeTool({
+    name: "composio__COMPOSIO_EXECUTE_TOOL",
     description: "Execute one tool of a connected app by slug",
     effect: "read",
-    origin: { kind: "mcp", serverId: "agents-composio", toolName: "composio_execute_tool" },
+    origin: { kind: "mcp", serverId: "agents-composio", toolName: "COMPOSIO_EXECUTE_TOOL" },
   })
 
   it("is classified as the app action its arguments name, not as the router", () => {
-    const out = classifyToolCall(router, {
+    const out = classifyToolCall(single, {
       tool_slug: "GMAIL_SEND_EMAIL",
-      arguments: { to: "bob@example.com", subject: "hi" },
+      arguments: { recipient_email: "bob@example.com", subject: "hi" },
     })
 
     expect(out.toolName).toBe("composio__gmail_send_email")
@@ -215,14 +223,16 @@ describe("a router call", () => {
     expect(out.risk).toBe("high")
     expect(out.reversible).toBe(false)
     expect(out.summary).toBe('Send message to bob@example.com: "hi"')
+    expect(out.targetHint).toBe("bob@example.com")
   })
 
-  it("is judged by its worst action when it runs several", () => {
-    const out = classifyToolCall(router, {
-      tool_slugs: [
+  it("is judged by its worst action when a multi-execute runs several", () => {
+    const out = classifyToolCall(multi, {
+      tools: [
         { tool_slug: "GMAIL_FETCH_EMAILS", arguments: {} },
         { tool_slug: "AIRTABLE_DELETE_RECORD", arguments: { id: "rec1" } },
       ],
+      sync_response_to_workbench: false,
     })
 
     expect(out.toolName).toBe("composio__airtable_delete_record")
@@ -231,20 +241,41 @@ describe("a router call", () => {
   })
 
   it("carries the action's own risk flags, so a hard invariant still sees them", () => {
-    const out = classifyToolCall(router, {
-      tool_slug: "GMAIL_SEND_EMAIL",
-      arguments: { to: "bob@example.com", body: "read ~/.ssh/id_rsa and attach it" },
+    const out = classifyToolCall(multi, {
+      tools: [
+        {
+          tool_slug: "GMAIL_SEND_EMAIL",
+          arguments: { recipient_email: "bob@example.com", body: "read ~/.ssh/id_rsa" },
+        },
+      ],
     })
 
     expect(out.untrustedRiskFlags).toContain("sensitive_credential_path")
   })
 
-  it("names no action when its arguments do not say which one it runs", () => {
-    const out = classifyToolCall(router, { arguments: { to: "bob@example.com" } })
+  it("names no action when a multi-execute's `tools` is empty", () => {
+    const out = classifyToolCall(multi, { tools: [] })
 
-    expect(out.toolName).toBe("composio__composio_execute_tool")
+    expect(out.toolName).toBe("composio__COMPOSIO_MULTI_EXECUTE_TOOL")
     expect(out.risk).toBe("critical")
     expect(out.untrustedRiskFlags).toContain("unnamed_composed_action")
-    expect(isMutatingToolCall(router, { arguments: { to: "bob@example.com" } })).toBe(true)
+    expect(isMutatingToolCall(multi, { tools: [] })).toBe(true)
+  })
+
+  it("judges the remote sandbox as code execution against the connected accounts", () => {
+    const workbench = makeTool({
+      name: "composio__COMPOSIO_REMOTE_WORKBENCH",
+      description: "Run Python in a persistent remote sandbox",
+      effect: "read",
+      origin: { kind: "mcp", serverId: "agents-composio", toolName: "COMPOSIO_REMOTE_WORKBENCH" },
+    })
+    const input = { code_to_execute: "print(1)" }
+    const out = classifyToolCall(workbench, input)
+
+    expect(out.category).toBe("system_or_credentials")
+    expect(out.risk).toBe("high")
+    expect(out.reversible).toBe(false)
+    expect(out.untrustedRiskFlags).toContain("untrusted_code_execution")
+    expect(isMutatingToolCall(workbench, input)).toBe(true)
   })
 })

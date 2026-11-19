@@ -101,14 +101,21 @@ export const pages = new Hono<{ Bindings: Env }>()
         },
       }),
   )
-  // The SDK's `error` text can come from the remote server, so it is never shown.
+  // The SDK's `error` text can come from the remote server, so it is never shown. Composio's
+  // Connect Link lands here too, carrying `plugin=<toolkit>` and its own `status`, because a
+  // browser cannot open the app's own Settings route and a page that exists can hand it back.
   .get("/server-connected", (c) => {
-    const failed = !isUndefined(c.req.query("error"))
-    const heading = failed ? "Sign-in didn't finish" : "Server connected"
+    const plugin = !isUndefined(c.req.query("plugin"))
+    const failed = !isUndefined(c.req.query("error")) || c.req.query("status") === "failed"
+    const heading = failed ? "Sign-in didn't finish" : plugin ? "Sign-in sent" : "Server connected"
 
     const message = failed
-      ? "Go back to Vex and connect the server again from Settings → Plugins."
-      : "You can close this tab. Vex shows the server in Settings → Plugins."
+      ? plugin
+        ? "Go back to Vex and start the plugin sign-in again from Settings → Plugins."
+        : "Go back to Vex and connect the server again from Settings → Plugins."
+      : plugin
+        ? "Open Vex: the app turns Connected in Settings → Plugins once Composio reports the account."
+        : "You can close this tab. Vex shows the server in Settings → Plugins."
     const desktop = !getCookie(c, WORKOS_SESSION_COOKIE)
     const settings = desktop ? MCP_SETTINGS_LINK : "/settings/mcp"
 

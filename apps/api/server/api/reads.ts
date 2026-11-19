@@ -132,7 +132,14 @@ export const v1 = new Hono<ApiEnv>()
 
     return c.json(templates)
   })
-  .get("/plugins", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listPlugins()))
+  .get(
+    "/plugins",
+    validate("query", z.object({ q: z.string().trim().max(64).optional() })),
+    async (c) =>
+      c.json(
+        await (await userHub(c.env, c.get("user"))).listPlugins({ search: c.req.valid("query").q }),
+      ),
+  )
   .get("/mcp-servers", async (c) =>
     c.json(await (await userHub(c.env, c.get("user"))).listMcpServers()),
   )

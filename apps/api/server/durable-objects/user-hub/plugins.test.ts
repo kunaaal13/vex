@@ -44,6 +44,12 @@ function fakeSql(seed: {
       return asRows<Row>([])
     }
 
+    if (text.includes("UPDATE composio_sessions SET server_id")) {
+      if (sessions[0]) sessions[0] = { ...sessions[0], server_id: args[0] }
+
+      return asRows<Row>([])
+    }
+
     if (text.includes("INSERT INTO composio_links")) {
       links.push({ toolkit: args[0], connected_account_id: args[1], created_at: Number(args[2]) })
 
@@ -77,17 +83,19 @@ function wire(answers: { status?: number; body: unknown }[]) {
 }
 
 /** The agents SDK seam: the servers it was given, keyed by the id it handed back. */
-function sdk() {
-  const servers: Record<string, { name: string; server_url: string }> = {}
+function sdk(seed: Record<string, { name: string; server_url: string }> = {}) {
+  const servers: Record<string, { name: string; server_url: string }> = { ...seed }
   const headers: Record<string, Headers> = {}
 
   return {
     headers,
     addMcpServer: async (name: string, url: string, options: AddMcpServerOptions) => {
-      servers[`agents-${name}`] = { name, server_url: url }
+      const id = options.id ?? `agents-${name}`
+
+      servers[id] = { name, server_url: url }
       headers[name] = new Headers(options.transport?.headers)
 
-      return { id: `agents-${name}` }
+      return { id }
     },
     getMcpServers: () => ({ servers }),
   }
@@ -96,11 +104,13 @@ function sdk() {
 function hub(deps: {
   answers: { status?: number; body: unknown }[]
   seed?: { sessions?: Record<string, unknown>[]; links?: Record<string, unknown>[] }
+  /** Servers the SDK already holds, keyed by id. */
+  servers?: Record<string, { name: string; server_url: string }>
   configured?: boolean
 }) {
   const db = fakeSql(deps.seed ?? {})
   const line = wire(deps.answers)
-  const servers = sdk()
+  const servers = sdk(deps.servers)
   const composio =
     deps.configured === false
       ? null
@@ -144,14 +154,14 @@ test("one session is created for the user and attached with Composio's key", asy
 
   expect(await requests[0]?.text()).toBe(JSON.stringify({ user_id: "user_01J9F4M2K8", mcp: true }))
   expect(db.statements.some((text) => text.includes("INSERT INTO composio_sessions"))).toBe(true)
-  expect(sdk.getMcpServers().servers["agents-composio"]?.server_url).toBe(MCP_URL)
+  expect(sdk.getMcpServers().servers.composio?.server_url).toBe(MCP_URL)
   expect(sdk.headers.composio?.get("x-api-key")).toBe("sk_key")
 })
 
 test("a stored session is reused: the next turn makes no session call", async () => {
   const { plugins, requests } = hub({
     seed: {
-      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "agents-composio" }],
+      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "composio" }],
     },
     answers: [{ body: { items: [{ name: "Gmail", slug: "gmail" }], next_cursor: null } }],
   })
@@ -165,7 +175,7 @@ test("a stored session is reused: the next turn makes no session call", async ()
 test("a started link is kept, and the row shows the sign-in waiting", async () => {
   const { plugins, db } = hub({
     seed: {
-      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "agents-composio" }],
+      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "composio" }],
     },
     answers: [
       {
@@ -191,7 +201,7 @@ test("a started link is kept, and the row shows the sign-in waiting", async () =
 test("an active account is a connected row, in the section its auth method belongs to", async () => {
   const { plugins } = hub({
     seed: {
-      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "agents-composio" }],
+      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "composio" }],
     },
     answers: [
       {
@@ -234,20 +244,20 @@ test("a Composio refusal leaves the hub without plugins instead of failing the t
 test("the session's server is named by its stored id, never by a name", async () => {
   const attached = hub({
     seed: {
-      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "agents-composio" }],
+      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "composio" }],
     },
     answers: [],
   })
   const before = hub({ answers: [] })
 
-  expect(attached.plugins.serverId()).toBe("agents-composio")
+  expect(attached.plugins.serverId()).toBe("composio")
   expect(before.plugins.serverId()).toBeNull()
 })
 
 test("a row set is served from memory until a sign-in starts", async () => {
   const { plugins, requests } = hub({
     seed: {
-      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "agents-composio" }],
+      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "composio" }],
     },
     answers: [
       { body: { items: [{ name: "Gmail", slug: "gmail" }], next_cursor: null } },
@@ -283,7 +293,7 @@ test("one person cannot start Connect Links without end", async () => {
   }))
   const { plugins, requests } = hub({
     seed: {
-      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "agents-composio" }],
+      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "composio" }],
     },
     answers,
   })
@@ -303,7 +313,7 @@ test("one person cannot start Connect Links without end", async () => {
 test("an abandoned sign-in stops saying so once its attempt is old", async () => {
   const { plugins } = hub({
     seed: {
-      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "agents-composio" }],
+      sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "composio" }],
       links: [
         { toolkit: "gmail", connected_account_id: "ca_1", created_at: Date.now() - 3_600_000 },
       ],
@@ -327,7 +337,7 @@ test("a bot's tool listing attaches the session only when that bot already holds
   const session = {
     session_id: SESSION_ID,
     mcp_url: MCP_URL,
-    server_id: "agents-composio",
+    server_id: "composio",
   }
   const idle = hub({ seed: { sessions: [session] }, answers: [] })
   const wanted = hub({ seed: { sessions: [session] }, answers: [] })
@@ -335,8 +345,80 @@ test("a bot's tool listing attaches the session only when that bot already holds
   expect(await idle.plugins.attachedFor([])).toBeNull()
   expect(idle.sdk.getMcpServers().servers).toEqual({})
 
-  await wanted.plugins.attachedFor(["agents-composio"])
+  await wanted.plugins.attachedFor(["composio"])
 
-  expect(Object.keys(wanted.sdk.getMcpServers().servers)).toEqual(["agents-composio"])
+  expect(Object.keys(wanted.sdk.getMcpServers().servers)).toEqual(["composio"])
   expect(idle.requests).toEqual([])
+})
+
+test("a re-attach keeps the id a bot's opt-in stored", async () => {
+  const { plugins, db, sdk } = hub({
+    answers: [{ body: { session_id: SESSION_ID, mcp: { type: "http", url: MCP_URL } } }],
+  })
+
+  await plugins.attached()
+
+  // The SDK keeps the stable id, so the row a bot opted in to still names a server.
+  expect(plugins.serverId()).toBe("composio")
+  expect(Object.keys(sdk.getMcpServers().servers)).toEqual(["composio"])
+  expect(
+    db.statements.filter((text) => text.includes("UPDATE composio_sessions SET server_id")).length,
+  ).toBe(1)
+})
+
+test("a server already serving the session is adopted instead of duplicated", async () => {
+  const { plugins, db } = hub({
+    seed: { sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: null }] },
+    servers: { "agents-old": { name: "composio", server_url: MCP_URL } },
+    answers: [],
+  })
+
+  await plugins.attached()
+
+  expect(plugins.serverId()).toBe("agents-old")
+  expect(
+    db.statements.some((text) => text.includes("UPDATE composio_sessions SET server_id")),
+  ).toBe(true)
+})
+
+test("a search is answered by Composio, past the pages a screen reads", async () => {
+  const { plugins, requests } = hub({
+    seed: { sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "composio" }] },
+    answers: [
+      {
+        body: {
+          items: [{ name: "Linear", slug: "linear", composio_managed_auth_schemes: ["OAUTH2"] }],
+          next_cursor: null,
+        },
+      },
+    ],
+  })
+
+  const rows = await plugins.rows("linear")
+
+  expect(new URL(requests[0]?.url ?? "").searchParams.get("search")).toBe("linear")
+  expect(rows[0]?.label).toBe("Linear")
+})
+
+test("a Connect Link returns to the page that hands the person back to the app", async () => {
+  const { plugins, requests } = hub({
+    seed: { sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: "composio" }] },
+    answers: [
+      {
+        body: {
+          link_token: "lk_1",
+          redirect_url: "https://connect.composio.dev/link/lk_1",
+          connected_account_id: "ca_1",
+        },
+      },
+    ],
+  })
+
+  await plugins.connectLink({ toolkit: "gmail" })
+
+  const body: unknown = JSON.parse(await (requests[0]?.text() ?? "{}"))
+
+  expect(body).toMatchObject({
+    callback_url: "https://app.tryvex.cc/server-connected?plugin=gmail",
+  })
 })

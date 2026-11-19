@@ -6,6 +6,7 @@ import { useState } from "react"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useDebouncedValue } from "@/shared/hooks/use-debounced-value"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
 import { Plus } from "@/shared/ui/icons"
@@ -21,6 +22,10 @@ export function McpServersPage() {
   const { userId, actions } = useHubActions()
   const servers = useQuery(hubQueries.mcpServers(userId))
   const plugins = useQuery(hubQueries.plugins(userId))
+  const [pluginQuery, setPluginQuery] = useState("")
+  // Composio answers the search itself, so the catalog costs one request per settled query.
+  const settledQuery = useDebouncedValue(pluginQuery.trim(), 250)
+  const pluginMatches = useQuery(hubQueries.pluginSearch(userId, settledQuery))
 
   const connection = useActionMutation({
     mutationFn: connect,
@@ -82,7 +87,14 @@ export function McpServersPage() {
             {errorMessage(plugins.error, "Could not load plugins.")}
           </p>
         ) : null}
-        <PluginList rows={plugins.data ?? []} onConnect={actions.connectPlugin} />
+        <PluginList
+          rows={plugins.data ?? []}
+          found={pluginMatches.data ?? []}
+          query={pluginQuery}
+          searching={pluginMatches.isFetching}
+          onQueryChange={setPluginQuery}
+          onConnect={actions.connectPlugin}
+        />
         <ConnectedList
           servers={servers.data ? ownServers : null}
           onRemove={actions.disconnectMcpServer}

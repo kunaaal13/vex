@@ -281,4 +281,28 @@ describe("globToRegExp", () => {
       ),
     ).toBe(false)
   })
+
+  test("a rule about a domain sees the fields Composio's toolkits send to", () => {
+    const deny = {
+      category: "external_communication" as const,
+      toolPattern: null,
+      targetGlob: "competitor.com",
+    }
+    const covers = (input: Record<string, unknown>) =>
+      standingRuleCovers(
+        deny,
+        "composio__gmail_send_email",
+        input,
+        "external_communication",
+        "deny",
+      )
+
+    // Gmail's own spelling for a To recipient, and the rest of a To line.
+    expect(covers({ recipient_email: "ceo@competitor.com", subject: "hi" })).toBe(true)
+    expect(covers({ extra_recipients: ["lead@competitor.com"] })).toBe(true)
+    // A body that mentions the domain is not a destination.
+    expect(covers({ recipient_email: "friend@example.com", body: "about competitor.com" })).toBe(
+      false,
+    )
+  })
 })

@@ -1,6 +1,5 @@
 import { pluginSections } from "@vex/core/plugins/catalog"
 import type { PluginRow } from "@vex/core/plugins/schema"
-import { useState } from "react"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { Button } from "@/shared/ui/button"
@@ -31,13 +30,21 @@ function PluginLogo({ row }: { row: PluginRow }) {
 /** Composio's apps as plugin rows: connect, wait for the link, or read why it cannot connect. */
 export function PluginList({
   rows,
+  found,
+  query,
+  searching,
+  onQueryChange,
   onConnect,
 }: {
+  /** The apps this read returned: the first pageful of Composio's catalog. */
   rows: PluginRow[]
+  /** What Composio matched to `query`, which is where apps past that page are found. */
+  found: PluginRow[]
+  query: string
+  searching: boolean
+  onQueryChange: (query: string) => void
   onConnect: (toolkit: string) => Promise<{ redirectUrl: string }>
 }) {
-  const [query, setQuery] = useState("")
-
   const request = useActionMutation({
     mutationFn: async (toolkit: string) => {
       const answer = await onConnect(toolkit)
@@ -52,9 +59,16 @@ export function PluginList({
   if (rows.length === 0) return null
 
   const needle = query.trim().toLowerCase()
-  const matching = rows.filter(
-    (row) => needle.length === 0 || row.label.toLowerCase().includes(needle),
-  )
+  const seen = new Set<string>()
+  const matching = [...rows, ...found].filter((row) => {
+    const matches = needle.length === 0 || row.label.toLowerCase().includes(needle)
+
+    if (!matches || seen.has(row.id)) return false
+
+    seen.add(row.id)
+
+    return true
+  })
   const sections = pluginSections(matching)
 
   return (
@@ -70,11 +84,14 @@ export function PluginList({
           placeholder="Search plugins"
           className="pl-8"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => onQueryChange(event.target.value)}
         />
       </div>
       {sections.length === 0 ? (
-        <p className="px-1 text-xs text-muted-foreground">No plugin matches “{query.trim()}”.</p>
+        <p className="px-1 text-xs text-muted-foreground">
+          {searching ? `Searching all of Composio for “${query.trim()}”…` : null}
+          {!searching ? `No plugin matches “${query.trim()}”.` : null}
+        </p>
       ) : null}
       {sections.map(({ group, rows: sectionRows }) => (
         <SettingsSection key={group.id} title={group.title} description={group.description}>
