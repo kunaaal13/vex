@@ -316,7 +316,7 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
 
     last = seconds
 
-    if (canvas.width !== pixels) {
+    if (canvas.width !== pixels || canvas.height !== pixels) {
       canvas.width = pixels
       canvas.height = pixels
       gl.viewport(0, 0, pixels, pixels)

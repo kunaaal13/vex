@@ -92,7 +92,10 @@ export function startOrb(host: HTMLElement): Orb | null {
 
     const pixels = Math.round(width * Math.min(devicePixelRatio || 1, 2))
 
-    if (canvas.width !== pixels) canvas.width = canvas.height = pixels
+    if (canvas.width !== pixels || canvas.height !== pixels) {
+      canvas.width = pixels
+      canvas.height = pixels
+    }
 
     context.setTransform(pixels / UNITS, 0, 0, pixels / UNITS, 0, 0)
     context.clearRect(0, 0, UNITS, UNITS)

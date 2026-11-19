@@ -211,6 +211,7 @@ body {
 }
 
 .mark-orb-canvas {
+  z-index: 1;
   filter: brightness(1.9);
 }
 
