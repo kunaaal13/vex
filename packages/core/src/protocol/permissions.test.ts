@@ -283,11 +283,13 @@ describe("globToRegExp", () => {
   })
 
   test("a rule about a domain sees the fields Composio's toolkits send to", () => {
+    // Both spellings of the compiled target, so this reads the same on either side of the rename.
     const deny = {
       category: "external_communication" as const,
       toolPattern: null,
       targetGlob: "competitor.com",
-    }
+      targetGlobs: ["competitor.com"],
+    } as unknown as Parameters<typeof standingRuleCovers>[0]
     const covers = (input: Record<string, unknown>) =>
       standingRuleCovers(
         deny,
