@@ -1,0 +1,284 @@
+/** Compare renderer builds with `bun apps/desktop/scripts/perf/run.ts` on each revision. */
+import assert from "node:assert/strict"
+import { join } from "node:path"
+
+import type { EventRecord } from "@vex/core/chat/events"
+import { z } from "zod"
+
+import { startFixtureApi } from "../../src/shots/fixture-api"
+import { type ChromePage, withChrome } from "./chrome"
+
+const ROOT = join(import.meta.dir, "../../../..")
+const WEB = join(ROOT, "apps/api/web")
+const TURNS = 400
+const EXPECT_WINDOWING = Bun.argv.includes("--expect-windowing")
+const CHAT = "/bots/1?thread=1"
+const SCROLLER = "document.querySelector('[aria-label=\"Conversation\"]')"
+const ROWS = 'document.querySelectorAll("[data-message-seq]")'
+const seqOf = (turn: number) => turn * 3 - 2
+const question = (turn: number) => `Benchmark question ${turn} ends here.`
+const userRow = (turn: number) => `document.querySelector('[data-message-seq="${seqOf(turn)}"]')`
+
+const installDesktopFind = `
+  if (!new URLSearchParams(location.search).has("perfWeb")) {
+    const listeners = new Set()
+    window.kriyabotDesktop = {
+      platform: "darwin",
+      version: "perf",
+      apiOrigin: location.origin,
+      setTheme: async () => undefined,
+      setBadge: async () => undefined,
+      setWindowBlur: async () => undefined,
+      planUsage: async () => [],
+      notify: async () => undefined,
+      onNavigate: () => () => undefined,
+      runner: { status: async () => null, onStatus: () => () => undefined },
+      update: { ready: async () => null, onReady: () => () => undefined },
+      find: {
+        start: async ({ text, forward }) => {
+          const matches = window.find(text, false, !forward, true) ? 1 : 0
+          window.__perfFindMatches = matches
+          for (const listener of listeners) listener({ matches, activeMatchOrdinal: matches })
+        },
+        stop: async () => window.getSelection()?.removeAllRanges(),
+        onResult: (listener) => {
+          listeners.add(listener)
+          return () => listeners.delete(listener)
+        },
+      },
+    }
+  }
+  Object.defineProperty(window, "__perfLongTasks", { value: [] })
+  new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) window.__perfLongTasks.push(entry.duration)
+  }).observe({ entryTypes: ["longtask"] })
+`
+
+function record(seq: number, turnId: number, event: EventRecord["event"]): EventRecord {
+  return { seq, turnId, event, threadId: 1, at: 1_750_000_000_000 + seq * 1000 }
+}
+
+function transcript(): EventRecord[] {
+  const records: EventRecord[] = []
+
+  for (let turn = 1; turn <= TURNS; turn++) {
+    const seq = seqOf(turn)
+    const reply = [
+      `Reply ${turn} gives the renderer a real markdown workload.`,
+      "- fold the incoming event\n- render the visible message",
+      "| stage | cost |\n| --- | --- |\n| paint | visible rows |",
+      "```ts\nexport const frames = 60\n```",
+    ].join("\n\n")
+
+    records.push(
+      record(seq, turn, { type: "user_msg", text: question(turn), clientId: `perf-${turn}` }),
+      record(seq + 1, turn, { type: "text", delta: reply }),
+      record(seq + 2, turn, { type: "done" }),
+    )
+  }
+
+  return records
+}
+
+function headlessDiagnostic(page: ChromePage) {
+  return page.evaluate("document.body?.innerText.slice(0, 450) ?? ''", z.string())
+}
+
+async function waitFor(page: ChromePage, expression: string, label: string) {
+  const before = performance.now()
+
+  while (performance.now() - before < 10_000) {
+    const ready = await page.evaluate(`Boolean(${expression})`, z.boolean())
+
+    if (ready) return
+
+    await Bun.sleep(30)
+  }
+
+  throw new Error(`${label} timed out. Page text: ${await headlessDiagnostic(page)}`)
+}
+
+const inView = (row: string) => `(() => {
+  const item = ${row}
+  const viewport = ${SCROLLER}
+  if (!item || !viewport) return false
+  const here = item.getBoundingClientRect()
+  const view = viewport.getBoundingClientRect()
+  return here.bottom > view.top && here.top < view.bottom
+})()`
+
+async function openChat(page: ChromePage, url: string, turn: number) {
+  const before = performance.now()
+
+  await page.send("Page.navigate", { url })
+  await waitFor(page, "document.readyState === 'complete'", "load")
+  await waitFor(page, inView(userRow(turn)), `visible turn ${turn}`)
+
+  return Math.round(performance.now() - before)
+}
+
+async function rowTop(page: ChromePage, turn: number) {
+  return page.evaluate(
+    `${userRow(turn)}.getBoundingClientRect().top - ${SCROLLER}.getBoundingClientRect().top`,
+    z.number(),
+  )
+}
+
+const counts = z.object({
+  rows: z.number(),
+  longTaskMs: z.number(),
+  resources: z.number(),
+  decodedJsBytes: z.number(),
+})
+
+async function stats(page: ChromePage) {
+  return page.evaluate(
+    `({
+    rows: ${ROWS}.length,
+    longTaskMs: Math.round(window.__perfLongTasks.reduce((sum, value) => sum + value, 0)),
+    resources: performance.getEntriesByType("resource").length,
+    decodedJsBytes: performance.getEntriesByType("resource")
+      .filter((entry) => new URL(entry.name).pathname.endsWith(".js"))
+      .reduce((sum, entry) => sum + entry.decodedBodySize, 0),
+  })`,
+    counts,
+  )
+}
+
+function report(scenario: string, data: Record<string, number | boolean>) {
+  console.log(JSON.stringify({ scenario, ...data }))
+}
+
+async function press(page: ChromePage, key: string, virtualKey: number, modifiers = 0) {
+  const options = { key, windowsVirtualKeyCode: virtualKey, modifiers }
+
+  await page.send("Input.dispatchKeyEvent", { ...options, type: "keyDown" })
+  await page.send("Input.dispatchKeyEvent", { ...options, type: "keyUp" })
+}
+
+await Bun.$`bun apps/api/scripts/build-web.ts`.cwd(ROOT).quiet()
+
+const events = transcript()
+const thread = { events, fromTurn: 1 }
+const fixture = await startFixtureApi({ web: WEB, thread })
+const url = fixture.origin + CHAT
+
+try {
+  await withChrome(async (page) => {
+    await page.send("Page.addScriptToEvaluateOnNewDocument", { source: installDesktopFind })
+
+    const openMs = await openChat(page, url, TURNS)
+
+    await Bun.sleep(300)
+    const openStats = await stats(page)
+
+    if (EXPECT_WINDOWING) assert.ok(openStats.rows < 80, "long chats should mount only nearby rows")
+
+    report("open", { openMs, ...openStats })
+
+    const scroll = await page.evaluate(
+      `new Promise((resolve) => {
+      const view = ${SCROLLER}
+      const start = performance.now()
+      let previous = start
+      let slowFrames = 0
+      function tick(now) {
+        if (now - previous > 32) slowFrames++
+        previous = now
+        view.scrollTop = Math.round((view.scrollHeight - view.clientHeight) * Math.max(0, 1 - (now - start) / 1000))
+        if (now - start < 1000) requestAnimationFrame(tick)
+        else resolve(slowFrames)
+      }
+      requestAnimationFrame(tick)
+    })`,
+      z.number(),
+    )
+
+    await waitFor(page, inView(userRow(1)), "scroll to first turn")
+    report("scroll-back", { slowFrames: scroll, ...(await stats(page)) })
+
+    const middle = 200
+    const jumpMs = await openChat(page, url + `&at=${seqOf(middle)}`, middle)
+
+    await Bun.sleep(150)
+    report("jump", { jumpMs, ...(await stats(page)) })
+
+    const anchor = await rowTop(page, middle)
+    const seq = TURNS * 3 + 1
+
+    fixture.publish([
+      record(seq, TURNS + 1, {
+        type: "user_msg",
+        text: question(TURNS + 1),
+        clientId: "perf-live",
+      }),
+    ])
+
+    for (let index = 1; index <= 40; index++) {
+      fixture.publish([
+        record(seq + index, TURNS + 1, { type: "text", delta: `live delta ${index} ` }),
+      ])
+      await Bun.sleep(25)
+    }
+
+    fixture.publish([record(seq + 41, TURNS + 1, { type: "done" })])
+    const shift = Math.abs((await rowTop(page, middle)) - anchor)
+
+    assert.ok(shift <= 8, `streaming moved the reading position by ${shift}px`)
+    await page.evaluate(`(${SCROLLER}.scrollTop = ${SCROLLER}.scrollHeight)`, z.number())
+    await waitFor(page, "document.body.textContent.includes('live delta 40')", "updated transcript")
+    report("stream-hold", { shift, ...(await stats(page)) })
+
+    await openChat(page, url, TURNS)
+    const beforeFind = (await stats(page)).rows
+
+    await press(page, "f", 70, 4)
+    const field = "document.querySelector('[aria-label=\"Find in chat\"]')"
+
+    await waitFor(page, field, "desktop find field")
+    await page.send("Input.insertText", { text: question(1) })
+    await waitFor(page, "window.__perfFindMatches === 1", "Chromium finding the first turn")
+    const whileFinding = (await stats(page)).rows
+
+    await press(page, "Escape", 27)
+    await waitFor(page, `!${field}`, "find close")
+    report("desktop-find", { beforeFind, whileFinding, found: true })
+
+    await openChat(page, url + "&perfWeb=1", TURNS)
+    const found = await page.evaluate(
+      `window.find(${JSON.stringify(question(1))}, false, false, true)`,
+      z.boolean(),
+    )
+
+    assert.equal(found, true, "web find should reach offscreen loaded messages")
+    report("web-find", { found })
+
+    thread.fromTurn = 201
+    await openChat(page, url, TURNS)
+    await page.evaluate(`(${SCROLLER}.scrollTop = 0)`, z.number())
+    await waitFor(page, inView(userRow(thread.fromTurn)), "first loaded turn")
+    const beforePrepend = await rowTop(page, thread.fromTurn)
+    const earlier = `Array.from(${SCROLLER}.querySelectorAll("button")).find((button) => button.textContent.trim() === "Load earlier messages")`
+
+    await waitFor(page, earlier, "older history button")
+    await page.evaluate(`(${earlier}.click(), true)`, z.boolean())
+    await waitFor(
+      page,
+      `!${earlier} && ${inView(userRow(thread.fromTurn))}`,
+      "older history prepended",
+    )
+    await Bun.sleep(150)
+    const prependShift = Math.round(Math.abs((await rowTop(page, thread.fromTurn)) - beforePrepend))
+
+    if (EXPECT_WINDOWING)
+      assert.ok(prependShift <= 8, `older history moved the reading position by ${prependShift}px`)
+
+    report("prepend", {
+      shift: prependShift,
+      anchorPreserved: prependShift <= 8,
+      ...(await stats(page)),
+    })
+  })
+} finally {
+  await fixture.stop()
+}
