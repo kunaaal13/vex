@@ -4,9 +4,11 @@ import {
   type UseMutationOptions,
   useQueryClient,
 } from "@tanstack/react-query"
-import { errorMessage } from "@vex/core/shared/errors"
+import { useNavigate } from "@tanstack/react-router"
+import { describeFailure, SessionExpiredError } from "@vex/core/shared/failure"
 import { isString, isUndefined } from "@vex/core/shared/guards"
 
+import { returnTo, signInRoute } from "@/shared/lib/return-to"
 import { toast } from "@/shared/ui/toast"
 
 /** A cache entry a write changes before it lands; restored if the write fails. */
@@ -28,6 +30,41 @@ interface OptimisticResult {
 
 type Message<TData, TVariables> = string | ((data: TData, variables: TVariables) => string)
 
+/** An error toast's parts: the caller's title, then the app's words and the one action. */
+interface FailureBody {
+  message: string
+  description?: string
+  action?: { label: string; onClick: () => void }
+}
+
+/** The error toast: what failed, the app's words for why, and the one action that can help. */
+function failureToast(title: string, cause: unknown, signIn: (path: string) => void): FailureBody {
+  const failure = describeFailure(cause, title)
+  const body: FailureBody = { message: title }
+
+  // The title already carries the caller's words when the failure added none of its own.
+  if (failure.message !== title) body.description = failure.message
+
+  if (failure.signIn) {
+    const path = cause instanceof SessionExpiredError ? cause.returnTo : returnTo()
+
+    body.action = { label: "Sign in", onClick: () => signIn(path) }
+  }
+
+  return body
+}
+
+/** Sonner's options for a failure body; a body without an action or description passes only one. */
+function toastOptions(body: FailureBody): Omit<FailureBody, "message"> {
+  const options: Omit<FailureBody, "message"> = {}
+
+  if (body.description) options.description = body.description
+
+  if (body.action) options.action = body.action
+
+  return options
+}
+
 /** Options of `useActionMutation`; every toast except the error one is opt-in. */
 export type ActionMutationOptions<TData, TVariables, TCache = unknown> = Omit<
   UseMutationOptions<TData, Error, TVariables, OptimisticResult>,
@@ -47,11 +84,6 @@ export type ActionMutationOptions<TData, TVariables, TCache = unknown> = Omit<
   optimistic?: OptimisticUpdate<TVariables, TCache>
 }
 
-/** The error toast: what failed, then why. */
-function failureToast(message: string, cause: unknown) {
-  return { message, description: errorMessage(cause, "Try again.") }
-}
-
 function resolve<TData, TVariables>(
   message: Message<TData, TVariables>,
   data: TData,
@@ -61,13 +93,14 @@ function resolve<TData, TVariables>(
 }
 
 /**
- * A user action: always an error toast on failure; a loading → success toast only when
- * `successMessage` is given; an optional optimistic cache update with rollback.
+ * A user action: always an error toast on failure, a loading → success toast only when
+ * `successMessage` is given, and an optional optimistic cache update with rollback.
  */
 export function useActionMutation<TData = unknown, TVariables = void, TCache = unknown>(
   options: ActionMutationOptions<TData, TVariables, TCache>,
 ) {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
 
   const {
     loadingMessage = "Saving…",
@@ -82,6 +115,8 @@ export function useActionMutation<TData = unknown, TVariables = void, TCache = u
     ...mutation
   } = options
 
+  const signIn = (path: string) => void navigate(signInRoute(path))
+
   return useMutation<TData, Error, TVariables, OptimisticResult>({
     ...mutation,
     mutationFn: (variables) => {
@@ -89,9 +124,9 @@ export function useActionMutation<TData = unknown, TVariables = void, TCache = u
 
       if (isUndefined(successMessage)) {
         void pending.catch((cause: unknown) => {
-          const { message, description } = failureToast(failureMessage, cause)
+          const body = failureToast(failureMessage, cause, signIn)
 
-          toast.error(message, { description })
+          toast.error(body.message, toastOptions(body))
         })
 
         return pending
@@ -107,7 +142,11 @@ export function useActionMutation<TData = unknown, TVariables = void, TCache = u
           ...(successAction && { action: successAction(data, variables) }),
           ...(!isUndefined(successDuration) && { duration: successDuration }),
         }),
-        error: (cause: unknown) => failureToast(failureMessage, cause),
+        error: (cause: unknown) => {
+          const body = failureToast(failureMessage, cause, signIn)
+
+          return { message: body.message, ...toastOptions(body) }
+        },
       })
 
       return pending

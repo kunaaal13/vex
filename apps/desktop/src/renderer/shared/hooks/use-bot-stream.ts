@@ -11,7 +11,9 @@ export function useBotStream(botId: number, listener: BotListener = {}): BotComm
   const commands = useBotCommands(botId)
 
   const onOpen = useEffectEvent(() => listener.onOpen?.())
-  const onClose = useEffectEvent(() => listener.onClose?.())
+  const onClose = useEffectEvent<NonNullable<BotListener["onClose"]>>((ended) =>
+    listener.onClose?.(ended),
+  )
 
   const onMessage = useEffectEvent<NonNullable<BotListener["onMessage"]>>((message) =>
     listener.onMessage?.(message),

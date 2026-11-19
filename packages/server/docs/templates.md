@@ -1,4 +1,4 @@
-# @vex/templates
+# Templates
 
 Bot templates: installable bots as data, built in or published by users of the same instance. A template carries what a bot is (role, look, engine, skills' text, required MCP servers, routines, starter prompts), never what it has gathered (memory, chats, webhook secrets, keys, tokens). Design: [Runtime and ownership](../../../docs/architecture.md#runtime-and-ownership).
 

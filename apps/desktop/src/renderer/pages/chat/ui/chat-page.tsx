@@ -138,10 +138,12 @@ import { useSecondOpinion } from "../model/second-opinion"
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { ChatPlaceRow } from "./chat-place-row"
 import { ColdResumeStrip } from "./cold-resume-strip"
+import { ConnectionStrip } from "./connection-strip"
 import { ContextRing } from "./context-ring"
 import { FailedReplyNote } from "./failed-reply"
 import { QueuePanel } from "./queue-panel"
 import { QuoteSelection } from "./quote-selection"
+import { ReplyAnnouncement } from "./reply-announcement"
 import { RevertFilesDialog } from "./revert-files-dialog"
 import { SecondOpinionDialog } from "./second-opinion-dialog"
 import { ConclusionsMessage, GuestMessage } from "./second-opinion-messages"
@@ -767,7 +769,7 @@ function EmptyState({
                 key={prompt}
                 type="button"
                 onClick={() => onPrompt(prompt)}
-                className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left text-md transition-colors hover:border-foreground/20 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left text-md transition-colors hover:border-foreground/20 hover:bg-secondary focus-visible:focus-ring"
               >
                 <MessageSquareText
                   className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground"
@@ -820,7 +822,7 @@ export function ChatPage({
 
   if ((botList.isError && !bot) || (chats.error && !chats.threads)) {
     return (
-      <main className="grid flex-1 place-content-center gap-3 p-8" role="alert">
+      <div data-route-focus className="grid flex-1 place-content-center gap-3 p-8" role="alert">
         <p>{errorMessage(botList.error ?? chats.error, "Could not load this chat.")}</p>
         <Button
           onClick={() => {
@@ -830,13 +832,16 @@ export function ChatPage({
         >
           Retry
         </Button>
-      </main>
+      </div>
     )
   }
 
   if (!bot) {
     return (
-      <main className="grid flex-1 place-items-center p-8 text-sm text-muted-foreground">
+      <div
+        data-route-focus
+        className="grid flex-1 place-items-center p-8 text-sm text-muted-foreground"
+      >
         {botList.isPending ? (
           <Delayed>Loading…</Delayed>
         ) : (
@@ -844,12 +849,12 @@ export function ChatPage({
             This bot no longer exists. Create one
           </Link>
         )}
-      </main>
+      </div>
     )
   }
 
   return (
-    <div className="flex min-h-0 flex-1">
+    <section data-route-focus className="flex min-h-0 flex-1" aria-label={bot.name}>
       {current ? (
         <Conversation
           key={current.id}
@@ -861,11 +866,11 @@ export function ChatPage({
           at={at}
         />
       ) : (
-        <main className="grid flex-1 place-items-center text-sm text-muted-foreground">
+        <div className="grid flex-1 place-items-center text-sm text-muted-foreground">
           <Delayed>Loading chats…</Delayed>
-        </main>
+        </div>
       )}
-    </div>
+    </section>
   )
 }
 
@@ -900,9 +905,11 @@ function Conversation({
     reasoning,
     error,
     retry,
+    reconnect,
     send,
     answer,
     busy,
+    connection,
     queue,
     stop,
     steer,
@@ -1525,8 +1532,9 @@ function Conversation({
     // Tags (skills, servers) in every message of this chat show as pills.
     <TagsContext value={knownTags}>
       <div className="flex min-h-0 min-w-0 flex-1">
-        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col" {...files.dropProps}>
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" {...files.dropProps}>
           <input {...files.inputProps} />
+          <ReplyAnnouncement messages={trailMessages} name={bot.name} turn={liveTurnTimes.at(-1)} />
           {files.dragging ? (
             <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-brand/60 bg-background/80 text-md font-medium backdrop-blur-sm">
               Drop files to attach them
@@ -1808,6 +1816,9 @@ function Conversation({
                   </Button>
                 </div>
               ) : null}
+              {connection === "open" ? null : (
+                <ConnectionStrip connection={connection} busy={busy} onRetry={reconnect} />
+              )}
               {composer.error ? (
                 <p className="text-md text-destructive" role="alert">
                   {composer.error}
@@ -1890,7 +1901,12 @@ function Conversation({
                   label={`Message ${bot.name}`}
                   placeholder={composerHint(bot.name, asking, busy)}
                   suggestion={suggestion}
-                  canSend={composer.canSend && !runnerMissing}
+                  canSend={
+                    composer.canSend &&
+                    !runnerMissing &&
+                    connection !== "ended" &&
+                    connection !== "disabled"
+                  }
                   attach={{
                     onClick: files.openPicker,
                     disabled: support.reason !== null,
@@ -1918,7 +1934,7 @@ function Conversation({
               </div>
             </form>
           </div>
-        </main>
+        </div>
         {side ? (
           <SideChatPanel
             userId={user.id}

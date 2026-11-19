@@ -1,7 +1,17 @@
+import type { RunnerCapability } from "@vex/core/protocol/runner"
 import { z } from "zod"
 
 const ORIGIN = "https://api.instabox.sh"
-const LEASE_SECONDS = 10 * 60
+
+/** How long one task lease keeps the machine awake. Vex asks for no renewal: the term is the cap. */
+export const LEASE_SECONDS = 10 * 60
+export const LEASE_MS = LEASE_SECONDS * 1000
+
+/** A leased turn must stop at expiry and finish adapter cleanup before it ends. */
+export const PILOT_CAPABILITIES = [
+  "turn-deadline",
+  "turn-cleanup",
+] as const satisfies readonly RunnerCapability[]
 
 const PilotConfig = z.strictObject({
   userId: z.string().min(1),
@@ -33,8 +43,20 @@ const ActivityLease = z.object({
   expiresAt: z.iso.datetime({ offset: true }),
 })
 
+/** What one pilot turn needs of the machine, so a test can stand in for InstaBox. */
+export interface PilotMachine {
+  /** The dedicated Vex runner paired from this machine. */
+  readonly runnerId: string
+  /** Check the machine's size and runtime cap before waking it. */
+  checkLimits(signal: AbortSignal): Promise<void>
+  /** Wakes an idle-paused machine for one task lease and answers when that lease ends. */
+  wake(leaseId: string, signal: AbortSignal): Promise<number>
+  /** Releases a lease without waking the machine. */
+  release(leaseId: string): Promise<void>
+}
+
 /** One explicitly mapped computer in a dedicated customer-owned InstaBox workspace. */
-export class InstaBoxPilot {
+export class InstaBoxPilot implements PilotMachine {
   /** Only the configured account's RunnerHub can access the machine. */
   static forUser(secret: string | undefined, userId: string | undefined): InstaBoxPilot | null {
     if (!secret || !userId) return null

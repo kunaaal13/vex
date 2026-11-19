@@ -166,6 +166,8 @@ export const RunnerCapability = z.enum([
   "resume",
   /** Enforces managed compute deadlines on the runner itself. */
   "turn-deadline",
+  /** Cleaned up old adapters before hello and waits for managed adapters to stop. */
+  "turn-cleanup",
   /** Downloads `RunnerTurn.attachments` before the turn. */
   "attachments",
   /** Writes `RunnerTurn.skills` as project skills. */

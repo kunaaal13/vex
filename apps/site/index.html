@@ -60,7 +60,19 @@
         "logo": "https://tryvex.cc/favicon.svg"
       }
     </script>
-    <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
+    <link
+      rel="icon"
+      href="/favicon-ink.svg"
+      type="image/svg+xml"
+      media="(prefers-color-scheme: light)"
+    />
+    <link
+      rel="icon"
+      href="/favicon-paper.svg"
+      type="image/svg+xml"
+      media="(prefers-color-scheme: dark)"
+    />
+    <script type="module" src="/appearance-icon.js"></script>
     <title>Vex</title>
   </head>
   <body>
@@ -87,15 +99,17 @@
           <form id="waitlist" class="join" action="/api/waitlist" method="post" data-waitlist>
             <label class="sr-only" for="email">email address</label>
             <div class="join-frame">
-              <input
-                id="email"
-                name="email"
-                type="email"
-                autocomplete="email"
-                placeholder="your email address"
-                required
-                maxlength="254"
-              />
+              <div class="field">
+                <input
+                  id="email"
+                  name="email"
+                  type="email"
+                  autocomplete="email"
+                  placeholder="your email address"
+                  required
+                  maxlength="254"
+                />
+              </div>
               <div class="trap" aria-hidden="true">
                 <label for="hp_note">leave this empty</label
                 ><input id="hp_note" name="hp_note" tabindex="-1" autocomplete="off" />

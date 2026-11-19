@@ -109,7 +109,13 @@ import {
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { discardStaged } from "@vex/server/memory/stage"
 import { runTurnFacts } from "@vex/server/routines/routine-store"
-import { claimTurn, isDisabled, refusalText } from "@vex/server/usage/monthly-turns"
+import {
+  accountRefusal,
+  claimTurn,
+  isDisabled,
+  refundTurn,
+  refusalText,
+} from "@vex/server/usage/monthly-turns"
 import { getAgentByName } from "agents"
 
 import { recentPushes, routineOfThread } from "../automation/routines"
@@ -413,6 +419,7 @@ export async function runCliTurn(
   turn: TurnTools,
   bot: Bot,
   profile: EngineProfile,
+  usage: TurnUsage,
 ): Promise<void> {
   const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
 
@@ -601,32 +608,46 @@ export async function runCliTurn(
     await checkCliDispatch(turn.stop, () => isDisabled(host.env, turn.userId))
 
     // On the user's own machine: its logins and files, Vex's tools over the public URL.
-    return bot.runnerId && runnerEngine.success
-      ? {
-          ...(await host.env.RUNNER_HUB.getByName(turn.userId).runTurn(
-            bot.runnerId,
-            runnerTurn(runnerEngine.data),
-            bridge,
-            stopKey,
-          )),
-        }
-      : await host.env.SANDBOX.getByName(turn.userId).runAcpTurn(
-          {
-            ...shared,
-            engineId: profile.id,
-            stopKey,
-            credentials: credentials ?? {},
-            cwd: `/workspace/${turn.botId}`,
-            mcpServers: gateway(`http://${GATEWAY_HOST}/gw/mcp`),
-            // The container may have restarted since earlier messages: their files go back too
-            // (the sandbox skips the ones still there).
-            files: threadFiles(
-              history.filter((message) => message.role === "user"),
-              SANDBOX_FILES_KEPT,
-            ).map((file) => ({ key: attachmentKey(turn.userId, file.ref.id), path: file.path })),
-          },
-          bridge,
-        )
+    if (bot.runnerId && runnerEngine.success) {
+      const result = await host.env.RUNNER_HUB.getByName(turn.userId)
+        .runTurn(bot.runnerId, runnerTurn(runnerEngine.data), bridge, stopKey)
+        .catch((cause: unknown) => {
+          // A failed RPC may have reached the runner before the hub restarted.
+          usage.mayHaveRun = true
+
+          throw cause
+        })
+
+      if ("kind" in result) {
+        usage.undeliveredPilot = true
+
+        throw new Error(result.message)
+      }
+
+      usage.mayHaveRun = true
+
+      return { ...result }
+    }
+
+    usage.mayHaveRun = true
+
+    return await host.env.SANDBOX.getByName(turn.userId).runAcpTurn(
+      {
+        ...shared,
+        engineId: profile.id,
+        stopKey,
+        credentials: credentials ?? {},
+        cwd: `/workspace/${turn.botId}`,
+        mcpServers: gateway(`http://${GATEWAY_HOST}/gw/mcp`),
+        // The container may have restarted since earlier messages: their files go back too
+        // (the sandbox skips the ones still there).
+        files: threadFiles(
+          history.filter((message) => message.role === "user"),
+          SANDBOX_FILES_KEPT,
+        ).map((file) => ({ key: attachmentKey(turn.userId, file.ref.id), path: file.path })),
+      },
+      bridge,
+    )
   }
 
   // The Sandbox or RunnerHub restarted mid-turn (a deploy): hand the same delivery over once more.
@@ -646,6 +667,12 @@ export async function runCliTurn(
   await hub.noteCliModels(profile.id, result.models)
 }
 
+/** Evidence shared across engine attempts so one admitted turn is settled once. */
+interface TurnUsage {
+  undeliveredPilot: boolean
+  mayHaveRun: boolean
+}
+
 /** What every engine's go at one turn shares. */
 interface TurnSetup {
   host: BotHost
@@ -658,6 +685,7 @@ interface TurnSetup {
   setupNoteText: string
   userMemory: string
   engineKeyOf: (provider: EngineKeyProvider) => Promise<EngineKey | null>
+  usage: TurnUsage
 }
 
 /** An engine's name for messages: "Claude Code", not "Claude Code (your Claude plan …)". */
@@ -676,6 +704,8 @@ export async function runTurn(
   { background = false, hops = 0, queued = false } = {},
 ): Promise<void> {
   let outcome: "done" | "error" = "error"
+  const usage: TurnUsage = { undeliveredPilot: false, mayHaveRun: false }
+  let usageClaim: { userId: string; at: number } | null = null
   let engineLabel = "This engine"
   let subscription = false
   const stop = stopForTurn(host, turnId)
@@ -727,17 +757,29 @@ export async function runTurn(
       return
     }
 
-    // The owner's limits: a turned-off user or one at the monthly cap gets no turn. Claimed after
-    // the model check, so a bot that could not run does not spend one of the owner's turns, and
-    // before anything this turn would set up or spend.
-    const blockedAtStart = await isDisabled(host.env, owner.userId)
-
-    if (blockedAtStart) throw new Error(refusalText({ reason: "disabled" }))
+    // The owner's limits: a turned-off user, an ended purchase or one at the monthly cap gets no
+    // turn. Claimed after the model check, so a bot that could not run does not spend one of the
+    // owner's turns, and before anything this turn would set up or spend.
+    const blockedAtStart = await accountRefusal(host.env, owner.userId)
 
     stop.signal.throwIfAborted()
-    const refused = await claimTurn(host.env.DB, owner.userId, Date.now())
+    const claimedAt = Date.now()
+    const refused = blockedAtStart ?? (await claimTurn(host.env.DB, owner.userId, claimedAt))
 
-    if (refused) throw new Error(refusalText(refused))
+    if (refused) {
+      append(host, threadId, turnId, {
+        type: "error",
+        message: userErrorText({
+          kind: "unknown",
+          message: refusalText(refused),
+          ref: `unknown/account-${refused.reason}`,
+        }),
+      })
+
+      return
+    }
+
+    usageClaim = { userId: owner.userId, at: claimedAt }
 
     stop.signal.throwIfAborted()
 
@@ -942,6 +984,7 @@ export async function runTurn(
     // An approval the person just gave is run here, in the same turn, through the same gate: the
     // action happens when they say yes, not if the model happens to repeat the call.
     if (approvedCalls.length > 0) {
+      usage.mayHaveRun = true
       const ran = await runApprovedCalls(host, turn, approvedCalls)
 
       if (ran.note) turn.permissionNote = [turn.permissionNote, ran.note].filter(Boolean).join("\n")
@@ -959,6 +1002,7 @@ export async function runTurn(
       setupNoteText,
       userMemory: (await hub.getUserMemory()).body,
       engineKeyOf: (provider) => hub.engineKey(provider),
+      usage,
     }
 
     // Only a bot with fallbacks needs the engines' state, so the others skip reading it.
@@ -1048,11 +1092,18 @@ export async function runTurn(
 
     if (presentation.kind === "limit") {
       const { limit } = presentation
+      const when = limit.estimated
+        ? "It lifts in about an hour."
+        : `It lifts at ${new Date(limit.resetsAt).toUTCString()}.`
 
       await hitLimit(host, threadId, engineLabel, limit)
       append(host, threadId, turnId, {
         type: "error",
-        message: `${engineLabel} usage limit reached. ${limit.estimated ? "Trying again in about an hour." : `It resets at ${new Date(limit.resetsAt).toUTCString()}.`}`,
+        message: userErrorText({
+          kind: "rate",
+          message: `${engineLabel} reached its usage limit. ${when}`,
+          ref: "rate/limit",
+        }),
       })
 
       return
@@ -1070,6 +1121,12 @@ export async function runTurn(
 
     append(host, threadId, turnId, { type: "error", message: userErrorText(presentation.error) })
   } finally {
+    if (usageClaim && usage.undeliveredPilot && !usage.mayHaveRun) {
+      await refundTurn(host.env.DB, usageClaim.userId, usageClaim.at).catch(() => {
+        console.warn("Could not refund a turn that never reached the InstaBox runner.")
+      })
+    }
+
     const stopped = stop.signal.aborted
 
     const endedAt = Date.now()
@@ -1083,7 +1140,12 @@ export async function runTurn(
       reportFailure: () => {
         append(host, threadId, turnId, {
           type: "error",
-          message: "Could not finish saving this turn. Please try again.",
+          message: userErrorText({
+            kind: "storage",
+            message:
+              "This reply could not be saved, so it may be missing after a reload. New messages wait until you resume the queue.",
+            ref: "storage/save",
+          }),
         })
       },
       release: () => {
@@ -1226,7 +1288,7 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
       throw new Error("Account disabled")
     }
 
-    await runCliTurn(host, turn, bot, profile)
+    await runCliTurn(host, turn, bot, profile, setup.usage)
 
     // Claude Code reports its plan limit as a short reply rather than an error.
     const reply = threadMessages(host.storage, threadId)
@@ -1326,6 +1388,8 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
     host.state.redactions.get(turnId)?.redactor.add([key.apiKey])
   }
 
+  setup.usage.mayHaveRun = true
+
   const stream = runEngine(profile, { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID }, request)
 
   return apiAttempt(
@@ -1333,7 +1397,15 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
     { label: shortLabel(profile), subscription: profile.kind === "cli" },
     {
       append: (event) => appendEngineEvent(host, threadId, turnId, event),
-      unfinished: (message) => append(host, threadId, turnId, { type: "error", message }),
+      unfinished: (message) =>
+        append(host, threadId, turnId, {
+          type: "error",
+          message: userErrorText({
+            kind: "unknown",
+            message: `${message}. Try again.`,
+            ref: "unknown/engine-stopped",
+          }),
+        }),
       speak: () => showPermissionMessages(host, turn),
     },
     turn.stop.signal,

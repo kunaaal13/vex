@@ -110,6 +110,6 @@ try {
   process.exitCode = 1
 } finally {
   clearTimeout(timer)
-  adapter.stop()
+  void adapter.stop()
   await stopAllAdapters()
 }

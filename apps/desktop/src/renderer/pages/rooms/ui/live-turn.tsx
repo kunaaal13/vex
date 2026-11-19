@@ -133,6 +133,7 @@ export function LiveTurn({
 
   const writing = messages.at(-1)?.turnId === turnId && messages.at(-1)?.status === "streaming"
   const waiting = cards.some((card) => card.turnId === turnId && card.state === "open")
+  const thinking = busy && !writing && !waiting
 
   return (
     <div className="grid gap-2">
@@ -144,7 +145,8 @@ export function LiveTurn({
         </p>
       </div>
       {items.map((item) => item.node)}
-      {busy && !writing && !waiting ? <ThinkingBubble reasoning={reasoning} /> : null}
+      <output className="sr-only">{thinking ? "Working" : ""}</output>
+      {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
       {!busy ? <ThinkingBubble reasoning="" /> : null}
     </div>
   )

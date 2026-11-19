@@ -2,7 +2,7 @@ import type { Person } from "@vex/core/usage/schema"
 import { and, eq, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
-import { user } from "../database/d1/auth"
+import { user, whopBuyers } from "../database/d1/auth"
 import { usageMonths, userLimits, userRoles } from "../database/d1/membership"
 import { type BuyerEnv, buyerAccessLive } from "../entitlement/buyer-access"
 import type { WhopSend } from "../entitlement/whop"
@@ -19,15 +19,38 @@ export function monthEnd(now: number): number {
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1)
 }
 
-/** Why a turn may not start: the user is turned off, or used this month's turns. */
+/** Where a buyer whose Whop term ended starts a new one. */
+export const RENEW_URL = "https://whop.com/checkout/plan_YddLZ7vnfOv41"
+
+/** Why a turn may not start: the user is turned off, paid no more, or used this month's turns. */
 export type TurnRefusal =
   | { reason: "disabled" }
+  | { reason: "billing"; endedAt: number | null }
   | { reason: "cap"; cap: number; used: number; resetsAt: number }
 
 /** What the chat says when a turn is refused: why, and what to do. */
 export function refusalText(refusal: TurnRefusal): string {
   if (refusal.reason === "disabled") {
     return "Your account is turned off. Ask the owner of this Vex to turn it back on."
+  }
+
+  // An ended purchase is the buyer's own to renew: the owner cannot, and asking them wastes a day.
+  // The wording names the term on record rather than asserting a lapse, because a Whop outage
+  // never let anyone check whether a renewal happened after that date.
+  if (refusal.reason === "billing") {
+    const ended =
+      refusal.endedAt === null
+        ? "Your Vex subscription has no paid term on record."
+        : `Your Vex subscription's paid term ended on ${new Date(
+            refusal.endedAt,
+          ).toLocaleDateString("en", {
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+            timeZone: "UTC",
+          })}.`
+
+    return `${ended} Renew your subscription at ${RENEW_URL} and send your next message; a new term applies as soon as Whop takes the payment.`
   }
 
   const resets = new Date(refusal.resetsAt).toLocaleDateString("en", {
@@ -52,6 +75,7 @@ export async function claimTurn(
   // D1 serializes the conditional write; the batch keeps the refusal snapshot with it.
   const [claim, snapshot] = await db.batch<{
     disabled: number
+    lapsed_at: number | null
     cap: number | null
     used: number
   }>([
@@ -73,11 +97,13 @@ export async function claimTurn(
       .bind(userId, month, now),
     db
       .prepare(`
-      SELECT (COALESCE(l.disabled, 0) OR EXISTS (SELECT 1 FROM whop_buyers WHERE user_id = ?1 AND paid_until <= ?3)) AS disabled, l.turns_per_month AS cap,
-        COALESCE(u.turns, 0) AS used
+      SELECT COALESCE(l.disabled, 0) AS disabled,
+        CASE WHEN u.email IS NULL OR u.paid_until > ?3 THEN NULL ELSE u.paid_until END AS lapsed_at,
+        l.turns_per_month AS cap, COALESCE(m.turns, 0) AS used
       FROM (SELECT ?1 AS user_id) AS account
       LEFT JOIN user_limits AS l ON l.user_id = account.user_id
-      LEFT JOIN usage_months AS u ON u.user_id = account.user_id AND u.month = ?2
+      LEFT JOIN usage_months AS m ON m.user_id = account.user_id AND m.month = ?2
+      LEFT JOIN whop_buyers AS u ON u.user_id = account.user_id
     `)
       .bind(userId, month, now),
   ])
@@ -92,11 +118,26 @@ export async function claimTurn(
 
   if (status.disabled) return { reason: "disabled" }
 
+  if (status.lapsed_at !== null) {
+    return { reason: "billing", endedAt: status.lapsed_at > 0 ? status.lapsed_at : null }
+  }
+
   if (status.cap !== null) {
     return { reason: "cap", cap: status.cap, used: status.used, resetsAt: monthEnd(now) }
   }
 
   throw new Error("Monthly turn admission failed")
+}
+
+/**
+ * Gives back the turn a refusal took. A turn that ended before the machine was given it ran
+ * nothing, and the chat tells the person to send it again: charging for that would charge twice.
+ */
+export async function refundTurn(db: D1Database, userId: string, now: number): Promise<void> {
+  await db
+    .prepare(`UPDATE usage_months SET turns = MAX(turns - 1, 0) WHERE user_id = ?1 AND month = ?2`)
+    .bind(userId, monthOf(now))
+    .run()
 }
 
 /** Adds a turn's tokens to the user's month. */
@@ -124,20 +165,45 @@ export async function addTokens(
 }
 
 /**
- * Whether the owner or an ended Whop purchase prevents this account from using Vex. `send` answers
- * in Whop's place, for a test that needs an outage or an ended term.
+ * Why this account may not start a turn right now, or null when it may. A provider that cannot
+ * answer leaves the stored term in place; `paid_until` already bounds it.
  */
-export async function isDisabled(env: BuyerEnv, userId: string, send?: WhopSend): Promise<boolean> {
+export async function accountRefusal(
+  env: BuyerEnv,
+  userId: string,
+  now = Date.now(),
+  send?: WhopSend,
+): Promise<TurnRefusal | null> {
   const [row] = await drizzle(env.DB)
     .select({ disabled: userLimits.disabled })
     .from(userLimits)
     .where(eq(userLimits.userId, userId))
     .limit(1)
 
+  if (row?.disabled) return { reason: "disabled" }
+
   const live = await buyerAccessLive(env, userId, false, send)
 
-  // An unanswered Whop check leaves the stored term in place; `paid_until` already bounds it.
-  return Boolean(row?.disabled) || live === false
+  if (live !== false) return null
+
+  const [grant] = await drizzle(env.DB)
+    .select({ paidUntil: whopBuyers.paidUntil })
+    .from(whopBuyers)
+    .where(eq(whopBuyers.userId, userId))
+    .limit(1)
+
+  // `paid_until` of 0 means Whop never recorded a paid period, so there is no end date to name.
+  const endedAt = grant && grant.paidUntil > 0 && grant.paidUntil <= now ? grant.paidUntil : null
+
+  return { reason: "billing", endedAt }
+}
+
+/**
+ * Whether the owner or an ended Whop purchase prevents this account from using Vex. `send` answers
+ * in Whop's place, for a test that needs an outage or an ended term.
+ */
+export async function isDisabled(env: BuyerEnv, userId: string, send?: WhopSend): Promise<boolean> {
+  return (await accountRefusal(env, userId, Date.now(), send)) !== null
 }
 
 /**

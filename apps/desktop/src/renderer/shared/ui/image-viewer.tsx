@@ -47,7 +47,7 @@ export function ZoomableImage({
       <button
         type="button"
         title="Double-click to enlarge"
-        className="my-2 block max-w-full cursor-zoom-in rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        className="my-2 block max-w-full cursor-zoom-in rounded-lg focus-visible:focus-ring"
         onDoubleClick={() => setOpen(true)}
         // A keyboard press arrives as a click with no pointer detail.
         onClick={(event) => event.detail === 0 && setOpen(true)}
@@ -229,7 +229,7 @@ function Stage({
       {/* The stage takes wheel and drag; every action also has a button in the bar below. */}
       <div
         ref={stage}
-        className="relative cursor-grab touch-none overflow-hidden select-none focus-visible:outline-none active:cursor-grabbing"
+        className="relative cursor-grab touch-none overflow-hidden select-none active:cursor-grabbing"
         onWheel={onWheel}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
