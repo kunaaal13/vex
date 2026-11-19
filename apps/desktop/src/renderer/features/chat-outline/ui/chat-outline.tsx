@@ -196,7 +196,7 @@ const OutlineBarButton = memo(function OutlineBarButton({
           data-trail-index={index}
           tabIndex={tabIndex}
           style={{ top: RAIL_PADDING + index * spacing }}
-          className="group/bar absolute left-0 flex h-6 w-9 -translate-y-1/2 items-center rounded-sm outline-none focus-visible:focus-ring"
+          className="group/bar absolute left-0 flex h-6 w-9 -translate-y-1/2 items-center rounded-sm outline-none focus-visible:focus-ring-inset"
           onFocus={(event) =>
             onFocus(index, turn.seq, event.currentTarget.matches(":focus-visible"))
           }
