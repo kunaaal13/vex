@@ -45,7 +45,7 @@ import { modelFacts } from "@vex/core/engines/model-facts"
 import type { EngineChoice, EngineFailure, EngineSwitchReason } from "@vex/core/engines/status"
 import { backgroundNotice, chatNotice, type PushNotice } from "@vex/core/notify/push-messages"
 import { finalReply, turnNoticeNeeded } from "@vex/core/notify/turn-notice"
-import type { StandingPermission } from "@vex/core/protocol/permissions"
+import { StandingPermission } from "@vex/core/protocol/permissions"
 import { RunnerEngine, type RunnerTurn } from "@vex/core/protocol/runner"
 import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@vex/core/routines/routine-tools"
 import { pushAllowed } from "@vex/core/routines/run-rules"
@@ -771,7 +771,11 @@ export async function runTurn(
     // read that fails is not an empty policy: the turn keeps the flag and refuses state changes.
     const loadStanding = async (): Promise<{ rules: StandingPermission[]; ok: boolean }> => {
       try {
-        return { rules: await hub.standingPermissionsForBot(owner.botId), ok: true }
+        const rules = StandingPermission.array().parse(
+          await hub.standingPermissionsForBot(owner.botId),
+        )
+
+        return { rules, ok: true }
       } catch {
         return { rules: [], ok: false }
       }

@@ -6,6 +6,7 @@ import type { InboxThreadState } from "@vex/core/inbox/schema"
 import type { Project } from "@vex/core/projects/schema"
 import {
   ActionCategory,
+  legacyStandingTargets,
   PermissionEffect,
   PermissionScope,
   type StandingPermission,
@@ -686,17 +687,17 @@ export type StandingPermissionRow = z.infer<typeof StandingPermissionRow>
 
 /** Every target a row names, from the newest column with a row written before it as the fallback. */
 export function targetGlobsOf(row: StandingPermissionRow): string[] {
-  const legacy = row.target_glob === null ? [] : [row.target_glob]
+  if (row.target_globs !== null) {
+    try {
+      const parsed = z.array(z.string().trim().min(1)).safeParse(JSON.parse(row.target_globs))
 
-  if (row.target_globs === null) return legacy
-
-  try {
-    const parsed = z.array(z.string()).safeParse(JSON.parse(row.target_globs))
-
-    return parsed.success ? parsed.data : legacy
-  } catch {
-    return legacy
+      if (parsed.success) return parsed.data
+    } catch {
+      // Older rows still have the original target.
+    }
   }
+
+  return legacyStandingTargets(row.policy, row.effect, row.target_glob)
 }
 
 /** Converts a SQLite `standing_permissions` row to its camelCase protocol form. */

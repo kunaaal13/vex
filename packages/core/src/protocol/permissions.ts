@@ -50,31 +50,37 @@ export const PermissionVerdict = z.enum(["allow", "ask", "deny_with_alternative"
 export type PermissionVerdict = z.infer<typeof PermissionVerdict>
 
 /** One saved standing permission in plain English, owned by the user's UserHub. */
-export const StandingPermission = z.object({
-  id: z.string(),
-  scope: PermissionScope,
-  botId: BotId.nullable(),
-  effect: PermissionEffect,
-  policy: z.string().trim().min(2).max(400),
-  category: ActionCategory,
-  /** Optional tool-name glob (`*` wildcard) the rule is limited to. */
-  toolPattern: z.string().trim().max(120).nullable().optional(),
-  /**
-   * Every target the rule names, of the one kind it names (recipient, domain, link or path), each
-   * a glob matched against the call's own arguments. A rule naming three addresses carries three.
-   */
-  targetGlobs: z.array(z.string().trim().min(1).max(200)).default([]),
-  source: StandingPermissionSource,
-  enabled: z.boolean(),
-  /**
-   * Whether the words were bound to a tool, a target or a category when the rule was saved. A row
-   * without it was written before binding existed: the reviewers read its prose, and the matcher
-   * stages ignore it, so it neither allows nor blocks on its own.
-   */
-  bound: z.boolean().optional(),
-  createdAt: z.int().nonnegative(),
-  updatedAt: z.int().nonnegative(),
-})
+export const StandingPermission = z
+  .object({
+    id: z.string(),
+    scope: PermissionScope,
+    botId: BotId.nullable(),
+    effect: PermissionEffect,
+    policy: z.string().trim().min(2).max(400),
+    category: ActionCategory,
+    /** Optional tool-name glob (`*` wildcard) the rule is limited to. */
+    toolPattern: z.string().trim().max(120).nullable().optional(),
+    /**
+     * Every target the rule names, of the one kind it names (recipient, domain, link or path), each
+     * a glob matched against the call's own arguments. A rule naming three addresses carries three.
+     */
+    targetGlobs: z.array(z.string().trim().min(1)).optional(),
+    targetGlob: z.string().trim().nullable().optional(),
+    source: StandingPermissionSource,
+    enabled: z.boolean(),
+    /**
+     * Whether the words were bound to a tool, a target or a category when the rule was saved. A row
+     * without it was written before binding existed: the reviewers read its prose, and the matcher
+     * stages ignore it, so it neither allows nor blocks on its own.
+     */
+    bound: z.boolean().optional(),
+    createdAt: z.int().nonnegative(),
+    updatedAt: z.int().nonnegative(),
+  })
+  .transform(({ targetGlobs, targetGlob, ...rule }) => ({
+    ...rule,
+    targetGlobs: targetGlobs ?? legacyStandingTargets(rule.policy, rule.effect, targetGlob),
+  }))
 
 export type StandingPermission = z.infer<typeof StandingPermission>
 
@@ -915,6 +921,25 @@ export function compileStandingRule(
     droppedFileNames: named.droppedFileNames,
     tooLongTarget: named.tooLong,
   }
+}
+
+/** Recover the spelling of a pre-list target whose compiler dropped its case and home prefix. */
+export function legacyStandingTargets(
+  policy: string,
+  effect: PermissionEffect,
+  legacyTarget: string | null | undefined,
+): string[] {
+  if (!legacyTarget) return []
+
+  const compiled = compileStandingRule(policy, effect)
+  const [target] = compiled.targetGlobs
+
+  if (compiled.targetGlobs.length !== 1 || !target || compiled.mixedTargetKinds)
+    return [legacyTarget]
+
+  const legacySpelling = target.replace(HOME_PREFIX, "").toLowerCase()
+
+  return [legacySpelling === legacyTarget.toLowerCase() ? target : legacyTarget]
 }
 
 /** Whether a text fragment occurs in a target, with `*` wildcards, ignoring case. Pure. */
