@@ -1,3 +1,5 @@
+import type { PosthogEnv } from "@vex/server/analytics/posthog"
+
 declare global {
   /**
    * The bindings code declares without `wrangler types` knowing about them. The generated `Env` in
@@ -5,7 +7,7 @@ declare global {
    * modules that use them, and they are declared in one place so the Worker and every Durable
    * Object it exports see the same environment.
    */
-  interface Env {
+  interface Env extends PosthogEnv {
     /** Optional HTTP endpoint serving `ProCreations/auto-200m-2` (`POST { inputs }`). */
     AUTO_GUARD_URL?: string
     /** Optional bearer token sent when calling `AUTO_GUARD_URL`. */
@@ -18,5 +20,3 @@ declare global {
     ANALYTICS_DATABASE_URL?: string
   }
 }
-
-export {}

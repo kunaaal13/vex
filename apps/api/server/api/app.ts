@@ -81,7 +81,9 @@ export const api = new Hono<ApiEnv>()
       return c.json({ error: "That sign-in is not valid." }, 400)
     }
 
-    const token = await redeemWorkosHandoff(c.env, input.data)
+    const token = await redeemWorkosHandoff(c.env, input.data, (promise) => {
+      c.executionCtx.waitUntil(promise)
+    })
 
     if (!token) return c.json({ error: "Sign-in expired or was already used." }, 404)
 
