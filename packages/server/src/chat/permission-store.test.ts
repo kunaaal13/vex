@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
 import type { AddStandingPermissionInput } from "@vex/core/protocol/permissions"
+import { standingRuleCovers } from "@vex/core/protocol/permissions"
 import type { ToolDef } from "@vex/core/tools/schema"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
@@ -200,7 +201,7 @@ describe("binding a rule", () => {
     )
     const off = updateStandingPermission(storage, { id: rule.id, enabled: false }, 2000)
 
-    expect(off).toMatchObject({ enabled: false, targetGlob: "alice@example.com", bound: true })
+    expect(off).toMatchObject({ enabled: false, targetGlobs: ["alice@example.com"], bound: true })
   })
 
   test("a revocation by tool name turns off a rule whose pattern covers it", () => {
@@ -536,7 +537,7 @@ describe("pending_consents and permission_audits stores", () => {
     })
 
     expect(saved.category).toBe("external_communication")
-    expect(saved.targetGlob).toBe("alice@example.com")
+    expect(saved.targetGlobs).toEqual(["alice@example.com"])
     expect(
       saveStandingPermission(storage, {
         scope: "team",
@@ -561,11 +562,11 @@ describe("pending_consents and permission_audits stores", () => {
     const off = updateStandingPermission(storage, { id: saved.id, enabled: false })
 
     expect(off?.enabled).toBe(false)
-    expect(off?.targetGlob).toBe("alice@example.com")
+    expect(off?.targetGlobs).toEqual(["alice@example.com"])
 
     const on = updateStandingPermission(storage, { id: saved.id, enabled: true })
 
-    expect(on?.targetGlob).toBe("alice@example.com")
+    expect(on?.targetGlobs).toEqual(["alice@example.com"])
   })
 
   test("editing a policy drops a target it no longer mentions", () => {
@@ -578,13 +579,189 @@ describe("pending_consents and permission_audits stores", () => {
       source: "settings",
     })
 
-    expect(saved.targetGlob).toBe("alice@example.com")
+    expect(saved.targetGlobs).toEqual(["alice@example.com"])
 
     const edited = updateStandingPermission(storage, {
       id: saved.id,
       policy: "Never email anyone about the launch",
     })
 
-    expect(edited?.targetGlob ?? null).toBeNull()
+    expect(edited?.targetGlobs ?? []).toEqual([])
+  })
+
+  test("a rule naming several targets stores every one and reads them all back", () => {
+    const storage = setupUserHub()
+    const saved = saveStandingPermission(storage, {
+      scope: "team",
+      botId: null,
+      effect: "deny",
+      policy: "Never send anything to alice@a.com, bob@b.com or carol@c.com",
+      source: "settings",
+    })
+
+    expect(saved.targetGlobs).toEqual(["alice@a.com", "bob@b.com", "carol@c.com"])
+
+    const [row] = storage.sql
+      .exec("SELECT target_glob, target_globs FROM standing_permissions WHERE id = ?", saved.id)
+      .toArray()
+    const rawGlobs = row?.target_globs
+
+    // Every target is in the stored list; the older single-target column mirrors the first.
+    expect(row?.target_glob).toBe("alice@a.com")
+    expect(typeof rawGlobs).toBe("string")
+    expect(JSON.parse(typeof rawGlobs === "string" ? rawGlobs : "[]")).toEqual([
+      "alice@a.com",
+      "bob@b.com",
+      "carol@c.com",
+    ])
+    expect(standingPermissionsOf(storage)[0]?.targetGlobs).toEqual([
+      "alice@a.com",
+      "bob@b.com",
+      "carol@c.com",
+    ])
+
+    const enabled = standingPermissionsOf(storage)[0]
+
+    // A call to the second or third address is covered, and one to nobody named is not.
+    for (const to of ["bob@b.com", "carol@c.com"]) {
+      expect(
+        enabled &&
+          standingRuleCovers(
+            enabled,
+            "gmail__send_email",
+            { to },
+            "external_communication",
+            "deny",
+          ),
+      ).toBe(true)
+    }
+
+    expect(
+      enabled &&
+        standingRuleCovers(
+          enabled,
+          "gmail__send_email",
+          { to: "dave@d.com" },
+          "external_communication",
+          "deny",
+        ),
+    ).toBe(false)
+  })
+})
+
+describe("the targets column", () => {
+  test("a rule saved before the list existed still guards its one target after the upgrade", () => {
+    const { storage, close } = sqliteStorage()
+
+    cleanup.push(close)
+
+    // The state an existing UserHub is in: every entry but the newest one, with a rule in it.
+    applyMigrations(storage, USER_HUB_MIGRATIONS.slice(0, -1))
+    storage.sql.exec(
+      `INSERT INTO standing_permissions (id, scope, bot_id, effect, policy, category, tool_pattern,
+        target_glob, source, enabled, bound, created_at, updated_at)
+       VALUES ('legacy-target', 'team', NULL, 'deny', 'Never email alice@example.com',
+        'external_communication', NULL, 'alice@example.com', 'settings', 1, 1, 100, 100)`,
+    )
+
+    expect(() => applyMigrations(storage, USER_HUB_MIGRATIONS)).not.toThrow()
+
+    const [rule] = standingPermissionsOf(storage)
+
+    expect(rule?.targetGlobs).toEqual(["alice@example.com"])
+    expect(
+      rule &&
+        standingRuleCovers(
+          rule,
+          "gmail__send_email",
+          { to: "alice@example.com" },
+          "external_communication",
+          "deny",
+        ),
+    ).toBe(true)
+  })
+
+  test("a target too long for the read schema is refused instead of hiding every rule", () => {
+    const storage = setupUserHub()
+    const deep = Array.from({ length: 60 }, (_, index) => `d${index}`).join("/")
+
+    expect(() =>
+      saveStandingPermission(storage, {
+        scope: "team",
+        botId: null,
+        effect: "allow",
+        policy: `Always allow saving files in ~/${deep}/file.md`,
+        source: "settings",
+      }),
+    ).toThrow("too long")
+
+    expect(standingPermissionsOf(storage)).toEqual([])
+  })
+
+  test("a revocation naming a target keeps the targets a rule also guarded", () => {
+    const storage = setupUserHub()
+    const saved = saveStandingPermission(storage, {
+      scope: "team",
+      botId: null,
+      effect: "allow",
+      policy: "Always allow emailing alice@a.com or bob@b.com",
+      source: "settings",
+    })
+
+    const revoked = revokeMatchingStandingAllow(storage, {
+      botId: 1,
+      category: "external_communication",
+      targetGlobs: ["bob@b.com"],
+    })
+    const [rule] = standingPermissionsOf(storage)
+
+    expect(revoked.map((entry) => entry.id)).toEqual([saved.id])
+    expect(rule?.enabled).toBe(true)
+    expect(rule?.targetGlobs).toEqual(["alice@a.com"])
+    expect(
+      rule &&
+        standingRuleCovers(
+          rule,
+          "gmail__send_email",
+          { to: "bob@b.com" },
+          "external_communication",
+          "allow",
+        ),
+    ).toBe(false)
+    expect(
+      rule &&
+        standingRuleCovers(
+          rule,
+          "gmail__send_email",
+          { to: "alice@a.com" },
+          "external_communication",
+          "allow",
+        ),
+    ).toBe(true)
+  })
+
+  test("a revocation naming the last target a rule guarded turns the rule off", () => {
+    const storage = setupUserHub()
+
+    saveStandingPermission(storage, {
+      scope: "team",
+      botId: null,
+      effect: "allow",
+      policy: "Always allow emailing alice@a.com or bob@b.com",
+      source: "settings",
+    })
+
+    revokeMatchingStandingAllow(storage, {
+      botId: 1,
+      category: "external_communication",
+      targetGlobs: ["bob@b.com"],
+    })
+    revokeMatchingStandingAllow(storage, {
+      botId: 1,
+      category: "external_communication",
+      targetGlobs: ["alice@a.com"],
+    })
+
+    expect(standingPermissionsOf(storage)[0]?.enabled).toBe(false)
   })
 })

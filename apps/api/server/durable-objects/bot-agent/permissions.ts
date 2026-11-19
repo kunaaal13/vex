@@ -542,7 +542,9 @@ export async function evaluateActionPermission(
         ...rule,
         policy: safe(rule.policy),
         ...(rule.toolPattern ? { toolPattern: safe(rule.toolPattern) } : {}),
-        ...(rule.targetGlob ? { targetGlob: safe(rule.targetGlob) } : {}),
+        ...(rule.targetGlobs.length > 0
+          ? { targetGlobs: rule.targetGlobs.map((glob) => safe(glob)) }
+          : {}),
       })),
     }
   }

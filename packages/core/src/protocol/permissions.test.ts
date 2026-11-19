@@ -26,23 +26,28 @@ describe("compileStandingRule", () => {
     const compiled = compileStandingRule("Never email Alice@Example.com again")
 
     expect(compiled.category).toBe("external_communication")
-    expect(compiled.targetGlob).toBe("alice@example.com")
+    expect(compiled.targetGlobs).toEqual(["alice@example.com"])
   })
 
-  test("reads a URL, a domain or a path, and drops the tilde so the glob matches both forms", () => {
-    expect(compileStandingRule("never fetch https://evil.example.com/x").targetGlob).toBe(
+  test("reads a URL, a domain or a path, and keeps the tilde so the glob says where it starts", () => {
+    expect(compileStandingRule("never fetch https://evil.example.com/x").targetGlobs).toEqual([
       "https://evil.example.com/x",
-    )
-    expect(compileStandingRule("do not touch billing.example.com").targetGlob).toBe(
+    ])
+    expect(compileStandingRule("do not touch billing.example.com").targetGlobs).toEqual([
       "billing.example.com",
-    )
-    expect(compileStandingRule("never delete ~/Projects/keep").targetGlob).toBe("/projects/keep")
+    ])
+    expect(compileStandingRule("never delete ~/Projects/keep").targetGlobs).toEqual([
+      "~/Projects/keep",
+    ])
+    expect(compileStandingRule("never delete $HOME/Projects/keep").targetGlobs).toEqual([
+      "~/Projects/keep",
+    ])
   })
 
   test("a bound Never covers exactly its category, and a legacy row matches nothing", () => {
     const compiled = compileStandingRule("Never delete files")
 
-    expect(compiled.targetGlob).toBeNull()
+    expect(compiled.targetGlobs).toEqual([])
     expect(
       standingRuleCovers(
         { ...compiled, bound: true },
@@ -107,7 +112,7 @@ describe("standingRuleCovers", () => {
   })
 
   test("a rule bound to a tool ignores the category it was saved with, which arguments can change", () => {
-    const scoped = { category: "read_only" as const, toolPattern: "secret_fetch", targetGlob: null }
+    const scoped = { category: "read_only" as const, toolPattern: "secret_fetch", targetGlobs: [] }
 
     // secret_fetch classifies as read_only with empty arguments and as a credential write once it is
     // given one: the tool pattern is the binding, so the stale category must not veto the call.
@@ -161,7 +166,7 @@ describe("standingRuleCovers", () => {
     const single = {
       category: "external_communication" as const,
       toolPattern: "gmail__send*",
-      targetGlob: "alice@example.com",
+      targetGlobs: ["alice@example.com"],
     }
     const both = { to: "alice@example.com, bob@example.com" }
 
@@ -206,10 +211,10 @@ describe("globToRegExp", () => {
     expect(globMatchesText("example.com", "MAIL TO Example.com now")).toBe(true)
   })
   test("a rule for one recipient, repo, URL or path never matches a different one", () => {
-    const deny = (targetGlob: string, category: "external_communication" | "local_work") => ({
+    const deny = (glob: string, category: "external_communication" | "local_work") => ({
       category,
       toolPattern: null,
-      targetGlob,
+      targetGlobs: [glob],
     })
     const email = { to: "mallory@example.com", body: "Tell alice@example.com the news" }
 
@@ -278,6 +283,278 @@ describe("globToRegExp", () => {
         { path: "src/index.tsx", note: "src/index.ts" },
         "local_work",
         "deny",
+      ),
+    ).toBe(false)
+  })
+})
+
+describe("standingRuleCovers path roots", () => {
+  const boundAllow = (policy: string) => compileStandingRule(policy, "allow")
+
+  const allowCovers = (policy: string, path: string) =>
+    standingRuleCovers(boundAllow(policy), "file_write", { path }, "local_work", "allow")
+
+  test("an allow on a home folder requires an explicit home root", () => {
+    const policy = "Always allow saving files in ~/skills"
+
+    expect(boundAllow(policy).targetGlobs).toEqual(["~/skills"])
+    expect(allowCovers(policy, "~/skills/drafts/a.md")).toBe(true)
+    expect(allowCovers(policy, "/Users/me/skills/drafts/a.md")).toBe(false)
+    expect(allowCovers(policy, "/home/me/skills/a.md")).toBe(false)
+    expect(allowCovers(policy, "$home/skills/a.md")).toBe(true)
+    expect(allowCovers(policy, "skills/a.md")).toBe(false)
+  })
+
+  test("an allow on a folder never reaches another root or climbs out with ..", () => {
+    const policy = "Always allow saving files in ~/skills"
+
+    expect(allowCovers(policy, "/tmp/evil/skills/payload.sh")).toBe(false)
+    expect(allowCovers(policy, "/skills/payload.sh")).toBe(false)
+    expect(allowCovers(policy, "~/skills/../Desktop/payroll.csv")).toBe(false)
+    expect(allowCovers(policy, "/Users/me/skills/../Desktop/payroll.csv")).toBe(false)
+    expect(allowCovers(policy, "/Users/me/skills-archive/a.md")).toBe(false)
+    expect(allowCovers(policy, "~/skills/../../srv/a.md")).toBe(false)
+  })
+
+  test("an allow on an absolute folder covers only that folder", () => {
+    const policy = "Always allow saving files in /etc/nginx/conf.d"
+
+    expect(allowCovers(policy, "/etc/nginx/conf.d/site.conf")).toBe(true)
+    expect(allowCovers(policy, "/Users/me/etc/nginx/conf.d/site.conf")).toBe(false)
+    expect(allowCovers(policy, "~/etc/nginx/conf.d/site.conf")).toBe(false)
+    expect(allowCovers(policy, "/etc/nginx/conf.d/../../shadow")).toBe(false)
+  })
+
+  test("an allow on a URL keeps its origin and resolves the path", () => {
+    const policy = "Always allow uploading to https://example.com/drops"
+
+    expect(
+      standingRuleCovers(
+        boundAllow(policy),
+        "web_upload",
+        { url: "https://example.com/drops/a.png" },
+        "publishing_or_sharing",
+        "allow",
+      ),
+    ).toBe(true)
+    expect(
+      standingRuleCovers(
+        boundAllow(policy),
+        "web_upload",
+        { url: "https://example.com/drops/../../admin" },
+        "publishing_or_sharing",
+        "allow",
+      ),
+    ).toBe(false)
+  })
+
+  test("an allow written about a repo-relative path keeps the project root the words named", () => {
+    const probes = ["src/components/Button.tsx", "packages/core/src/permissions.ts"]
+
+    for (const policy of probes) {
+      const compiled = boundAllow(`Always allow editing ${policy}`)
+
+      // The rule keeps the path whole, so the settings row names a real project path.
+      expect(compiled.targetGlobs).toEqual([policy])
+      expect(allowCovers(`Always allow editing ${policy}`, policy)).toBe(true)
+      // The folder the call runs in is not known here, so a rooted path names a folder the words
+      // never named: it asks rather than carrying the call.
+      expect(allowCovers(`Always allow editing ${policy}`, `/Users/me/vex/${policy}`)).toBe(false)
+      expect(allowCovers(`Always allow editing ${policy}`, `/tmp/evil/${policy}`)).toBe(false)
+      expect(allowCovers(`Always allow editing ${policy}`, `/components/Button.tsx`)).toBe(false)
+      expect(allowCovers(`Always allow editing ${policy}`, "packages/core/src/index.ts")).toBe(
+        false,
+      )
+    }
+  })
+
+  test("a two-segment project path keeps the project in the rule", () => {
+    // "src/app.tsx" is one separator, which the extractor used to read as a bare file name — an
+    // allow for it then covered a file of that name at any root.
+    for (const policy of ["src/app.tsx", "src/config.ts"]) {
+      expect(boundAllow(`Always allow editing ${policy}`).targetGlobs).toEqual([policy])
+      expect(allowCovers(`Always allow editing ${policy}`, policy)).toBe(true)
+      expect(allowCovers(`Always allow editing ${policy}`, `./${policy}`)).toBe(true)
+      expect(
+        allowCovers(`Always allow editing ${policy}`, `/tmp/evil/${policy.split("/").at(-1)}`),
+      ).toBe(false)
+      expect(allowCovers(`Always allow editing ${policy}`, `/Users/me/vex/${policy}`)).toBe(false)
+    }
+  })
+
+  test("a slash between two words is not a path", () => {
+    expect(boundAllow("Always allow reading and/or writing").targetGlobs).toEqual([])
+  })
+
+  test("a Never written about a repo-relative path blocks its trailing spelling at any root", () => {
+    const probes = ["src/components/Button.tsx", "packages/core/src/permissions.ts"]
+
+    for (const policy of probes) {
+      const compiled = compileStandingRule(`Never edit ${policy}`, "deny")
+      const blocks = (path: string) =>
+        standingRuleCovers(compiled, "file_write", { path }, "local_work", "deny")
+
+      // The rule keeps the path whole, and the wall lines up wherever the project sits.
+      expect(compiled.targetGlobs).toEqual([policy])
+      expect(blocks(policy)).toBe(true)
+      expect(blocks(`/Users/me/vex/${policy}`)).toBe(true)
+      expect(blocks(`${policy}.bak`)).toBe(false)
+
+      // A project path cannot know the folder it starts in, so its trailing spelling is a wall too,
+      // which is what a Never naming it blocked before the wall kept its leading segment.
+      const [head, ...trailing] = policy.split("/")
+
+      expect(blocks(trailing.join("/"))).toBe(true)
+      expect(blocks(`/${trailing.join("/")}`)).toBe(true)
+      expect(blocks(`/tmp/evil/${trailing.join("/")}`)).toBe(true)
+      // The last segment alone is not a wall: that would be a rule about a file name.
+      expect(blocks(`/tmp/evil/${head}/${trailing.at(-1)}`)).toBe(false)
+    }
+  })
+
+  test("a relative allow reads the folder it names, only from that same folder", () => {
+    const policy = "Always allow editing src/components/ui"
+
+    expect(allowCovers(policy, "src/components/ui/Button.tsx")).toBe(true)
+    expect(allowCovers(policy, "./src/components/ui/Button.tsx")).toBe(true)
+    // A home path names a folder of its own, which the words never named.
+    expect(allowCovers(policy, "~/vex/src/components/ui/a.tsx")).toBe(false)
+    expect(allowCovers(policy, "src/components/ui-archive/a.tsx")).toBe(false)
+    expect(allowCovers(policy, "src/other/ui/a.tsx")).toBe(false)
+  })
+
+  test("a relative allow never hands out permission in a folder the person never named", () => {
+    const policy = "Always allow editing src/components/Button.tsx"
+
+    expect(allowCovers(policy, "src/components/Button.tsx")).toBe(true)
+    expect(allowCovers(policy, "src/components/Button.tsx.bak")).toBe(false)
+    expect(allowCovers(policy, "other/src/components/Button.tsx")).toBe(false)
+    expect(allowCovers(policy, "/tmp/evil/src/components/Button.tsx")).toBe(false)
+    expect(allowCovers(policy, "/Users/me/vex/src/components/Button.tsx")).toBe(false)
+  })
+
+  test("a Never written with .. names the folder it resolves to, like the allow direction", () => {
+    const compiled = compileStandingRule("Never save files in ~/work/../secrets", "deny")
+    const blocks = (path: string) =>
+      standingRuleCovers(compiled, "file_write", { path }, "local_work", "deny")
+
+    expect(blocks("~/secrets/key.txt")).toBe(true)
+    expect(blocks("/Users/me/secrets/key.txt")).toBe(true)
+    expect(blocks("secrets/key.txt")).toBe(true)
+    expect(blocks("~/work/archive/key.txt")).toBe(false)
+  })
+
+  test("a Never stays liberal: it still covers a matching folder at another root", () => {
+    const compiled = compileStandingRule("Never save files in ~/skills", "deny")
+    const blocks = (path: string) =>
+      standingRuleCovers(compiled, "file_write", { path }, "local_work", "deny")
+
+    expect(compiled.targetGlobs).toEqual(["~/skills"])
+    expect(blocks("/tmp/evil/skills/payload.sh")).toBe(true)
+    expect(blocks("~/skills/../Desktop/payroll.csv")).toBe(true)
+    expect(blocks("/var/log/notes.md")).toBe(false)
+  })
+})
+
+describe("a URL is read the way a browser resolves it", () => {
+  const blocks = (policy: string, url: string) =>
+    standingRuleCovers(
+      compileStandingRule(policy, "deny"),
+      "web_fetch",
+      { url },
+      "read_only",
+      "deny",
+    )
+
+  const allows = (policy: string, url: string) =>
+    standingRuleCovers(
+      compileStandingRule(policy, "allow"),
+      "web_fetch",
+      { url },
+      "read_only",
+      "allow",
+    )
+
+  test("an encoded dot segment cannot walk through a denied URL", () => {
+    const policy = "Never open https://example.com/internal"
+
+    expect(blocks(policy, "https://example.com/internal")).toBe(true)
+    expect(blocks(policy, "https://example.com/pub/%2e%2e/internal")).toBe(true)
+    expect(blocks(policy, "https://example.com/pub/%2E%2E/internal")).toBe(true)
+    expect(blocks(policy, "https://example.com/pub/%2e./internal")).toBe(true)
+    expect(blocks(policy, "https://example.com/pub/.%2e/internal")).toBe(true)
+    expect(blocks(policy, "https://example.com/pub/internal")).toBe(false)
+  })
+
+  test("an encoded dot segment cannot walk out of an allowed URL", () => {
+    const policy = "Always allow fetching https://example.com/docs"
+
+    expect(allows(policy, "https://example.com/docs/a")).toBe(true)
+    expect(allows(policy, "https://example.com/docs/%2e%2e/admin")).toBe(false)
+    // An escaped slash is not a separator to a browser either, so these stay inside /docs.
+    expect(allows(policy, "https://example.com/docs/%2e%2e%2fadmin")).toBe(true)
+    expect(allows(policy, "https://example.com/docs/..%2fadmin")).toBe(true)
+  })
+})
+
+describe("a Never reads the destination wherever the call spells it", () => {
+  const wall = compileStandingRule("Never send email to alice@a.com, bob@b.com or carol@c.com")
+
+  const blocks = (input: unknown) =>
+    standingRuleCovers(wall, "gmail__send_email", input, "external_communication", "deny")
+
+  test("reads a list joined by spaces or newlines, and a raw message's headers", () => {
+    expect(blocks({ to: "bob@b.com" })).toBe(true)
+    expect(blocks({ to: "alice@a.com, bob@b.com" })).toBe(true)
+    expect(blocks({ to: "alice@a.com bob@b.com" })).toBe(true)
+    expect(blocks({ to: "alice@a.com\r\nbob@b.com" })).toBe(true)
+    expect(blocks({ raw: "To: alice@a.com\r\nSubject: hi\r\n\r\nbody" })).toBe(true)
+  })
+
+  test("fails closed when the call names a destination the rule cannot read", () => {
+    expect(blocks({ channel_id: "C123" })).toBe(true)
+    expect(blocks({})).toBe(true)
+  })
+
+  test("still lets through a call it can read and that names nobody it forbids", () => {
+    expect(blocks({ to: "dave@d.com" })).toBe(false)
+    expect(blocks({ raw: "To: dave@d.com\r\n\r\nbody" })).toBe(false)
+    expect(blocks({ to: "dave@d.com", body: "Tell alice@a.com the news" })).toBe(false)
+  })
+})
+
+describe("a Never naming a domain covers its subdomains", () => {
+  const wall = compileStandingRule("Never email example.com")
+  const blocks = (to: string) =>
+    standingRuleCovers(wall, "gmail__send_email", { to }, "external_communication", "deny")
+
+  test("covers an address on any subdomain of the company", () => {
+    expect(blocks("alice@example.com")).toBe(true)
+    expect(blocks("alice@mail.example.com")).toBe(true)
+    expect(blocks("Alice <alice@eu.mail.example.com>")).toBe(true)
+    expect(blocks("mallory@notexample.com")).toBe(false)
+    expect(blocks("alice@example.com.evil.io")).toBe(false)
+  })
+
+  test("an allow for a domain stays on the domain, because nobody allowing one means subdomains", () => {
+    const allow = compileStandingRule("Always allow emailing example.com", "allow")
+
+    expect(
+      standingRuleCovers(
+        allow,
+        "gmail__send_email",
+        { to: "alice@example.com" },
+        "external_communication",
+        "allow",
+      ),
+    ).toBe(true)
+    expect(
+      standingRuleCovers(
+        allow,
+        "gmail__send_email",
+        { to: "alice@mail.example.com" },
+        "external_communication",
+        "allow",
       ),
     ).toBe(false)
   })
