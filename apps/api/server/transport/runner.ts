@@ -6,6 +6,7 @@ import { type PairToken, verifyPairToken } from "@vex/server/auth/pair-token"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
 import { z } from "zod"
 
+import { runnerDeviceRequest } from "../runner-device"
 import { readBody } from "./read-body"
 
 /** `POST /runner/pair`'s body. */
@@ -70,6 +71,10 @@ async function runnerAttachment(request: Request, env: Env, id: string): Promise
  * files.
  */
 export async function runner(request: Request, env: Env, url: URL): Promise<Response> {
+  if (url.pathname === "/runner/device/start" || url.pathname === "/runner/device/poll") {
+    return runnerDeviceRequest(request, env, url.pathname.endsWith("/start"))
+  }
+
   const installer = url.pathname === "/runner/install.sh"
 
   if (installer || url.pathname === "/runner/vex-runner.tar.gz") {

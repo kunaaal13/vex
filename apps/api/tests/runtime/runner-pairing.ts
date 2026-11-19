@@ -1,0 +1,116 @@
+import assert from "node:assert/strict"
+
+import { z } from "zod"
+
+import { FIXTURE, seedOwnerSession, startWorker } from "./worker-harness"
+
+export async function checkRunnerPairing(directory: string) {
+  const { mf, db, outbound } = await startWorker(directory)
+
+  try {
+    const userId = "runner_pairing_owner"
+
+    await seedOwnerSession(db, { userId, email: FIXTURE.email, token: FIXTURE.token })
+
+    const base = await mf.ready
+    const request = (path: string, init?: Parameters<typeof mf.dispatchFetch>[1]) =>
+      mf.dispatchFetch(new URL(path, base), init)
+    const json = (path: string, body: object) =>
+      request(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      })
+    const start = await json("/runner/device/start", { name: "Desk <One>" })
+
+    assert.equal(start.status, 200, await start.clone().text())
+    assert.equal(start.headers.get("Cache-Control"), "no-store")
+    const { deviceCode, userCode, verificationUri, verificationUriComplete } = z
+      .object({
+        deviceCode: z.string().length(43),
+        userCode: z.string().regex(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/),
+        verificationUri: z.string(),
+        verificationUriComplete: z.string(),
+      })
+      .parse(await start.json())
+    const form = new URL(verificationUri)
+    const review = new URL(verificationUriComplete)
+
+    assert.equal(form.href, `${FIXTURE.origin}/pair`)
+    assert.equal(review.href, `${form.href}?code=${userCode}`)
+
+    const poll = () => json("/runner/device/poll", { deviceCode })
+    const approve = (origin: string, headers: Record<string, string> = {}) =>
+      request("/pair", {
+        method: "POST",
+        headers: {
+          ...headers,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Origin: origin,
+        },
+        body: new URLSearchParams({ code: userCode }).toString(),
+      })
+    const cookie = { Cookie: `vex_session=${FIXTURE.token}` }
+    const pending = await poll()
+
+    assert.equal(pending.status, 202)
+    assert.equal(pending.headers.get("Retry-After"), "5")
+    assert.equal(await pending.text(), "")
+    assert.match(await (await request("/pair")).text(), /Enter the code shown in your terminal/)
+
+    const unsigned = await request(review.pathname + review.search)
+
+    assert.equal(unsigned.status, 401)
+    assert.match(await unsigned.text(), /href="\/sign-in\?redirect=%2Fpair%3Fcode%3D/)
+    assert.equal((await approve(FIXTURE.origin)).status, 401)
+    assert.equal((await approve("https://other.example", cookie)).status, 403)
+
+    const preview = await request(review.pathname + review.search, { headers: cookie })
+
+    assert.equal(preview.status, 200)
+    assert.match(await preview.text(), /Desk &#60;One&#62;/)
+    assert.equal((await poll()).status, 202)
+
+    const manual = await request(`/pair?code=${userCode.toLowerCase().replace("-", "")}`, {
+      headers: cookie,
+    })
+
+    assert.equal(manual.status, 200)
+    assert.match(await manual.text(), /Pair runner/)
+    const approvals = await Promise.all([
+      approve(FIXTURE.origin, cookie),
+      approve(FIXTURE.origin, cookie),
+    ])
+
+    assert.deepEqual(
+      approvals.map((response) => response.status).toSorted((a, b) => a - b),
+      [200, 400],
+    )
+    assert.equal((await json("/runner/device/poll", { deviceCode: userCode })).status, 400)
+    assert.equal((await json("/runner/device/poll", { deviceCode: "a".repeat(43) })).status, 410)
+
+    const grant = await poll()
+
+    assert.equal(grant.status, 200)
+    const { pairToken } = z.object({ pairToken: z.string() }).parse(await grant.json())
+    const registered = await json("/runner/pair", { pairToken, name: "Desk <One>" })
+
+    assert.equal(registered.status, 200, await registered.clone().text())
+    const runner = z
+      .object({ userId: z.string(), runnerId: z.string(), secret: z.string() })
+      .parse(await registered.json())
+
+    assert.equal(runner.userId, userId)
+    assert.equal((await json("/runner/pair", { pairToken, name: "Another" })).status, 401)
+
+    await db.prepare("UPDATE runner_device_pairs SET expires_at = 0").run()
+
+    assert.equal((await poll()).status, 410)
+    assert.deepEqual(outbound, [])
+    console.log(
+      "PASS runner pairing through the Worker, browser approval and one-time registration",
+    )
+  } finally {
+    await mf.dispose()
+  }
+}

@@ -20,6 +20,8 @@ export { ProjectsPage } from "./ui/projects-page"
 
 export { RunnersPage } from "./ui/runners-page"
 
+export { SecurityPage } from "./ui/security-page"
+
 export { SettingsLayout } from "./ui/settings-layout"
 
 export { SkillsPage } from "./ui/skills/skills-page"

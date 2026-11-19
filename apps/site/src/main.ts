@@ -6,6 +6,31 @@ const root = document.documentElement
 
 root.classList.add("js")
 
+const appLink = document.querySelector<HTMLAnchorElement>("[data-app-link]")
+
+if (appLink) {
+  const openAppForSession = async () => {
+    const app = new URL("/", appLink.href)
+    const probe = new URL("/auth/landing-session", app)
+    const session = await fetch(probe, {
+      credentials: "include",
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(2000),
+    })
+
+    if (session.status !== 204) return
+
+    appLink.href = app.href
+    appLink.textContent = "open app"
+    window.location.replace(app.href)
+  }
+
+  void openAppForSession().catch(() => {
+    // Keep the waitlist and sign-in link available if the app cannot answer.
+  })
+}
+
 void startSiteAnalytics().catch(() => console.warn("posthog could not start"))
 
 const mark = document.querySelector<HTMLElement>("[data-mark]")

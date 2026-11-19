@@ -9,6 +9,8 @@ import { checkNormalSend } from "./normal-send"
 import { checkPaidBuyer } from "./paid-buyer"
 import { checkPermissionGate } from "./permission-gate"
 import { checkRecovery } from "./recovery"
+import { checkRunnerPairing } from "./runner-pairing"
+import { checkSecurity } from "./security"
 import { callSocket, type RuntimeSocket } from "./socket"
 import { FIXTURE, seedOwnerSession, startWorker, tokenHash } from "./worker-harness"
 
@@ -21,6 +23,8 @@ if (!directory) throw new Error("Run this smoke test through bun run test:runtim
 
 await checkPaidBuyer(await mkdtemp(join(directory, "buyer-")))
 await checkConnections(await mkdtemp(join(directory, "connections-")))
+await checkSecurity(await mkdtemp(join(directory, "security-")))
+await checkRunnerPairing(await mkdtemp(join(directory, "runner-pairing-")))
 
 const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory)
 const sockets = new Set<RuntimeSocket>()

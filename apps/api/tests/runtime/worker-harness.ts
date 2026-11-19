@@ -70,7 +70,11 @@ export async function seedOwnerSession(
 }
 
 /** Starts the actual Worker with local storage and no external network access. */
-export async function startWorker(directory: string, buyer?: BuyerProviders) {
+export async function startWorker(
+  directory: string,
+  buyer?: BuyerProviders,
+  provider?: (request: RuntimeRequest) => Promise<RuntimeResponse | null>,
+) {
   const source = await buildWorker(directory)
   const outbound: string[] = []
   const backgroundErrors: Error[] = []
@@ -151,6 +155,7 @@ export async function startWorker(directory: string, buyer?: BuyerProviders) {
             SANDBOX: { type: "durable-object", worker: FIXTURE.worker, exportName: "Sandbox" },
             VEX_ORIGIN: { type: "text", value: FIXTURE.origin },
             OWNER_EMAIL: { type: "text", value: FIXTURE.email },
+            GATEWAY_SECRET: { type: "text", value: "local-smoke-gateway-never-a-credential" },
             WORKOS_WEBHOOK_SECRET: { type: "text", value: FIXTURE.workosWebhookSecret },
             WORKOS_CLIENT_ID: { type: "text", value: FIXTURE.workosClient },
             WORKOS_API_KEY: { type: "text", value: "sk_test_smoke_never_a_credential" },
@@ -165,6 +170,10 @@ export async function startWorker(directory: string, buyer?: BuyerProviders) {
           outboundService: {
             type: "fetcher",
             async handler(request) {
+              const custom = await provider?.(request)
+
+              if (custom) return custom
+
               const response = await buyer?.respond(request)
 
               if (response) return response

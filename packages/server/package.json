@@ -13,6 +13,7 @@
     "./auth/accounts": "./src/auth/accounts.ts",
     "./auth/desktop-handoff": "./src/auth/desktop-handoff.ts",
     "./auth/pair-token": "./src/auth/pair-token.ts",
+    "./auth/runner-device": "./src/auth/runner-device.ts",
     "./auth/turn-token": "./src/auth/turn-token.ts",
     "./auth/welcome-limit": "./src/auth/welcome-limit.ts",
     "./auth/workos": "./src/auth/workos.ts",

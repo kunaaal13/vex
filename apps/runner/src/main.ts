@@ -4,6 +4,7 @@
  * runner (`@vex/runner`) without a terminal.
  *
  *   bun run runner pair <token> [--url http://localhost:3000] [--name "My Mac"]
+ *   bun run runner pair --device [--browser|--headless] [--url URL] [--name "My Mac"]
  *   bun run runner [--root ~/vex-workspace]
  *   bun run runner install [--root ~/vex-workspace]   # start at login (launchd / systemd)
  *   bun run runner uninstall
@@ -20,6 +21,7 @@ import { pairRunner } from "@vex/runner/pair"
 import { startRunner } from "@vex/runner/runner"
 
 import { CONFIG_FILE, DEFAULT_ROOT, LEGACY_DEFAULT_ROOT, flag, readConfig } from "./config"
+import { choosePairingMode, pairWithDevice } from "./device-pair"
 import {
   installService,
   RUNNER_REMOVED_EXIT_STATUS,
@@ -38,7 +40,7 @@ function defaultRoot(): string {
 }
 
 /** This runner's version, shown in Settings → Computers. */
-const VERSION = "0.3.0"
+const VERSION = "0.3.1"
 
 function saveConfig(config: RunnerConfig): void {
   const temporary = `${CONFIG_FILE}.${randomUUID()}.tmp`
@@ -53,12 +55,51 @@ function saveConfig(config: RunnerConfig): void {
   }
 }
 
+/**
+ * `pair --device`: approve this computer in a browser instead of pasting a code. The mode comes from
+ * `--browser` or `--headless`, or from a question on the terminal.
+ */
+async function pairDevice(args: string[]): Promise<void> {
+  const name = flag(args, "name") ?? hostname()
+
+  try {
+    const mode = await choosePairingMode(args)
+    const config = await pairWithDevice({
+      url: flag(args, "url") ?? "https://app.tryvex.cc",
+      name,
+      mode,
+    })
+
+    saveConfig(config)
+  } catch (cause) {
+    console.error(errorMessage(cause, "Pairing failed"))
+    process.exit(1)
+  }
+
+  console.log(`Paired as "${name}".`)
+}
+
 async function pair(args: string[]): Promise<void> {
+  if (args.includes("--device")) {
+    const given = args.includes("--stdin") || (args[0] !== undefined && !args[0].startsWith("--"))
+
+    if (given) {
+      console.error("Pass a pairing code or --device, not both.")
+      process.exit(1)
+    }
+
+    await pairDevice(args)
+
+    return
+  }
+
   const fromStdin = args[0] === "--stdin"
   const pairToken = fromStdin ? (await Bun.stdin.text()).trim() : args[0]
 
   if (!pairToken) {
-    console.error("Usage: bun run runner pair <token|--stdin> [--url URL] [--name NAME]")
+    console.error(
+      "Usage: bun run runner pair <token|--stdin|--device> [--browser|--headless] [--url URL] [--name NAME]",
+    )
     process.exit(1)
   }
 
@@ -82,6 +123,25 @@ async function pair(args: string[]): Promise<void> {
   if (!fromStdin) console.log("Start it with bun run runner or bun run runner install.")
 }
 
+function checkPairedOrigin(url: string | undefined): void {
+  if (!url) return
+
+  const origin = new URL(url).origin
+  const config = readConfig()
+  const current = new URL(config.url).origin
+
+  if (current === origin) return
+
+  // Both hosts served the same runner registry before Vex moved to its app domain.
+  if (current === "https://vex-api.kartik-9f9.workers.dev" && origin === "https://app.tryvex.cc") {
+    saveConfig({ ...config, url: origin })
+
+    return
+  }
+
+  throw new Error("This computer is paired with another Vex server.")
+}
+
 const [command, ...rest] = process.argv.slice(2)
 const args = command ? [command, ...rest] : rest
 const root = flag(args, "root")
@@ -91,25 +151,8 @@ if (command === "pair") {
 } else if (command === "install") {
   try {
     const workspace = resolvePath(root ?? savedLinuxRoot() ?? defaultRoot())
-    const url = flag(args, "url")
 
-    if (url) {
-      const origin = new URL(url).origin
-      const config = readConfig()
-      const current = new URL(config.url).origin
-
-      if (current !== origin) {
-        // The old Workers hostname and the app domain served the same runner registry.
-        if (
-          current !== "https://vex-api.kartik-9f9.workers.dev" ||
-          origin !== "https://app.tryvex.cc"
-        ) {
-          throw new Error("This computer is paired with another Vex server.")
-        }
-
-        saveConfig({ ...config, url: origin })
-      }
-    }
+    checkPairedOrigin(flag(args, "url"))
 
     installService(workspace)
   } catch (cause) {
@@ -119,6 +162,13 @@ if (command === "pair") {
 } else if (command === "uninstall") {
   uninstallService()
 } else {
+  try {
+    checkPairedOrigin(flag(args, "url"))
+  } catch (cause) {
+    console.error(errorMessage(cause, "Could not start the runner"))
+    process.exit(1)
+  }
+
   const runner = startRunner({
     config: readConfig(),
     root: resolvePath(root ?? defaultRoot()),

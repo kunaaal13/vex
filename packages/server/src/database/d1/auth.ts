@@ -80,3 +80,21 @@ export const whopBuyers = sqliteTable("whop_buyers", {
   paidUntil: integer("paid_until").notNull(),
   checkedAt: integer("checked_at").notNull(),
 })
+
+/** A short-lived approval linking a browser account to a runner waiting on another device. */
+export const runnerDevicePairs = sqliteTable(
+  "runner_device_pairs",
+  {
+    deviceHash: text("device_hash").primaryKey(),
+    userCodeHash: text("user_code_hash").notNull().unique(),
+    callerHash: text("caller_hash").notNull(),
+    name: text("name").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+    sealedToken: text("sealed_token"),
+  },
+  (table) => [
+    index("runner_device_pairs_expiry_idx").on(table.expiresAt),
+    index("runner_device_pairs_caller_idx").on(table.callerHash, table.expiresAt),
+  ],
+)

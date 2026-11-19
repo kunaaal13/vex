@@ -3,6 +3,7 @@ import { isInteger } from "@vex/core/utils/guards"
 import { WorkOS, type User } from "@workos-inc/node/worker"
 import { and, eq, gt, isNull, lt, or, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
+import { z } from "zod"
 
 import {
   type PosthogEnv,
@@ -129,6 +130,42 @@ export function workosClient(env: WorkosEnv): WorkOS {
   clients.set(env.DB, client)
 
   return client
+}
+
+/** Issue a user-only WorkOS widget token for the signed-in Vex account. */
+export async function securityWidgetToken(env: WorkosEnv, userId: string): Promise<string> {
+  const account = await drizzle(env.DB)
+    .select({ workosUserId: user.workosUserId })
+    .from(user)
+    .where(eq(user.id, userId))
+    .get()
+
+  if (!account?.workosUserId || !env.WORKOS_API_KEY) throw new WorkosUnavailable()
+
+  const response = await fetch("https://api.workos.com/widgets/token", {
+    method: "POST",
+    redirect: "manual",
+    headers: {
+      Authorization: `Bearer ${env.WORKOS_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ user_id: account.workosUserId }),
+    signal: AbortSignal.timeout(5_000),
+  }).catch(() => {
+    throw new WorkosUnavailable("Security settings are temporarily unavailable. Try again.")
+  })
+
+  if (!response.ok)
+    throw new WorkosUnavailable("Security settings are temporarily unavailable. Try again.")
+
+  const result = z
+    .object({ token: z.string().min(1) })
+    .safeParse(await response.json().catch(() => null))
+
+  if (!result.success)
+    throw new WorkosUnavailable("Security settings are temporarily unavailable. Try again.")
+
+  return result.data.token
 }
 
 /**

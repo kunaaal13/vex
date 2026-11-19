@@ -12,7 +12,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
-import { ChevronsUpDown, LogOut, Monitor, Moon, Settings, Sun, UserPlus } from "@/shared/ui/icons"
+import {
+  ChevronsUpDown,
+  LogOut,
+  Monitor,
+  Moon,
+  Settings,
+  ShieldCheck,
+  Sun,
+  UserPlus,
+} from "@/shared/ui/icons"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/shared/ui/sidebar"
 
@@ -108,6 +117,10 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
           <DropdownMenuItem className="h-8 gap-2.5" render={<Link to="/settings" />}>
             <Settings aria-hidden="true" className="text-muted-foreground" />
             Settings
+          </DropdownMenuItem>
+          <DropdownMenuItem className="h-8 gap-2.5" render={<Link to="/settings/security" />}>
+            <ShieldCheck aria-hidden="true" className="text-muted-foreground" />
+            Account security
           </DropdownMenuItem>
           {user.role === "owner" || user.role === "admin" ? (
             <DropdownMenuItem className="h-8 gap-2.5" render={<Link to="/settings/people" />}>

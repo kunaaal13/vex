@@ -19,6 +19,8 @@ export async function pairRunner(input: {
 
   const response = await fetch(`${url}/runner/pair`, {
     method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ pairToken: input.pairToken, name: input.name }),
   })
@@ -30,6 +32,8 @@ export async function pairRunner(input: {
   const body = parsed.data
 
   if ("error" in body) throw new Error(body.error)
+
+  if (!response.ok) throw new Error(`Vex answered the pairing with HTTP ${response.status}`)
 
   return { url, name: input.name, ...body }
 }

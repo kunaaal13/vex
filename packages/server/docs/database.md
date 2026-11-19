@@ -15,6 +15,8 @@ This guide covers the global D1 database and each Durable Object's SQLite tables
 
 ## D1
 
+- `runner_device_pairs` holds 10-minute runner approvals. It stores hashes of the device code and browser code, a keyed caller hash for the start limit, the machine name, and the account and sealed grant after approval. A new start prunes expired rows.
+
 - `packages/server/src/database/d1/auth.ts` is hand-written Drizzle now that AuthKit owns credentials: change it with the schema.
 - After changing any D1 table, run `bunx drizzle-kit generate --name <what-changed>` here. It writes `migrations/NNNN_<name>.sql`.
 - Apply locally with `bun run db:migrate:local` from `apps/api`. For an existing remote database, follow the [WorkOS cutover steps](../../../docs/workos.md#moving-existing-accounts) to preserve rollback.

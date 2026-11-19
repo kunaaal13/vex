@@ -36,6 +36,7 @@ import { Route as AuthedSettingsPeopleRouteImport } from './routes/_authed/setti
 import { Route as AuthedSettingsPermissionsRouteImport } from './routes/_authed/settings/permissions'
 import { Route as AuthedSettingsProjectsRouteImport } from './routes/_authed/settings/projects'
 import { Route as AuthedSettingsRunnersRouteImport } from './routes/_authed/settings/runners'
+import { Route as AuthedSettingsSecurityRouteImport } from './routes/_authed/settings/security'
 import { Route as AuthedSettingsSkillsRouteImport } from './routes/_authed/settings/skills'
 import { Route as AuthedBotsBotIdIndexRouteImport } from './routes/_authed/bots.$botId.index'
 import { Route as AuthedBotsBotIdSettingsRouteImport } from './routes/_authed/bots.$botId.settings'
@@ -185,6 +186,11 @@ const AuthedSettingsRunnersRoute = AuthedSettingsRunnersRouteImport.update({
   path: '/runners',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
+const AuthedSettingsSecurityRoute = AuthedSettingsSecurityRouteImport.update({
+  id: '/security',
+  path: '/security',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
 const AuthedSettingsSkillsRoute = AuthedSettingsSkillsRouteImport.update({
   id: '/skills',
   path: '/skills',
@@ -275,6 +281,7 @@ export interface FileRoutesByFullPath {
   '/settings/permissions': typeof AuthedSettingsPermissionsRoute
   '/settings/projects': typeof AuthedSettingsProjectsRoute
   '/settings/runners': typeof AuthedSettingsRunnersRoute
+  '/settings/security': typeof AuthedSettingsSecurityRoute
   '/settings/skills': typeof AuthedSettingsSkillsRoute
   '/settings/': typeof AuthedSettingsIndexRoute
   '/bots/$botId/settings': typeof AuthedBotsBotIdSettingsRouteWithChildren
@@ -312,6 +319,7 @@ export interface FileRoutesByTo {
   '/settings/permissions': typeof AuthedSettingsPermissionsRoute
   '/settings/projects': typeof AuthedSettingsProjectsRoute
   '/settings/runners': typeof AuthedSettingsRunnersRoute
+  '/settings/security': typeof AuthedSettingsSecurityRoute
   '/settings/skills': typeof AuthedSettingsSkillsRoute
   '/settings': typeof AuthedSettingsIndexRoute
   '/bots/$botId': typeof AuthedBotsBotIdIndexRoute
@@ -352,6 +360,7 @@ export interface FileRoutesById {
   '/_authed/settings/permissions': typeof AuthedSettingsPermissionsRoute
   '/_authed/settings/projects': typeof AuthedSettingsProjectsRoute
   '/_authed/settings/runners': typeof AuthedSettingsRunnersRoute
+  '/_authed/settings/security': typeof AuthedSettingsSecurityRoute
   '/_authed/settings/skills': typeof AuthedSettingsSkillsRoute
   '/_authed/settings/': typeof AuthedSettingsIndexRoute
   '/_authed/bots/$botId/settings': typeof AuthedBotsBotIdSettingsRouteWithChildren
@@ -393,6 +402,7 @@ export interface FileRouteTypes {
     | '/settings/permissions'
     | '/settings/projects'
     | '/settings/runners'
+    | '/settings/security'
     | '/settings/skills'
     | '/settings/'
     | '/bots/$botId/settings'
@@ -430,6 +440,7 @@ export interface FileRouteTypes {
     | '/settings/permissions'
     | '/settings/projects'
     | '/settings/runners'
+    | '/settings/security'
     | '/settings/skills'
     | '/settings'
     | '/bots/$botId'
@@ -469,6 +480,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/permissions'
     | '/_authed/settings/projects'
     | '/_authed/settings/runners'
+    | '/_authed/settings/security'
     | '/_authed/settings/skills'
     | '/_authed/settings/'
     | '/_authed/bots/$botId/settings'
@@ -680,6 +692,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsRunnersRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/security': {
+      id: '/_authed/settings/security'
+      path: '/security'
+      fullPath: '/settings/security'
+      preLoaderRoute: typeof AuthedSettingsSecurityRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/skills': {
       id: '/_authed/settings/skills'
       path: '/skills'
@@ -774,6 +793,7 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsPermissionsRoute: typeof AuthedSettingsPermissionsRoute
   AuthedSettingsProjectsRoute: typeof AuthedSettingsProjectsRoute
   AuthedSettingsRunnersRoute: typeof AuthedSettingsRunnersRoute
+  AuthedSettingsSecurityRoute: typeof AuthedSettingsSecurityRoute
   AuthedSettingsSkillsRoute: typeof AuthedSettingsSkillsRoute
   AuthedSettingsIndexRoute: typeof AuthedSettingsIndexRoute
 }
@@ -792,6 +812,7 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsPermissionsRoute: AuthedSettingsPermissionsRoute,
   AuthedSettingsProjectsRoute: AuthedSettingsProjectsRoute,
   AuthedSettingsRunnersRoute: AuthedSettingsRunnersRoute,
+  AuthedSettingsSecurityRoute: AuthedSettingsSecurityRoute,
   AuthedSettingsSkillsRoute: AuthedSettingsSkillsRoute,
   AuthedSettingsIndexRoute: AuthedSettingsIndexRoute,
 }
