@@ -8,7 +8,12 @@ import { createGuard } from "@vex/runner/guard"
 import { createHttpGuardRuntime } from "@vex/runner/guard-http"
 import type { RunnerLog } from "@vex/runner/log"
 import { pairRunner } from "@vex/runner/pair"
-import { type RunnerHandle, type RunnerStatus, startRunner } from "@vex/runner/runner"
+import {
+  type RunnerHandle,
+  type RunnerStatus,
+  type RunnerTurnSummary,
+  startRunner,
+} from "@vex/runner/runner"
 import { powerSaveBlocker } from "electron"
 
 import { clearPairing, readPairing, savePairing } from "../credentials/pairing-store"
@@ -55,7 +60,7 @@ function computerName(): string {
 export class RunnerHost {
   private config: RunnerConfig | null = null
   private runner: RunnerHandle | null = null
-  private runnerStatus: RunnerStatus = { online: false, activeTurns: 0 }
+  private runnerStatus: RunnerStatus = { online: false, activeTurns: 0, turns: [] }
   private notice: string | null = null
   private blocker: number | null = null
   private readonly listeners = new Set<(status: DesktopRunnerStatus) => void>()
@@ -83,6 +88,11 @@ export class RunnerHost {
       activeTurns: this.runnerStatus.activeTurns,
       notice: this.notice,
     }
+  }
+
+  /** The turns running now, so the quit question can say what quitting would interrupt. */
+  runningTurns(): readonly RunnerTurnSummary[] {
+    return this.runnerStatus.turns
   }
 
   /** Calls `listener` on every status change; returns the unsubscribe. */
@@ -178,7 +188,7 @@ export class RunnerHost {
 
     if (runner) await runner.stop()
 
-    this.runnerStatus = { online: false, activeTurns: 0 }
+    this.runnerStatus = { online: false, activeTurns: 0, turns: [] }
     this.keepAwake(false)
   }
 

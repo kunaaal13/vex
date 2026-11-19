@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { app } from "electron"
 import { z } from "zod"
 
-/** Whether quitting asks first; the "Don't ask again" box turns it off for good. */
+/** Whether quitting asks first; "Don't ask again" turns it off for good, Settings turns it back on. */
 const QuitPrefs = z.object({ askOnQuit: z.boolean() })
 
 function prefsFile(): string {
@@ -20,11 +20,11 @@ export function asksOnQuit(): boolean {
   }
 }
 
-/** Stops asking before quitting (the user ticked "Don't ask again"). */
-export function stopAskingOnQuit(): void {
+/** Remembers whether quitting asks first, from Settings or the quit dialog's "Don't ask again". */
+export function setAsksOnQuit(asks: boolean): void {
   try {
-    writeFileSync(prefsFile(), JSON.stringify({ askOnQuit: false }))
+    writeFileSync(prefsFile(), JSON.stringify({ askOnQuit: asks }))
   } catch {
-    // Unwritable data folder: the box only lasts this run.
+    // Unwritable data folder: the choice only lasts this run.
   }
 }

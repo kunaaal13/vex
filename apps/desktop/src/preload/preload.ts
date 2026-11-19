@@ -7,6 +7,7 @@ import {
   DESKTOP_CHANNELS,
   type DesktopBridge,
   type DesktopFindResult,
+  type DesktopQuitRequest,
   type DesktopRunnerStatus,
   type DesktopUpdate,
 } from "@vex/core/protocol/desktop"
@@ -65,6 +66,27 @@ const bridge: DesktopBridge = {
       return () => ipcRenderer.removeListener(DESKTOP_CHANNELS.updateReady, forward)
     },
     restart: () => ipcRenderer.invoke(DESKTOP_CHANNELS.updateRestart),
+  },
+  quit: {
+    onRequest: (listener) => {
+      const forward = (_event: IpcRendererEvent, request: DesktopQuitRequest) => listener(request)
+
+      ipcRenderer.on(DESKTOP_CHANNELS.quitRequest, forward)
+
+      return () => ipcRenderer.removeListener(DESKTOP_CHANNELS.quitRequest, forward)
+    },
+    pending: () => ipcRenderer.invoke(DESKTOP_CHANNELS.quitPending),
+    onWithdrawn: (listener) => {
+      const forward = (_event: IpcRendererEvent, id: string) => listener(id)
+
+      ipcRenderer.on(DESKTOP_CHANNELS.quitWithdrawn, forward)
+
+      return () => ipcRenderer.removeListener(DESKTOP_CHANNELS.quitWithdrawn, forward)
+    },
+    answer: (answer) =>
+      ipcRenderer.invoke(DESKTOP_CHANNELS.quitAnswer, { id: answer.id, quit: answer.quit }),
+    asks: () => ipcRenderer.invoke(DESKTOP_CHANNELS.quitAsks),
+    setAsks: (asks: boolean) => ipcRenderer.invoke(DESKTOP_CHANNELS.quitSetAsks, asks),
   },
   accessibility: {
     read: () => ipcRenderer.invoke(DESKTOP_CHANNELS.accessibility),

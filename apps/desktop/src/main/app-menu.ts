@@ -51,7 +51,8 @@ export function setAppMenu(options: { openSettings: () => void; openRunners: () 
               { label: "Computer settings…", click: options.openRunners },
               openAtLoginItem(),
               { type: "separator" as const },
-              { role: "quit" as const },
+              // A bare quit role carries ⌘Q on macOS only, and the page prints this shortcut.
+              { role: "quit" as const, accelerator: "CmdOrCtrl+Q" },
             ],
           },
         ]),
