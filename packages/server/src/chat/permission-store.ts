@@ -346,18 +346,23 @@ export function revokeMatchingStandingAllow(
 
 /** What the revocation's words name in this rule, or null when the rule is not what was revoked. */
 function revokeOutcome(row: StandingPermissionRow, opts: RevokeQuery): RevokeOutcome | null {
+  const globs = opts.targetGlobs ?? []
+
   if (opts.toolPattern) {
     const aboutTool =
       Boolean(row.tool_pattern) && globMatchesText(row.tool_pattern ?? "", opts.toolPattern)
 
-    return aboutTool ? { kind: "off" } : null
-  }
+    if (!aboutTool) return null
 
-  const globs = opts.targetGlobs ?? []
+    if (globs.length === 0) return { kind: "off" }
+  }
 
   if (globs.length === 0) return row.category === opts.category ? { kind: "off" } : null
 
   const stored = targetGlobsOf(row)
+
+  if (stored.length === 0 && opts.toolPattern) return { kind: "off" }
+
   const kept = stored.filter((glob) => !globs.includes(glob))
 
   if (kept.length === stored.length) return null
