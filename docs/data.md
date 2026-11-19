@@ -42,7 +42,7 @@ for development. With no token, local runs send no data.
   session ID. Eligible tabs select that ID before the recorder loads, so analytics does not delay
   signup. A missing page view still leaves the server's signup count intact.
 - `vex_site_action` counts named controls and waitlist form steps. `vex_site_leave` reports the
-  duration of each visible interval when the page becomes hidden. A page hide also ends the interval.
+  duration of each visible interval when the page becomes hidden or starts to unload.
   Switching tabs can end one interval and returning starts another in the same visit.
 - `vex_waitlist_joined` counts a new row after the waitlist insert succeeds.
 - `vex_buyer_invited` counts a WorkOS invitation sent and recorded after purchase verification.

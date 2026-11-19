@@ -91,15 +91,16 @@ function onClick(event: MouseEvent): void {
 }
 
 function trackSitePresence(analytics: PostHog): void {
-  let visibleSince = document.hidden ? null : performance.now()
+  let visibleSince: number | null = null
 
   const report = () => {
     if (visibleSince === null) return
 
     const visibleMs = Math.round(performance.now() - visibleSince)
 
-    // A navigation may fire both visibilitychange and pagehide for the same interval.
+    // A navigation may fire several lifecycle events for the same interval.
     visibleSince = null
+    window.removeEventListener("beforeunload", report)
     captureSiteEvent(
       analytics,
       "vex_site_leave",
@@ -108,15 +109,25 @@ function trackSitePresence(analytics: PostHog): void {
     )
   }
 
+  const start = () => {
+    if (visibleSince !== null) return
+
+    visibleSince = performance.now()
+    // Some navigations discard the page before it can report that it is hidden.
+    window.addEventListener("beforeunload", report)
+  }
+
+  if (!document.hidden) start()
+
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) report()
-    else visibleSince ??= performance.now()
+    else start()
   })
   window.addEventListener("pagehide", report)
   window.addEventListener("pageshow", (event) => {
     if (!event.persisted) return
 
-    if (!document.hidden) visibleSince ??= performance.now()
+    if (!document.hidden) start()
 
     captureSiteEvent(analytics, "vex_site_view")
   })
