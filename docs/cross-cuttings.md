@@ -56,6 +56,50 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 22. **Plans with delegated steps.** Up to 20 steps, each with an owner, acyclic dependencies and required evidence, revision-checked, with dispatch budgets; the plan posts as a card with Start, a smaller alternative and Cancel. Do with Room task tree and Pipelines. [busy: `docs/agent-plans.md`; openbot: `acknowledge_request`]
 23. **Library page.** Every file and picture from all chats in one grid, with search, type filter and folders bots can file into. [openbot] Where: R2 attachments.
 
+## Performance
+
+Measured on the renderer benchmark (`bun apps/desktop/scripts/perf/run.ts`); each entry names the
+metric it moves.
+
+1. **Orb painting is still redrawn per dot.** Every visible avatar paints its stock frame once per
+   rendered frame, one `fillStyle` string, `beginPath`, `arc` and `fill` per dot (~720 of them).
+   Bucketing the ink into one path per shade measured 3.5x faster, but composites overlapping dots
+   once and so is not pixel-identical: it needs a visual check before it lands. Where:
+   `thinking-orbs`' `paint`, `shared/hooks/use-avatar-renderer.ts`.
+2. **The transcript outline ships the chat's text on every open.** `messageTrail` pages 500 rows at
+   a time and the rail is usually collapsed, so a long chat pays ~300 KB of text to draw a list of
+   jumps. Fetch it when the rail opens. Where: `shared/api/bot-thread.ts`, `features/chat-outline`.
+3. **Home repaints a full-surface shader at 30fps while idle.** The dotted ambient background is the
+   default style and animates whether or not anything on the page changed. Demote it to a still
+   frame after a few seconds without input, as the avatar scheduler already does for scroll.
+   Where: `features/ambient-background`, `shared/lib/use-background-style.ts`.
+4. **The nightly upload sweep wakes every bot and room.** `sweepUploads` runs per user hub and each
+   bot answers with a scan of `messages` plus a `json_extract` over every `tool_end`. Move the
+   reference counts to a table written when an attachment is used. Where: `user-hub/account.ts`,
+   `bot-agent/conversation/chats.ts`.
+5. **Run context is rebuilt from the whole thread on every tool call.** `threadToolEvents` parses
+   every tool event of the thread to answer a question about the last 24; the read that remains is
+   bounded, the permission base is not. Build it once per turn and append. Where:
+   `bot-agent/permissions.ts`, `packages/server/src/chat/history-store.ts`.
+6. **Checkpoint capture sits in front of the first token.** `beginCheckpoint` runs 8 git
+   invocations and is awaited before the CLI is spawned, though its deadline is a second or more
+   away. Hand it to `runAcpTurn` as a promise started before the prompt. Where:
+   `packages/runner/src/projects/checkpoints.ts`, `runner/runner.ts`.
+7. **The live projection grows for the life of a chat.** `useBotThread` only ever folds into one
+   `ThreadView`; the windowing above it stops the DOM growing but not the model. `trim`, `trimView`
+   and `cutTurnOf` are implemented and tested there, and the scroll layer can request a cut, but
+   wiring it up breaks `?at=` jumps to a trimmed message and the transcript's jump and stream-hold
+   scenarios: the jump path gives up instead of paging back to the cut. Wire it after the jump path
+   pages to a seq the projection no longer holds. Where: `shared/api/bot-thread.ts`,
+   `pages/chat/ui/transcript-rows.tsx`.
+8. **The benchmark cannot see a coding chat.** Its transcript is plain text replies, so tool chips,
+   edit diffs, cards and `render_html` views — the costs that dominate a real day — are invisible to
+   it, including the one unbounded thing measured so far: a 400-turn coding transcript mounts 14
+   sandboxed view frames and 4 335 nodes. A `--coding` transcript was prototyped and dropped because
+   its turns are tall enough that "the last question is in view" no longer describes an open chat;
+   the harness needs a per-mode settle condition before it can assert mounted-frame bounds. Where:
+   `apps/desktop/scripts/perf/run.ts`, `apps/desktop/src/shots/fixture-api.ts`.
+
 ## Rooms
 
 25. **Room task tree.** Each room request is a task with an owner, revision, dependencies and parent; `room_assign` makes a child task, `room_transfer` changes the owner and bumps the revision. At most 8 assignments per root task (then it pauses for Continue or Reassign, replacing `MAX_BOT_TURNS`) and 2 active per room. Controls: Stop, Resume, Reassign, Cancel, Archive. [openbot: `channel-service.ts`; rakazo: `ticket-tools.ts`] Where: `packages/core/src/rooms`, RoomAgent.
