@@ -6,8 +6,7 @@ import { needsYouCount } from "@vex/core/inbox/inbox"
 import type { Room } from "@vex/core/rooms/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 import { cn } from "cn"
-import { type CSSProperties, useMemo, useState } from "react"
-import { z } from "zod"
+import { useMemo, useState } from "react"
 
 import { ShortcutsSheet } from "@/features/shortcuts-sheet"
 import { useHubActions } from "@/shared/api/hub"
@@ -59,6 +58,7 @@ import {
 } from "@/shared/ui/sidebar"
 import { IconTooltip, Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
+import { SHELL_ROOT, SIDEBAR_KEY, SIDEBAR_SIZES, SidebarCollapsed } from "./app-shell-frame"
 import { BotRoster } from "./bot-roster"
 import { BotSettingsNav } from "./bot-settings-nav"
 import { CommandPalette } from "./command-palette"
@@ -70,12 +70,6 @@ import { SettingsNav } from "./settings-nav"
 import { ACTIVE_ROW, NewRow, RAIL, RailFace } from "./sidebar-rows"
 import { UpdateReady } from "./update-ready"
 import { UserMenu } from "./user-menu"
-
-/** The collapsed rail is wider than shadcn's 3rem, so bot faces and icons read at a glance. */
-const SIDEBAR_SIZES: CSSProperties & Record<`--${string}`, string> = {
-  "--sidebar-width": "16rem",
-  "--sidebar-width-icon": "3.75rem",
-}
 
 /** Room rows match the bot rows. */
 const ROW = cn("h-10 text-[14px]/5 font-medium text-sidebar-foreground", RAIL)
@@ -418,7 +412,7 @@ export function AppShell({ user }: { user: SessionUser }) {
       open={!collapsed}
       onOpenChange={(open) => setCollapsed(!open)}
       style={SIDEBAR_SIZES}
-      className="h-(--app-height,100svh) min-h-0 bg-app-shell pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]"
+      className={SHELL_ROOT}
     >
       <Sidebar collapsible="icon" variant="inset">
         <SidebarHeader className="h-(--app-header-height) justify-center py-0 in-data-[desktop=darwin]:-mt-2">
@@ -514,11 +508,3 @@ function hasOwnPhoneBar(pathname: string): boolean {
     (/^\/rooms\/[^/]+$/.test(pathname) && pathname !== "/rooms/new")
   )
 }
-
-const SIDEBAR_KEY = "vex-sidebar-collapsed"
-
-/**
- * Whether the sidebar was left collapsed. Saved as JSON `true`/`false`; older builds wrote "1"/"0",
- * which parse as numbers and still read back the same way.
- */
-const SidebarCollapsed = z.union([z.boolean(), z.literal([0, 1]).transform((flag) => flag === 1)])
