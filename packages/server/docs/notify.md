@@ -1,4 +1,4 @@
-# @vex/notify
+# Notify
 
 Telling the user something: a notice is recorded in the UserHub outbox, then delivered to the user's open apps over the hub socket (`NotificationMessage`); the desktop app shows it natively when its window is not in front.
 

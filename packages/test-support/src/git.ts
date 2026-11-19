@@ -9,6 +9,12 @@ const run = promisify(execFile)
 /** Runs one command and resolves its stdout; rejects when it exits non-zero. */
 export type GitSandboxExec = (argv: string[]) => Promise<string>
 
+/**
+ * The budget a test that drives real git needs: every write spawns an extra `rev-parse`, so a
+ * loaded machine takes seconds per test where an idle one takes a few hundred milliseconds.
+ */
+export const GIT_TEST_TIMEOUT_MS = 60_000
+
 /** A temporary root that git can neither walk out of nor be pointed out of. */
 export interface GitSandbox {
   /** The sandbox's temporary root, the only directory its git commands may touch. */

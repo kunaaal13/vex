@@ -1,4 +1,4 @@
-# @vex/browser
+# Browser
 
 The bots' browser: a real tab per chat on Cloudflare Browser Rendering (`env.BROWSER`), driven with `@cloudflare/puppeteer`. Design: [Secrets and untrusted content](../../../docs/constraints.md#secrets-and-untrusted-content).
 

@@ -194,6 +194,14 @@ void main() {
 }`
 
 export interface Mark {
+  /** The WebGL surface, for the caller to layer or sample. */
+  canvas: HTMLCanvasElement
+  /** Seconds on the mark's own clock for the frame currently painted. */
+  readonly time: number
+  /** Paint one frame at `seconds` without starting the loop, for a caller driving the clock. */
+  paintAt(seconds: number): void
+  /** Resume or pause the self-driven loop; a paused mark keeps painting its frozen frame. */
+  setActive(active: boolean): void
   destroy(): void
 }
 
@@ -239,24 +247,35 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
 
   // A narrowed name the closures below can capture without re-checking.
   const gl = context
+  const releaseContext = () => gl.getExtension("WEBGL_lose_context")?.loseContext()
 
   const vertex = compile(gl, gl.VERTEX_SHADER, VERT)
   const fragment = compile(gl, gl.FRAGMENT_SHADER, FRAG)
   const program = gl.createProgram()
 
-  if (!vertex || !fragment || !program) return null
+  if (!vertex || !fragment || !program) {
+    releaseContext()
+
+    return null
+  }
 
   gl.attachShader(program, vertex)
   gl.attachShader(program, fragment)
   gl.linkProgram(program)
 
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null
+  const linked = gl.getProgramParameter(program, gl.LINK_STATUS)
+  const buffer = gl.createBuffer()
+
+  if (!linked || !buffer) {
+    releaseContext()
+
+    return null
+  }
 
   gl.deleteShader(vertex)
   gl.deleteShader(fragment)
 
   const corner = gl.getAttribLocation(program, "a_corner")
-  const buffer = gl.createBuffer()
 
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
@@ -281,6 +300,8 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
   let frame = 0
   let visible = true
   let started = 0
+  let last = STILL_SECONDS
+  let active = true
   let destroyed = false
 
   canvas.className = "mark-canvas"
@@ -293,7 +314,9 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
 
     const pixels = Math.round(width * Math.min(devicePixelRatio || 1, 2))
 
-    if (canvas.width !== pixels) {
+    last = seconds
+
+    if (canvas.width !== pixels || canvas.height !== pixels) {
       canvas.width = pixels
       canvas.height = pixels
       gl.viewport(0, 0, pixels, pixels)
@@ -310,12 +333,10 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
   }
 
   function still() {
-    paint(STILL_SECONDS)
+    paint(last)
   }
 
   function tick(time: number) {
-    if (!started) started = time
-
     paint((time - started) / 1000)
     frame = requestAnimationFrame(tick)
   }
@@ -330,12 +351,13 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
 
     if (destroyed) return
 
-    if (reduced.matches || !visible || document.hidden || !document.hasFocus()) {
+    if (reduced.matches || !active || !visible || document.hidden || !document.hasFocus()) {
       still()
 
       return
     }
 
+    started = performance.now() - last * 1000
     frame = requestAnimationFrame(tick)
   }
 
@@ -353,7 +375,7 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
     dark.removeEventListener("change", sync)
     reduced.removeEventListener("change", sync)
     canvas.remove()
-    gl.getExtension("WEBGL_lose_context")?.loseContext()
+    releaseContext()
   }
 
   function onBlur() {
@@ -385,5 +407,18 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
   reduced.addEventListener("change", sync)
   sync()
 
-  return { destroy }
+  return {
+    canvas,
+    get time() {
+      return last
+    },
+    paintAt(seconds: number) {
+      paint(seconds)
+    },
+    setActive(next: boolean) {
+      active = next
+      sync()
+    },
+    destroy,
+  }
 }
