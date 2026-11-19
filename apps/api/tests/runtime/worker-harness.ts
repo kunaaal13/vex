@@ -24,6 +24,7 @@ export const FIXTURE = {
 interface BuyerProviders {
   plan: string
   reply: string
+  composioKey?: string
   respond(request: RuntimeRequest): Promise<RuntimeResponse | null>
 }
 
@@ -82,6 +83,9 @@ export async function startWorker(
     WHOP_API_KEY: { type: "text", value: "fixture-whop-key" },
     WHOP_PLAN_ID: { type: "text", value: buyer?.plan ?? "plan_unconfigured_fixture" },
   }
+
+  if (buyer?.composioKey) providers.COMPOSIO_API_KEY = { type: "text", value: buyer.composioKey }
+
   const flags = ["nodejs_compat", "global_fetch_strictly_public"]
   const modelWorkers: NonNullable<MiniflareOptions["workers"]> = []
 

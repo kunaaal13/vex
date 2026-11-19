@@ -4,6 +4,7 @@ import type { PluginRow } from "@vex/core/plugins/schema"
 import { errorMessage } from "@vex/core/utils/errors"
 import {
   type ComposioClient,
+  ComposioMissing,
   ComposioRefused,
   ComposioUnconfigured,
 } from "@vex/server/plugins/composio"
@@ -58,6 +59,11 @@ export interface PluginConnectAnswer {
   redirectUrl: string
   connectedAccountId: string
 }
+
+/** What `disconnectPlugin` asks for: the toolkit whose connection should go. */
+export const DisconnectPluginInput = ConnectPluginInput
+
+export type DisconnectPluginInput = z.infer<typeof DisconnectPluginInput>
 
 /** An MCP server as the agents SDK lists it: enough to know one is still there. */
 export type HubMcpServer = { name: string; server_url: string; state?: string }
@@ -228,8 +234,7 @@ export class HubPlugins {
         created_at = excluded.created_at`
 
     // The attempt is a row now: the next read shows it instead of the cached set.
-    this.rowsCache = null
-    this.readingRows = null
+    this.forgetRows()
 
     return { redirectUrl: link.redirect_url, connectedAccountId: link.connected_account_id }
   }
@@ -245,6 +250,59 @@ export class HubPlugins {
     }
 
     this.linkStarts.push(now)
+  }
+
+  /**
+   * Drops this person's connection to one toolkit. The account id never comes from the app: it is
+   * read from the session, which is scoped to this user, and then confirmed against Composio's own
+   * record of the account before the delete. A connection that is already gone is a finished
+   * disconnect, not a failure, so a repeated call leaves the same state behind.
+   */
+  async disconnect(input: DisconnectPluginInput): Promise<void> {
+    const { toolkit } = DisconnectPluginInput.parse(input)
+    const composio = this.deps.composio
+
+    if (!composio) throw new ComposioUnconfigured()
+
+    const session = await this.sessionOf(composio)
+    const toolkits = await composio.toolkits(session.session_id, undefined, [toolkit])
+    const matches = toolkits.filter((candidate) => candidate.slug === toolkit)
+
+    if (matches.length > 1) {
+      throw new ComposioRefused(`Composio listed ${toolkit} more than once, so Vex stopped.`)
+    }
+
+    const connected = matches[0]?.connected_account
+
+    if (connected?.status.toUpperCase() === "ACTIVE") {
+      try {
+        const account = await composio.connectedAccount(connected.id)
+
+        // A session can see shared accounts. Only the actual owner can remove one.
+        if (
+          account.id !== connected.id ||
+          account.user_id !== this.deps.userId ||
+          account.toolkit.slug !== toolkit
+        ) {
+          throw new ComposioRefused("Vex could not confirm that this connection belongs to you.")
+        }
+
+        await composio.disconnectAccount(connected.id)
+      } catch (cause) {
+        if (!(cause instanceof ComposioMissing)) throw cause
+      }
+
+      this.deps.sql`DELETE FROM composio_links
+        WHERE toolkit = ${toolkit} AND connected_account_id = ${connected.id}`
+    }
+
+    this.forgetRows()
+  }
+
+  /** The next read goes to Composio: the rows a screen holds no longer match the connection. */
+  private forgetRows(): void {
+    this.rowsCache = null
+    this.readingRows = null
   }
 
   /**

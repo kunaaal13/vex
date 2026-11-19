@@ -160,12 +160,61 @@ export async function checkConnections(directory: string) {
   const started = new Set<string>()
   let oldReads = 0
   let expiryReads = 0
+  let pluginActive = true
+  let pluginOwner = "other-fixture-user"
+  let pluginDisconnects = 0
 
   const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory, {
     plan: "connections",
     reply: "Fixture text for title generation",
+    composioKey: "fixture-composio-key",
     async respond(request) {
       const auth = request.headers.get("Authorization")
+      const url = new URL(request.url)
+
+      if (url.origin === "https://backend.composio.dev") {
+        assert.equal(request.headers.get("X-API-Key"), "fixture-composio-key")
+
+        if (url.pathname === "/api/v3.1/tool_router/session") {
+          const body = z.object({ user_id: z.string() }).parse(await request.json())
+
+          assert.equal(body.user_id, USER)
+
+          return Response.json({
+            session_id: "composio_fixture_session",
+            mcp: { type: "http", url: "https://backend.composio.dev/mcp/fixture" },
+          })
+        }
+
+        if (url.pathname === "/api/v3.1/tool_router/session/composio_fixture_session/toolkits") {
+          assert.equal(url.searchParams.get("toolkit_slugs"), "gmail")
+
+          return Response.json({
+            items: [
+              {
+                slug: "gmail",
+                name: "Gmail",
+                connected_account: pluginActive ? { id: "ca_fixture", status: "ACTIVE" } : null,
+              },
+            ],
+          })
+        }
+
+        if (url.pathname === "/api/v3.1/connected_accounts/ca_fixture") {
+          if (request.method === "DELETE") {
+            pluginDisconnects++
+            pluginActive = false
+
+            return new Response(null, { status: 204 })
+          }
+
+          return Response.json({
+            id: "ca_fixture",
+            user_id: pluginOwner,
+            toolkit: { slug: "gmail" },
+          })
+        }
+      }
 
       if (request.url === TREG_MCP_URL) {
         if (request.method !== "POST") return new Response(null, { status: 405 })
@@ -335,6 +384,17 @@ export async function checkConnections(directory: string) {
     }
     const hub = await connect(`user-hub/${USER}`)
     const editor = await connect(`user-hub/${USER}`)
+    const disconnectPlugin = () =>
+      callSocket(hub, crypto.randomUUID(), "disconnectPlugin", [{ toolkit: "gmail" }])
+
+    assert.equal((await disconnectPlugin()).success, false)
+    assert.equal(pluginDisconnects, 0)
+    pluginOwner = USER
+    assert.equal((await disconnectPlugin()).success, true)
+    assert.equal((await disconnectPlugin()).success, true)
+    assert.equal(pluginDisconnects, 1)
+    console.log("PASS managed plugin disconnect requires account ownership and can be repeated")
+
     const treg = await callSocket(hub, crypto.randomUUID(), "connectMcpServer", [
       { name: "treg", url: TREG_MCP_URL, bearerToken: "fixture-treg-token" },
     ])
