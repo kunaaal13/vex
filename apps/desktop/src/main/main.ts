@@ -333,9 +333,17 @@ const devKey = process.env["VEX_LAUNCH_KEY"] ?? null
 
 delete process.env["VEX_LAUNCH_KEY"]
 
-/** Everything that needs the app ready: environment, window, bridge, menu, runner. */
+/** Claiming the link schemes only matters for the next link, so it waits for the window. */
+const LINK_REGISTRATION_DELAY_MS = 3_000
+
+/**
+ * Everything that needs the app ready: environment, window, bridge, menu, runner. Only the
+ * runner and the plan-usage read need the login shell's environment, so its probe runs beside
+ * the window's boot rather than ahead of it: an interactive `zsh` costs over a second.
+ */
 async function start(): Promise<void> {
-  await loadShellEnvironment(log)
+  const shellEnv = loadShellEnvironment(log)
+
   restrictPermissions()
   limitWebRtc()
 
@@ -373,11 +381,18 @@ async function start(): Promise<void> {
     mainWindow = null
   })
 
+  /** Plan usage reads the logins the login shell's environment points at, so it waits for it. */
+  const planUsage = async () => {
+    await shellEnv
+
+    return localPlanUsage.read()
+  }
+
   registerIpc({
     runner,
     window: () => mainWindow,
     notify: (notice) => showNotice(notice, openPage),
-    planUsage: () => localPlanUsage.read(),
+    planUsage,
     setWindowBlur: (radius) => {
       if (mainWindow) applyWindowBlur(mainWindow, radius, log)
     },
@@ -388,16 +403,19 @@ async function start(): Promise<void> {
   // In development the dev bundle takes `kriyabot://` links (it declares the scheme on macOS; Linux
   // needs the app folder to start it), until the packaged app runs and takes them back.
   // Both schemes are claimed: `vex://` for new links, `kriyabot://` for the ones already sent.
-  for (const scheme of LINK_SCHEMES) {
-    if (app.isPackaged) app.setAsDefaultProtocolClient(scheme)
-    else app.setAsDefaultProtocolClient(scheme, process.execPath, [resolve(app.getAppPath())])
-  }
+  // A link that arrives before this runs still reaches the app through `open-url`.
+  setTimeout(() => {
+    for (const scheme of LINK_SCHEMES) {
+      if (app.isPackaged) app.setAsDefaultProtocolClient(scheme)
+      else app.setAsDefaultProtocolClient(scheme, process.execPath, [resolve(app.getAppPath())])
+    }
+  }, LINK_REGISTRATION_DELAY_MS).unref()
 
   const firstLink = pendingLink ?? process.argv.find(isAppLink)
 
   if (firstLink) openLink(firstLink)
 
-  runner.start()
-  updater.start()
+  void shellEnv.then(() => runner.start())
+  void updater.start()
   log.info(`Vex ${app.getVersion()} started for ${appUrl}`)
 }

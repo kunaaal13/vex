@@ -1,4 +1,7 @@
-import { BrowserWindow, type Session } from "electron"
+import { existsSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+
+import { app, BrowserWindow, type Session } from "electron"
 
 import { LEGACY_PAGE_ORIGIN, PAGE_ORIGIN } from "./urls"
 
@@ -8,6 +11,12 @@ import { LEGACY_PAGE_ORIGIN, PAGE_ORIGIN } from "./urls"
  * deleted would come back the next time the app started.
  */
 export const MIGRATED_MARKER = "vex-origin-migrated"
+
+/**
+ * The same completion marker beside the profile, so a launched install reads one `existsSync`
+ * instead of booting a hidden document at the new origin to look for `MIGRATED_MARKER`.
+ */
+const MIGRATED_FILE = "origin-migrated"
 
 /**
  * Moves the page's stored settings from the origin this app used before the rename
@@ -23,6 +32,10 @@ export const MIGRATED_MARKER = "vex-origin-migrated"
  * end the same way: the app starts with whatever it has.
  */
 export async function adoptPreviousOriginStorage(target: Session): Promise<void> {
+  const file = join(app.getPath("userData"), MIGRATED_FILE)
+
+  if (existsSync(file)) return
+
   const marker = await inHiddenWindow(
     target,
     PAGE_ORIGIN,
@@ -31,7 +44,14 @@ export async function adoptPreviousOriginStorage(target: Session): Promise<void>
 
   // A failed or timed-out read yields null. Only a genuine absent marker (false) means a fresh
   // profile; adopting on a failed read could restore keys the user deleted. Retry next launch.
-  if (marker !== false) return
+  if (marker === null) return
+
+  // Carried over before this file existed: record it, so later launches skip the hidden window.
+  if (marker === true) {
+    markMigrated(file)
+
+    return
+  }
 
   const previous = await readOrigin(target, LEGACY_PAGE_ORIGIN)
 
@@ -46,7 +66,9 @@ export async function adoptPreviousOriginStorage(target: Session): Promise<void>
     )
 
   // Mark only after all writes succeed, so a blocked or full store can retry on the next launch.
-  await writeOrigin(target, pairs)
+  const written = await writeOrigin(target, pairs)
+
+  if (written) markMigrated(file)
 }
 
 /** Every key an origin holds, read from a hidden document there; null when it cannot be read. */
@@ -68,9 +90,9 @@ async function readOrigin(
   }
 }
 
-/** Writes `pairs` and the completion marker from a document at the new origin. */
-async function writeOrigin(target: Session, pairs: [string, string][]): Promise<void> {
-  await inHiddenWindow(
+/** Writes `pairs` and the completion marker from a document at the new origin; false when it could not. */
+async function writeOrigin(target: Session, pairs: [string, string][]): Promise<boolean> {
+  const written = await inHiddenWindow(
     target,
     PAGE_ORIGIN,
     `(() => {
@@ -81,8 +103,21 @@ async function writeOrigin(target: Session, pairs: [string, string][]): Promise<
         if (localStorage.getItem(name) === null) localStorage.setItem(name, value)
       }
       localStorage.setItem(${JSON.stringify(MIGRATED_MARKER)}, "1")
+      return "done"
     })()`,
   )
+
+  // A failed window or script yields null; the script returns its sentinel once every write ran.
+  return written === "done"
+}
+
+/** Records the carry-over beside the profile; a failed write only costs one more probe. */
+function markMigrated(file: string): void {
+  try {
+    writeFileSync(file, "1")
+  } catch {
+    // The origin's own marker still stops the carry-over from repeating.
+  }
 }
 
 /** Runs `expression` in a hidden window at `origin`; null when the window or script fails or times out. */

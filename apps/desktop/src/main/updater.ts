@@ -5,7 +5,6 @@ import type { DesktopUpdate } from "@vex/core/protocol/desktop"
 import { errorMessage } from "@vex/core/shared/errors"
 import type { RunnerLog } from "@vex/runner/log"
 import { app } from "electron"
-import electronUpdater from "electron-updater"
 
 import { updateNotes } from "./update-notes"
 
@@ -29,8 +28,8 @@ export interface AppUpdater {
   cancelRestart: () => void
   /** Ends the quit: installs and relaunches when `restart` started it, else quits plainly. */
   finishQuit: () => void
-  /** Starts checking for updates, once the app is ready. */
-  start: () => void
+  /** Starts checking for updates, once the window exists. */
+  start: () => Promise<void>
 }
 
 /**
@@ -46,13 +45,15 @@ export function createUpdater(log: RunnerLog): AppUpdater {
   /** Installs the downloaded update and relaunches; set once the feed is read. */
   let install: (() => void) | null = null
 
-  const start = () => {
+  const start = async () => {
     // A build made without a publish target (a local `--dir`) has no feed to read.
     const feed = join(process.resourcesPath, "app-update.yml")
 
     if (!app.isPackaged || !existsSync(feed)) return
 
-    const { autoUpdater } = electronUpdater
+    // Loaded here, not at the top of the bundle: the updater and its yaml/semver/fs-extra tree are
+    // most of the main bundle, and nothing reads them before this check.
+    const { autoUpdater } = await import("electron-updater")
 
     autoUpdater.autoDownload = true
     autoUpdater.autoInstallOnAppQuit = true
