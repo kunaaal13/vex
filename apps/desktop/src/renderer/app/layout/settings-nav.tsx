@@ -1,7 +1,11 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 import { cn } from "cn"
 
-import { isAdvancedSettingsPath, SETTINGS_GROUPS, SETTINGS_SECTIONS } from "@/pages/settings"
+import {
+  isAdvancedSettingsPath,
+  SETTINGS_GROUPS,
+  SETTINGS_SECTIONS,
+} from "@/shared/lib/settings-sections"
 import { ArrowLeft } from "@/shared/ui/icons"
 import {
   SidebarContent,

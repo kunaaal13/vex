@@ -46,6 +46,7 @@ import {
   type FormEvent,
   memo,
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -1949,19 +1950,21 @@ function Conversation({
           />
         ) : null}
         {changesTarget ? (
-          <ChangesPanel
-            botId={botId}
-            changes={changes}
-            target={changesTarget}
-            onTarget={setChangesTarget}
-            onClose={() => setChangesTarget(null)}
-            load={changesPatch}
-            footer={
-              thread.project ? (
-                <GitActions botId={botId} threadId={thread.id} chat={thread.project} />
-              ) : null
-            }
-          />
+          <Suspense fallback={null}>
+            <ChangesPanel
+              botId={botId}
+              changes={changes}
+              target={changesTarget}
+              onTarget={setChangesTarget}
+              onClose={() => setChangesTarget(null)}
+              load={changesPatch}
+              footer={
+                thread.project ? (
+                  <GitActions botId={botId} threadId={thread.id} chat={thread.project} />
+                ) : null
+              }
+            />
+          </Suspense>
         ) : null}
       </div>
       {askingGuest === null ? null : (

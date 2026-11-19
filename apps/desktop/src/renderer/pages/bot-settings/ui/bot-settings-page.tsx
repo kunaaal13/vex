@@ -14,25 +14,13 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
 import { useUnsavedChanges } from "@/shared/hooks/use-unsaved-changes"
+import { BOT_SETTINGS_SECTIONS } from "@/shared/lib/bot-settings-sections"
 import { resetIfUnchanged, sameValues } from "@/shared/lib/form-reset"
 import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
-import {
-  ArrowLeft,
-  BookOpen,
-  Brain,
-  CalendarClock,
-  Cpu,
-  LayoutTemplate,
-  type IconComponent,
-  Pause,
-  ShieldCheck,
-  Trash2,
-  UserRound,
-  Webhook as WebhookIcon,
-} from "@/shared/ui/icons"
+import { ArrowLeft, Pause, Trash2 } from "@/shared/ui/icons"
 import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
 import {
   SettingsCard,
@@ -62,58 +50,6 @@ function useBot(botId: number): Bot | null | undefined {
 
   return bots.data.find((candidate) => candidate.id === botId) ?? null
 }
-
-type SectionPath =
-  | "/bots/$botId/settings"
-  | "/bots/$botId/settings/engine"
-  | "/bots/$botId/settings/tools"
-  | "/bots/$botId/settings/skills"
-  | "/bots/$botId/settings/memory"
-  | "/bots/$botId/settings/routines"
-  | "/bots/$botId/settings/webhooks"
-  | "/bots/$botId/settings/template"
-
-/** The groups a bot's settings sections are listed under, in order. */
-export const BOT_SETTINGS_GROUPS = ["General", "Automation", "Sharing", "Advanced"] as const
-
-export type BotSettingsGroup = (typeof BOT_SETTINGS_GROUPS)[number]
-
-/** A bot's settings sections, in nav order; the app sidebar lists them while one is open. */
-export const BOT_SETTINGS_SECTIONS: readonly {
-  to: SectionPath
-  label: string
-  icon: IconComponent
-  group: BotSettingsGroup
-}[] = [
-  { to: "/bots/$botId/settings", label: "Profile", icon: UserRound, group: "General" },
-  { to: "/bots/$botId/settings/memory", label: "Memory", icon: Brain, group: "General" },
-  {
-    to: "/bots/$botId/settings/routines",
-    label: "Routines",
-    icon: CalendarClock,
-    group: "Automation",
-  },
-  {
-    to: "/bots/$botId/settings/template",
-    label: "Template",
-    icon: LayoutTemplate,
-    group: "Sharing",
-  },
-  { to: "/bots/$botId/settings/engine", label: "Engine", icon: Cpu, group: "Advanced" },
-  {
-    to: "/bots/$botId/settings/tools",
-    label: "Permissions & apps",
-    icon: ShieldCheck,
-    group: "Advanced",
-  },
-  { to: "/bots/$botId/settings/skills", label: "Skills", icon: BookOpen, group: "Advanced" },
-  {
-    to: "/bots/$botId/settings/webhooks",
-    label: "Webhooks",
-    icon: WebhookIcon,
-    group: "Advanced",
-  },
-]
 
 const ACTIVE_TAB = { className: "bg-secondary text-foreground" }
 

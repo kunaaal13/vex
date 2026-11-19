@@ -3,7 +3,7 @@ import type { ChangedFile } from "@vex/core/engines/events"
 import { cn } from "cn"
 
 import { Button } from "@/shared/ui/button"
-import { DiffStat } from "@/shared/ui/code-diff"
+import { DiffStat } from "@/shared/ui/diff-stat"
 
 import { DiffstatBar } from "./diffstat-bar"
 

@@ -24,11 +24,4 @@ export { RunnersPage } from "./ui/runners-page"
 
 export { SkillsPage } from "./ui/skills/skills-page"
 
-export {
-  SETTINGS_GROUPS,
-  SETTINGS_SECTIONS,
-  isAdvancedSettingsPath,
-  type SettingsGroup,
-  type SettingsSection,
-  SettingsLayout,
-} from "./ui/settings-layout"
+export { SettingsLayout } from "./ui/settings-layout"

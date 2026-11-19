@@ -2,12 +2,13 @@ import { Link, useRouteContext } from "@tanstack/react-router"
 
 import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
 import { useComposerMetal } from "@/shared/hooks/use-composer-metal"
+import { SETTINGS_SECTIONS } from "@/shared/lib/settings-sections"
 import { ChevronRight } from "@/shared/ui/icons"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
 import { SandboxCard } from "./engines-page"
-import { SETTINGS_SECTIONS, SettingsHeader } from "./settings-layout"
+import { SettingsHeader } from "./settings-layout"
 
 const ADVANCED_GROUPS = [
   { group: "Bots run on", title: "Models and workspaces" },
