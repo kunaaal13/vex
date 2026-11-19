@@ -3,9 +3,8 @@ import type { ThreadSummary } from "@vex/core/chat/schema"
 import { chatRunnerFor, chatRunnerId } from "@vex/core/projects/chat-runner"
 import type { Project } from "@vex/core/projects/schema"
 import { errorMessage } from "@vex/core/shared/errors"
-import { useState } from "react"
+import { lazy, Suspense, useState } from "react"
 
-import { AddProjectDialog } from "@/features/add-project"
 import { BranchPicker } from "@/features/project-git"
 import type { BotThreads } from "@/shared/api/bot-threads"
 import { toast } from "@/shared/ui/toast"
@@ -13,6 +12,10 @@ import { toast } from "@/shared/ui/toast"
 import { useChatProject } from "../model/use-chat-project"
 import { ChatProjectPicker } from "./chat-project-picker"
 import { ChatRunnerPicker } from "./chat-runner-picker"
+
+const AddProjectDialog = lazy(() =>
+  import("@/features/add-project").then((module) => ({ default: module.AddProjectDialog })),
+)
 
 /**
  * Where a CLI bot's chat works, in the row over the composer: before the first message, the
@@ -37,6 +40,8 @@ export function ChatPlaceRow({
 }) {
   const chatProject = useChatProject(bot.id, thread, chats)
   const [adding, setAdding] = useState(false)
+  /** The dialog stays mounted once asked for, so closing it keeps its animation. */
+  const [asked, setAsked] = useState(false)
 
   const runnerId = chatRunnerId(thread.runner, bot.runnerId)
 
@@ -75,14 +80,21 @@ export function ChatPlaceRow({
         bot={bot}
         thread={thread}
         chats={chats}
-        onAddProject={() => setAdding(true)}
+        onAddProject={() => {
+          setAsked(true)
+          setAdding(true)
+        }}
       />
-      <AddProjectDialog
-        open={adding}
-        onOpenChange={setAdding}
-        runnerId={runnerId}
-        onAdded={(project) => void onAdded(project)}
-      />
+      {asked ? (
+        <Suspense fallback={null}>
+          <AddProjectDialog
+            open={adding}
+            onOpenChange={setAdding}
+            runnerId={runnerId}
+            onAdded={(project) => void onAdded(project)}
+          />
+        </Suspense>
+      ) : null}
     </div>
   )
 }

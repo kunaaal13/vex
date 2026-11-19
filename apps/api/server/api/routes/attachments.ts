@@ -12,6 +12,7 @@ import { Hono } from "hono"
 
 import { readBody } from "../../transport/read-body"
 import type { ApiEnv } from "../context"
+import { PRIVATE_REVALIDATION } from "../no-store"
 
 const TOO_LARGE = "That file is over 25 MB. Attach a smaller one."
 
@@ -66,31 +67,39 @@ export const attachments = new Hono<ApiEnv>()
   /**
    * Serves an attachment to its owner only: the key is built from the signed-in user, so another
    * user's id is simply not found. Raster images show inline; everything else, or any file with
-   * `?download=1`, downloads. No stored file can run script.
+   * `?download=1`, downloads. No stored file can run script. A caller that already holds the
+   * bytes, which it names by `ETag`, gets 304 without R2 streaming them again.
    */
   .get("/attachments/:id", async (c) => {
     const id = AttachmentId.safeParse(c.req.param("id"))
 
     if (!id.success) return c.text("Not found", 404)
 
-    const stored = await getAttachment(c.env.BLOBS, c.get("user").id, id.data)
+    const noneMatch = c.req.header("If-None-Match")
+    const stored = await getAttachment(c.env.BLOBS, c.get("user").id, id.data, noneMatch)
 
     if (!stored) return c.text("Not found", 404)
 
-    const { ref, body } = stored
+    const { ref, etag, body } = stored
     const inline = INLINE_TYPES.has(ref.mime) && c.req.query("download") === undefined
+
+    if (!body) {
+      return new Response(null, {
+        status: 304,
+        headers: { "Cache-Control": PRIVATE_REVALIDATION, ETag: etag },
+      })
+    }
 
     return new Response(body.body, {
       headers: {
         // Downloads go out as plain bytes, whatever was stored.
         "Content-Type": inline ? ref.mime : "application/octet-stream",
-        "Content-Length": String(body.size),
+        "Content-Length": String(ref.size),
         "Content-Disposition": contentDisposition(inline ? "inline" : "attachment", ref.name),
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'; sandbox",
-        // Ids never change content; private keeps shared caches out.
-        "Cache-Control": "private, max-age=31536000, immutable",
-        ETag: body.httpEtag,
+        "Cache-Control": PRIVATE_REVALIDATION,
+        ETag: etag,
       },
     })
   })

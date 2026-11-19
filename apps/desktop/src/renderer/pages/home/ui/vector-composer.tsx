@@ -19,9 +19,9 @@ import { useOnChange } from "@/shared/hooks/use-on-change"
 import { recallHistory } from "@/shared/lib/prompt-recall"
 import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
-import { Skeleton } from "@/shared/ui/skeleton"
 
 import { vectorThread } from "../model/vector-thread"
+import { ComposerSkeleton } from "./home-composer-skeleton"
 
 import "./home-composer.css"
 
@@ -35,11 +35,6 @@ const SUGGESTIONS = [
 
 /** What the box asks; also its accessible name. */
 const PLACEHOLDER = "Ask Vector anything…"
-
-/** The box's height while it loads, so the page does not jump when Vector's chat arrives. */
-export function ComposerSkeleton() {
-  return <Skeleton className="h-12 w-full rounded-lg" />
-}
 
 /** Short ideas under the box; a tap puts the full request in it. */
 function Suggestions({ onPick }: { onPick: (prompt: string) => void }) {

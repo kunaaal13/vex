@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 
 import type { EngineEvent } from "@vex/core/engines/events"
 
-import { apiAttempt, cliAttempt, runAttempts, checkCliDispatch } from "./attempt"
+import { apiAttempt, cliAttempt, runAttempts, checkTurnDispatch } from "./attempt"
 
 async function* stream(...events: EngineEvent[]) {
   yield* events
@@ -139,10 +139,10 @@ test.each([true, false])(
   },
 )
 
-test("a stop during the account check prevents CLI dispatch", async () => {
+test("a stop during the account check prevents dispatch", async () => {
   const stop = new AbortController()
 
-  const result = await checkCliDispatch(stop, async () => {
+  const result = await checkTurnDispatch(stop, async () => {
     stop.abort()
 
     return false

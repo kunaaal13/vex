@@ -1,101 +1,23 @@
-import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
 import type { ThreadSummary } from "@vex/core/chat/schema"
-import { cn } from "cn"
-import { useState } from "react"
+import { lazy, Suspense, useState } from "react"
 
-import { ChatMenu, useChatActions } from "@/features/chat-actions"
 import type { BotThreads } from "@/shared/api/bot-threads"
-import { useHubActions } from "@/shared/api/hub"
-import { hubQueries } from "@/shared/api/hub-queries"
 import { useHotkey } from "@/shared/hooks/use-hotkey"
-import { useNow } from "@/shared/hooks/use-now"
 import { Button } from "@/shared/ui/button"
-import {
-  Command,
-  CommandDialog,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/shared/ui/command"
-import { ChevronsUpDown, Plus, SquarePen } from "@/shared/ui/icons"
+import { ChevronsUpDown, Plus } from "@/shared/ui/icons"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
-/** "3m", "2h", "Tue", "12 Oct": short enough for a list row. */
-function ago(at: number, now: number): string {
-  const minutes = Math.round((now - at) / 60_000)
+import { describeThread } from "../model/thread-groups"
 
-  if (minutes < 1) return "now"
-
-  if (minutes < 60) return `${minutes}m`
-
-  if (minutes < 24 * 60) return `${Math.round(minutes / 60)}h`
-
-  const date = new Date(at)
-
-  return minutes < 7 * 24 * 60
-    ? date.toLocaleDateString(undefined, { weekday: "short" })
-    : date.toLocaleDateString(undefined, { day: "numeric", month: "short" })
-}
-
-const titleOf = (thread: ThreadSummary) => thread.title ?? "New chat"
-
-/**
- * Chats Vex opens itself, named "<Kind> · <name>": a tag instead of the prefix. A side chat
- * (`/btw`) is tagged too.
- */
-type ChatKind = "MCP" | "Room" | "Routine" | "Side chat"
-
-const KIND_PREFIX = /^(MCP|Room|Routine) · (.+)$/
-
-/** A chat title split into its kind tag (null for an ordinary chat) and the name shown. */
-interface ThreadTitle {
-  kind: ChatKind | null
-  title: string
-}
-
-function describeThread(thread: ThreadSummary): ThreadTitle {
-  const title = titleOf(thread)
-
-  if (thread.side) return { kind: "Side chat", title }
-
-  const match = KIND_PREFIX.exec(title)
-  const kind = match?.[1]
-  const name = match?.[2]
-
-  if (!name || (kind !== "MCP" && kind !== "Room" && kind !== "Routine")) {
-    return { kind: null, title }
-  }
-
-  return { kind, title: name }
-}
-
-const DAY = 24 * 60 * 60 * 1000
-
-/** Chats grouped by their last activity: Today, Yesterday, This week, Older (empty groups left out). */
-function groupByAge(threads: readonly ThreadSummary[], now: number) {
-  const startOfToday = new Date(now).setHours(0, 0, 0, 0)
-
-  const buckets: { title: string; from: number; threads: ThreadSummary[] }[] = [
-    { title: "Today", from: startOfToday, threads: [] },
-    { title: "Yesterday", from: startOfToday - DAY, threads: [] },
-    { title: "This week", from: startOfToday - 7 * DAY, threads: [] },
-    { title: "Older", from: Number.NEGATIVE_INFINITY, threads: [] },
-  ]
-
-  for (const thread of threads) {
-    buckets.find((bucket) => thread.lastAt >= bucket.from)?.threads.push(thread)
-  }
-
-  return buckets.filter((bucket) => bucket.threads.length > 0)
-}
+const ChatSwitcherDialog = lazy(() =>
+  import("./chat-switcher-dialog").then((module) => ({ default: module.ChatSwitcherDialog })),
+)
 
 /**
  * The open chat's title in the header; opens the bot's chats in a dialog (search, new chat,
- * rename, delete). ⌘J / Ctrl+J opens it too.
+ * rename, delete). ⌘J / Ctrl+J opens it too. The dialog's list loads on first open.
  */
 export function ChatSwitcher({
   bot,
@@ -107,7 +29,6 @@ export function ChatSwitcher({
   current: ThreadSummary
 }) {
   const [open, setOpen] = useState(false)
-
   const currentTitle = describeThread(current)
 
   useHotkey("mod+j", () => setOpen((value) => !value))
@@ -130,17 +51,17 @@ export function ChatSwitcher({
           <ChevronsUpDown className="size-3 shrink-0 opacity-60" aria-hidden="true" />
         </Button>
       </IconTooltip>
-      <CommandDialog
-        className="max-h-[min(34rem,72svh)]"
-        open={open}
-        onOpenChange={setOpen}
-        title={`${bot.name}'s chats`}
-        description="Open, start, rename or delete a chat."
-      >
-        {open ? (
-          <ChatList bot={bot} chats={chats} currentId={current.id} onDone={() => setOpen(false)} />
-        ) : null}
-      </CommandDialog>
+      {open ? (
+        <Suspense fallback={null}>
+          <ChatSwitcherDialog
+            bot={bot}
+            chats={chats}
+            currentId={current.id}
+            open={open}
+            onOpenChange={setOpen}
+          />
+        </Suspense>
+      ) : null}
     </>
   )
 }
@@ -167,116 +88,5 @@ export function NewChatButton({ bot, chats }: { bot: Bot; chats: BotThreads }) {
       <Plus aria-hidden="true" />
       <span className="max-sm:hidden">New chat</span>
     </Button>
-  )
-}
-
-function ChatList({
-  bot,
-  chats,
-  currentId,
-  onDone,
-}: {
-  bot: Bot
-  chats: BotThreads
-  currentId: number
-  onDone: () => void
-}) {
-  const navigate = useNavigate()
-  const actions = useChatActions(bot.id)
-  const now = useNow(60_000)
-  const { userId } = useHubActions()
-  const inbox = useQuery(hubQueries.inbox(userId))
-
-  const attention = new Set(
-    (inbox.data ?? []).flatMap((item) =>
-      item.botId === bot.id && item.kind !== "working" ? [item.threadId] : [],
-    ),
-  )
-
-  async function open(threadId: number) {
-    onDone()
-    await navigate({ to: "/bots/$botId", params: { botId: bot.id }, search: { thread: threadId } })
-  }
-
-  async function newChat() {
-    const thread = await chats.create()
-
-    await open(thread.id)
-  }
-
-  /** What the shared rename and delete need from a row's chat. */
-  const refOf = (thread: ThreadSummary) => ({
-    threadId: thread.id,
-    title: titleOf(thread),
-    worktree: thread.project?.environment === "worktree",
-    branch: thread.project?.branch ?? null,
-  })
-
-  const groups = groupByAge(chats.threads ?? [], now)
-
-  return (
-    <Command className="min-h-0 flex-1">
-      <div className="relative shrink-0">
-        <CommandInput placeholder={`Search ${bot.name}'s chats…`} className="pr-28" />
-        <Button
-          variant="ghost"
-          size="sm"
-          className="absolute top-1/2 right-2 h-7 -translate-y-1/2 gap-1.5 text-muted-foreground hover:text-foreground"
-          onClick={() => void newChat()}
-        >
-          <SquarePen aria-hidden="true" />
-          New chat
-        </Button>
-      </div>
-      <CommandList className="max-h-none min-h-0 flex-1">
-        <CommandEmpty>No chat matches.</CommandEmpty>
-        {groups.map((group) => (
-          <CommandGroup key={group.title} heading={group.title}>
-            {group.threads.map((thread) => {
-              const { kind, title } = describeThread(thread)
-              const current = thread.id === currentId
-              const unread = attention.has(thread.id) && !current
-
-              return (
-                <CommandItem
-                  key={thread.id}
-                  value={`${titleOf(thread)} ${thread.id}`}
-                  onSelect={() => void open(thread.id)}
-                  check={false}
-                  className="group h-9 gap-2 ps-3 pe-1.5"
-                >
-                  <span className="flex min-w-0 flex-1 items-center gap-2">
-                    <span className={cn("truncate", current && "font-medium")}>{title}</span>
-                    {unread ? (
-                      <span className="size-1.5 shrink-0 rounded-full bg-info" aria-label="New" />
-                    ) : null}
-                  </span>
-                  {kind ? (
-                    <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-3xs text-muted-foreground">
-                      {kind}
-                    </span>
-                  ) : null}
-                  {/* The time never moves; the menu sits in its own slot after it. */}
-                  <span
-                    className={cn(
-                      "w-12 shrink-0 text-right text-2xs tabular-nums",
-                      current ? "text-foreground" : "text-muted-foreground",
-                    )}
-                  >
-                    {current ? "Current" : ago(thread.lastAt, now)}
-                  </span>
-                  <ChatMenu
-                    title={titleOf(thread)}
-                    onRename={() => void actions.rename(refOf(thread))}
-                    onDelete={() => void actions.remove(refOf(thread))}
-                    className="group-data-[selected=true]:opacity-100"
-                  />
-                </CommandItem>
-              )
-            })}
-          </CommandGroup>
-        ))}
-      </CommandList>
-    </Command>
   )
 }

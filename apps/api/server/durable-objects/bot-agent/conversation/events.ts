@@ -10,7 +10,7 @@ import { type AdmittedTurn, admitUserTurn, appendEvent } from "@vex/server/chat/
 import { listThreads } from "@vex/server/chat/thread-store"
 import { addTokens } from "@vex/server/usage/monthly-turns"
 
-import { ACTIVITY_EVENTS, INBOX_EVENTS, REASONING_FLUSH_MS } from "../constants"
+import { ACTIVITY_EVENTS, INBOX_EVENTS, REASONING_FLUSH_MS, TEXT_FLUSH_MS } from "../constants"
 import type { BotHost } from "../host"
 import { publicCallId as redactedCallId, safeLogEvent } from "./event-redaction"
 import { pushInbox } from "./inbox"
@@ -23,6 +23,9 @@ export function append(
   turnId: number,
   event: LogEvent,
 ): EventRecord {
+  // Held reply text is written first, so the log keeps the order its deltas arrived in.
+  flushText(host, turnId)
+
   const endsText =
     event.type === "user_msg" || event.type === "tool_start" || event.type === "engine_switch"
 
@@ -63,11 +66,11 @@ export function append(
 }
 
 /**
- * Logs an engine event. Reasoning deltas are merged and written every `REASONING_FLUSH_MS`, or
- * as soon as any other event of the turn arrives, so the log keeps its order. Streamed text and
- * reasoning pass through the turn's redactor, which may hold a tail back until the next chunk
- * shows whether it starts a secret. A CLI's `commands` are not logged (CLI turns keep them with
- * `saveCliCommands`).
+ * Logs an engine event. Reply text and reasoning are merged and written every `TEXT_FLUSH_MS` and
+ * `REASONING_FLUSH_MS`, or as soon as any other event of the turn arrives, so the log keeps its
+ * order and a burst of tiny deltas is one row. Both pass through the turn's redactor, which may
+ * hold a tail back until the next chunk shows whether it starts a secret. A CLI's `commands` are
+ * not logged (CLI turns keep them with `saveCliCommands`).
  */
 export function appendEngineEvent(
   host: BotHost,
@@ -84,7 +87,7 @@ export function appendEngineEvent(
   if (event.type === "text") {
     const delta = redactor ? redactor.stream("text", event.delta) : event.delta
 
-    if (delta !== "") append(host, threadId, turnId, { type: "text", delta })
+    if (delta !== "") holdText(host, threadId, turnId, delta)
 
     return
   }
@@ -94,6 +97,8 @@ export function appendEngineEvent(
 
     return
   }
+
+  flushText(host, turnId)
 
   const delta = redactor ? redactor.stream("reasoning", event.delta) : event.delta
   const pending = host.state.reasoning.get(turnId)
@@ -109,6 +114,40 @@ export function appendEngineEvent(
 
   host.state.reasoning.set(turnId, { threadId, delta })
   setTimeout(() => flushReasoning(host, turnId), REASONING_FLUSH_MS)
+}
+
+/**
+ * Holds streamed reply text until `TEXT_FLUSH_MS` passes or the turn logs anything else, so a burst
+ * of tiny deltas becomes one row, one message update and one broadcast.
+ */
+function holdText(host: BotHost, threadId: number, turnId: number, delta: string): void {
+  const pending = host.state.text.get(turnId)
+
+  if (pending) {
+    pending.delta += delta
+
+    return
+  }
+
+  const batch = { threadId, delta }
+
+  host.state.text.set(turnId, batch)
+  setTimeout(() => {
+    if (host.state.text.get(turnId) === batch) flushText(host, turnId)
+  }, TEXT_FLUSH_MS)
+}
+
+/**
+ * Writes the turn's held reply text through `append`, which resolves the redactor's held tail and
+ * the reasoning a text run ends before it, so the log reads in the order the stream arrived.
+ */
+export function flushText(host: BotHost, turnId: number): void {
+  const pending = host.state.text.get(turnId)
+
+  if (!pending) return
+
+  host.state.text.delete(turnId)
+  append(host, pending.threadId, turnId, { type: "text", delta: pending.delta })
 }
 
 /**

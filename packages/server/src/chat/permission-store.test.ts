@@ -266,14 +266,16 @@ describe("migration ledger", () => {
     expect(openRuleProposals(storage, threadId, 300)).toEqual([])
   })
 
-  test("the entries that add permission objects stay at the end of the list", () => {
-    const tail = BOT_AGENT_MIGRATIONS.slice(-ADDED_ENTRIES).join("\n")
+  test("the entries that add permission objects keep their positions", () => {
+    const at = (needle: string) => BOT_AGENT_MIGRATIONS.findIndex((entry) => entry.includes(needle))
 
     // A Ledger entry is its position, so an object that already applied the rest re-runs only
-    // these: anything inserted above them shifts a version that object has already run.
-    expect(tail).toContain("pending_rule_proposals")
-    expect(tail).toContain("ADD COLUMN basis")
-    expect(tail).toContain("ADD COLUMN displayed_seq")
+    // these: a new entry goes on the end, and nothing is ever inserted above them.
+    expect([
+      at("ADD COLUMN basis"),
+      at("pending_rule_proposals"),
+      at("ADD COLUMN displayed_seq"),
+    ]).toEqual([84, 85, 88])
   })
 })
 

@@ -29,7 +29,7 @@ import {
 } from "@vex/server/chat/permission-store"
 import { getAgentByName } from "agents"
 
-import { append } from "./conversation/events"
+import { append, flushText } from "./conversation/events"
 import type { BotHost } from "./host"
 import { runTool } from "./tools/dispatch"
 import type { TurnTools } from "./types"
@@ -329,6 +329,8 @@ function writePermissionMessage(
   text: string,
 ) {
   // Unfinished Markdown in the model's reply can hide text in the same bubble.
+  flushText(host, turnId)
+
   const [open] = host.sql`SELECT 1 FROM messages
     WHERE turn_id = ${turnId} AND role = 'assistant' AND status = 'streaming' LIMIT 1`
 

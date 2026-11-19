@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
-import { motion, useReducedMotion } from "motion/react"
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react"
 import { z } from "zod"
 
@@ -29,6 +28,9 @@ const SINGLE = { size: 30, stroke: 2.5, box: "size-7.5", icon: "size-3.5" }
 const DOUBLE = { size: 34, stroke: 2.25, box: "size-8.5", icon: "size-3" }
 const RING_SPACING = 4.5
 const PIN_SCHEMA = z.boolean()
+
+/** The sidebar's own 300ms ease-sheet: the panel's height and its content fade ride one transition. */
+const PANEL_MOTION = "duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
 
 type Window = PlanReading["windows"][number]
 
@@ -184,7 +186,6 @@ export function PlanUsage({
     staleTime: 2 * 60_000,
   })
   const now = useNow(60_000)
-  const reducedMotion = useReducedMotion()
   const { state, isMobile, setOpen: setSidebarOpen } = useSidebar()
   const [pinned, setPinned] = useStoredState(`vex-plan-usage-pinned:${userId}`, PIN_SCHEMA, false)
   const [open, setOpen] = useState(false)
@@ -283,34 +284,29 @@ export function PlanUsage({
       }}
     >
       {children(trigger)}
-      <motion.div
+      {/* The row animates 0fr → 1fr so the panel opens to its own content height without JS. */}
+      <div
         id="sidebar-plan-usage"
         ref={panelRef}
         inert={!expanded && !closing}
-        initial={false}
-        animate={{ height: expanded ? "auto" : 0 }}
-        transition={reducedMotion ? { duration: 0 } : { type: "spring", duration: 0.3, bounce: 0 }}
         onPointerEnter={(event) => {
           if (event.pointerType === "mouse" && closing) {
             setClosing(false)
             setOpen(true)
           }
         }}
-        onAnimationComplete={() => {
-          if (!open) setClosing(false)
-        }}
-        className="flex flex-col justify-end overflow-hidden"
+        className={cn(
+          "grid transition-[grid-template-rows]",
+          PANEL_MOTION,
+          expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+        )}
       >
-        <motion.div
-          initial={false}
-          animate={{
-            opacity: expanded ? 1 : 0,
-            transform: expanded ? "translateY(0px)" : "translateY(6px)",
-          }}
-          transition={
-            reducedMotion ? { duration: 0 } : { type: "spring", duration: 0.3, bounce: 0 }
-          }
-          className="shrink-0"
+        <div
+          className={cn(
+            "flex min-h-0 flex-col justify-end overflow-hidden transition-[opacity,translate]",
+            PANEL_MOTION,
+            expanded ? "opacity-100 translate-y-0" : "opacity-0 translate-y-1.5",
+          )}
         >
           <section
             aria-label="Plan usage"
@@ -350,8 +346,8 @@ export function PlanUsage({
               )}
             </div>
           </section>
-        </motion.div>
-      </motion.div>
+        </div>
+      </div>
     </div>
   )
 }

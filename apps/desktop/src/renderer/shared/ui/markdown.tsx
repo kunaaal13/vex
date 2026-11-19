@@ -12,7 +12,6 @@ import {
   isValidElement,
   memo,
   type ReactNode,
-  Suspense,
   use,
   useDeferredValue,
   useEffect,
@@ -28,7 +27,7 @@ import remarkGfm from "remark-gfm"
 import { useNearViewport } from "@/shared/hooks/use-near-viewport"
 import { useStreamingMarkdownChildren } from "@/shared/hooks/use-streaming-markdown-children"
 import { useThrottledValue } from "@/shared/hooks/use-throttled-value"
-import { currentCodeTheme, subscribeCodeTheme } from "@/shared/lib/code-theme"
+import { currentCodeTheme, type CodeThemeId, subscribeCodeTheme } from "@/shared/lib/code-theme"
 import { isBareLink, isExternalHttp } from "@/shared/lib/link-chips"
 import {
   markdownUrlTransform,
@@ -42,9 +41,10 @@ import { remarkHtmlBreaks } from "@/shared/lib/remark-html-breaks"
 import { remarkTags } from "@/shared/lib/remark-tags"
 import type { StreamingMarkdownBlock } from "@/shared/lib/streaming-markdown-blocks"
 import {
-  highlighterFor,
-  highlightToHtml,
+  cachedHighlightHtml,
+  highlightHtml,
   MAX_HIGHLIGHT_CHARS,
+  retainHighlightWorker,
   streamingHighlightIntervalMs,
 } from "@/shared/lib/syntax-highlight"
 import { Button } from "@/shared/ui/button"
@@ -136,6 +136,35 @@ function PlainCode({ code }: { code: string }) {
   )
 }
 
+/**
+ * A block's highlighted HTML: the cached markup for these exact inputs if it is in memory, else
+ * the last HTML the worker sent for this block, which stays up while the next one is tokenised so
+ * a re-highlight mid-stream never flashes unhighlighted text. Null until the first result.
+ */
+function useHighlightedHtml(language: string, codeTheme: CodeThemeId, code: string): string | null {
+  const cached = useMemo(
+    () => cachedHighlightHtml(language, codeTheme, code),
+    [language, codeTheme, code],
+  )
+  const [arrived, setArrived] = useState<string | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function fill() {
+      const html = await highlightHtml(language, codeTheme, code, controller.signal)
+
+      if (!isNull(html) && !controller.signal.aborted) setArrived(html)
+    }
+
+    void fill()
+
+    return () => controller.abort()
+  }, [language, codeTheme, code])
+
+  return cached ?? arrived
+}
+
 function HighlightedCode({ code, language }: { code: string; language: string }) {
   const streaming = use(StreamingContext)
 
@@ -146,19 +175,20 @@ function HighlightedCode({ code, language }: { code: string; language: string })
   )
 
   const codeTheme = useSyncExternalStore(subscribeCodeTheme, currentCodeTheme)
-  const loaded = use(highlighterFor(language, codeTheme))
+
+  // The tokenising worker lives as long as a block is on screen.
+  useEffect(() => retainHighlightWorker(), [])
+
+  const html = useHighlightedHtml(language, codeTheme, throttledCode)
 
   // Shiki escapes the code; the HTML holds only its own <pre>/<span> markup.
-  const html = useMemo(
-    () => (isNull(loaded) ? null : { __html: highlightToHtml(loaded, throttledCode) }),
-    [loaded, throttledCode],
-  )
+  const markup = useMemo(() => (isNull(html) ? null : { __html: html }), [html])
 
-  if (isNull(html)) {
+  if (isNull(markup)) {
     return <PlainCode code={code} />
   }
 
-  return <div dangerouslySetInnerHTML={html} />
+  return <div dangerouslySetInnerHTML={markup} />
 }
 
 /**
@@ -205,9 +235,7 @@ function MermaidBlock({ code }: { code: string }) {
         {diagram ? (
           <MermaidDiagram source={code} onError={setError} />
         ) : (
-          <Suspense fallback={<PlainCode code={code} />}>
-            <HighlightedCode code={code} language="mermaid" />
-          </Suspense>
+          <HighlightedCode code={code} language="mermaid" />
         )}
       </div>
     </div>
@@ -245,9 +273,7 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
         {code.length > MAX_HIGHLIGHT_CHARS || !near ? (
           plain
         ) : (
-          <Suspense fallback={plain}>
-            <HighlightedCode code={code} language={language} />
-          </Suspense>
+          <HighlightedCode code={code} language={language} />
         )}
       </div>
     </div>
@@ -397,11 +423,11 @@ function loadMathOptions(): Promise<Options | null> {
  * (or if it cannot), then the math options. Once a message asks for math it keeps them, so a
  * streaming reply never flips back and forth as dollar signs come and go.
  */
-function useAssistantOptions(text: string): Options {
-  const [wantsMath, setWantsMath] = useState(() => text.includes("$"))
+function useAssistantOptions(hasMath: boolean): Options {
+  const [wantsMath, setWantsMath] = useState(hasMath)
   const [loaded, setLoaded] = useState(mathOptions)
 
-  if (!wantsMath && text.includes("$")) setWantsMath(true)
+  if (!wantsMath && hasMath) setWantsMath(true)
 
   useEffect(() => {
     if (!wantsMath || loaded) return undefined
@@ -470,7 +496,8 @@ export function Markdown({
 
   const rendered = streaming ? deferred : repaired
 
-  const assistant = useAssistantOptions(variant === "assistant" ? rendered : "")
+  // Protection replaces every dollar that cannot open math, so one that survives it is math.
+  const assistant = useAssistantOptions(variant === "assistant" && repaired.includes("$"))
 
   // One component for every option set, so upgrading to math re-parses without a remount.
   const body = (

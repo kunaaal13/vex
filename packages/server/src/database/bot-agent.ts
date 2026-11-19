@@ -464,6 +464,17 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   // the person was looking at and never one that a later message put on screen.
   `ALTER TABLE pending_consents ADD COLUMN displayed_seq INTEGER`,
   `ALTER TABLE pending_rule_proposals ADD COLUMN displayed_seq INTEGER`,
+  // Store the newest event time in each chat. An empty chat falls back to its start time on read.
+  `ALTER TABLE threads ADD COLUMN last_at INTEGER`,
+  `UPDATE threads SET last_at = (SELECT MAX(at) FROM events e WHERE e.thread_id = threads.id)`,
+  // The reply still streaming in a turn is looked up on every logged delta (`appendEvent`); partial,
+  // so it holds one row per running turn instead of every message the bot ever wrote.
+  `CREATE INDEX messages_streaming ON messages(turn_id) WHERE status = 'streaming'`,
+  // The trigger also covers older Workers, which insert events without writing this column.
+  `CREATE TRIGGER threads_last_at_after_event AFTER INSERT ON events BEGIN
+    UPDATE threads SET last_at = NEW.at
+      WHERE id = NEW.thread_id AND (last_at IS NULL OR last_at < NEW.at);
+  END`,
 ]
 
 /** A side chat's row (`side_chats`). */

@@ -234,6 +234,25 @@ export function threadToolEvents(storage: DurableObjectStorage, threadId: number
     .map((row) => toEventRecord(EventRow.parse(row)))
 }
 
+/** The newest `limit` of a thread's `tool_start` and `tool_end` records, oldest first. */
+export function threadToolEventsTail(
+  storage: DurableObjectStorage,
+  threadId: number,
+  limit: number,
+): EventRecord[] {
+  return storage.sql
+    .exec(
+      `SELECT * FROM (
+        SELECT * FROM events WHERE thread_id = ? AND type IN ('tool_start', 'tool_end')
+          ORDER BY seq DESC LIMIT ?
+      ) ORDER BY seq`,
+      threadId,
+      limit,
+    )
+    .toArray()
+    .map((row) => toEventRecord(EventRow.parse(row)))
+}
+
 /** A thread's projected messages, oldest first. */
 export function threadMessages(storage: DurableObjectStorage, threadId: number) {
   return storage.sql

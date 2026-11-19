@@ -95,11 +95,14 @@ export const hubQueries = {
     queryOptions({
       queryKey: hubKeys.resource(userId, "inbox"),
       queryFn: ({ signal }) => readJson(api.v1.inbox.$get({}, { init: { signal } })),
+      // The hub sends snapshots and refreshes after a reconnect.
+      refetchOnWindowFocus: false,
     }),
   commitments: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "commitments"),
       queryFn: ({ signal }) => readJson(api.v1.commitments.$get({}, { init: { signal } })),
+      refetchOnWindowFocus: false,
     }),
   commitmentHistory: (userId: string, id: string) =>
     queryOptions({
@@ -157,6 +160,7 @@ export const hubQueries = {
     queryOptions({
       queryKey: hubKeys.resource(userId, "desk"),
       queryFn: ({ signal }) => readJson(api.v1.desk.$get({}, { init: { signal } })),
+      refetchOnWindowFocus: false,
     }),
   browserSites: (userId: string) =>
     queryOptions({
@@ -175,7 +179,9 @@ export const hubQueries = {
     queryOptions({
       queryKey: hubKeys.resource(userId, "runners"),
       queryFn: ({ signal }) => readJson(api.v1.runners.$get({}, { init: { signal } })),
-      refetchInterval: 5000,
+      // Pairing and removal invalidate this key, and a socket reconnect re-reads it; the poll only
+      // has to notice a computer that dropped while the window sat open.
+      refetchInterval: 15_000,
     }),
   templates: (userId: string) =>
     queryOptions({

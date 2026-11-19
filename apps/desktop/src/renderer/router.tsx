@@ -2,6 +2,7 @@ import { QueryCache, QueryClient } from "@tanstack/react-query"
 import { createRouter as createTanStackRouter, isRedirect } from "@tanstack/react-router"
 import { SessionExpiredError } from "@vex/core/shared/failure"
 
+import { forgetSession } from "@/shared/auth/session"
 import { signInRoute } from "@/shared/lib/return-to"
 import { viewTransitionTypes } from "@/shared/lib/screen-transition"
 
@@ -15,7 +16,10 @@ export function getRouter() {
       onError: (error) => {
         if (isRedirect(error)) void router.navigate(error.options)
 
-        if (error instanceof SessionExpiredError) void router.navigate(signInRoute(error.returnTo))
+        if (error instanceof SessionExpiredError) {
+          forgetSession()
+          void router.navigate(signInRoute(error.returnTo))
+        }
       },
     }),
     defaultOptions: {

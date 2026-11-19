@@ -1,9 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
 import type { EventRecord } from "@vex/core/chat/events"
-import { TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
+import { type ChatMessage, reduce, TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
 import { appendEvent, interruptOpenTurns } from "@vex/server/chat/event-store"
-import { threadMessageTrail, threadWindowAfter } from "@vex/server/chat/history-store"
+import {
+  eventsAfter,
+  threadMessageTrail,
+  threadMessages,
+  threadWindowAfter,
+} from "@vex/server/chat/history-store"
 import { createThread, endTurn, startTurn } from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
@@ -198,5 +203,126 @@ describe("threadMessageTrail", () => {
       TRAIL_PAGE_SIZE + 2,
       TRAIL_PAGE_SIZE + 3,
     ])
+  })
+})
+
+/** A thread holding one user message in an open turn, ready for a streamed reply. */
+function openedTurn() {
+  const { storage, close } = sqliteStorage()
+
+  cleanup.push(close)
+  applyMigrations(storage, BOT_AGENT_MIGRATIONS)
+
+  const threadId = createThread(storage, 0)
+  const turnId = startTurn(storage, threadId, 0)
+
+  appendEvent(storage, {
+    threadId,
+    turnId,
+    at: 1,
+    event: { type: "user_msg", text: "hi", clientId: "c1" },
+  })
+
+  return { storage, threadId, turnId }
+}
+
+/** The projected message rows as stored on disk. */
+function rows(storage: Storage) {
+  return storage.sql
+    .exec<{ role: string; text: string; status: string; last_seq: number }>(
+      "SELECT role, text, status, last_seq FROM messages ORDER BY first_seq",
+    )
+    .toArray()
+}
+
+/** The chat folded from the raw log, which is what the browser replays. */
+function foldedChat(storage: Storage, threadId: number): ChatMessage[] {
+  let messages: readonly ChatMessage[] = []
+
+  for (const record of eventsAfter(storage, threadId, 0)) messages = reduce(messages, record)
+
+  return [...messages]
+}
+
+describe("a message's text", () => {
+  test("projects each delta before the reply closes", () => {
+    const { storage, threadId, turnId } = openedTurn()
+
+    appendEvent(storage, { threadId, turnId, at: 2, event: { type: "text", delta: "Hel" } })
+    const second = appendEvent(storage, {
+      threadId,
+      turnId,
+      at: 3,
+      event: { type: "text", delta: "lo" },
+    })
+    const [streaming] = rows(storage).filter((row) => row.role === "assistant")
+
+    expect(streaming?.text).toBe("Hello")
+    expect(streaming?.last_seq).toBe(second.seq)
+    expect(threadMessages(storage, threadId)[1]?.text).toBe("Hello")
+
+    const done = appendEvent(storage, { threadId, turnId, at: 4, event: { type: "done" } })
+    const [settled] = rows(storage).filter((row) => row.role === "assistant")
+
+    expect(settled).toEqual({
+      role: "assistant",
+      text: "Hello",
+      status: "done",
+      last_seq: done.seq,
+    })
+    expect(threadMessages(storage, threadId)).toEqual(foldedChat(storage, threadId))
+  })
+
+  test("keeps a failure's words after what the reply already said", () => {
+    const { storage, threadId, turnId } = openedTurn()
+
+    appendEvent(storage, { threadId, turnId, at: 2, event: { type: "text", delta: "Hi" } })
+    appendEvent(storage, {
+      threadId,
+      turnId,
+      at: 3,
+      event: { type: "error", message: "Rate limited" },
+    })
+
+    const [failed] = rows(storage).filter((row) => row.role === "assistant")
+
+    expect(failed?.text).toBe("Hi\n\nRate limited")
+    expect(failed?.status).toBe("error")
+    expect(threadMessages(storage, threadId)).toEqual(foldedChat(storage, threadId))
+  })
+
+  test("settles a reply a steer cut short at the message that steered in", () => {
+    const { storage, threadId, turnId } = openedTurn()
+
+    appendEvent(storage, { threadId, turnId, at: 2, event: { type: "text", delta: "One" } })
+    appendEvent(storage, { threadId, turnId, at: 3, event: { type: "text", delta: " two" } })
+    appendEvent(storage, {
+      threadId,
+      turnId,
+      at: 4,
+      event: { type: "user_msg", text: "hold on", clientId: "c2" },
+    })
+
+    expect(rows(storage).map((row) => [row.role, row.text, row.status])).toEqual([
+      ["user", "hi", "done"],
+      ["assistant", "One two", "done"],
+      ["user", "hold on", "done"],
+    ])
+    expect(threadMessages(storage, threadId)).toEqual(foldedChat(storage, threadId))
+  })
+
+  test("cuts a streaming reply's trail preview the way a settled one is cut", () => {
+    const { storage, threadId, turnId } = openedTurn()
+
+    appendEvent(storage, {
+      threadId,
+      turnId,
+      at: 2,
+      event: { type: "text", delta: "x".repeat(400) },
+    })
+
+    const trail = threadMessageTrail(storage, threadId, 0)
+
+    expect(trail.map((message) => message.text.length)).toEqual([2, 320])
   })
 })

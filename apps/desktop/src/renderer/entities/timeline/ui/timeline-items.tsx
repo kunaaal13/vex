@@ -413,8 +413,8 @@ export function ApprovalCardView({
   onAnswer: (input: AnswerInput) => void
   onStop?: () => void
   shortcuts?: boolean
-  openBrowser?: (threadId: number) => Promise<string>
-  provideSecret?: ProvideSecret
+  openBrowser?: ((threadId: number) => Promise<string>) | undefined
+  provideSecret?: ProvideSecret | undefined
   /** Drawn inside a subagent's row, under the step that asked: no indent of its own. */
   nested?: boolean
 }) {

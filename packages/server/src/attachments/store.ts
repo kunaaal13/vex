@@ -62,14 +62,42 @@ export async function headAttachment(
   return object ? refOf(id, object) : null
 }
 
-/** A stored attachment with its body, or null when it is not there. */
+/** Whether R2 returned a body with its metadata. */
+function carriesBody(object: R2Object | R2ObjectBody): object is R2ObjectBody {
+  return "body" in object
+}
+
+/** A stored attachment with its body and `ETag`, or null when it is not there. */
 export async function getAttachment(
   bucket: R2Bucket,
   userId: string,
   id: AttachmentId,
-): Promise<{ ref: AttachmentRef; body: R2ObjectBody } | null> {
-  const object = await bucket.get(attachmentKey(userId, id))
+): Promise<{ ref: AttachmentRef; etag: string; body: R2ObjectBody } | null>
+
+/**
+ * The same, for a caller that revalidates: R2 answers with the object's metadata alone when the
+ * caller's own copy is still current, so `body` is null and the `etag` is all it needs.
+ */
+export async function getAttachment(
+  bucket: R2Bucket,
+  userId: string,
+  id: AttachmentId,
+  noneMatch: string | undefined,
+): Promise<{ ref: AttachmentRef; etag: string; body: R2ObjectBody | null } | null>
+
+export async function getAttachment(
+  bucket: R2Bucket,
+  userId: string,
+  id: AttachmentId,
+  noneMatch?: string,
+): Promise<{ ref: AttachmentRef; etag: string; body: R2ObjectBody | null } | null> {
+  const key = attachmentKey(userId, id)
+  const object = noneMatch
+    ? await bucket.get(key, { onlyIf: new Headers({ "If-None-Match": noneMatch }) })
+    : await bucket.get(key)
   const ref = object ? refOf(id, object) : null
 
-  return object && ref ? { ref, body: object } : null
+  if (!object || !ref) return null
+
+  return { ref, etag: object.httpEtag, body: carriesBody(object) ? object : null }
 }

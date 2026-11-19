@@ -118,10 +118,17 @@ import {
 } from "@vex/server/usage/monthly-turns"
 import { getAgentByName } from "agents"
 
+import type { UserHub } from "../../user-hub"
 import { recentPushes, routineOfThread } from "../automation/routines"
 import { SANDBOX_FILES_KEPT, TIMEZONE_KEY } from "../constants"
 import { branchNote, compactedOf, compactIfNeeded, nameThread } from "../conversation/chats"
-import { append, appendEngineEvent, publish, publishThreads } from "../conversation/events"
+import {
+  append,
+  appendEngineEvent,
+  flushText,
+  publish,
+  publishThreads,
+} from "../conversation/events"
 import { sideChatContext } from "../conversation/side-chats"
 import { deskPostedIn, postBotCard } from "../desk"
 import type { BotHost } from "../host"
@@ -138,7 +145,7 @@ import { secretValues } from "../tools/secrets"
 import type { BackgroundTurn, BackgroundTurnInput, GuestEngine, TurnTools } from "../types"
 import { vectorSetup } from "../vector"
 import { chatBot, chatWorkFolder, refreshChatGit } from "../workspace/projects"
-import { apiAttempt, cliAttempt, checkCliDispatch, runAttempts, type Attempt } from "./attempt"
+import { apiAttempt, cliAttempt, checkTurnDispatch, runAttempts, type Attempt } from "./attempt"
 import { CliBridge, isRetryable } from "./cli-bridge"
 import { closeExecutionTurn, recordClosedTurn } from "./close-turn"
 import { cliCommandsOf, saveCliCommands } from "./commands"
@@ -419,13 +426,11 @@ function turnBot(bot: Bot, background: boolean, guest: GuestEngine | undefined):
 
 /** One turn on a subscription CLI (Codex) in the user's sandbox, over ACP. */
 export async function runCliTurn(
-  host: BotHost,
-  turn: TurnTools,
+  setup: TurnSetup,
   bot: Bot,
   profile: EngineProfile,
-  usage: TurnUsage,
 ): Promise<void> {
-  const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+  const { host, turn, hub, usage } = setup
 
   const history = threadMessages(host.storage, turn.threadId)
   const asked = history.findLast((m) => m.role === "user")
@@ -447,8 +452,8 @@ export async function runCliTurn(
   )
 
   const hint = tagHint(asked.text, {
-    skills: (await hub.skillsForBot(turn.botId)).map((skill) => skill.name),
-    servers: await hub.serverNamesForBot(turn.botId),
+    skills: setup.skills.map((skill) => skill.name),
+    servers: setup.servers,
   })
 
   const clock = clockLine(new Date(), (await host.storage.get<string>(TIMEZONE_KEY)) ?? null)
@@ -509,7 +514,7 @@ export async function runCliTurn(
   const persona = [
     `You are ${bot.name}.`,
     bot.role,
-    memoryNotes(promptMemoryOf(host), (await hub.getUserMemory()).body),
+    memoryNotes(promptMemoryOf(host), setup.userMemory),
   ]
     .filter(Boolean)
     .join("\n\n")
@@ -599,17 +604,8 @@ export async function runCliTurn(
   }
 
   const send = async () => {
-    // First check before the CLI starts: the sandbox registers its stop key only as it launches,
-    // so a stop or disable during setup must be caught here or the process runs unaborted.
-    if (turn.stop.signal.aborted || (await isDisabled(host.env, turn.userId))) {
-      turn.stop.abort()
-
-      throw new Error("Account disabled")
-    }
-
-    // Re-check just before dispatch: read the signal after the await so a stop or disable during
-    // the check still cancels the CLI instead of letting it run unaborted.
-    await checkCliDispatch(turn.stop, () => isDisabled(host.env, turn.userId))
+    // The sandbox registers its stop key as it launches. Recheck after setup and on retry.
+    await checkDispatch(host, turn)
 
     // On the user's own machine: its logins and files, Vex's tools over the public URL.
     if (bot.runnerId && runnerEngine.success) {
@@ -681,10 +677,14 @@ interface TurnUsage {
 interface TurnSetup {
   host: BotHost
   turn: TurnTools
+  /** The user's hub, resolved once here instead of once per engine attempt and per CLI turn. */
+  hub: DurableObjectStub<UserHub>
   /** The bot as stored, with Vector's role and the background model applied. */
   bot: Bot
   tools: readonly ToolDef[]
   skills: readonly SkillDoc[]
+  /** The MCP server names its messages may tag with `#name`. */
+  servers: readonly string[]
   apps: boolean
   setupNoteText: string
   userMemory: string
@@ -694,6 +694,10 @@ interface TurnSetup {
 
 /** An engine's name for messages: "Claude Code", not "Claude Code (your Claude plan …)". */
 const shortLabel = (profile: EngineProfile) => profile.label.split(" (")[0] ?? profile.label
+
+function checkDispatch(host: BotHost, turn: TurnTools): Promise<void> {
+  return checkTurnDispatch(turn.stop, () => isDisabled(host.env, turn.userId))
+}
 
 /**
  * `background`: nobody is waiting (a routine), so asks become blocks except reads. `hops`: how
@@ -722,8 +726,14 @@ export async function runTurn(
     if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
 
     const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+
+    // The bot's record and the account verdict are independent reads, so they leave together.
+    const [found, blockedAtStart] = await Promise.all([
+      hub.getBot(owner.botId),
+      accountRefusal(host.env, owner.userId),
+    ])
+
     // A chat that picked where it runs (a runner or the cloud) runs there, not where the bot does.
-    const found = await hub.getBot(owner.botId)
     const stored = found ? chatBot(host, threadId, found) : found
 
     // Vector's role is code, so a change to it reaches every user's Vector.
@@ -762,10 +772,9 @@ export async function runTurn(
     }
 
     // The owner's limits: a turned-off user, an ended purchase or one at the monthly cap gets no
-    // turn. Claimed after the model check, so a bot that could not run does not spend one of the
-    // owner's turns, and before anything this turn would set up or spend.
-    const blockedAtStart = await accountRefusal(host.env, owner.userId)
-
+    // turn. Decided after the model check, so a bot that could not run does not spend one of the
+    // owner's turns, and before anything this turn would set up or spend. The verdict was read
+    // alongside the bot above, so deciding it here costs no round trip of its own.
     stop.signal.throwIfAborted()
     const claimedAt = Date.now()
     const refused = blockedAtStart ?? (await claimTurn(host.env.DB, owner.userId, claimedAt))
@@ -793,28 +802,14 @@ export async function runTurn(
 
     const vector = bot.kind === "vector"
 
-    // Vector's people tools are for the instance's owner and admins only.
-    const role = vector ? await roleOf(host.env.DB, owner.userId) : null
-
-    const setupNoteText = vector ? setupNote(await vectorSetup(host, owner.userId)) : ""
-    const skills = await hub.skillsForBot(owner.botId)
-
-    const others = (await hub.listBots()).filter(
-      (other) => other.id !== owner.botId && other.kind === "bot",
-    )
-
     // A commitment check runs as a background turn in its chat, bound here by the BotAgent.
     const checkId = background ? (host.state.checkTurns.get(threadId) ?? null) : null
 
     // The user can keep a bot's connected apps out of its routines, check-ins and webhooks.
     const apps = !background || bot.backgroundMcp
-    const mcpTools = apps
-      ? ToolDef.array().parse(JSON.parse(await hub.toolsForBot(owner.botId)))
-      : []
 
-    // Runner capabilities, the user's TypeSafe key and standing rules are independent reads, so
-    // they go out together rather than adding their latencies up before the turn can start. A rule
-    // read that fails is not an empty policy: the turn keeps the flag and refuses state changes.
+    // A rule read that fails is not an empty policy: the turn keeps the flag and refuses state
+    // changes it cannot be sure are allowed.
     const loadStanding = async (): Promise<{ rules: StandingPermission[]; ok: boolean }> => {
       try {
         const rules = StandingPermission.array().parse(
@@ -827,8 +822,33 @@ export async function runTurn(
       }
     }
 
+    // Everything the turn needs from the user's hub and the runner is keyed by this user and this
+    // bot, and none of these reads depends on another, so they leave at once: one wait for the
+    // slowest instead of ten waits adding their latencies up before the turn can start.
     const runners = host.env.RUNNER_HUB.getByName(owner.userId)
-    const [preview, guardLookup, byokLookup, initialStanding] = await Promise.all([
+    const [
+      role,
+      setupNoteText,
+      skills,
+      bots,
+      mcpTools,
+      servers,
+      preview,
+      guardLookup,
+      byokLookup,
+      initialStanding,
+      statuses,
+    ] = await Promise.all([
+      // Vector's people tools are for the instance's owner and admins only.
+      vector ? roleOf(host.env.DB, owner.userId) : null,
+      vector ? vectorSetup(host, owner.userId).then((snapshot) => setupNote(snapshot)) : "",
+      hub.skillsForBot(owner.botId),
+      hub.listBots(),
+      apps
+        ? hub.toolsForBot(owner.botId).then((json) => ToolDef.array().parse(JSON.parse(json)))
+        : [],
+      // A CLI turn's tag hint names them whatever runs it, so this read is never skipped.
+      hub.serverNamesForBot(owner.botId),
       runners.canPreview(),
       runners
         .canGuard()
@@ -839,7 +859,11 @@ export async function runTurn(
         .then((key) => ({ ok: true, key }))
         .catch(() => ({ ok: false, key: null })),
       loadStanding(),
+      // Only a bot with fallbacks needs the engines' state, so the others skip reading it.
+      candidates.length > 1 ? hub.engineStatus().catch(() => []) : [],
     ])
+
+    const others = bots.filter((other) => other.id !== owner.botId && other.kind === "bot")
 
     stop.signal.throwIfAborted()
 
@@ -972,18 +996,10 @@ export async function runTurn(
       readOnly: checkId !== null || guesting,
     }
 
-    // Register before starting so a disable during setup can stop this turn. The second read
-    // catches a disable between the first read and registration; once registered, disconnectAccount
-    // sees the turn in state.running and stops it. Either way, an aborted turn never starts.
-    const disabled = await isDisabled(host.env, owner.userId)
-
+    // Register first so a concurrent disconnect can abort the turn while its account is rechecked.
     host.state.running.set(turnId, turn)
 
-    if (disabled || (await isDisabled(host.env, owner.userId))) {
-      turn.stop.abort()
-
-      throw new Error("Account disabled")
-    }
+    await checkDispatch(host, turn)
 
     // An approval the person just gave is run here, in the same turn, through the same gate: the
     // action happens when they say yes, not if the model happens to repeat the call.
@@ -999,18 +1015,17 @@ export async function runTurn(
     const setup: TurnSetup = {
       host,
       turn,
+      hub,
       bot,
       tools,
       skills,
+      servers,
       apps,
       setupNoteText,
       userMemory: (await hub.getUserMemory()).body,
       engineKeyOf: (provider) => hub.engineKey(provider),
       usage,
     }
-
-    // Only a bot with fallbacks needs the engines' state, so the others skip reading it.
-    const statuses = candidates.length > 1 ? await hub.engineStatus().catch(() => []) : []
 
     const readiness = statuses.map((status) => ({
       engineId: status.engineId,
@@ -1266,12 +1281,21 @@ function logSwitch(
 
 /** One engine's go at the turn: `bot` carries that engine and model. */
 async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promise<Attempt> {
-  const { host, turn } = setup
+  const { host, turn, hub } = setup
   const { threadId, turnId, background } = turn
 
-  const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
-
   turn.skillsRead = profile.protocol === "acp" ? null : new Set()
+
+  // The engine's key belongs to this user and this engine, not to the prompt, so it is fetched
+  // while the context is built rather than in front of the request. A CLI turn signs in its own
+  // way and asks for no key.
+  const keyLookup =
+    profile.protocol === "acp" || profile.keyProvider === null
+      ? null
+      : setup.engineKeyOf(profile.keyProvider).then(
+          (key) => ({ key, failure: null }),
+          (cause: unknown) => ({ key: null, failure: cause }),
+        )
 
   // Near the model's window: older messages become a summary before this turn.
   const compacted = await compactIfNeeded(host, threadId, async () => {
@@ -1284,15 +1308,13 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
     // Only this engine's reply counts: an engine before it may have said its own limit.
     const startSeq = lastSeqOf(host.storage, threadId)
 
-    // Cheap gate before CLI setup: a stop or disable while it runs is caught again just before
-    // the dispatch, since the sandbox only registers its stop key as the CLI launches.
-    if (turn.stop.signal.aborted || (await isDisabled(host.env, turn.userId))) {
-      turn.stop.abort()
+    turn.stop.signal.throwIfAborted()
 
-      throw new Error("Account disabled")
-    }
+    await runCliTurn(setup, bot, profile)
 
-    await runCliTurn(host, turn, bot, profile, setup.usage)
+    // The CLI's last words may still wait for the next flush window; this reply is read from
+    // the log.
+    flushText(host, turnId)
 
     // Claude Code reports its plan limit as a short reply rather than an error.
     const reply = threadMessages(host.storage, threadId)
@@ -1327,12 +1349,15 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
     messages.slice(0, asked + 1),
     {
       skills: setup.skills.map((skill) => skill.name),
-      servers: setup.apps ? await hub.serverNamesForBot(turn.botId) : [],
+      servers: setup.apps ? setup.servers : [],
     },
     setup.setupNoteText,
   )
 
   const side = sideChatContext(host, threadId, turnId)
+
+  // The chat's zone is a local read: it goes out while the prompt is assembled, not before it.
+  const timezoneRead = host.storage.get<string>(TIMEZONE_KEY)
 
   const input = buildContext(bot, history, new Date(), {
     memory: promptMemoryOf(host),
@@ -1340,7 +1365,7 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
     tools: toolNotes(threadToolEvents(host.storage, threadId)),
     skills: skillIndex(setup.skills),
     compacted,
-    timezone: (await host.storage.get<string>(TIMEZONE_KEY)) ?? null,
+    timezone: (await timezoneRead) ?? null,
     notes: [side.brief, side.notes, turn.permissionNote].filter(Boolean).join("\n"),
   })
 
@@ -1378,7 +1403,12 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
     request.sessionId = await sha256Text(`${host.name}:${threadId}`)
   }
 
-  const key = profile.keyProvider ? await setup.engineKeyOf(profile.keyProvider) : null
+  const keyed = keyLookup ? await keyLookup : null
+
+  // A key that could not be read is this attempt's failure, said in the provider's own words.
+  if (keyed?.failure) throw keyed.failure
+
+  const key = keyed?.key ?? null
 
   if (key) {
     request.apiKey = key.apiKey
@@ -1392,6 +1422,7 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
     host.state.redactions.get(turnId)?.redactor.add([key.apiKey])
   }
 
+  await checkDispatch(host, turn)
   setup.usage.mayHaveRun = true
 
   const stream = runEngine(profile, { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID }, request)

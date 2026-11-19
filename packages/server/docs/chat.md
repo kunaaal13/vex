@@ -62,7 +62,7 @@ Chat logic shared by the BotAgent and the browser: how log events become chat bu
 
 ## Persistence module ownership
 
-`chat/event-store` keeps event insertion and message/card projections in one transaction, plus interruption and branch copying through that write path. Use the narrow modules below for reads and other writes. SQL and migration histories are unchanged.
+`chat/event-store` keeps event insertion and message/card projections in one transaction, plus interruption and branch copying through that write path. Use the narrow modules below for reads and other writes. The database trigger that updates chat activity runs in that transaction.
 
 | Module                              | Responsibility                                                                               |
 | ----------------------------------- | -------------------------------------------------------------------------------------------- |

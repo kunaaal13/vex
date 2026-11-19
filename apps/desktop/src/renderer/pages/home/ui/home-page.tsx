@@ -6,7 +6,7 @@ import type { Bot } from "@vex/core/bots/schema"
 import { cardNeedsUser } from "@vex/core/desk/desk"
 import { botStatus, needsYouCount } from "@vex/core/inbox/inbox"
 import type { InboxItem } from "@vex/core/inbox/schema"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { type ReactNode, lazy, Suspense, useEffect, useRef, useState } from "react"
 import { z } from "zod"
 
 import { rosterFace, StatusDot } from "@/entities/bot"
@@ -31,7 +31,12 @@ import {
 import type { GreetingPeriod } from "../model/greeting"
 import { homeBots } from "../model/home-bots"
 import { homeStart } from "../model/home-start"
-import { ComposerSkeleton, VectorComposer } from "./vector-composer"
+import { ComposerSkeleton } from "./home-composer-skeleton"
+
+/** The rich-text composer and its attachment plumbing, fetched only once the page can show it. */
+const VectorComposer = lazy(() =>
+  import("./vector-composer").then((module) => ({ default: module.VectorComposer })),
+)
 
 const greetingHistorySchema = z.array(z.string()).max(12)
 
@@ -225,7 +230,11 @@ export function HomePage({ user }: { user: SessionUser }) {
               </Button>
             </StartBlock>
           ) : null}
-          {vector ? <VectorComposer userId={userId} vector={vector} /> : null}
+          {vector ? (
+            <Suspense fallback={<ComposerSkeleton />}>
+              <VectorComposer userId={userId} vector={vector} />
+            </Suspense>
+          ) : null}
           {yours ? <BotShortcuts bots={yours} inbox={inboxItems} /> : null}
         </section>
       </div>

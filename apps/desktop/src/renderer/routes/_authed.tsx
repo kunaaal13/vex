@@ -3,11 +3,10 @@ import { useEffect } from "react"
 
 import { useAppAnalytics } from "@/app/analytics/app-analytics"
 import { AppShell } from "@/app/layout/app-shell"
+import { AppShellSkeleton } from "@/app/layout/app-shell-skeleton"
 import { GreetingSession } from "@/features/contextual-greetings"
 import { BotConnectionProvider } from "@/shared/api/bot-connection"
 import { HubProvider } from "@/shared/api/hub"
-import { hubQueries } from "@/shared/api/hub-queries"
-import { keepReadError } from "@/shared/api/route-reads"
 import { getSessionUser, type SessionUser } from "@/shared/auth/session"
 import { signInRoute } from "@/shared/lib/return-to"
 import { AlertProvider } from "@/shared/ui/alert"
@@ -27,7 +26,10 @@ function useSessionWatched(userId: string, role: SessionUser["role"]) {
     let stopped = false
 
     const check = async () => {
-      const user = await getSessionUser().catch(() => undefined)
+      // A hidden window learns about a lost session when it is shown again, not by polling.
+      if (document.visibilityState !== "visible") return
+
+      const user = await getSessionUser({ fresh: true }).catch(() => undefined)
 
       if (stopped) return
 
@@ -61,6 +63,15 @@ function useSessionWatched(userId: string, role: SessionUser["role"]) {
  * Durable Objects.
  */
 export const Route = createFileRoute("/_authed")({
+  /**
+   * The session read is the gate every page waits on, so the shell's frame — sidebar, top bar,
+   * page column — paints while it is in flight, and the shell replaces it the moment it answers.
+   * This component stays in the route's eager module (it is not one of the router's code-split
+   * groups), which is what lets it paint before the session round trip finishes.
+   */
+  pendingComponent: AppShellSkeleton,
+  pendingMs: 0,
+  pendingMinMs: 0,
   beforeLoad: async ({ location }) => {
     const user = await getSessionUser()
 
@@ -68,8 +79,6 @@ export const Route = createFileRoute("/_authed")({
 
     return { user }
   },
-  loader: ({ context }) =>
-    context.queryClient.ensureQueryData(hubQueries.bots(context.user.id)).catch(keepReadError),
   component: function AuthedLayout() {
     const { user } = Route.useRouteContext()
 

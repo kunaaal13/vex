@@ -27,7 +27,7 @@ import type { ToolDef } from "@vex/core/tools/schema"
 import { hasKey, isNonEmptyString, isString } from "@vex/core/utils/guards"
 import type { JsonValue } from "@vex/core/utils/json"
 import { createCloudGuardianReviewers } from "@vex/engines/permission-review"
-import { threadMessages, threadToolEvents } from "@vex/server/chat/history-store"
+import { threadMessages, threadToolEventsTail } from "@vex/server/chat/history-store"
 import {
   consumePendingConsent,
   recentPermissionAudits,
@@ -254,7 +254,7 @@ export function buildPermissionEvalContext(
 
   const toolNamesByCallId = new Map<string, string>()
 
-  for (const record of threadToolEvents(host.storage, turn.threadId).slice(-24)) {
+  for (const record of threadToolEventsTail(host.storage, turn.threadId, 24)) {
     if (record.event.type === "tool_start") {
       toolNamesByCallId.set(record.event.callId, record.event.name)
     } else if (record.event.type === "tool_end") {

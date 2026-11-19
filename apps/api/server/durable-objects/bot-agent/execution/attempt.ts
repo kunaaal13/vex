@@ -138,8 +138,8 @@ export async function cliAttempt(reply: string, label: string, log: CliLog): Pro
   return { kind: "ended", outcome: "done" }
 }
 
-/** Rechecks stops after the async account lookup, before handing work to a CLI. */
-export async function checkCliDispatch(
+/** Rechecks stops after the async account lookup, before handing off work. */
+export async function checkTurnDispatch(
   stop: AbortController,
   disabled: () => Promise<boolean>,
 ): Promise<void> {

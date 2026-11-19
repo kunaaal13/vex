@@ -49,6 +49,8 @@ export interface BotState {
   progressPushes: Map<number, number>
   /** Reasoning text held back per turn so a burst of tiny deltas becomes one log row. */
   reasoning: Map<number, { threadId: number; delta: string }>
+  /** Reply text held back per turn, for the same reason: one log row per flush window. */
+  text: Map<number, { threadId: number; delta: string }>
   /** Per running turn: the secret values it knows, hidden in everything it logs. */
   redactions: Map<number, TurnRedaction>
 }
@@ -125,6 +127,7 @@ export function initialState(): BotState {
       { sentAt: number; pending: ScreenFrame; timer: ReturnType<typeof setTimeout> | null }
     >(),
     reasoning: new Map<number, { threadId: number; delta: string }>(),
+    text: new Map<number, { threadId: number; delta: string }>(),
     redactions: new Map<number, TurnRedaction>(),
     progressPushes: new Map<number, number>(),
   }

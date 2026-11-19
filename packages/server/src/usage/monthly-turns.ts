@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/d1"
 
 import { user, whopBuyers } from "../database/d1/auth"
 import { usageMonths, userLimits, userRoles } from "../database/d1/membership"
-import { type BuyerEnv, buyerAccessLive } from "../entitlement/buyer-access"
+import { type BuyerEnv, buyerGrantLive } from "../entitlement/buyer-access"
 import type { WhopSend } from "../entitlement/whop"
 
 /** Per-user monthly usage and the owner's limits, in D1. Effectful. */
@@ -167,6 +167,10 @@ export async function addTokens(
 /**
  * Why this account may not start a turn right now, or null when it may. A provider that cannot
  * answer leaves the stored term in place; `paid_until` already bounds it.
+ *
+ * The owner's switch and the purchase grant are read in one round trip: they answer different
+ * questions about the same account and neither depends on the other. A turned-off account still
+ * answers without asking Whop, so it costs no provider call.
  */
 export async function accountRefusal(
   env: BuyerEnv,
@@ -174,26 +178,32 @@ export async function accountRefusal(
   now = Date.now(),
   send?: WhopSend,
 ): Promise<TurnRefusal | null> {
-  const [row] = await drizzle(env.DB)
-    .select({ disabled: userLimits.disabled })
-    .from(userLimits)
-    .where(eq(userLimits.userId, userId))
-    .limit(1)
+  const db = drizzle(env.DB)
+  const [[limits], [grant]] = await db.batch([
+    db
+      .select({ disabled: userLimits.disabled })
+      .from(userLimits)
+      .where(eq(userLimits.userId, userId)),
+    db.select().from(whopBuyers).where(eq(whopBuyers.userId, userId)),
+  ])
 
-  if (row?.disabled) return { reason: "disabled" }
+  if (limits?.disabled) return { reason: "disabled" }
 
-  const live = await buyerAccessLive(env, userId, false, send)
+  if (!grant) return null
+
+  const live = await buyerGrantLive(env, grant, false, send)
 
   if (live !== false) return null
 
-  const [grant] = await drizzle(env.DB)
+  const latest = await db
     .select({ paidUntil: whopBuyers.paidUntil })
     .from(whopBuyers)
     .where(eq(whopBuyers.userId, userId))
-    .limit(1)
+    .get()
 
   // `paid_until` of 0 means Whop never recorded a paid period, so there is no end date to name.
-  const endedAt = grant && grant.paidUntil > 0 && grant.paidUntil <= now ? grant.paidUntil : null
+  const paidUntil = latest?.paidUntil ?? 0
+  const endedAt = paidUntil > 0 && paidUntil <= now ? paidUntil : null
 
   return { reason: "billing", endedAt }
 }

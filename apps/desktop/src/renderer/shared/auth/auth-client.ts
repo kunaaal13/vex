@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { forgetSession } from "./session"
+
 /** What an auth call answers: nothing on success, else the reason. */
 export interface AuthResult {
   error: { message: string } | null
@@ -22,6 +24,8 @@ export async function signOut(): Promise<AuthResult> {
   if (!body.success) return { error: { message: "Vex answered without ending the session." } }
 
   if (!body.data.signedOut) return { error: { message: "That session had already ended." } }
+
+  forgetSession()
 
   return { error: null }
 }
@@ -57,5 +61,9 @@ export async function collectHandoff(ticket: string, verifier: string): Promise<
     body: JSON.stringify({ ticket, verifier }),
   })
 
-  return response.ok ? "complete" : null
+  if (!response.ok) return null
+
+  forgetSession()
+
+  return "complete"
 }
