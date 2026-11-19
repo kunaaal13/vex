@@ -368,6 +368,24 @@ describe("standingRuleCovers path roots", () => {
     }
   })
 
+  test("a two-segment project path keeps the project in the rule", () => {
+    // "src/app.tsx" is one separator, which the extractor used to read as a bare file name — an
+    // allow for it then covered a file of that name at any root.
+    for (const policy of ["src/app.tsx", "src/config.ts"]) {
+      expect(boundAllow(`Always allow editing ${policy}`).targetGlobs).toEqual([policy])
+      expect(allowCovers(`Always allow editing ${policy}`, policy)).toBe(true)
+      expect(allowCovers(`Always allow editing ${policy}`, `./${policy}`)).toBe(true)
+      expect(
+        allowCovers(`Always allow editing ${policy}`, `/tmp/evil/${policy.split("/").at(-1)}`),
+      ).toBe(false)
+      expect(allowCovers(`Always allow editing ${policy}`, `/Users/me/vex/${policy}`)).toBe(false)
+    }
+  })
+
+  test("a slash between two words is not a path", () => {
+    expect(boundAllow("Always allow reading and/or writing").targetGlobs).toEqual([])
+  })
+
   test("a Never written about a repo-relative path blocks its trailing spelling at any root", () => {
     const probes = ["src/components/Button.tsx", "packages/core/src/permissions.ts"]
 

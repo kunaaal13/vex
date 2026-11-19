@@ -765,7 +765,8 @@ export interface CompiledStandingRule {
 
 const EMAIL_IN_TEXT = /[\w.+-]+@[\w.-]+\.[a-z]{2,}/giu
 const URL_IN_TEXT = /https?:\/\/[^\s]+/giu
-const PATH_IN_TEXT = /~(?:\/[\w.-]+)+|\$home(?:\/[\w.-]+)+|\/[\w.-]+(?:\/[\w.-]+)+/gu
+const PATH_IN_TEXT =
+  /(?<![\w/.~$])(?:\.\/)?[\w.-]+\/[\w.-]*\.[A-Za-z0-9]+|~(?:\/[\w.-]+)+|\$home(?:\/[\w.-]+)+|\/[\w.-]+(?:\/[\w.-]+)+/gu
 const DOMAIN_IN_TEXT = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b/giu
 const HOME_PREFIX = /^(?:~|\$home)(?=\/)/u
 const TRAILING_PUNCTUATION = /[.,;:!?]+$/u
