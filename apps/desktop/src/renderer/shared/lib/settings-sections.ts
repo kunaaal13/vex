@@ -25,6 +25,7 @@ export interface SettingsSection {
     | "/settings/browser"
     | "/settings/skills"
     | "/settings/memory"
+    | "/settings/security"
     | "/settings/notifications"
     | "/settings/appearance"
     | "/settings/people"
@@ -96,6 +97,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     group: "What bots can use",
     advancedOnly: true,
   },
+  { to: "/settings/security", label: "Security", icon: ShieldCheck, group: "App" },
   { to: "/settings/appearance", label: "Appearance", icon: Palette, group: "App" },
   { to: "/settings/notifications", label: "Notifications", icon: Bell, group: "App" },
   { to: "/settings/advanced", label: "Advanced", icon: Settings, group: "App" },
