@@ -26,6 +26,7 @@ mkdirSync(out, { recursive: true })
 
 const page = await Bun.file(join(root, "index.html")).text()
 const server = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   fetch(request) {
     const { pathname } = new URL(request.url)
@@ -59,6 +60,13 @@ const chrome = Bun.spawn(
   ],
   { stdout: "ignore", stderr: "pipe" },
 )
+
+function closeCapture() {
+  chrome.kill()
+  server.stop(true)
+}
+
+process.once("exit", closeCapture)
 
 async function target(): Promise<string> {
   for (let attempt = 0; attempt < 200; attempt += 1) {
@@ -96,32 +104,48 @@ await new Promise((resolve, reject) => {
 })
 
 let id = 0
-const pending = new Map<number, (value: unknown) => void>()
+
+interface DevToolsReply {
+  id?: number
+  result?: unknown
+  error?: { message: string }
+}
+
+const pending = new Map<number, (reply: DevToolsReply) => void>()
 
 socket.addEventListener("message", (event) => {
-  const message = JSON.parse(String(event.data)) as { id?: number; result?: unknown }
+  // SAFETY: this socket is connected to the Chrome process started above.
+  const message = JSON.parse(String(event.data)) as DevToolsReply
   const settle = message.id === undefined ? undefined : pending.get(message.id)
 
   if (settle) {
     pending.delete(message.id)
-    settle(message.result)
+    settle(message)
   }
 })
 
 function send<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-  id += 1
+  const requestId = ++id
 
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
-      pending.delete(id)
+      pending.delete(requestId)
       reject(new Error(`devtools did not answer ${method}`))
     }, 30_000)
 
-    pending.set(id, (value) => {
+    pending.set(requestId, ({ error, result }) => {
       clearTimeout(timer)
-      resolve(value as T)
+
+      if (error) {
+        reject(new Error(`${method} failed: ${error.message}`))
+
+        return
+      }
+
+      // SAFETY: callers type the result for the named Chrome protocol command.
+      resolve(result as T)
     })
-    socket.send(JSON.stringify({ id, method, params }))
+    socket.send(JSON.stringify({ id: requestId, method, params }))
   })
 }
 
@@ -142,7 +166,10 @@ async function evaluate(expression: string) {
     { expression, returnByValue: true, awaitPromise: true },
   )
 
-  return reply?.result?.value
+  if (reply.exceptionDetails)
+    throw new Error(`page probe failed: ${JSON.stringify(reply.exceptionDetails)}`)
+
+  return reply.result?.value
 }
 
 const PROBE = `(() => {
@@ -196,6 +223,7 @@ const PROBE = `(() => {
     return +((a + 0.05) / (b + 0.05)).toFixed(2)
   }
   const q = (selectors) => selectors.split(", ").map((s) => document.querySelector(s)).find(Boolean) ?? null
+  const visible = (el) => el && getComputedStyle(el).visibility !== "hidden" ? el : null
   const bands = []
   let previous = null
   const rows = [
@@ -249,7 +277,10 @@ const PROBE = `(() => {
       if (overlap > 0.5 && vertical > 0.5) overlaps.push([textNodes[i][0], textNodes[j][0]])
     }
   }
-  const controls = [".field, #email", ".button"].map((s) => q(s)).filter(Boolean)
+  const field = visible(q(".field, #email"))
+  const input = visible(q("#email"))
+  const button = visible(q(".button, .buy-button"))
+  const controls = [field, button].filter(Boolean)
   if (controls.length === 2) {
     const a = controls[0].getBoundingClientRect()
     const b = controls[1].getBoundingClientRect()
@@ -301,11 +332,11 @@ const PROBE = `(() => {
     overflowers,
     clipped,
     primary: {
-      field: box(q(".field")),
-      input: box(document.querySelector("#email")),
-      button: box(q(".button, .buy-button")),
+      field: box(field),
+      input: box(input),
+      button: box(button),
       buttonContrast: (() => {
-        const el = q(".button, .buy-button")
+        const el = button
         if (!el) return null
         const swatch = document.createElement("i")
         swatch.style.backgroundColor = "var(--accent)"
@@ -317,10 +348,10 @@ const PROBE = `(() => {
         const [a, b] = [lum(ink), lum(fill)].sort((x, y) => y - x)
         return +((a + 0.05) / (b + 0.05)).toFixed(2)
       })(),
-      fieldEdge: edge(document.querySelector("#email")),
-      inputContrast: ratio(document.querySelector("#email")),
+      fieldEdge: edge(input),
+      inputContrast: ratio(input),
       placeholderContrast: (() => {
-        const el = document.querySelector("#email")
+        const el = input
         if (!el) return null
         const probe = document.createElement("span")
         probe.textContent = "x"
@@ -804,7 +835,7 @@ interface Case {
 
 /** States that need the waitlist form; a capture of a page without one is skipped. */
 function needsForm(state: State) {
-  return state === "focus" || state === "morph" || state === "sending" || state === "done"
+  return state !== "rest" && state !== "reduced" && state !== "fallback" && state !== "noOrb"
 }
 
 const cases: Case[] = []
@@ -978,7 +1009,10 @@ for (const item of cases) {
     blocked = true
   }
 
-  await send("Page.navigate", { url: origin })
+  const navigation = await send<{ errorText?: string }>("Page.navigate", { url: origin })
+
+  if (navigation.errorText) throw new Error(`could not open ${origin}: ${navigation.errorText}`)
+
   await send("Page.bringToFront")
   await Bun.sleep(1400)
   await evaluate("document.fonts.ready.then(() => true)")
@@ -1002,8 +1036,13 @@ for (const item of cases) {
   }
 
   if (item.state === "focus" || item.state === "morph" || item.state === "reducedMetal") {
-    await evaluate("document.querySelector('#email')?.focus()")
-    await Bun.sleep(item.state === "focus" ? 420 : item.state === "morph" ? 210 : 60)
+    await evaluate("document.querySelector('#email').focus()")
+    await Bun.sleep(item.state === "reducedMetal" ? 60 : 700)
+
+    if (item.state === "morph") {
+      await evaluate("document.querySelector('#email').blur()")
+      await Bun.sleep(210)
+    }
   }
 
   const submits =
@@ -1032,12 +1071,15 @@ for (const item of cases) {
   if (blocker)
     await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: blocker.identifier })
 
-  const probe = await send<{ result: { value: unknown }; exceptionDetails?: unknown }>(
-    "Runtime.evaluate",
-    { expression: PROBE, returnByValue: true, awaitPromise: true },
-  )
   // SAFETY: PROBE is this file's own script; its literals match ProbeResult.
-  const measured = probe.result.value as ProbeResult
+  const measured = (await evaluate(PROBE)) as ProbeResult
+
+  if (submits) {
+    const expected = item.state === "done" || item.state === "reducedDone" ? "done" : "sending"
+
+    if (measured.state !== expected)
+      throw new Error(`${item.name}: expected ${expected}, got ${measured.state}`)
+  }
 
   const shot = await send<{ data: string }>("Page.captureScreenshot", {
     format: "png",
@@ -1124,5 +1166,5 @@ for (const item of cases) {
 
 writeFileSync(join(out, "measurements.json"), JSON.stringify(report, null, 2))
 socket.close()
-chrome.kill()
-server.stop()
+process.removeListener("exit", closeCapture)
+closeCapture()

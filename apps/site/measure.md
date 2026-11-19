@@ -17,9 +17,8 @@ Eleven states per size and appearance: `rest` (the mark's resting orb), `focus` 
 mark metal), `morph` (210 ms into the metal→orb change, melt 0.70), `sending`, `done`, `reduced`
 (reduced motion, rest), `reducedMetal` (reduced motion, focused), `reducedSending`, `reducedDone`,
 `fallback` (`getContext("webgl2")` forced to null), and `noOrb` (the orb chunk blocked with
-`Network.setBlockedURLs`, so the import rejects). A page without the waitlist form — checkout mode —
-is captured only in `rest`, `reduced` and `fallback`; the driver skips the form states instead of
-writing captures that are copies of the resting page.
+`Network.setBlockedURLs`, so the import rejects). Checkout mode is captured in `rest`, `reduced`,
+`fallback`, and `noOrb`. The driver skips states that require the waitlist form.
 
 Two conventions run through the tables:
 
