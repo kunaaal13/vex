@@ -27,9 +27,22 @@ export class PilotReservation {
   /** Claims the machine for `leaseId` until `expiresAt`, unless a live claim already holds it. */
   claim(leaseId: string, expiresAt: number, now: number): Promise<boolean> {
     return this.storage.transaction(async (txn) => {
-      const held = Reservation.safeParse(await txn.get(this.key))
+      const value = await txn.get(this.key)
+      const held = Reservation.safeParse(value)
 
       if (held.success && held.data.expiresAt > now) return false
+
+      // A claim from an older Worker has no expiry. Keep it long enough for its lease to end.
+      const legacy = z.string().safeParse(value)
+
+      if (legacy.success) {
+        await txn.put(this.key, {
+          leaseId: legacy.data,
+          expiresAt,
+        })
+
+        return false
+      }
 
       await txn.put(this.key, { leaseId, expiresAt })
 
@@ -38,13 +51,15 @@ export class PilotReservation {
   }
 
   /** Moves the claim's end to the lease InstaBox confirmed, for the turn that holds it. */
-  async extend(leaseId: string, expiresAt: number): Promise<void> {
-    await this.storage.transaction(async (txn) => {
+  extend(leaseId: string, expiresAt: number): Promise<boolean> {
+    return this.storage.transaction(async (txn) => {
       const held = Reservation.safeParse(await txn.get(this.key))
 
-      if (!held.success || held.data.leaseId !== leaseId) return
+      if (!held.success || held.data.leaseId !== leaseId) return false
 
       await txn.put(this.key, { leaseId, expiresAt })
+
+      return true
     })
   }
 

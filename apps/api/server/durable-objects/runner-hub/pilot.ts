@@ -131,7 +131,12 @@ export class PilotTurns {
 
       const expiresAt = await this.pilot.wake(leaseId, signal)
 
-      await reservation.extend(leaseId, expiresAt + RESERVATION_GRACE_MS)
+      const extended = await reservation.extend(leaseId, expiresAt + RESERVATION_GRACE_MS)
+
+      signal.throwIfAborted()
+
+      if (!extended) throw new Error(BUSY)
+
       await this.waitReady(since, signal)
 
       if (await this.deps.disabled()) throw new Error("Account disabled")
