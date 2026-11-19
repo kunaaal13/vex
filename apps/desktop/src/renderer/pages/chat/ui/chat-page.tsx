@@ -45,6 +45,7 @@ import { cn } from "cn"
 import {
   type FormEvent,
   isValidElement,
+  lazy,
   memo,
   type ReactNode,
   Suspense,
@@ -72,12 +73,11 @@ import {
   ToolRun,
   TurnFooter,
 } from "@/entities/timeline"
-import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
+import { MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
 import { ChatLinkTag } from "@/features/chat-link"
 import { ChatOutline, turnAnchor } from "@/features/chat-outline"
 import { ChangesPanel, type ChangesTarget, TurnChanges } from "@/features/code-changes"
 import { FindInChat } from "@/features/find-in-chat"
-import { BotModelPicker } from "@/features/model-picker"
 import { PinsButton, PinToggle } from "@/features/pinned-messages"
 import { GitActions } from "@/features/project-git"
 import { RoleChangeLine } from "@/features/role-change"
@@ -141,21 +141,50 @@ import { groupToolRuns, type TimelineEntry, turnReplyTexts } from "../model/chat
 import { useSecondOpinion } from "../model/second-opinion"
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { ChatPlaceRow } from "./chat-place-row"
-import { ColdResumeStrip } from "./cold-resume-strip"
-import { ConnectionStrip } from "./connection-strip"
-import { ContextRing } from "./context-ring"
 import { FailedReplyNote } from "./failed-reply"
 import { QueuePanel } from "./queue-panel"
 import { QuoteSelection } from "./quote-selection"
 import { ReplyAnnouncement } from "./reply-announcement"
-import { RevertFilesDialog } from "./revert-files-dialog"
-import { SecondOpinionDialog } from "./second-opinion-dialog"
 import { ConclusionsMessage, GuestMessage } from "./second-opinion-messages"
-import { SecondOpinionStrip } from "./second-opinion-strip"
-import { SideChatPanel, type SideTimeline } from "./side-chat-panel"
+import type { SideTimeline } from "./side-chat-panel"
 import { ChatSwitcher, NewChatButton } from "./thread-list"
 import { RapidTranscriptScroll, TranscriptRows, type TranscriptRow } from "./transcript-rows"
-import { UsageLimitStrip } from "./usage-limit-strip"
+
+/*
+ * Everything below the transcript — the side panel, the second-opinion pieces, the revert prompt,
+ * the advanced-mode model ring and picker, and the strips — is loaded by the state that shows it,
+ * so none of it is on the chat's first paint.
+ */
+const SideChatPanel = lazy(() =>
+  import("./side-chat-panel").then((module) => ({ default: module.SideChatPanel })),
+)
+const SecondOpinionDialog = lazy(() =>
+  import("./second-opinion-dialog").then((module) => ({ default: module.SecondOpinionDialog })),
+)
+const SecondOpinionStrip = lazy(() =>
+  import("./second-opinion-strip").then((module) => ({ default: module.SecondOpinionStrip })),
+)
+const RevertFilesDialog = lazy(() =>
+  import("./revert-files-dialog").then((module) => ({ default: module.RevertFilesDialog })),
+)
+const ContextRing = lazy(() =>
+  import("./context-ring").then((module) => ({ default: module.ContextRing })),
+)
+const BotModelPicker = lazy(() =>
+  import("@/features/model-picker").then((module) => ({ default: module.BotModelPicker })),
+)
+const HtmlViews = lazy(() =>
+  import("@/features/attachments").then((module) => ({ default: module.HtmlViews })),
+)
+const ColdResumeStrip = lazy(() =>
+  import("./cold-resume-strip").then((module) => ({ default: module.ColdResumeStrip })),
+)
+const ConnectionStrip = lazy(() =>
+  import("./connection-strip").then((module) => ({ default: module.ConnectionStrip })),
+)
+const UsageLimitStrip = lazy(() =>
+  import("./usage-limit-strip").then((module) => ({ default: module.UsageLimitStrip })),
+)
 
 /** Marks a message's row with its seq, so a pin can scroll to it. */
 const MESSAGE_ATTRIBUTE = "data-message-seq"
@@ -433,85 +462,60 @@ function editableMessage(messages: readonly ChatMessage[]): ChatMessage | undefi
   return opener === last ? last : undefined
 }
 
-/** The thread's items in event order; memoized so composer typing never rebuilds it. */
-const Timeline = memo(function Timeline({
-  bot,
-  threadId,
-  busy,
-  messages,
-  toolCalls,
-  turnTimes,
-  plans,
-  cards,
-  toolDetail,
-  answer,
-  stop,
-  onSend,
-  onSaveSkill,
-  onRetry,
-  onBranch,
-  onEdit,
-  changes,
-  onOpenChanges,
-  switches,
-  pinned,
-  onTogglePin,
-  notes,
-  transcript,
-}: {
+type CardViewProps = Parameters<typeof ApprovalCardView>[0]
+
+/** What the timeline needs to draw everything a streamed delta leaves alone. */
+interface SettledRowsInput {
   bot: Bot
   threadId: number
   busy: boolean
-  messages: readonly ChatMessage[]
+  /** The transcript without the reply still streaming. */
+  settled: readonly ChatMessage[]
   toolCalls: readonly ToolCallView[]
-  turnTimes: readonly TurnTime[]
+  /** Turn times whose footer is final: the running turn's footer ticks with each delta. */
+  finishedTimes: readonly TurnTime[]
   plans: readonly PlanView[]
   cards: readonly ApprovalCard[]
+  notes: readonly ChatNote[]
+  switches: readonly EngineSwitchView[]
+  changes: readonly ChangesView[]
+  pinned: ReadonlySet<number>
   toolDetail: ToolDetailLoader
   answer: (input: AnswerInput) => Promise<void>
   stop: () => Promise<void>
-  /** Sends text as the user's message: a quick reply or a `show` button. */
   onSend: (text: string) => void
-  /** Asks the bot to write up the run it suggested keeping as a skill. */
   onSaveSkill: (skill: SkillSuggestion) => void
-  /** Fills the composer to retry a failed reply: its request again, or a continuation. */
   onRetry: (failed: ChatMessage) => void
-  /** Copies the chat up to a turn into a new chat and opens it; unset in a side chat. */
   onBranch?: ((turnId: number) => void) | undefined
-  /** Edits the user's latest message in a branch cut just before it; unset in a side chat. */
   onEdit?: ((message: ChatMessage) => void) | undefined
-  /** What each CLI turn changed in the bot's folder. */
-  changes: readonly ChangesView[]
-  /** Opens the Changes panel on a turn's change set, at one file or the first. */
   onOpenChanges: (seq: number, path: string | null) => void
-  /** Turns that moved to a fallback engine. */
-  switches: readonly EngineSwitchView[]
-  /** Seqs of the bot's pinned messages. */
-  pinned: ReadonlySet<number>
-  /** Pins or unpins the message whose first event is `seq`. */
   onTogglePin: (seq: number) => void
-  /** Notes side chats brought back into this chat. */
-  notes: readonly ChatNote[]
-  transcript?:
-    | {
-        scroller: Parameters<typeof TranscriptRows>[0]["scroller"]
-        expanded: boolean
-        reveal: number | null
-      }
-    | undefined
-}) {
-  const liveView = useLiveView(bot.id)
-  const secrets = useBotSecretActions(bot.id)
+  /** Opens a Live View link for a handoff card. */
+  openBrowser: CardViewProps["openBrowser"]
+  /** Stores a secret a card asked for. */
+  provideSecret: CardViewProps["provideSecret"]
+}
 
-  const replyTexts = turnReplyTexts(messages)
+/**
+ * Every row the transcript draws except the reply still streaming and its running footer. A text
+ * delta changes none of its inputs, so this list survives the whole reply instead of being rebuilt
+ * 40 times a second.
+ */
+function settledRows(input: SettledRowsInput): TranscriptRow[] {
+  const { bot, threadId, busy, settled, toolCalls } = input
+  const { finishedTimes, plans, cards, notes, switches } = input
+  const { changes, pinned, toolDetail, answer, stop, onSend, onSaveSkill, onRetry } = input
+  const { onBranch, onEdit, onOpenChanges, onTogglePin, openBrowser, provideSecret } = input
+
+  const replyTexts = turnReplyTexts(settled)
 
   // Quick replies and "Save as skill" belong to the newest finished turn only.
-  const offers = busy ? null : latestTurnOffers(turnTimes, toolCalls)
+  const offers = busy ? null : latestTurnOffers(finishedTimes, toolCalls)
 
   // Keys 1–4 answer the oldest open card only, so one press never answers two.
   const firstOpenCard = cards.find((card) => card.state === "open")
 
-  const editable = busy ? undefined : editableMessage(messages)
+  const editable = busy ? undefined : editableMessage(settled)
   const nested = nestSubagentSteps(toolCalls)
   // A card a subagent's step asked sits in that subagent's row, under the step.
   const nestedCards = nestSubagentCards(cards, toolCalls)
@@ -520,11 +524,11 @@ const Timeline = memo(function Timeline({
     <ApprovalCardView
       key={`c${card.id}`}
       card={card}
-      onAnswer={(input) => void answer(input)}
+      onAnswer={(value) => void answer(value)}
       onStop={() => void stop()}
       shortcuts={card.id === firstOpenCard?.id}
-      openBrowser={liveView}
-      provideSecret={secrets.provide}
+      openBrowser={openBrowser}
+      provideSecret={provideSecret}
       nested={inRow}
     />
   )
@@ -537,18 +541,16 @@ const Timeline = memo(function Timeline({
   const turnEndSeqs = new Map<number, number>()
 
   if (changes.length > 0) {
-    for (const time of turnTimes) turnEndSeqs.set(time.turnId, time.lastSeq)
+    for (const time of finishedTimes) turnEndSeqs.set(time.turnId, time.lastSeq)
   }
 
   // A closed second opinion's conclusions end their turn at once: no footer under them.
   const noteTurns = new Set(
-    messages.flatMap((message) =>
-      message.speaker?.kind === "conclusions" ? [message.turnId] : [],
-    ),
+    settled.flatMap((message) => (message.speaker?.kind === "conclusions" ? [message.turnId] : [])),
   )
 
   const entries: TimelineEntry<ReactNode>[] = [
-    ...messages.map((message) => ({
+    ...settled.map((message) => ({
       seq: message.firstSeq,
       node:
         speakerRow(message) ??
@@ -598,7 +600,11 @@ const Timeline = memo(function Timeline({
         ? [
             {
               seq: call.firstSeq + 0.2,
-              node: <HtmlViews key={`g${call.callId}`} views={[call.view]} className="ml-10" />,
+              node: (
+                <Suspense fallback={null}>
+                  <HtmlViews key={`g${call.callId}`} views={[call.view]} className="ml-10" />
+                </Suspense>
+              ),
             },
           ]
         : [],
@@ -650,7 +656,7 @@ const Timeline = memo(function Timeline({
         />
       ),
     })),
-    ...turnTimes.flatMap((time) =>
+    ...finishedTimes.flatMap((time) =>
       noteTurns.has(time.turnId)
         ? []
         : [
@@ -673,7 +679,7 @@ const Timeline = memo(function Timeline({
       ? [
           {
             // The newest turn's, right under its footer.
-            seq: (turnTimes.at(-1)?.lastSeq ?? 0) + 0.45,
+            seq: (finishedTimes.at(-1)?.lastSeq ?? 0) + 0.45,
             node: <QuickReplies key="replies" replies={offers.replies} onSend={onSend} />,
           },
         ]
@@ -699,13 +705,14 @@ const Timeline = memo(function Timeline({
   ]
 
   const persistentMessages = new Set(
-    messages.flatMap((message) =>
+    settled.flatMap((message) =>
       (message.role === "user" && message.text.length > FOLD_CHARS) || message.status === "error"
         ? [message.firstSeq]
         : [],
     ),
   )
-  const rows = groupToolRuns(entries).map((entry): TranscriptRow => {
+
+  return groupToolRuns(entries).map((entry): TranscriptRow => {
     if ("calls" in entry)
       return {
         seq: entry.seq,
@@ -742,10 +749,230 @@ const Timeline = memo(function Timeline({
       estimate: assistant ? 230 : 44,
     }
   })
+}
 
-  if (!transcript) return rows.map((row) => row.content)
+/** The reply still streaming: the hook's own split, or derived here for a side chat. */
+function streamingReply(
+  messages: readonly ChatMessage[],
+  streaming: ChatMessage | null | undefined,
+) {
+  if (streaming !== undefined) return streaming
 
-  return <TranscriptRows rows={rows} {...transcript} />
+  const last = messages.at(-1)
+
+  if (isUndefined(last) || last.role !== "assistant" || last.status !== "streaming") return null
+
+  return last
+}
+
+/** The newest turn while it still runs: every turn before it has finished. */
+function runningTurn(turnTimes: readonly TurnTime[]) {
+  const newest = turnTimes.at(-1)
+
+  return newest !== undefined && newest.endedAt === null ? newest : undefined
+}
+
+/** Places one row where its seq puts it, in the order `groupToolRuns` established. */
+function insertRow(rows: readonly TranscriptRow[], row: TranscriptRow) {
+  let lo = 0
+  let hi = rows.length
+
+  while (lo < hi) {
+    const center = (lo + hi) >>> 1
+
+    if ((rows[center]?.seq ?? 0) <= row.seq) lo = center + 1
+    else hi = center
+  }
+
+  return [...rows.slice(0, lo), row, ...rows.slice(lo)]
+}
+
+/** The thread's items in event order; memoized so composer typing never rebuilds it. */
+const Timeline = memo(function Timeline({
+  bot,
+  threadId,
+  busy,
+  messages,
+  settled,
+  streaming,
+  toolCalls,
+  turnTimes,
+  finishedTimes,
+  plans,
+  cards,
+  toolDetail,
+  answer,
+  stop,
+  onSend,
+  onSaveSkill,
+  onRetry,
+  onBranch,
+  onEdit,
+  changes,
+  onOpenChanges,
+  switches,
+  pinned,
+  onTogglePin,
+  notes,
+  transcript,
+}: {
+  bot: Bot
+  threadId: number
+  busy: boolean
+  messages: readonly ChatMessage[]
+  /** `messages` without the streaming reply, from the thread hook; absent in a side chat. */
+  settled?: readonly ChatMessage[] | undefined
+  /** The reply still streaming, from the thread hook; absent in a side chat. */
+  streaming?: ChatMessage | null | undefined
+  toolCalls: readonly ToolCallView[]
+  turnTimes: readonly TurnTime[]
+  /** `turnTimes` without the running turn, from the thread hook; absent in a side chat. */
+  finishedTimes?: readonly TurnTime[] | undefined
+  plans: readonly PlanView[]
+  cards: readonly ApprovalCard[]
+  toolDetail: ToolDetailLoader
+  answer: (input: AnswerInput) => Promise<void>
+  stop: () => Promise<void>
+  /** Sends text as the user's message: a quick reply or a `show` button. */
+  onSend: (text: string) => void
+  /** Asks the bot to write up the run it suggested keeping as a skill. */
+  onSaveSkill: (skill: SkillSuggestion) => void
+  /** Fills the composer to retry a failed reply: its request again, or a continuation. */
+  onRetry: (failed: ChatMessage) => void
+  /** Copies the chat up to a turn into a new chat and opens it; unset in a side chat. */
+  onBranch?: ((turnId: number) => void) | undefined
+  /** Edits the user's latest message in a branch cut just before it; unset in a side chat. */
+  onEdit?: ((message: ChatMessage) => void) | undefined
+  /** What each CLI turn changed in the bot's folder. */
+  changes: readonly ChangesView[]
+  /** Opens the Changes panel on a turn's change set, at one file or the first. */
+  onOpenChanges: (seq: number, path: string | null) => void
+  /** Turns that moved to a fallback engine. */
+  switches: readonly EngineSwitchView[]
+  /** Seqs of the bot's pinned messages. */
+  pinned: ReadonlySet<number>
+  /** Pins or unpins the message whose first event is `seq`. */
+  onTogglePin: (seq: number) => void
+  /** Notes side chats brought back into this chat. */
+  notes: readonly ChatNote[]
+  transcript?:
+    | {
+        scroller: Parameters<typeof TranscriptRows>[0]["scroller"]
+        expanded: boolean
+        reveal: number | null
+      }
+    | undefined
+}) {
+  const liveView = useLiveView(bot.id)
+  const secrets = useBotSecretActions(bot.id)
+  const provideSecret = secrets.provide
+
+  // A text delta only moves the reply still streaming; the rows around it keep their identity.
+  const liveReply = streamingReply(messages, streaming)
+  const still = settled ?? (liveReply === null ? messages : messages.slice(0, -1))
+  const runningTime = runningTurn(turnTimes)
+  const finalTimes =
+    finishedTimes ?? (runningTime === undefined ? turnTimes : turnTimes.slice(0, -1))
+
+  const rows = useMemo(
+    () =>
+      settledRows({
+        bot,
+        threadId,
+        busy,
+        settled: still,
+        toolCalls,
+        finishedTimes: finalTimes,
+        plans,
+        cards,
+        notes,
+        switches,
+        changes,
+        pinned,
+        toolDetail,
+        answer,
+        stop,
+        onSend,
+        onSaveSkill,
+        onRetry,
+        onBranch,
+        onEdit,
+        onOpenChanges,
+        onTogglePin,
+        openBrowser: liveView,
+        provideSecret,
+      }),
+    [
+      answer,
+      bot,
+      busy,
+      cards,
+      changes,
+      finalTimes,
+      liveView,
+      notes,
+      onBranch,
+      onEdit,
+      onOpenChanges,
+      onRetry,
+      onSaveSkill,
+      onSend,
+      onTogglePin,
+      pinned,
+      plans,
+      provideSecret,
+      still,
+      stop,
+      switches,
+      threadId,
+      toolCalls,
+      toolDetail,
+    ],
+  )
+
+  let list = rows
+
+  if (liveReply !== null)
+    list = insertRow(list, {
+      seq: liveReply.firstSeq,
+      key: `m${liveReply.firstSeq}`,
+      content: (
+        <BotMessage
+          key={`m${liveReply.firstSeq}`}
+          message={liveReply}
+          bot={bot}
+          ranTools={false}
+          onRetry={onRetry}
+          pinned={pinned.has(liveReply.firstSeq)}
+          onTogglePin={onTogglePin}
+        />
+      ),
+      keep: false,
+      estimate: 230,
+    })
+
+  // Its footer runs on `startedAt` alone and reads nothing else while the turn is unfinished.
+  if (runningTime !== undefined)
+    list = insertRow(list, {
+      seq: runningTime.lastSeq + 0.4,
+      key: `w${runningTime.turnId}`,
+      content: (
+        <TurnFooter
+          key={`w${runningTime.turnId}`}
+          time={runningTime}
+          copyText={undefined}
+          onBranch={undefined}
+          skill={null}
+          onSaveSkill={onSaveSkill}
+        />
+      ),
+      keep: false,
+      estimate: 44,
+    })
+
+  if (!transcript) return list.map((row) => row.content)
+
+  return <TranscriptRows rows={list} {...transcript} />
 })
 
 /** The bot's newest action, for the header: waiting, the tool it is using, writing or thinking. */
@@ -958,6 +1185,8 @@ function Conversation({
 
   const {
     messages,
+    settled,
+    streaming,
     cards,
     toolCalls,
     reasoning,
@@ -980,6 +1209,7 @@ function Conversation({
     plans,
     context,
     turnTimes,
+    finishedTimes,
     liveTurnTimes,
     hasEarlier,
     loading,
@@ -1792,8 +2022,11 @@ function Conversation({
                     threadId={thread.id}
                     busy={busy}
                     messages={messages}
+                    settled={settled}
+                    streaming={streaming}
                     toolCalls={toolCalls}
                     turnTimes={turnTimes}
+                    finishedTimes={finishedTimes}
                     plans={plans}
                     cards={cards}
                     toolDetail={toolDetail}
@@ -1812,7 +2045,11 @@ function Conversation({
                     notes={notes}
                     transcript={
                       nativeWindowing
-                        ? { scroller, expanded: !windowing || finding, reveal: at ?? revealSeq }
+                        ? {
+                            scroller,
+                            expanded: !windowing || finding,
+                            reveal: at ?? revealSeq,
+                          }
                         : undefined
                     }
                   />
@@ -1898,7 +2135,9 @@ function Conversation({
                 </div>
               ) : null}
               {connection === "open" ? null : (
-                <ConnectionStrip connection={connection} busy={busy} onRetry={reconnect} />
+                <Suspense fallback={null}>
+                  <ConnectionStrip connection={connection} busy={busy} onRetry={reconnect} />
+                </Suspense>
               )}
               {composer.error ? (
                 <p className="text-md text-destructive" role="alert">
@@ -1944,29 +2183,35 @@ function Conversation({
                   </p>
                 ) : null}
                 {coldAsk ? (
-                  <ColdResumeStrip
-                    contextTokens={coldAsk.contextTokens}
-                    idleMs={coldAsk.idleMs}
-                    onResume={resume}
-                    onCompact={() => void compactFirst()}
-                    onFresh={freshChat}
-                    onDismiss={() => setColdAsk(null)}
-                  />
+                  <Suspense fallback={null}>
+                    <ColdResumeStrip
+                      contextTokens={coldAsk.contextTokens}
+                      idleMs={coldAsk.idleMs}
+                      onResume={resume}
+                      onCompact={() => void compactFirst()}
+                      onFresh={freshChat}
+                      onDismiss={() => setColdAsk(null)}
+                    />
+                  </Suspense>
                 ) : null}
                 {secondOpinion.opinion ? (
-                  <SecondOpinionStrip
-                    opinion={secondOpinion.opinion}
-                    hostName={bot.name}
-                    onContinue={() => continueOpinion.mutate()}
-                    onClose={() => closeOpinion.mutate()}
-                  />
+                  <Suspense fallback={null}>
+                    <SecondOpinionStrip
+                      opinion={secondOpinion.opinion}
+                      hostName={bot.name}
+                      onContinue={() => continueOpinion.mutate()}
+                      onClose={() => closeOpinion.mutate()}
+                    />
+                  </Suspense>
                 ) : null}
                 {limit ? (
-                  <UsageLimitStrip
-                    limit={limit}
-                    onAutoResume={(on) => void setLimitResume(on)}
-                    onDismiss={() => void dismissLimit()}
-                  />
+                  <Suspense fallback={null}>
+                    <UsageLimitStrip
+                      limit={limit}
+                      onAutoResume={(on) => void setLimitResume(on)}
+                      onDismiss={() => void dismissLimit()}
+                    />
+                  </Suspense>
                 ) : null}
                 <QueuePanel
                   queue={queue}
@@ -2006,8 +2251,12 @@ function Conversation({
                   trailing={
                     advanced ? (
                       <>
-                        <ContextRing context={context} windowSize={facts?.context ?? null} />
-                        <BotModelPicker bot={bot} />
+                        <Suspense fallback={null}>
+                          <ContextRing context={context} windowSize={facts?.context ?? null} />
+                        </Suspense>
+                        <Suspense fallback={null}>
+                          <BotModelPicker bot={bot} />
+                        </Suspense>
                       </>
                     ) : null
                   }
@@ -2017,17 +2266,19 @@ function Conversation({
           </div>
         </div>
         {side ? (
-          <SideChatPanel
-            userId={user.id}
-            botId={botId}
-            parent={thread}
-            side={sideThread}
-            openSide={(text) => chats.openSide(thread.id, text)}
-            bringBack={chats.bringBack}
-            onOpened={(opened) => setSide({ kind: "open", thread: opened })}
-            onClose={() => setSide(null)}
-            timeline={sideTimeline}
-          />
+          <Suspense fallback={null}>
+            <SideChatPanel
+              userId={user.id}
+              botId={botId}
+              parent={thread}
+              side={sideThread}
+              openSide={(text) => chats.openSide(thread.id, text)}
+              bringBack={chats.bringBack}
+              onOpened={(opened) => setSide({ kind: "open", thread: opened })}
+              onClose={() => setSide(null)}
+              timeline={sideTimeline}
+            />
+          </Suspense>
         ) : null}
         {changesTarget ? (
           <Suspense fallback={null}>
@@ -2048,30 +2299,36 @@ function Conversation({
         ) : null}
       </div>
       {askingGuest === null ? null : (
-        <SecondOpinionDialog
-          open
-          host={bot}
-          bots={guestBots}
-          question={askingGuest}
-          onStart={(request) => {
-            setAskingGuest(null)
-            startOpinion.mutate(request)
-          }}
-          onCancel={() => setAskingGuest(null)}
-        />
+        <Suspense fallback={null}>
+          <SecondOpinionDialog
+            open
+            host={bot}
+            bots={guestBots}
+            question={askingGuest}
+            onStart={(request) => {
+              setAskingGuest(null)
+              startOpinion.mutate(request)
+            }}
+            onCancel={() => setAskingGuest(null)}
+          />
+        </Suspense>
       )}
-      <RevertFilesDialog
-        rewind={rewind}
-        onKeep={(next) => {
-          setRewind(null)
-          rewindNow(next)
-        }}
-        onRevert={(next) => {
-          setRewind(null)
-          revertAndRewind(next)
-        }}
-        onCancel={() => setRewind(null)}
-      />
+      {rewind === null ? null : (
+        <Suspense fallback={null}>
+          <RevertFilesDialog
+            rewind={rewind}
+            onKeep={(next) => {
+              setRewind(null)
+              rewindNow(next)
+            }}
+            onRevert={(next) => {
+              setRewind(null)
+              revertAndRewind(next)
+            }}
+            onCancel={() => setRewind(null)}
+          />
+        </Suspense>
+      )}
     </TagsContext>
   )
 }
