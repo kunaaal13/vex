@@ -1,4 +1,4 @@
-# @vex/auth
+# Auth
 
 Who is making a request, and what they may reach. WorkOS AuthKit is the only sign-in: hosted browser and desktop sessions, email invitations, and the Vex account each WorkOS identity maps to.
 

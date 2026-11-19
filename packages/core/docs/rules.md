@@ -1,4 +1,4 @@
-# @vex/rules
+# Rules
 
 Whether a tool call runs, asks first, or is blocked. Pure.
 

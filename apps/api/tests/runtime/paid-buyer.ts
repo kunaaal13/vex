@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { createHmac } from "node:crypto"
 
 import { ThreadReplay } from "@vex/core/chat/history-schema"
+import { ACCESS_CACHE_MS } from "@vex/server/usage/monthly-turns"
 import { Response as RuntimeResponse } from "miniflare"
 import { z } from "zod"
 
@@ -19,6 +20,8 @@ const MEMBERSHIP = "mem_runtime_fixture"
 const INVITE = "runtime-invitation-token"
 const CODE = "runtime-authorization-code"
 const REPLY = "The buyer can use Vex."
+/** How long another socket's close may take once the refunded account is refused on one socket. */
+const CLOSE_BUDGET_MS = 5_000
 
 const encode = (part: string) => Buffer.from(part).toString("base64url")
 
@@ -393,16 +396,44 @@ export async function checkPaidBuyer(directory: string) {
 
     cancelled = true
     await checkAccess(200)
-    const closed = Promise.withResolvers<number>()
+    const hubClosed = Promise.withResolvers<number>()
+    const chatClosed = Promise.withResolvers<{ code: number; reason: string }>()
 
-    hub.addEventListener("close", (event) => closed.resolve(event.code), { once: true })
+    hub.addEventListener("close", (event) => hubClosed.resolve(event.code), { once: true })
+    chat.addEventListener(
+      "close",
+      (event) => chatClosed.resolve({ code: event.code, reason: event.reason }),
+      { once: true },
+    )
     refundedAmount = "5.00"
     await db.prepare("UPDATE whop_buyers SET checked_at = 0 WHERE user_id = ?").bind(USER).run()
-    const denied = callSocket(chat, "buyer-refunded", "listQueue", [{ threadId }]).catch(() => null)
-    const closeCode = await Promise.race([closed.promise, Bun.sleep(1000).then(() => 0)])
+    const refusalDeadline = Date.now() + ACCESS_CACHE_MS + CLOSE_BUDGET_MS
+    let request = 0
 
-    assert.equal(closeCode, 1008, "Refund detected on one socket must close the others")
-    assert.equal(await denied, null)
+    // The bot agent reuses an allowed verdict for ACCESS_CACHE_MS, so the refund lands on a later message.
+    while (Date.now() < refusalDeadline) {
+      const answered = await callSocket(chat, `buyer-refunded-${request++}`, "listQueue", [
+        { threadId },
+      ]).then(
+        () => true,
+        () => false,
+      )
+
+      if (!answered) break
+
+      await Bun.sleep(100)
+    }
+
+    const closes = await Promise.race([
+      Promise.all([chatClosed.promise, hubClosed.promise]),
+      Bun.sleep(CLOSE_BUDGET_MS).then(() => null),
+    ])
+
+    assert.ok(closes, "A refund must close both the chat and account sockets")
+    const [chatClose, hubClose] = closes
+
+    assert.deepEqual(chatClose, { code: 1008, reason: "Account disabled" })
+    assert.equal(hubClose, 1008, "Refund detected on one socket must close the others")
     await checkAccess(401)
     refundedAmount = "0.00"
     periodEnd = Date.now() - 1000
