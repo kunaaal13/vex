@@ -227,22 +227,34 @@ try {
       const start = performance.now()
       let previous = start
       let slowFrames = 0
+      let avatarDeferred = false
       function tick(now) {
+        const elapsed = now - start
         if (now - previous > 32) slowFrames++
         previous = now
-        view.scrollTop = Math.round((view.scrollHeight - view.clientHeight) * Math.max(0, 1 - (now - start) / 1000))
-        if (now - start < 1000) requestAnimationFrame(tick)
-        else resolve(slowFrames)
+        if (!avatarDeferred && elapsed > 100 && elapsed < 900) {
+          avatarDeferred = Boolean(view.querySelector('[data-message-seq] > span[aria-hidden="true"]:empty'))
+        }
+        view.scrollTop = Math.round((view.scrollHeight - view.clientHeight) * Math.max(0, 1 - elapsed / 1000))
+        if (elapsed < 1000) requestAnimationFrame(tick)
+        else resolve({ slowFrames, avatarDeferred })
       }
       requestAnimationFrame(tick)
     })`,
-      z.number(),
+      z.object({ slowFrames: z.number(), avatarDeferred: z.boolean() }),
     )
 
     await waitFor(page, inView(userRow(1)), "scroll to first turn")
-    report("scroll-back", { slowFrames: scroll, ...(await stats(page)) })
+    report("scroll-back", { ...scroll, ...(await stats(page)) })
 
     if (EXPECT_WINDOWING) {
+      assert.equal(scroll.avatarDeferred, true, "rapid scrolling should defer decorative canvases")
+      await waitFor(
+        page,
+        `${SCROLLER}.scrollTop <= 1 && ${SCROLLER}.querySelector('[data-message-seq="2"] canvas')`,
+        "avatar after scrolling settles",
+      )
+
       await openChat(page, url, TURNS)
       const rail = "document.querySelector('[aria-label=\"Conversation outline\"]')"
       const firstMark = 'document.getElementById("conversation-mark-1")'
