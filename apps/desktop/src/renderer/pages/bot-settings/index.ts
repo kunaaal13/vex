@@ -1,7 +1,4 @@
 export {
-  BOT_SETTINGS_GROUPS,
-  BOT_SETTINGS_SECTIONS,
-  type BotSettingsGroup,
   BotEnginePage,
   BotMemoryPage,
   BotProfilePage,
