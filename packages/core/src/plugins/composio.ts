@@ -120,6 +120,24 @@ export function connectLinkRequest(
   })
 }
 
+/** Redeems a deferred OAuth callback for the user authenticated by Vex. */
+export function completeAuthRequest(userId: string, sessionUri: string): ComposioRequest {
+  return post("/connected_accounts/complete_auth", {
+    user_id: userId,
+    session_uri: sessionUri,
+  })
+}
+
+/** The account and toolkit Composio activated after checking the user's identity. */
+export function parseCompletedAuth(payload: unknown) {
+  return z
+    .object({
+      connected_account_id: z.string().regex(/^ca_[A-Za-z0-9_-]{1,128}$/),
+      toolkit_slug: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    })
+    .parse(payload)
+}
+
 /**
  * `GET /connected_accounts/{id}`: one account as Composio files it, including the `user_id` it is
  * held under. The hub reads it to confirm an account is this person's before deleting it.

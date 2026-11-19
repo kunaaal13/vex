@@ -1,9 +1,11 @@
 import {
   type ComposioRequest,
+  completeAuthRequest,
   connectLinkRequest,
   connectedAccountRequest,
   disconnectAccountRequest,
   isComposioMcpUrl,
+  parseCompletedAuth,
   parseConnectLink,
   parseConnectedAccount,
   parseSession,
@@ -119,6 +121,11 @@ export class ComposioClient {
     }
 
     return toolkits
+  }
+
+  /** Activates a deferred OAuth connection after Composio verifies its owner. */
+  async completeAuth(userId: string, sessionUri: string) {
+    return parseCompletedAuth(await this.json(completeAuthRequest(userId, sessionUri)))
   }
 
   /**

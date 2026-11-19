@@ -366,6 +366,7 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     connected_account_id TEXT NOT NULL,
     created_at INTEGER NOT NULL
   )`,
+  `ALTER TABLE composio_links ADD COLUMN surface TEXT`,
 ]
 
 export const BotRow = z.object({

@@ -164,6 +164,7 @@ export async function checkConnections(directory: string) {
   let pluginOwner = "other-fixture-user"
   let pluginDisconnects = 0
   let pluginCallback = ""
+  const verifiedPluginLinks = new Set<string>()
 
   const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory, {
     plan: "connections",
@@ -214,6 +215,21 @@ export async function checkConnections(directory: string) {
             redirect_url: "https://auth.composio.dev/fixture",
             connected_account_id: "ca_fixture",
           })
+        }
+
+        if (url.pathname === "/api/v3.1/connected_accounts/complete_auth") {
+          const body = z
+            .object({ session_uri: z.string(), user_id: z.string() })
+            .parse(await request.json())
+
+          assert.equal(request.method, "POST")
+          assert.equal(body.user_id, USER)
+
+          if (verifiedPluginLinks.has(body.session_uri)) return new Response(null, { status: 404 })
+
+          verifiedPluginLinks.add(body.session_uri)
+
+          return Response.json({ connected_account_id: "ca_fixture", toolkit_slug: "gmail" })
         }
 
         if (url.pathname === "/api/v3.1/connected_accounts/ca_fixture") {
@@ -423,6 +439,50 @@ export async function checkConnections(directory: string) {
     assert.match(webPage, /Sign-in didn't finish/)
     assert.doesNotMatch(webPage, /href="vex:\/\/settings\/mcp"/)
     console.log("PASS plugin OAuth returns to the app or browser that opened it")
+
+    const verificationUrl = new URL("/plugins/verify", await mf.ready)
+    const sessionUri = "fixture-session-uri"
+
+    verificationUrl.searchParams.set("session_uri", sessionUri)
+
+    const cookie = { Cookie: `vex_session=${token}` }
+    const look = await mf.dispatchFetch(verificationUrl, { headers: cookie })
+
+    assert.equal(look.status, 200)
+    assert.match(await look.text(), /Finish connecting your plugin/)
+    assert.equal(look.headers.get("Referrer-Policy"), "no-referrer")
+    assert.equal(verifiedPluginLinks.size, 0)
+
+    const completePlugin = (uri: string, origin: string, signedIn: boolean) =>
+      mf.dispatchFetch(new URL("/plugins/verify", verificationUrl), {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Origin: origin,
+          Cookie: signedIn ? cookie.Cookie : "",
+        },
+        body: new URLSearchParams({ session_uri: uri }).toString(),
+      })
+
+    assert.equal((await completePlugin(sessionUri, FIXTURE.origin, false)).status, 401)
+    assert.equal((await completePlugin(sessionUri, "https://other.example", true)).status, 403)
+    assert.equal(verifiedPluginLinks.size, 0)
+
+    const verified = await completePlugin(sessionUri, FIXTURE.origin, true)
+
+    assert.equal(verified.status, 200)
+    assert.match(await verified.text(), /href="vex:\/\/settings\/mcp"/)
+    assert.equal(verifiedPluginLinks.size, 1)
+    assert.equal((await completePlugin(sessionUri, FIXTURE.origin, true)).status, 400)
+
+    const inChat = await completePlugin("fixture-chat-session-uri", FIXTURE.origin, true)
+
+    assert.equal(inChat.status, 303)
+    assert.equal(inChat.headers.get("Location"), "/settings/mcp")
+    console.log(
+      "PASS deferred plugin sign-in uses the authenticated owner and the saved app surface",
+    )
 
     const disconnectPlugin = () =>
       callSocket(hub, crypto.randomUUID(), "disconnectPlugin", [{ toolkit: "gmail" }])

@@ -1085,6 +1085,14 @@ export class UserHub extends Agent<Env> {
     return this.plugins.disconnect(parsed)
   }
 
+  /** Records the completion returned by the authenticated Composio verifier. */
+  async completePluginLink(
+    toolkit: string,
+    connectedAccountId: string,
+  ): Promise<"web" | "desktop"> {
+    return this.plugins.completeLink(toolkit, connectedAccountId)
+  }
+
   /** Replaces the set of MCP servers a bot may use. */
   @callable()
   setBotServers(input: SetBotServersInput): void {
