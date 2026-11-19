@@ -119,6 +119,8 @@ export interface HubActions {
   listPlugins: () => Promise<PluginRow[]>
   /** Starts a plugin sign-in and returns the hosted page to open. */
   connectPlugin: (toolkit: string) => Promise<{ redirectUrl: string }>
+  /** Removes the active Composio connection for one toolkit; the row stays, disconnected. */
+  disconnectPlugin: (toolkit: string) => Promise<void>
   setBotServers: (botId: number, serverIds: string[]) => Promise<void>
   setBotTool: (input: SetBotToolInput) => Promise<void>
   checkSandbox: () => Promise<{ running: boolean; codex: string; claude: string }>
@@ -379,6 +381,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       disconnectMcpServer: (serverId) => call("disconnectMcpServer", [{ serverId }]),
       listPlugins: () => call("listPlugins"),
       connectPlugin: (toolkit) => call("connectPlugin", [{ toolkit }]),
+      disconnectPlugin: (toolkit) => call("disconnectPlugin", [{ toolkit }]),
       setBotServers: (botId, serverIds) => call("setBotServers", [{ botId, serverIds }]),
       setBotTool: (input) => call("setBotTool", [input]),
       checkSandbox: () => call("checkSandbox"),

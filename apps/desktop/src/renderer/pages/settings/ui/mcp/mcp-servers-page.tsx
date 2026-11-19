@@ -91,6 +91,7 @@ export function McpServersPage() {
           searchFailed={settledQuery === pluginQuery.trim() && pluginMatches.isError}
           onQueryChange={setPluginQuery}
           onConnect={actions.connectPlugin}
+          onDisconnect={actions.disconnectPlugin}
         >
           <ConnectedList
             servers={servers.data ? ownServers : null}

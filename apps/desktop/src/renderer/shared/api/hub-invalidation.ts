@@ -30,6 +30,7 @@ export type HubMethod =
   | "removeCustomProvider"
   | "connectMcpServer"
   | "connectPlugin"
+  | "disconnectPlugin"
   | "listPlugins"
   | "disconnectMcpServer"
   | "setBotServers"
@@ -110,6 +111,7 @@ export const hubInvalidations = {
   removeCustomProvider: CUSTOM_ACCESS,
   connectMcpServer: ["mcpServers", "templates"],
   connectPlugin: ["plugins", "bots"],
+  disconnectPlugin: ["plugins", "bots"],
   listPlugins: [],
   disconnectMcpServer: ["mcpServers", "bots", "templates"],
   setBotServers: ["bots"],

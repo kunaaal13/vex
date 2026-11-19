@@ -4,6 +4,7 @@ import { type ReactNode, useState } from "react"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { desktopBridge } from "@/shared/lib/desktop"
+import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import { Search } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
@@ -47,15 +48,17 @@ function PluginLogo({ row }: { row: PluginRow }) {
   )
 }
 
-/** One app: its logo, what it is, its state, and the one way to connect it. */
+/** One app: its logo, what it is, its state, and the one way to connect or disconnect it. */
 function AppRow({
   row,
   busy,
   onConnect,
+  onDisconnect,
 }: {
   row: PluginRow
   busy: boolean
   onConnect: (id: string) => void
+  onDisconnect: (row: PluginRow) => Promise<void>
 }) {
   return (
     <SettingsRow
@@ -70,13 +73,22 @@ function AppRow({
           <Button variant="outline" size="sm" disabled={busy} onClick={() => onConnect(row.id)}>
             Connect
           </Button>
+        ) : row.state === "connected" ? (
+          <Button
+            variant="destructive-outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => void onDisconnect(row)}
+          >
+            Disconnect
+          </Button>
         ) : null
       }
     />
   )
 }
 
-/** Composio's apps as plugin rows: connect, wait for the link, or read why it cannot connect. */
+/** Composio's apps as plugin rows: connect, disconnect, wait for the link, or read why not. */
 export function PluginList({
   rows,
   found,
@@ -85,6 +97,7 @@ export function PluginList({
   searchFailed,
   onQueryChange,
   onConnect,
+  onDisconnect,
   children,
 }: {
   /** The apps this read returned: the first pageful of Composio's catalog. */
@@ -96,6 +109,8 @@ export function PluginList({
   searchFailed: boolean
   onQueryChange: (query: string) => void
   onConnect: (toolkit: string) => Promise<{ redirectUrl: string }>
+  /** Removes the app's active connection; the row stays, ready to connect again. */
+  onDisconnect: (toolkit: string) => Promise<void>
   children: ReactNode
 }) {
   const request = useActionMutation({
@@ -109,7 +124,31 @@ export function PluginList({
     errorMessage: "Could not start the sign-in",
   })
 
+  const alert = useAlert()
+
+  const disconnectRequest = useActionMutation({
+    mutationFn: onDisconnect,
+    loadingMessage: "Disconnecting…",
+    successMessage: "Disconnected",
+    errorMessage: "Could not disconnect",
+  })
+
   const onConnectRow = (id: string) => request.mutate(id)
+
+  async function onDisconnectRow(row: PluginRow) {
+    const disconnect = await alert.confirm({
+      title: `Disconnect ${row.label}?`,
+      description: "Bots lose access to this account until you reconnect.",
+      destructive: true,
+      confirmLabel: "Disconnect",
+    })
+
+    if (!disconnect) return
+
+    disconnectRequest.mutate(row.id)
+  }
+
+  const busy = request.isPending || disconnectRequest.isPending
 
   if (rows.length === 0 && !query) return children
 
@@ -153,7 +192,13 @@ export function PluginList({
         <SettingsSection title="Connected apps" count={connected.length}>
           <SettingsCard>
             {connected.map((row) => (
-              <AppRow key={row.id} row={row} busy={request.isPending} onConnect={onConnectRow} />
+              <AppRow
+                key={row.id}
+                row={row}
+                busy={busy}
+                onConnect={onConnectRow}
+                onDisconnect={onDisconnectRow}
+              />
             ))}
           </SettingsCard>
         </SettingsSection>
@@ -163,7 +208,13 @@ export function PluginList({
         <SettingsSection key={group.id} title={group.title} description={group.description}>
           <SettingsCard>
             {sectionRows.map((row) => (
-              <AppRow key={row.id} row={row} busy={request.isPending} onConnect={onConnectRow} />
+              <AppRow
+                key={row.id}
+                row={row}
+                busy={busy}
+                onConnect={onConnectRow}
+                onDisconnect={onDisconnectRow}
+              />
             ))}
           </SettingsCard>
         </SettingsSection>
