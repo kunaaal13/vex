@@ -7,7 +7,8 @@ import { z } from "zod"
 
 import { useStoredState } from "@/shared/hooks/use-stored-state"
 import { Button } from "@/shared/ui/button"
-import { CodeDiff, DiffStat } from "@/shared/ui/code-diff"
+import { CodeDiff } from "@/shared/ui/code-diff"
+import { DiffStat } from "@/shared/ui/diff-stat"
 import {
   AlignJustify,
   ChevronLeft,

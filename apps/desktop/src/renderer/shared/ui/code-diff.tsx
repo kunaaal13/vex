@@ -14,6 +14,7 @@ import {
 } from "@/shared/lib/code-theme"
 import { PLAIN_LINE_DIFF_LENGTH, proseMarkLength } from "@/shared/lib/prose-word-diff"
 import { currentTheme, subscribeTheme } from "@/shared/lib/theme"
+import { DiffStat } from "@/shared/ui/diff-stat"
 import { ChevronRight, FileText } from "@/shared/ui/icons"
 
 // Pierre's soft, vibrant and colour-blind variants, loaded only when picked.
@@ -132,16 +133,6 @@ export function diffStat(fileDiff: FileDiffMetadata): { added: number; removed: 
   }
 
   return { added, removed }
-}
-
-/** "+3 −1", coloured; a zero side is left out. */
-export function DiffStat({ added, removed }: { added: number; removed: number }) {
-  return (
-    <span className="flex shrink-0 gap-1.5 font-mono text-3xs tabular-nums">
-      {added > 0 ? <span className="text-success">+{added}</span> : null}
-      {removed > 0 ? <span className="text-destructive">−{removed}</span> : null}
-    </span>
-  )
 }
 
 /**
