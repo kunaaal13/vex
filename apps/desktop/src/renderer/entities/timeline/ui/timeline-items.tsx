@@ -53,7 +53,7 @@ import {
 } from "@/shared/ui/icons"
 import { Markdown } from "@/shared/ui/markdown"
 import { IconTooltip } from "@/shared/ui/tooltip"
-import { WorkingAnnouncement, WorkingStatus } from "@/shared/ui/working-status"
+import { WorkingStatus } from "@/shared/ui/working-status"
 
 import { HandoffCardView } from "./handoff-card"
 import { QuestionCardView } from "./question-card"
@@ -440,25 +440,22 @@ export function ApprovalCardView({
 
 /**
  * Shown while the bot works but has not started writing: its live reasoning, under the working
- * loader unless `status` is off (the chat page's turn footer already shows it). The announcement
- * stays here either way, because the reply line only speaks once the reply has started.
+ * loader unless `status` is off (the chat page's turn footer already shows it).
  */
 export function ThinkingBubble({
   reasoning,
   status = true,
-  announce = true,
 }: {
   reasoning: string
   status?: boolean
-  announce?: boolean
 }) {
   const lastLine = reasoning.trim().split("\n").at(-1)?.slice(-160) ?? ""
 
-  if (!status && !lastLine && !announce) return null
+  if (!status && !lastLine) return null
 
   return (
     <div className={cn(INDENT, "grid gap-1")}>
-      {status ? <WorkingStatus /> : announce ? <WorkingAnnouncement /> : null}
+      {status ? <WorkingStatus /> : null}
       {lastLine ? (
         <p className="truncate text-xs text-muted-foreground italic">{lastLine}</p>
       ) : null}
@@ -555,9 +552,7 @@ export function TurnFooter({
   const finished = time.endedAt !== null
 
   if (!finished) {
-    // The chat page's `ReplyAnnouncement` already says "{name} is replying" for this turn, so the
-    // footer keeps its region quiet rather than queueing "Working" behind it.
-    return <WorkingStatus since={time.startedAt} announce={false} className={cn(INDENT, "-mt-2")} />
+    return <WorkingStatus since={time.startedAt} className={cn(INDENT, "-mt-2")} />
   }
 
   return (

@@ -1,59 +1,46 @@
-// What a screen reader hears of a reply: one line when it starts and one when it ends. The reply's
-// own text streams in at its own pace and is left to be read in place.
-
 import type { ChatMessage } from "@vex/core/chat/messages"
-import { useEffect, useRef, useState } from "react"
+import type { TurnTime } from "@vex/core/chat/turn-times"
+import { useEffect, useState } from "react"
 
-import { useOnChange } from "@/shared/hooks/use-on-change"
-
-/** The line a bot's reply status earns: speaking when it starts, spoken when it finishes. */
-function lineFor(
-  next: ChatMessage["status"],
-  previous: ChatMessage["status"] | undefined,
-  name: string,
-): string | null {
-  if (next === "streaming" && previous !== "streaming") return `${name} is replying`
-
-  // A failure renders its own alert with the reason; the region stays quiet so it is said once.
-  if (previous === "streaming" && next === "done") return `${name} finished replying`
-
-  if (previous === "streaming" && next === "error") return ""
-
-  return null
-}
-
-/**
- * Announces a bot's reply as it starts and finishes. Render it in the chat's `main`, mounted with
- * the chat, so the region is in place before there is anything to say. A reply already streaming
- * when the conversation opens has no change left to observe, so its start is written in the commit
- * after the region mounts: both land in the same frame, and whether a screen reader saw the empty
- * region first is unproven.
- */
+/** Announces changes in the live turn, regardless of where its text splits into bubbles. */
 export function ReplyAnnouncement({
   messages,
   name,
+  turn,
 }: {
   messages: readonly ChatMessage[]
   name: string
+  turn: TurnTime | undefined
 }) {
-  const [said, setSaid] = useState("")
-  const latest = messages.findLast((message) => message.role === "assistant")
-  const joinedMidReply = useRef(latest?.status === "streaming")
+  const [observedTurn, setObservedTurn] = useState<number | null>(null)
+  const [mounted, setMounted] = useState(false)
 
-  useOnChange(latest?.status, (next, previous) => {
-    if (next === undefined) return
+  const running = turn?.endedAt === null
+  const reply = messages.findLast(
+    (message) => message.turnId === turn?.turnId && message.role === "assistant",
+  )
 
-    const line = lineFor(next, previous, name)
+  if (running && observedTurn !== turn.turnId) setObservedTurn(turn.turnId)
 
-    if (line !== null) setSaid(line)
-  })
-
+  // A chat may open mid-reply. Paint the empty live region before putting text into it.
   useEffect(() => {
-    if (!joinedMidReply.current) return
+    let announcement = 0
+    const firstPaint = requestAnimationFrame(() => {
+      announcement = requestAnimationFrame(() => setMounted(true))
+    })
 
-    joinedMidReply.current = false
-    setSaid(`${name} is replying`)
-  }, [name])
+    return () => {
+      cancelAnimationFrame(firstPaint)
+      cancelAnimationFrame(announcement)
+    }
+  }, [])
 
-  return <output className="sr-only">{said}</output>
+  let text = ""
+
+  if (mounted && running) text = reply ? `${name} is replying` : "Working"
+  else if (mounted && turn && turn.turnId === observedTurn && !turn.failed && reply) {
+    text = `${name} finished replying`
+  }
+
+  return <output className="sr-only">{text}</output>
 }

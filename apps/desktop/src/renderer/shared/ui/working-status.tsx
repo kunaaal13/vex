@@ -3,7 +3,7 @@
 
 import { formatDuration } from "@vex/core/chat/turn-times"
 import { cn } from "cn"
-import { useEffect, useRef, useState } from "react"
+import { useState } from "react"
 
 import { useInterval } from "@/shared/hooks/use-interval"
 import { useNow } from "@/shared/hooks/use-now"
@@ -97,37 +97,16 @@ function Elapsed({ since }: { since: number }) {
 /** The loader, a working word and, given `since` (epoch ms), how long it has run. */
 export function WorkingStatus({
   since,
-  announce = true,
   className = "",
 }: {
   since?: number | undefined
-  /** Off where another region already says the bot is working, as the chat page's reply line does. */
-  announce?: boolean | undefined
   className?: string
 }) {
   return (
     <div className={cn("flex h-6 w-fit items-center gap-2.5", className)}>
       <PixelLoader />
       <ShimmerWord />
-      {announce ? <WorkingAnnouncement /> : null}
       {since === undefined ? null : <Elapsed since={since} />}
     </div>
   )
-}
-
-/**
- * The one announcement a working bot makes. The word and the timer beside it change every few
- * seconds, so they stay out of the live region: read on request, never announced per tick.
- */
-export function WorkingAnnouncement() {
-  const spoken = useRef<HTMLOutputElement>(null)
-
-  // A live region's first content is not announced, so the text lands in a commit after the region
-  // is in the page. Both commits fall in the same frame, leaving it unproven whether a screen
-  // reader saw the empty region first; only a region that outlives the turn would settle that.
-  useEffect(() => {
-    if (spoken.current) spoken.current.textContent = "Working"
-  }, [])
-
-  return <output ref={spoken} className="sr-only" />
 }

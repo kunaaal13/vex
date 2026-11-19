@@ -6,12 +6,6 @@ import { WorkingStatus } from "./working-status"
 
 afterEach(cleanup)
 
-test("a working bot announces itself once, not on every tick", () => {
-  const view = render(<WorkingStatus since={Date.now() - 65_000} />)
-
-  expect(view.getByRole("status").textContent).toBe("Working")
-})
-
 test("the working word and the timer stay out of the live region", () => {
   const view = render(<WorkingStatus since={Date.now() - 65_000} />)
   const timer = view.container.querySelector(".tabular-nums")
