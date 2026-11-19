@@ -11,6 +11,7 @@ import { SecretSummary } from "@vex/core/vault/schema"
 import { instanceActivity } from "@vex/server/analytics/activity"
 import { posthogAccountConfig } from "@vex/server/analytics/posthog"
 import { roleOf } from "@vex/server/auth/accounts"
+import { securityWidgetToken } from "@vex/server/auth/workos"
 import { getAgentByName } from "agents"
 import { Hono } from "hono"
 import { HTTPException } from "hono/http-exception"
@@ -73,6 +74,11 @@ export function legacyAvatar(avatar: BotLook): ReturnType<typeof lookOf> {
  * Live changes still arrive over the hub, bot and room sockets; these fill the query cache.
  */
 export const v1 = new Hono<ApiEnv>()
+  .post("/account/security-token", async (c) => {
+    const token = await securityWidgetToken(c.env, c.get("user").id)
+
+    return c.json({ token })
+  })
   .get("/session", async (c) => {
     const user = c.get("user")
     const [role, cloudCliAvailable, analytics] = await Promise.all([

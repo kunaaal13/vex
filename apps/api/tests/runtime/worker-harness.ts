@@ -70,7 +70,11 @@ export async function seedOwnerSession(
 }
 
 /** Starts the actual Worker with local storage and no external network access. */
-export async function startWorker(directory: string, buyer?: BuyerProviders) {
+export async function startWorker(
+  directory: string,
+  buyer?: BuyerProviders,
+  provider?: (request: RuntimeRequest) => Promise<RuntimeResponse | null>,
+) {
   const source = await buildWorker(directory)
   const outbound: string[] = []
   const backgroundErrors: Error[] = []
@@ -165,6 +169,10 @@ export async function startWorker(directory: string, buyer?: BuyerProviders) {
           outboundService: {
             type: "fetcher",
             async handler(request) {
+              const custom = await provider?.(request)
+
+              if (custom) return custom
+
               const response = await buyer?.respond(request)
 
               if (response) return response
