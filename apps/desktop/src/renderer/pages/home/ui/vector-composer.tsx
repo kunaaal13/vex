@@ -3,7 +3,7 @@
 import { useNavigate } from "@tanstack/react-router"
 import { attachmentSupport } from "@vex/core/attachments/support"
 import type { Bot } from "@vex/core/bots/schema"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { PendingFiles, useComposer } from "@/features/attachments"
 import { prepareGreetingCapture } from "@/features/contextual-greetings"
@@ -21,7 +21,7 @@ import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
 
 import { vectorThread } from "../model/vector-thread"
-import { ComposerSkeleton } from "./home-composer-skeleton"
+import { type HomeDraft, VECTOR_PROMPT } from "./home-composer-draft"
 
 import "./home-composer.css"
 
@@ -32,9 +32,6 @@ const SUGGESTIONS = [
   { label: "Draft email replies", prompt: "Draft replies to my emails" },
   { label: "Plan my meals", prompt: "Plan my meals for the week and make a shopping list" },
 ]
-
-/** What the box asks; also its accessible name. */
-const PLACEHOLDER = "Ask Vector anything…"
 
 /** Short ideas under the box; a tap puts the full request in it. */
 function Suggestions({ onPick }: { onPick: (prompt: string) => void }) {
@@ -64,10 +61,12 @@ function ThreadComposer({
   userId,
   vector,
   threadId,
+  pendingDraft,
 }: {
   userId: string
   vector: Bot
   threadId: number
+  pendingDraft: HomeDraft
 }) {
   const navigate = useNavigate()
   const { actions } = useHubActions()
@@ -90,10 +89,30 @@ function ThreadComposer({
   })
 
   const { files, draft, setDraft } = composer
+  const { setReady } = pendingDraft
   const history = useMemo(() => recallHistory(messages), [messages])
   const alertMessage = [error ? "Could not load Vector's chat." : null, composer.error]
     .filter(Boolean)
     .join(" ")
+
+  useLayoutEffect(() => {
+    setReady(true)
+
+    return () => setReady(false)
+  }, [setReady])
+
+  useLayoutEffect(() => {
+    if (pendingDraft.text !== null) {
+      const next = draft ? `${draft}\n\n${pendingDraft.text}` : pendingDraft.text
+
+      setDraft(next)
+      pendingDraft.write(null)
+    }
+
+    if (pendingDraft.takeFocus()) {
+      home.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus()
+    }
+  }, [draft, pendingDraft, setDraft])
 
   useEffect(() => {
     const root = home.current
@@ -177,8 +196,8 @@ function ThreadComposer({
         value={draft}
         onChange={setDraft}
         onSubmit={() => void submit()}
-        label={PLACEHOLDER}
-        placeholder={PLACEHOLDER}
+        label={VECTOR_PROMPT}
+        placeholder={VECTOR_PROMPT}
         canSend={composer.canSend}
         sendLabel={busy ? "Queue for Vector" : "Ask Vector"}
         attach={{
@@ -212,17 +231,26 @@ function ThreadComposer({
 }
 
 /** Home's start box, once Vector and its newest chat have loaded. */
-export function VectorComposer({ userId, vector }: { userId: string; vector: Bot }) {
+export function VectorComposer({
+  userId,
+  vector,
+  pendingDraft,
+}: {
+  userId: string
+  vector: Bot
+  pendingDraft: HomeDraft
+}) {
   const chats = useBotThreads(vector.id)
-  const navigate = useNavigate()
   const [selectedId, setSelectedId] = useState<number | null>(
     () => vectorThread(chats.threads ?? [], null)?.id ?? null,
   )
   const create = useActionMutation({
     mutationFn: chats.create,
     errorMessage: "Could not start a chat with Vector",
-    onSuccess: (thread) =>
-      navigate({ to: "/bots/$botId", params: { botId: vector.id }, search: { thread: thread.id } }),
+    onSuccess: async (thread) => {
+      setSelectedId(thread.id)
+      await chats.retry()
+    },
   })
 
   const thread = chats.threads ? vectorThread(chats.threads, selectedId) : null
@@ -246,17 +274,20 @@ export function VectorComposer({ userId, vector }: { userId: string; vector: Bot
             Try again
           </Button>
         </div>
-      ) : chats.threads === null ? (
-        <ComposerSkeleton />
-      ) : !thread ? (
+      ) : chats.threads === null ? null : !thread ? (
         <div className="grid justify-items-center gap-2 text-md text-muted-foreground">
-          <p>Start a chat with Vector to ask for help setting up Vex.</p>
           <Button disabled={create.isPending} onClick={() => create.mutate()}>
             {create.isPending ? "Starting…" : "Start a chat"}
           </Button>
         </div>
       ) : (
-        <ThreadComposer key={thread.id} userId={userId} vector={vector} threadId={thread.id} />
+        <ThreadComposer
+          key={thread.id}
+          userId={userId}
+          vector={vector}
+          threadId={thread.id}
+          pendingDraft={pendingDraft}
+        />
       )}
     </>
   )
