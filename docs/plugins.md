@@ -6,7 +6,7 @@ A plugin is an app a person already uses, reached through Composio: Gmail, Slack
 
 Composio publishes over 1,800 toolkits with thousands of tools. Loading their schemas into a model's context is the thing this design exists to avoid. A **session** is Composio's per-user context that serves a small fixed set of meta tools instead: search the catalog, execute a tool by slug, and manage connections. The schemas for an app arrive when the model asks for them, in the result of a discovery call.
 
-Vex creates one session per user with `POST /api/v3.1/tool_router/session` and `{"user_id", "mcp": true}`. With `mcp: true` Composio serves that session at its own MCP endpoint, which is the whole integration: Vex registers that endpoint as an MCP server in the UserHub, exactly like a server the person added themselves.
+Vex creates one session per user with `POST /api/v3.1/tool_router/session`. The REST response includes the MCP endpoint. Vex registers it in the UserHub with Streamable HTTP. The session disables the remote workbench and billed Instant Tools.
 
 ```
 person connects a plugin
@@ -26,9 +26,9 @@ Both halves are the existing MCP path. Nothing about a plugin skips the [permiss
 
 ## The session is stored, not recreated
 
-`composio_sessions` holds one row per user: `session_id`, `mcp_url`, and `server_id` (the agents SDK's id for the MCP server serving that session). Every later read reuses the row; only a user with no row creates a session, and concurrent turns share one in-flight create. Nothing replaces a session: if Composio invalidates one, the stored row keeps pointing at it and the Plugins rows stay empty, indistinguishable from a deployment with no key, until that row is deleted by hand. A reset is not built yet.
+`composio_sessions` holds one row per user: `session_id`, `mcp_url`, and the SDK's `server_id`. Catalog reads and sign-ins share one in-flight create and reuse the stored session. If Composio invalidates a session, Settings → Plugins shows the failure. A reset is not built yet.
 
-That `server_id` is the only thing that names the session's server, never its name: a person may add their own server called `composio`. The id is passed to the SDK rather than minted by it (`id: "composio"`), because a bot's opt-in stores that id: a minted one changes on every re-attach and leaves each opt-in pointing at a server that no longer exists. An attach that finds an existing server already serving the session's URL adopts that id instead of adding a duplicate. The row it names is marked `plugin` in the server list (`listMcpServers`), so the Plugins screen's connection list leaves it out — disconnecting it would drop every bot's opt-in — while a bot's opt-in list shows it as **Composio apps**. A bot opted in to it gets the session's tools like any other server's, and `disconnectMcpServer` refuses it.
+The `server_id` identifies the managed connection. Vex registers a stable id so a bot's opt-in survives reattachment. It marks that row as `plugin` in `listMcpServers` and shows it as **Composio apps** in the bot's opt-in list. The Plugins screen lists the session's apps separately from user-added MCP servers. `disconnectMcpServer` keeps the managed connection and its bot opt-ins intact.
 
 Opening the Plugins screen is what creates a session: `listPlugins` reads the rows, and that read attaches. A bot's tool listing does not — `toolsForBot` attaches only for a bot already opted in to the session's server (`attachedFor`) — so a person who never opens Plugins is never registered with Composio.
 
@@ -65,11 +65,11 @@ The catalog is read four pages at a time, 200 toolkits, which is what a screen l
 Composio's responses are external data. Every payload is parsed by a zod schema at the boundary, and unknown extra keys are dropped. Four rules matter beyond parsing:
 
 - **The origin is pinned.** `COMPOSIO_API_ORIGIN` is the only host Vex sends the project key to. A session's MCP URL must be `https` on that same origin — its headers carry `x-api-key` — and a session that answers with any other host is refused rather than used. A catalog response never decides where a request goes.
-- **A redirect is refused, not followed.** Every request is sent with `redirect: "manual"` and any `3xx` becomes an error: following one would hand the key, and on `307`/`308` the body too, to whatever host the `Location` names.
+- **Requests stay on the pinned origin.** REST requests use manual mode and refuse redirect responses. The Streamable HTTP transport uses a fetch function that checks the destination and rejects redirects.
 - **A Connect Link is held to Composio's hosts.** `redirect_url` must be `https` on `composio.dev` or `composio.ai` before the app opens it, because it is the one Composio answer the app navigates to.
 - **Tool metadata is a hint, not authority.** A plugin tool's effect comes from the same `effectOf` guess as any MCP server: an explicit hint wins, otherwise a read-looking name reads and everything else may change. A read hint never overrides a mutating call's arguments, and a read-only turn still refuses one.
-- **A router call is judged as the action it names.** The session serves meta tools, so the tool a proposal arrives under is `COMPOSIO_EXECUTE_TOOL` or `COMPOSIO_MULTI_EXECUTE_TOOL` (served in upper case, and the MCP listing keeps that case) and the action lives in its arguments: `tool_slug` beside `arguments`, a `tools[]` of `{tool_slug, arguments}`, or the older `tool_slugs[]` of bare slugs. `classifyToolCall` matches the router name without case, reads every one of those shapes at once — a caller writes those arguments, so reading only one shape would let a decoy in another hide the call that really runs — derives `composio__<action>` for every action it names, classifies each with its own arguments as its targets, and keeps every action's risk flags, so a Gmail send through the router is `external_communication` naming the recipient exactly as the same tool served directly would be. Recipient fields are the ones the toolkits actually use: `recipient_email` and `extra_recipients` for Gmail, `chat_id` for Telegram, `channel` for Slack. A multi-action call is judged by its worst action, standing Never rules are matched against the router and against each named action, and a router call that names no action the gate can read — or fills a shape it cannot read at all — is refused before any rule or reviewer sees it.
-- **The remote sandbox is code execution, not a tool call.** `COMPOSIO_REMOTE_WORKBENCH` runs Python (and `COMPOSIO_REMOTE_BASH_TOOL` shell commands) in Composio's sandbox with the session's connected accounts in reach. Nothing in the arguments names an app action, so the classifier judges what runs: `system_or_credentials`, high risk, not reversible, and flagged `untrusted_code_execution`. That flag is not a hard block, so the call stays answerable with an explicit yes; it keeps the call out of the saved-Always path that allows with no review, and out of the classifier's own risk basis, so the reviewers always see it. An allow then needs an owner grant covering this exact call: the Always rule the reviewer confirmed, an action class the owner allowed, or the owner's own words this turn.
+- **The gate reads every routed action.** It parses app action names and arguments from both execute tools. A malformed action blocks the call. Each action keeps its own category and targets for standing rules. Any matching Never blocks the batch. A standing Always must cover every action. The batch displays all its actions and takes its highest risk. An unclassified action requires review.
+- **Discovery and named execution are the supported meta tools.** Vex checks the managed tool list and dispatch. App sign-ins start from Settings → Plugins, and Vex blocks raw proxy, sandbox and connection-management calls from the managed MCP server.
 
 ## The key
 
@@ -79,9 +79,9 @@ Composio's responses are external data. Every payload is parsed by a zod schema 
 - `listPlugins` returns `[]` and the Plugins screen shows only the person's own servers, exactly as before plugins existed.
 - `connectPlugin` throws `ComposioUnconfigured` with a sentence saying the deployment has no key.
 
-A Composio failure never blocks a turn: `attached()` logs and returns `null`, so the turn runs with the servers it already had.
+Settings → Plugins reports a Composio failure. When a turn starts, `attached()` logs the failure and lets the turn use its other tools.
 
-The key also reaches the agents SDK, which persists the transport it is handed: the session's server row in the user's own `cf_agents_mcp_servers` table carries `x-api-key` in `server_options`, which is how the SDK reconnects after a hibernation. So one per-user table holds a deployment-wide credential. Treat a hub storage dump, a backup or a migration as key-bearing, and keep the key out of any export built on hub storage until it is kept out of persisted state.
+The project key stays in the Worker secret and in the live fetch function. The managed MCP connection uses the SDK's in-memory client. After hibernation, Vex reads its existing session URL and server id and opens a fresh transport on first use.
 
 ## Testing without the service
 

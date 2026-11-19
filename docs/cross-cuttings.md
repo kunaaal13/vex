@@ -58,12 +58,11 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 ## Tools, browser and connectors
 
 34. **`connect_app`.** The bot offers a card to connect a directory server; the turn waits until the user connects or declines, and the result lists the new tools. [coworkers: `connect_app`] Where: `@vex/core/connectors/mcp/directory`, cards.
-35. **More connectors.** A Composio or Executor entry in the MCP directory for apps without an official server. Where: `@vex/core/connectors/mcp/directory`.
-36. **Media tools.** `generate_image`; `read_video` (metadata, frames, transcript). [rakazo; openbot: `video-reader.ts`]
-37. **Browser tool robustness.** Repair Playwright-style arguments; detect bot checks; reject cookie banners; wait for skeletons to settle; `fill_fields`, `select_option`, `wait_for`; page `alert` / `confirm` go to the bot through `handle_dialog`; optionally `run_script` in a QuickJS sandbox. [openbot: `browser-tool-input.ts`, `browser-challenge.ts`, `browser-consent.ts`] Where: `packages/server/src/browser`.
-38. **More web tools.** `browser_extract` against a schema, `browser_links`, `browser_scrape`, `browser_pdf`, and a background `browser_crawl` that wakes the bot with pages saved as files. [coworkers: `agents/web-tools.ts`] Where: `packages/server/src/browser`.
-39. **MCP Apps.** Render a server's `ui://` resources in a sandboxed frame through the official AppBridge; app-only tools are hidden from the model and writes confirm. [busy: `docs/mcp-apps.md`] Where: the view frame, UserHub MCP client.
-40. **Bot-built apps.** `save_app` builds a small site over data collections with a share link; visitors' edits wake the bot. First step: read-only share links for `render_html` views. [coworkers: `agents/app-access.ts`; rakazo: `save_page`] Where: new app-publishing domain modules.
+35. **Media tools.** `generate_image`; `read_video` (metadata, frames, transcript). [rakazo; openbot: `video-reader.ts`]
+36. **Browser tool robustness.** Repair Playwright-style arguments; detect bot checks; reject cookie banners; wait for skeletons to settle; `fill_fields`, `select_option`, `wait_for`; page `alert` / `confirm` go to the bot through `handle_dialog`; optionally `run_script` in a QuickJS sandbox. [openbot: `browser-tool-input.ts`, `browser-challenge.ts`, `browser-consent.ts`] Where: `packages/server/src/browser`.
+37. **More web tools.** `browser_extract` against a schema, `browser_links`, `browser_scrape`, `browser_pdf`, and a background `browser_crawl` that wakes the bot with pages saved as files. [coworkers: `agents/web-tools.ts`] Where: `packages/server/src/browser`.
+38. **MCP Apps.** Render a server's `ui://` resources in a sandboxed frame through the official AppBridge; app-only tools are hidden from the model and writes confirm. [busy: `docs/mcp-apps.md`] Where: the view frame, UserHub MCP client.
+39. **Bot-built apps.** `save_app` builds a small site over data collections with a share link; visitors' edits wake the bot. First step: read-only share links for `render_html` views. [coworkers: `agents/app-access.ts`; rakazo: `save_page`] Where: new app-publishing domain modules.
 
 ## Bots, skills and memory
 

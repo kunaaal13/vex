@@ -355,8 +355,7 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     server_id TEXT,
     created_at INTEGER NOT NULL
   )`,
-  // Connect Links this user started, so a row can say a sign-in is under way and a callback can be
-  // checked against the attempt that produced it rather than trusted on its own.
+  // Connect Links this user started, so a toolkit row can say its sign-in is under way.
   `CREATE TABLE composio_links (
     toolkit TEXT PRIMARY KEY,
     connected_account_id TEXT NOT NULL,
