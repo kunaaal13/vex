@@ -91,6 +91,8 @@ export function SignInPage({
       handoffGeneration.current++
       clearHandoffState()
       setHandoff(false)
+      // The wait ended on its own, so say so: a silent reset reads as a dead button.
+      setError("That sign-in took too long. Try again.")
     }, HANDOFF_WAIT_MS)
 
     return () => clearTimeout(timer)
@@ -161,6 +163,7 @@ export function SignInPage({
 
     // Guard before the first await so a second click cannot start a second flow and overwrite
     // this one's nonce and verifier. Cancel and timeout release it through `handoff`.
+    setError(null)
     setHandoff(true)
     const generation = ++handoffGeneration.current
 
@@ -182,7 +185,6 @@ export function SignInPage({
     sessionStorage.setItem(HANDOFF_TIME_KEY, String(Date.now()))
     sessionStorage.setItem(HANDOFF_VERIFIER_KEY, verifier)
     sessionStorage.setItem(HANDOFF_REDIRECT_KEY, RedirectPath.parse(redirectTo))
-    setError(null)
 
     const opened = await openSignIn(nonce, challenge)
 
