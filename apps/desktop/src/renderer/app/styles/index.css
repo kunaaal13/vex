@@ -491,6 +491,42 @@
   }
 }
 
+/*
+ * The focus ring, in one place. `--ring` clears 3:1 on every fill a control sits on, and a control
+ * never declares its own width, offset or alpha: a 1px ring, a ring at 16% and a missing ring are
+ * all the same control promising something different. `focus-ring` sits just outside a filled
+ * control; `focus-ring-inset` stays inside a clipped container or a filled row.
+ *
+ * `focus-ring-field` is the inset ring for a bordered field. `--ring` and `--input` are the same
+ * colour, so a `--ring` outline two pixels inside a field's own border is a ring read against its
+ * own edge (1.04:1). A field rings in the foreground instead: 3.95:1 off that border in Vex's own
+ * look, and above 4.5:1 on the fill it sits in on every look.
+ */
+@utility focus-ring {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+@utility focus-ring-inset {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+@utility focus-ring-field {
+  outline: 2px solid var(--foreground);
+  outline-offset: -2px;
+}
+
+/*
+ * A field that rings from its shell: the input group's control is borderless and square inside a
+ * rounded shell, so its own inset ring is a rectangle a pixel in from the shell's ring. The shell
+ * spends `focus-ring-field` and the control inside leaves the outline off. Unlayered, so it wins
+ * against the control's own `focus-visible` utility whatever order Tailwind emits them in.
+ */
+[data-slot="input-group"] [data-slot="input-group-control"]:focus-visible {
+  outline: none;
+}
+
 /* metal-fx keeps the shader canvas under the host unless the host is "bare"
    (no fill). Our hosts are opaque, which buries the ring — hoist the canvas
    above the content like the library's own bare-mode path does. It only
@@ -525,10 +561,6 @@
   box-shadow: var(--app-shadow-composer);
 }
 
-.vex-composer .composer-box:focus-within {
-  border-color: var(--ring);
-}
-
 .vex-composer .vex-silver,
 .vex-composer .composer-stop {
   background: var(--primary);
@@ -543,8 +575,10 @@
 
 .vex-composer :is(.composer-send, .composer-tool, .composer-stop) {
   display: grid;
-  width: 26px;
-  height: 26px;
+  /* 28px, the height every other icon control in the app's chrome has; 26 left the composer's
+     actions two pixels shorter than the ones in the header above them. */
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
   place-items: center;
   padding: 0;
@@ -554,11 +588,6 @@
 
 .vex-composer :is(.composer-send, .composer-tool) {
   border-radius: 9999px;
-}
-
-.vex-composer :is(.composer-send, .composer-tool, .composer-stop):focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
 }
 
 .vex-composer .composer-tool {

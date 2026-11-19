@@ -30,7 +30,7 @@ export function CopyField({ label, value }: { label: string; value: string }) {
   }
 
   return (
-    <div className="grid gap-1.5">
+    <div className="grid gap-2">
       <p className="text-xs font-medium">{label}</p>
       <div className="flex items-center gap-2">
         <code className="min-w-0 flex-1 rounded-md border bg-chat-code-surface px-3 py-2 text-xs break-all">

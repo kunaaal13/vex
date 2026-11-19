@@ -513,7 +513,7 @@ export function ChangesPanel({
           >
             {patch.loading ? <DiffSkeleton /> : null}
             {patch.error ? (
-              <p className="px-1 text-sm text-destructive">
+              <p className="px-1 text-xs text-destructive">
                 Could not load the diff. Close the pane and open it again.
               </p>
             ) : null}

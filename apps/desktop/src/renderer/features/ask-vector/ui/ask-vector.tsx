@@ -61,7 +61,7 @@ export function AskVectorFloat({ prompt }: { prompt: string }) {
             params={{ botId: vector.id }}
             search={{ ask: prompt }}
             aria-label="Ask Vector"
-            className="absolute right-5 bottom-5 z-10 grid size-11 place-items-center rounded-full border border-border bg-popover shadow-lg shadow-black/20 transition-transform duration-150 hover:scale-105 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-95 motion-reduce:transition-none"
+            className="absolute right-5 bottom-5 z-10 grid size-11 place-items-center rounded-full border border-border bg-popover shadow-lg shadow-black/20 transition-transform duration-150 hover:scale-105 focus-visible:focus-ring active:scale-95 motion-reduce:transition-none"
           />
         }
       >

@@ -182,7 +182,7 @@ export function DeskNote({
           type="button"
           aria-expanded={open}
           aria-label={open ? `Hide ${card.title}` : `Show ${card.title}`}
-          className="absolute inset-0 cursor-pointer rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          className="absolute inset-0 cursor-pointer rounded-xl outline-none focus-visible:focus-ring"
           onClick={() => setOpen((value) => !value)}
         />
         {bot ? <BotAvatar avatar={bot.avatar} size={28} /> : <span className="block size-7" />}
@@ -258,7 +258,7 @@ function CardHeader({
             {ago(card.createdAt, now)}
           </time>
         </p>
-        <h3 className="text-[15px] leading-snug font-medium text-balance">{card.title}</h3>
+        <h3 className="text-sm leading-snug font-medium text-balance">{card.title}</h3>
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
           <CornerDownRight className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
           <span>{card.why}</span>

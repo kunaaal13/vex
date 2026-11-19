@@ -22,7 +22,7 @@ export function WorksIn({
           key={project.id}
           to="/projects/$projectId"
           params={{ projectId: project.id }}
-          className="inline-flex max-w-48 min-w-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-foreground transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="inline-flex max-w-48 min-w-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-foreground transition-colors hover:bg-secondary focus-visible:focus-ring"
         >
           <Folder aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
           <span className="truncate">{project.name}</span>

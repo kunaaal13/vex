@@ -46,7 +46,7 @@ export function EffortSlider({
           title="Reset to default"
           disabled={!canReset}
           onClick={() => defaultValue && onChange(defaultValue)}
-          className="grid size-6 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/60 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-35"
+          className="grid size-6 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:focus-ring-inset disabled:pointer-events-none disabled:opacity-35"
         >
           <RotateCcw className="size-3.5" aria-hidden="true" />
         </button>
