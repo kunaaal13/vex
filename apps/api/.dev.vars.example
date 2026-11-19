@@ -33,12 +33,6 @@ GATEWAY_SECRET=
 # WHOP_WORKOS_INVITER_ID= # Dedicated WorkOS invitation issuer, reserved for buyer invites
 # WHOP_SANDBOX=1  # Only with a Whop sandbox key and an HTTP loopback VEX_ORIGIN.
 # Optional: the turn ledger in PlanetScale, as postgresql://role:password@host:5432/db.
-# Unset is the normal state: turns are not recorded and GET /api/v1/instance-activity says the
-# ledger is off. Create a branch's role with:
-#   pscale role create vex-analytics <branch> <name> --inherited-roles postgres --format json
-# and apply the schema with `bun scripts/analytics-migrate.ts`. See docs/data.md.
-# The role must be able to insert into turn_ledger: `pg_read_all_data` is the read role, so it
-# serves the report and refuses every write. That refusal is logged by the bot's Durable Object that
-# tried to write, and the report is answered by another isolate, so it reads as an empty window with
-# `dropped` at 0 like an idle instance. Check the log line, not `dropped`.
+# Leave unset to keep the ledger off. The Worker role needs SELECT and INSERT on turn_ledger.
+# See docs/data.md for the separate migration and test connection settings.
 # ANALYTICS_DATABASE_URL=
