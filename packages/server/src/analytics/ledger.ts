@@ -31,13 +31,14 @@ export type ActivityRow = z.infer<typeof ActivityRow>
 
 /**
  * Adds a turn's tokens, or adds them again to the row a longer turn already wrote (a second
- * opinion spends its own tokens inside the same turn). Bot and turn ids are the primary key, so
- * the same turn never lands twice.
+ * opinion spends its own tokens inside the same turn). The account, the bot and the turn are the
+ * primary key: `bots.id` and `turns.id` are each a primary key inside one account's own UserHub, so
+ * two accounts' first turns are both `(1, 1)` and only the account keeps them apart.
  */
 export const APPEND_TURN_SQL = `INSERT INTO turn_ledger
-  (bot_id, turn_id, user_id, thread_id, settled_at, input_tokens, output_tokens)
+  (user_id, bot_id, turn_id, thread_id, settled_at, input_tokens, output_tokens)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-ON CONFLICT (bot_id, turn_id) DO UPDATE SET
+ON CONFLICT (user_id, bot_id, turn_id) DO UPDATE SET
   settled_at = EXCLUDED.settled_at,
   input_tokens = turn_ledger.input_tokens + EXCLUDED.input_tokens,
   output_tokens = turn_ledger.output_tokens + EXCLUDED.output_tokens`
@@ -45,9 +46,9 @@ ON CONFLICT (bot_id, turn_id) DO UPDATE SET
 /** The placeholders `APPEND_TURN_SQL` binds, in order. */
 export function appendTurnParams(turn: TurnUsage): (string | number)[] {
   return [
+    turn.userId,
     turn.botId,
     turn.turnId,
-    turn.userId,
     turn.threadId,
     turn.at,
     turn.inputTokens,

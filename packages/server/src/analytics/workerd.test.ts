@@ -116,11 +116,16 @@ test("the HTTP transport opens inside a Durable Object and round trips one turn"
   expect(requests.map((request) => request.url)).toEqual([
     `https://${HOST}/sql`,
     `https://${HOST}/sql`,
+    `https://${HOST}/sql`,
   ])
   expect(requests[0]?.query).toContain("INSERT INTO turn_ledger")
+  expect(requests[0]?.query).toContain("ON CONFLICT (user_id, bot_id, turn_id) DO UPDATE")
   // The HTTP protocol sends every bound value as text; the branch casts them to the column types.
-  const appended = [1, 1, "workerd_probe", 1, Date.UTC(2026, 10, 19, 12), 900, 120].map(String)
+  // The account leads, because it is part of the key the statement names.
+  const first = ["workerd_probe", 1, 1, 1, Date.UTC(2026, 10, 19, 12), 900, 120].map(String)
+  const second = ["workerd_probe_two", 1, 1, 1, Date.UTC(2026, 10, 19, 12), 5, 6].map(String)
 
-  expect(requests[0]?.params).toEqual(appended)
-  expect(requests[1]?.query).toContain("FROM turn_ledger")
+  expect(requests[0]?.params).toEqual(first)
+  expect(requests[1]?.params).toEqual(second)
+  expect(requests[2]?.query).toContain("FROM turn_ledger")
 }, 60_000)

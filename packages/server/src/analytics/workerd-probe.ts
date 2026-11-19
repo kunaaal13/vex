@@ -21,8 +21,8 @@ export class LedgerProbe {
     const at = Date.UTC(2026, 10, 19, 12)
     const store = postgresLedger(url)
 
-    await this.state.blockConcurrencyWhile(() =>
-      store.appendTurn({
+    await this.state.blockConcurrencyWhile(async () => {
+      await store.appendTurn({
         userId: "workerd_probe",
         botId: 1,
         threadId: 1,
@@ -30,8 +30,20 @@ export class LedgerProbe {
         at,
         inputTokens: 900,
         outputTokens: 120,
-      }),
-    )
+      })
+
+      // A second account's first turn, with the same bot and turn ids: the key has to tell them
+      // apart, or one person's tokens land on the other's row.
+      await store.appendTurn({
+        userId: "workerd_probe_two",
+        botId: 1,
+        threadId: 1,
+        turnId: 1,
+        at,
+        inputTokens: 5,
+        outputTokens: 6,
+      })
+    })
 
     const rows = await store.activity({ since: at - 86_400_000, until: at + 86_400_000 })
 

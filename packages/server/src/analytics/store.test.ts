@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { readdir, readFile } from "node:fs/promises"
 
 import { ACTIVITY_MAX_DAYS, instanceActivity } from "./activity"
 import { type ActivityRow, appendTurnParams, APPEND_TURN_SQL, dayOf } from "./ledger"
@@ -7,56 +8,48 @@ import { analyticsStore, type AnalyticsStore, ledgerWriteFailures, recordTurn } 
 const NOW = Date.UTC(2026, 10, 19, 6, 0, 0)
 const DAY = 86_400_000
 
-/** A store that keeps turns the way the ledger does: one row per bot and turn, tokens added. */
-type FakeRow = { at: number; input: number; output: number }
+/** A store that keeps turns the way the ledger does: one row per account, bot and turn, added. */
+type FakeRow = { userId: string; at: number; input: number; output: number }
 
-function fakeStore(): AnalyticsStore & { rows: Map<string, Map<string, FakeRow>> } {
-  const rows = new Map<string, Map<string, FakeRow>>()
+function fakeStore(): AnalyticsStore & { rows: Map<string, FakeRow> } {
+  const rows = new Map<string, FakeRow>()
 
   return {
     rows,
     async appendTurn(turn) {
-      const day = dayOf(turn.at)
-      const key = `${turn.botId}:${turn.turnId}`
-      const row = rows.get(day) ?? new Map()
-      const existing = row.get(key)
+      const key = `${turn.userId}:${turn.botId}:${turn.turnId}`
+      const existing = rows.get(key)
 
-      row.set(key, {
+      rows.set(key, {
+        userId: turn.userId,
         at: turn.at,
         input: (existing?.input ?? 0) + turn.inputTokens,
         output: (existing?.output ?? 0) + turn.outputTokens,
       })
-      rows.set(day, row)
     },
     async activity({ since, until }) {
-      const out: ActivityRow[] = []
-      const perDay = new Map<string, Map<string, ActivityRow>>()
+      const perDay = new Map<string, ActivityRow>()
 
-      for (const [day, turns] of rows) {
-        for (const [key, turn] of turns) {
-          if (turn.at < since || turn.at >= until) continue
+      for (const turn of rows.values()) {
+        if (turn.at < since || turn.at >= until) continue
 
-          const byUser = perDay.get(day) ?? new Map<string, ActivityRow>()
-          const userId = key.startsWith("1:") ? "u_one" : "u_two"
-          const row = byUser.get(userId) ?? {
-            day,
-            user_id: userId,
-            turns: 0,
-            input_tokens: 0,
-            output_tokens: 0,
-          }
-
-          row.turns += 1
-          row.input_tokens += turn.input
-          row.output_tokens += turn.output
-          byUser.set(userId, row)
-          perDay.set(day, byUser)
+        const day = dayOf(turn.at)
+        const key = `${day}:${turn.userId}`
+        const row = perDay.get(key) ?? {
+          day,
+          user_id: turn.userId,
+          turns: 0,
+          input_tokens: 0,
+          output_tokens: 0,
         }
+
+        row.turns += 1
+        row.input_tokens += turn.input
+        row.output_tokens += turn.output
+        perDay.set(key, row)
       }
 
-      for (const byUser of perDay.values()) out.push(...byUser.values())
-
-      return out
+      return [...perDay.values()]
     },
   }
 }
@@ -134,6 +127,23 @@ describe("instanceActivity", () => {
     ])
   })
 
+  test("two accounts' first turns are two rows, each attributed to its own person", async () => {
+    const store = fakeStore()
+
+    // `bots.id` and `turns.id` are primary keys inside one account's own UserHub, so this is the
+    // ordinary shape of an instance's first day, not a collision nobody reaches.
+    await store.appendTurn(turn({ userId: "u_one", botId: 1, turnId: 1, inputTokens: 100 }))
+    await store.appendTurn(turn({ userId: "u_two", botId: 1, turnId: 1, inputTokens: 900 }))
+    await store.appendTurn(turn({ userId: "u_one", botId: 1, turnId: 1, inputTokens: 100 }))
+
+    const report = await instanceActivity({}, { days: 7, now: NOW, store })
+
+    expect(report.people).toEqual([
+      { userId: "u_one", turns: 1, inputTokens: 200, outputTokens: 20 },
+      { userId: "u_two", turns: 1, inputTokens: 900, outputTokens: 10 },
+    ])
+  })
+
   test("leaves turns outside the window out of the report", async () => {
     const store = fakeStore()
 
@@ -155,7 +165,7 @@ describe("instanceActivity", () => {
     )
   })
 
-  test("an empty report says writes have been failing instead of reading as an idle instance", async () => {
+  test("an empty report names the refusals this isolate saw, not an idle instance", async () => {
     const quiet: AnalyticsStore = {
       async appendTurn() {},
       async activity() {
@@ -169,9 +179,11 @@ describe("instanceActivity", () => {
 
     expect(report.available).toBe(true)
     expect(report.days).toEqual([])
+    // Only the isolate that saw the refusal can report it; every other isolate answers zero.
     expect(report.dropped).toBe(ledgerWriteFailures())
     expect(report.dropped).toBeGreaterThan(0)
     expect(report.reason).toContain("ledger writes have failed")
+    expect(report.reason).toContain("isolate answering this report")
   })
 
   test("reports an unreachable ledger as an answer, not a thrown turn", async () => {
@@ -209,8 +221,10 @@ describe("the ledger's seam", () => {
   })
 
   test("a second report of one turn adds to its row instead of writing another", () => {
-    expect(APPEND_TURN_SQL).toContain("ON CONFLICT (bot_id, turn_id) DO UPDATE")
+    expect(APPEND_TURN_SQL).toContain("ON CONFLICT (user_id, bot_id, turn_id) DO UPDATE")
     expect(APPEND_TURN_SQL).toContain("turn_ledger.input_tokens + EXCLUDED.input_tokens")
+    // The account is in the key, so nothing can be added to a row another person owns.
+    expect(APPEND_TURN_SQL).not.toContain("ON CONFLICT (bot_id, turn_id)")
   })
 
   test("binds one turn's values in the order the insert names its columns", () => {
@@ -218,9 +232,23 @@ describe("the ledger's seam", () => {
       appendTurnParams(
         turn({ botId: 4, turnId: 9, threadId: 2, at: 5, inputTokens: 6, outputTokens: 7 }),
       ),
-    ).toEqual([4, 9, "u_one", 2, 5, 6, 7])
+    ).toEqual(["u_one", 4, 9, 2, 5, 6, 7])
     expect(APPEND_TURN_SQL).toContain(
-      "(bot_id, turn_id, user_id, thread_id, settled_at, input_tokens, output_tokens)",
+      "(user_id, bot_id, turn_id, thread_id, settled_at, input_tokens, output_tokens)",
     )
+  })
+
+  test("the shipped migrations move the ledger's key onto the account", async () => {
+    const dir = new URL("../../analytics/migrations/", import.meta.url)
+    const files = (await readdir(dir)).filter((name) => name.endsWith(".sql")).toSorted()
+    const shipped = await Promise.all(files.map((name) => readFile(new URL(name, dir), "utf8")))
+    const accountKey = shipped.filter((sql) =>
+      sql.includes("PRIMARY KEY (user_id, bot_id, turn_id)"),
+    )
+
+    // 0001 has run on the deployed branch, so the key moves in a later migration, not in it.
+    expect(shipped[0]).toContain("PRIMARY KEY (bot_id, turn_id)")
+    expect(accountKey).toHaveLength(1)
+    expect(accountKey[0]).toContain("DROP CONSTRAINT turn_ledger_pkey")
   })
 })

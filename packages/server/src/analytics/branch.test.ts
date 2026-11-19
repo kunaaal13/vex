@@ -74,6 +74,32 @@ branch("the turn ledger on PlanetScale", () => {
     expect(report.people.reduce((turns, person) => turns + person.turns, 0)).toBe(2)
   })
 
+  test("keeps two accounts' identical bot and turn ids in two rows", async () => {
+    const store = postgresLedger(url ?? "")
+
+    for (const userId of [first, second]) {
+      await store.appendTurn({
+        userId,
+        botId: 3,
+        threadId: 1,
+        turnId: 1,
+        at: NOW - 3_600_000,
+        inputTokens: 10,
+        outputTokens: 1,
+      })
+    }
+
+    // The key is the account's own: both accounts' first turn of bot 3 is (bot 3, turn 1).
+    const sql = new SQL({ url: url ?? "", max: 1 })
+    const keys = await sql`
+      SELECT user_id FROM turn_ledger
+      WHERE bot_id = 3 AND turn_id = 1 AND user_id IN (${first}, ${second})`
+
+    await sql.close()
+
+    expect(keys.map((row: { user_id: string }) => row.user_id).toSorted()).toEqual([first, second])
+  })
+
   test("groups days in UTC and leaves a window's edges half open", async () => {
     const store = postgresLedger(url ?? "")
 
