@@ -92,14 +92,13 @@ A `target_glob` matches one kind of thing. An address is anchored whole, so a ru
 `alice@example.com` never covers `mallory@example.com`. A rule naming a domain covers the
 addresses on it and, for a Never, the addresses under its subdomains too — `Never email
 example.com` blocks `alice@mail.example.com` — while an allow keeps to the domain itself. A path
-is a location, kept with the root it was written from: `~/skills/drafts` covers
-`~/skills/drafts/a.md`, `$home/skills/drafts/a.md`, `/Users/me/skills/drafts/a.md` and the
-relative `skills/drafts/a.md`. An Always rule needs the call inside the named root: both sides are
-resolved (`.` and `..`, repeated separators) and lined up from the start, so `~/skills` never
-covers `/tmp/evil/skills/payload.sh` or `~/skills/../Desktop/payroll.csv`, and an absolute rule
-such as `/etc/nginx` covers only that path. A path the words give without a leading separator is
+is a location, kept with the root it was written from. An Always rule for `~/skills/drafts`
+covers `~/skills/drafts/a.md` and `$home/skills/drafts/a.md`. Absolute and project-relative paths
+ask because the gate does not know the runner's home directory. Both sides resolve `.`, `..`,
+and repeated separators before matching from the start. An absolute rule such as `/etc/nginx`
+covers only that path. A path the words give without a leading separator is
 a project path, not a filesystem one: `Always allow editing src/components/Button.tsx` keeps
-`src/components/button.tsx`, and covers a call that reports that path from the folder it runs in,
+`src/components/Button.tsx`, and covers a call that reports that path from the folder it runs in,
 because which folder that is is not known when the rule is matched. It never covers a rooted path:
 `/tmp/evil/src/components/Button.tsx` and `/Users/me/vex/src/components/Button.tsx` both ask, since
 a rooted value names a folder the words never named. A Never rule is deliberately looser, lining
@@ -109,11 +108,10 @@ spelling at any root, because that spelling is all the wall has left once the fo
 unknown: `Never edit src/components/Button.tsx` blocks `/components/Button.tsx`. A wall that is
 slightly too wide only takes permission away. A rule naming a bare file, `package.json`, covers
 that file at any root. A URL is a location
-too, keeping its own scheme and host, so `https://example.com/drops` covers
+too, keeping its own origin and the case of its path, so `https://example.com/drops` covers
 `https://example.com/drops/a.png`, never a nearby host, and never
-`https://example.com/drops/../admin`. Each segment is decoded before `.` and `..` are applied, so
-`https://example.com/drops/%2e%2e/admin` is read as the `/admin` a browser reaches. Trailing
-sentence punctuation is not part of a target.
+`https://example.com/drops/../admin`. The URL parser resolves dot segments separately from the
+query and fragment. Quote paths that contain spaces. An Always rule keeps the case of its path.
 
 A target longer than 200 characters is refused at save with a sentence: a stored rule cannot carry
 one, and a row that did would make the whole list of rules unreadable.
@@ -125,8 +123,8 @@ meets a destination it cannot read at all — a channel id, a call that names no
 rather than becoming a prompt, because an unattended run must not send to an address its owner
 forbade. An Always rule covers the call only when every destination it reaches is named, so a rule
 for `alice@a.com or bob@b.com` never carries a message that also goes to `dave@d.com`, and a call
-that names no destination is not carried by one. An allow reads only destination fields, never a
-body: a message that mentions alice is not a message to alice.
+that names no destination is not carried by one. An allow reads structured recipient fields and
+asks when the call uses a raw message or an unreadable destination.
 
 The matcher is not an input. A caller that sends `toolPattern`, `targetGlob` or `targetGlobs` is
 refused with a sentence, and a `null` from a client written before that refusal still saves: the
@@ -136,9 +134,9 @@ bot's servers, and a team rule binds against every bot's, because a team rule ap
 them. A row stores `bound = 1` once its words were bound; rows written before this binding existed
 carry `0`.
 
-Matching uses `standingRuleCovers`. A rule that names a tool is decided by that tool alone, since
-some tools take their category from their arguments and the stored category cannot be trusted as a
-matcher. A rule with no pattern or target matches only when it is a Never bound to a category and
+Matching uses `standingRuleCovers`. When a rule names a tool, the tool name takes the place of the
+stored category. Any targets still have to match the call. A rule with no pattern or target
+matches only when it is a Never bound to a category and
 `bound = 1`: a legacy row with a category and no matcher matches nothing, and the reviewers read its
 prose as they did before. A reviewer's reading of the prose is never a grant: `allowBasis` cites a
 rule only when `standingRuleCovers` passes for this exact call, so a rule about saving skills

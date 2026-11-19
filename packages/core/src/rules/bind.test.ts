@@ -114,7 +114,7 @@ describe("bindStandingRule", () => {
     ).toBe(false)
   })
 
-  test("a rule naming a directory covers what is inside it, at any root and in either spelling", () => {
+  test("an allow naming a directory covers what is inside its named root", () => {
     const bound = bindStandingRule("Always allow saving skills to ~/skills/drafts", {
       effect: "allow",
     })
@@ -126,7 +126,7 @@ describe("bindStandingRule", () => {
       standingRuleCovers(bound, "skill_save", { path }, "publishing_or_sharing", "allow")
 
     expect(covers("~/skills/drafts/a.md")).toBe(true)
-    expect(covers("/Users/me/skills/drafts/a.md")).toBe(true)
+    expect(covers("/Users/me/skills/drafts/a.md")).toBe(false)
     expect(covers("/Users/me/skills/drafts-archive/a.md")).toBe(false)
   })
 
@@ -175,7 +175,7 @@ describe("bindStandingRule", () => {
       standingRuleCovers(bound, "skill_save", { path }, "publishing_or_sharing", "allow")
 
     expect(covers("~/skills/drafts/a.md")).toBe(true)
-    expect(covers("/Users/me/skills/scratch/a.md")).toBe(true)
+    expect(covers("$home/skills/scratch/a.md")).toBe(true)
     expect(covers("~/skills/archive/a.md")).toBe(false)
   })
 
@@ -239,7 +239,7 @@ describe("bindStandingRule", () => {
     expect(bound.ok && bound.targetGlobs).toEqual(["~/myrepo"])
     expect(covers("/tmp/evil/package.json")).toBe(false)
     expect(covers("~/myrepo/package.json")).toBe(true)
-    expect(covers("/Users/me/myrepo/package.json")).toBe(true)
+    expect(covers("/Users/me/myrepo/package.json")).toBe(false)
   })
 
   test("an allow on the folder's own file keeps the folder alone", () => {
@@ -251,7 +251,7 @@ describe("bindStandingRule", () => {
 
     expect(bound.ok && bound.targetGlobs).toEqual(["~/myrepo"])
     expect(covers("~/myrepo/package.json")).toBe(true)
-    expect(covers("/Users/me/myrepo/package.json")).toBe(true)
+    expect(covers("/Users/me/myrepo/package.json")).toBe(false)
     expect(covers("/tmp/evil/package.json")).toBe(false)
   })
 
@@ -264,7 +264,7 @@ describe("bindStandingRule", () => {
 
     expect(bound.ok && bound.targetGlobs).toEqual(["~/myrepo/package.json"])
     expect(covers("~/myrepo/package.json")).toBe(true)
-    expect(covers("/Users/me/myrepo/package.json")).toBe(true)
+    expect(covers("/Users/me/myrepo/package.json")).toBe(false)
     expect(covers("/tmp/evil/package.json")).toBe(false)
   })
 

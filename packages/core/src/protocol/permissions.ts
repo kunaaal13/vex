@@ -342,7 +342,11 @@ export function inferActionCategory(text: string): ActionCategory {
     return "destructive_or_irreversible"
   }
 
-  if (/\b(email|mail|slack|whatsapp|telegram|imessage|message|reply|send|dm)\b/.test(lower)) {
+  if (
+    /\b(email|emailing|mail|slack|whatsapp|telegram|imessage|message|messaging|reply|send|sending|dm)\b/.test(
+      lower,
+    )
+  ) {
     return "external_communication"
   }
 
@@ -372,12 +376,22 @@ export function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${escaped.replaceAll("*", ".*").replaceAll("?", ".")}$`, "iu")
 }
 
-/** Targets a rule may name: every string argument, clipped, at most 40. Pure. */
 /**
  * The fields a rule may be about, per kind of action. A rule naming a recipient or a repo is
  * matched against the recipient or the repo, never against any string that happens to appear in
  * the call: a body that mentions alice is not a call to alice.
  */
+const PATH_FIELDS = [
+  "path",
+  "paths",
+  "file",
+  "files",
+  "file_path",
+  "filePath",
+  "source_path",
+  "destination_path",
+] as const
+
 const TARGET_FIELDS: Partial<Record<ActionCategory, readonly string[]>> = {
   external_communication: [
     "to",
@@ -389,37 +403,19 @@ const TARGET_FIELDS: Partial<Record<ActionCategory, readonly string[]>> = {
     "emails",
     "channel",
   ],
-  publishing_or_sharing: [
-    "url",
-    "urls",
-    "channel",
-    "repo",
-    "repository",
-    "path",
-    "paths",
-    "file",
-    "files",
-  ],
-  local_work: ["path", "paths", "file", "files", "repo", "repository", "url", "urls"],
+  publishing_or_sharing: ["url", "urls", "channel", "repo", "repository", ...PATH_FIELDS],
+  local_work: [...PATH_FIELDS, "repo", "repository", "url", "urls"],
   financial_or_commitment: ["to", "recipient", "recipients", "url", "account", "payee"],
-  destructive_or_irreversible: ["path", "paths", "file", "files", "repo", "repository", "command"],
+  destructive_or_irreversible: [...PATH_FIELDS, "repo", "repository", "command"],
   browser_interaction: ["url", "urls", "origin", "site"],
-  system_or_credentials: ["path", "paths", "file", "files", "key", "name", "url", "urls"],
-  read_only: ["path", "paths", "file", "files", "repo", "repository", "url", "urls", "query"],
+  system_or_credentials: [...PATH_FIELDS, "key", "name", "url", "urls"],
+  read_only: [...PATH_FIELDS, "repo", "repository", "url", "urls", "query"],
 }
 
 const ALL_TARGET_FIELDS = [...new Set(Object.values(TARGET_FIELDS).flat())]
 
-/**
- * Fields a Never also reads, because a raw message carries its destination in its own headers and a
- * chat connector names a channel by id rather than by an address. An allow never reads them: a body
- * that mentions an address is not a call to it.
- */
-const DENY_FIELDS = [
-  "raw",
-  "raw_message",
-  "rawmessage",
-  "mime",
+const RAW_MESSAGE_FIELDS = ["raw", "raw_message", "rawmessage", "mime"] as const
+const EXTRA_RECIPIENT_FIELDS = [
   "channel_id",
   "channelid",
   "chat_id",
@@ -428,45 +424,89 @@ const DENY_FIELDS = [
   "destinations",
 ] as const
 
-/** One destination per entry, so a comma list is covered for every address it names. */
-function destinations(value: string): string[] {
-  return value
-    .split(/[,;]+/u)
-    .map((entry) => entry.trim())
-    .filter(Boolean)
+interface Recipients {
+  addresses: string[]
+  complete: boolean
 }
 
-/** The same, also across whitespace: a raw message separates addresses with spaces and newlines. */
-function everyDestination(value: string): string[] {
-  return value.split(/[\s,;]+/u).filter(Boolean)
+const MAILBOX = /^[\w.!#$%&'*+/=?^`{|}~-]+@[\w.-]+\.[a-z]{2,}$/iu
+const DISPLAY_NAME = /(?:"(?:[^"\\]|\\.)*"|[^,;<>\r\n@"]*)<([^<>]+)>/gu
+
+function addAddresses(value: string, recipients: Recipients) {
+  const plain = value.replace(DISPLAY_NAME, (_name, address: string) => {
+    const mailbox = address.trim()
+
+    if (!MAILBOX.test(mailbox)) return mailbox
+
+    recipients.addresses.push(mailbox)
+
+    return " "
+  })
+
+  for (const mailbox of plain.split(/[\s,;]+/u).filter(Boolean)) {
+    if (MAILBOX.test(mailbox)) recipients.addresses.push(mailbox)
+    else recipients.complete = false
+  }
 }
 
-function authoritativeTargets(category: ActionCategory, input: unknown): string[] {
-  const fields = TARGET_FIELDS[category] ?? ALL_TARGET_FIELDS
-  const values = isObject(input) ? fields.flatMap((field) => stringTargets(input[field])) : []
+function readRecipientHeaders(value: string, recipients: Recipients) {
+  const headers = (value.split(/\r?\n\r?\n/u, 1)[0] ?? "").replaceAll(/\r?\n[ \t]+/gu, " ")
+  const addresses = headers.matchAll(/^(?:to|cc|bcc|resent-to|resent-cc|resent-bcc):([^\r\n]+)/gimu)
+  const previousCount = recipients.addresses.length
 
-  return values.flatMap(destinations)
+  for (const match of addresses) addAddresses(match[1] ?? "", recipients)
+
+  if (recipients.addresses.length === previousCount) recipients.complete = false
 }
 
-/**
- * Every destination a Never can see the call reaching, at any field name it might use. The whole
- * value is kept beside its parts, so a path with a space in it still matches as one target.
- */
-function denyTargets(category: ActionCategory, input: unknown): string[] {
-  if (!isObject(input)) return []
+function readRecipients(
+  category: ActionCategory,
+  input: unknown,
+  mode: PermissionEffect,
+): Recipients {
+  const recipients: Recipients = { addresses: [], complete: isObject(input) }
 
-  const fields = [...(TARGET_FIELDS[category] ?? ALL_TARGET_FIELDS), ...DENY_FIELDS]
-  const targets = new Set<string>()
+  if (!isObject(input)) return recipients
+
+  const fields = new Set([
+    ...(TARGET_FIELDS[category] ?? ALL_TARGET_FIELDS),
+    ...EXTRA_RECIPIENT_FIELDS,
+  ])
 
   for (const field of fields) {
-    for (const value of stringTargets(input[field])) {
-      targets.add(value)
+    const value = input[field]
 
-      for (const target of everyDestination(value)) targets.add(target)
+    if (value === undefined || value === null) continue
+
+    for (const entry of isArray(value) ? value : [value]) {
+      if (isString(entry)) addAddresses(entry, recipients)
+      else recipients.complete = false
     }
   }
 
-  return [...targets]
+  for (const field of RAW_MESSAGE_FIELDS) {
+    const raw = input[field]
+
+    if (raw === undefined || raw === null) continue
+
+    if (mode === "deny" && isString(raw)) readRecipientHeaders(raw, recipients)
+    else recipients.complete = false
+  }
+
+  return recipients
+}
+
+function locationTargets(category: ActionCategory, input: unknown): string[] {
+  if (!isObject(input)) return []
+
+  const fields = TARGET_FIELDS[category] ?? ALL_TARGET_FIELDS
+
+  return fields.flatMap((field) => stringTargets(input[field]))
+}
+
+/** Keep paths with spaces whole and read command arguments as additional possible locations. */
+function denyLocations(targets: readonly string[]): string[] {
+  return targets.flatMap((value) => [value, ...value.split(/[\s,;]+/u).filter(Boolean)])
 }
 
 /** The segments of a path or URL, with a home prefix dropped so both spellings of home agree. */
@@ -498,15 +538,7 @@ interface NamedPath {
 }
 
 const ABSOLUTE_PATH = /^(?:[\\/]|[a-z]:[\\/])/iu
-const DRIVE = /^[a-z]:$/u
-
-/** The folders that hold people's homes, so `/Users/me/skills` reads as a home path. */
-const HOME_ROOTS: readonly (readonly string[])[] = [
-  ["users", "*"],
-  ["home", "*"],
-  ["root"],
-  ["var", "root"],
-]
+const WINDOWS_PATH = /^(?:[a-z]:[\\/]|\\\\)/iu
 
 /** Segments with `.` dropped and `..` applied, and whether `..` stepped above the root. */
 function resolveSegments(parts: readonly string[]): { segments: string[]; steppedOut: boolean } {
@@ -530,31 +562,15 @@ function resolveSegments(parts: readonly string[]): { segments: string[]; steppe
 }
 
 function namedPath(value: string): NamedPath {
-  const lowered = value.toLowerCase()
-  const marked = HOME_PREFIX.test(lowered)
-  const parts = (marked ? lowered.replace(HOME_PREFIX, "") : lowered)
-    .split(/[\\/]+/u)
-    .filter(Boolean)
+  const marked = HOME_PREFIX.test(value)
+  const path = marked ? value.replace(HOME_PREFIX, "") : value
+  const separators = WINDOWS_PATH.test(path) ? /[\\/]+/u : /\/+/u
+  const parts = path.split(separators).filter(Boolean)
   const resolved = resolveSegments(parts)
 
   if (marked) return { root: "home", ...resolved }
 
-  return { root: ABSOLUTE_PATH.test(lowered) ? "absolute" : "relative", ...resolved }
-}
-
-/** How many leading segments spell a home folder, such as `/Users/me` or `/home/me`. */
-function homeDepth(segments: readonly string[]): number {
-  const drive = DRIVE.test(segments[0] ?? "") ? 1 : 0
-
-  for (const prefix of HOME_ROOTS) {
-    if (prefix.length + drive > segments.length) continue
-
-    if (prefix.every((part, index) => part === "*" || part === segments[drive + index])) {
-      return drive + prefix.length
-    }
-  }
-
-  return 0
+  return { root: ABSOLUTE_PATH.test(value) ? "absolute" : "relative", ...resolved }
 }
 
 /**
@@ -569,53 +585,47 @@ function decodedSegment(segment: string): string {
   }
 }
 
-/**
- * A URL's origin and its path segments, with `.` and `..` applied. Each segment is decoded first,
- * because a browser resolves `%2e%2e` as `..`: `https://example.com/pub/%2e%2e/internal` lands on
- * `/internal`, and a rule has to read the path the call actually reaches.
- */
-function urlSegments(value: string): string[] {
-  const parts = value
-    .split(/[\\/]+/u)
-    .filter(Boolean)
-    .map((part) => decodedSegment(part).toLowerCase())
-
-  return [...parts.slice(0, 2), ...resolveSegments(parts.slice(2)).segments]
+function parseTargetUrl(value: string): URL | null {
+  try {
+    return new URL(value)
+  } catch {
+    return null
+  }
 }
 
-/**
- * Whether an allow naming this path covers the value: the value has to sit inside the named folder,
- * read from the same root. A glob that starts with `~` is read from the home folder, so it covers
- * home in either spelling and never another folder named the same; an absolute glob is read from
- * the filesystem root and covers only itself. A glob with no leading separator is a project path
- * this cannot anchor, so it covers only a value that is a project path too, and every other value
- * asks.
- */
+/** Match URLs using the origin and pathname that the browser resolves. */
+function urlCovers(glob: string, value: string, mode: PermissionEffect): boolean {
+  const named = parseTargetUrl(glob)
+  const actual = parseTargetUrl(value)
+
+  if (!named || !actual || named.origin !== actual.origin) return false
+
+  if (named.username !== actual.username || named.password !== actual.password) return false
+
+  if (named.search && named.search !== actual.search) return false
+
+  if (named.hash && named.hash !== actual.hash) return false
+
+  if (named.pathname === "/") return true
+
+  const namedSegments = named.pathname.replace(/\/$/u, "").slice(1).split("/").map(decodedSegment)
+  const actualSegments = actual.pathname.slice(1).split("/").map(decodedSegment)
+
+  return mode === "allow"
+    ? alignsAt(namedSegments, actualSegments, 0)
+    : alignsAt(namedSegments.map(lowerSegment), actualSegments.map(lowerSegment), 0)
+}
+
+function lowerSegment(segment: string): string {
+  return segment.toLowerCase()
+}
+
+/** An allow covers only a path in the same explicit root, with no unresolved parent segments. */
 function pathCovers(glob: string, value: string): boolean {
   const named = namedPath(glob)
   const actual = namedPath(value)
 
-  if (actual.steppedOut) return false
-
-  if (named.root === "absolute") {
-    return actual.root === "absolute" && alignsAt(named.segments, actual.segments, 0)
-  }
-
-  // A name with no root of its own is relative to the folder the call runs in, which this cannot
-  // see. Only a value read from that same folder is that path, so a rooted value names a folder the
-  // words never named and is left to the prompt. Lining up from the start is also that folder: a
-  // value with segments before it sits somewhere else under the same root.
-  if (named.root === "relative") {
-    return actual.root === "relative" && alignsAt(named.segments, actual.segments, 0)
-  }
-
-  if (actual.root === "absolute") {
-    const depth = homeDepth(actual.segments)
-
-    if (depth === 0) return false
-
-    return alignsAt(named.segments, actual.segments.slice(depth), 0)
-  }
+  if (named.steppedOut || actual.steppedOut || named.root !== actual.root) return false
 
   return alignsAt(named.segments, actual.segments, 0)
 }
@@ -635,7 +645,7 @@ function locationMatches(glob: string, value: string, mode: "allow" | "deny"): b
   // A path never answers for an address, and a URL never answers for a file on disk.
   if (globIsUrl !== value.includes("://")) return false
 
-  if (globIsUrl) return alignsAt(urlSegments(glob), urlSegments(value), 0)
+  if (globIsUrl) return urlCovers(glob, value, mode)
 
   if (mode === "allow") return pathCovers(glob, value)
 
@@ -681,53 +691,38 @@ function linesUpAnywhere(wall: readonly string[], path: readonly string[]): bool
 }
 
 /** Whether a rule naming a file name covers a path that ends in it, at any root. */
-function basenameMatches(glob: string, value: string): boolean {
+function basenameMatches(glob: string, value: string, mode: PermissionEffect): boolean {
   if (!glob.includes(".") || glob.includes("/") || glob.includes("@")) return false
 
   if (!value.includes("/") || value.includes("://") || value.includes("@")) return false
 
-  return targetSegments(value).at(-1) === glob
+  const basename = namedPath(value).segments.at(-1)
+
+  return mode === "allow" ? basename === glob : basename?.toLowerCase() === glob.toLowerCase()
 }
 
-/**
- * Whether a Never naming a company also covers the mailboxes under its subdomains: a rule for
- * `example.com` means `alice@mail.example.com` too. An allow keeps the tight match, because nobody
- * who allows a domain means every subdomain of it.
- */
-function coversSubdomain(glob: string, value: string): boolean {
-  if (glob.includes("@") || glob.includes("/") || /[*?]/u.test(glob)) return false
+function targetMatches(glob: string, value: string, mode: PermissionEffect): boolean {
+  if (glob.includes("/")) return locationMatches(glob, value, mode)
 
-  const domain = value.split("@").at(-1)?.trim() ?? ""
+  if (value.includes("/")) return basenameMatches(glob, value, mode)
 
-  return domain.endsWith(`.${glob}`)
+  return mode === "allow" ? glob === value : glob.toLowerCase() === value.toLowerCase()
 }
 
-/**
- * One target value against the rule's glob. An address is anchored, so "alice@example.com" never
- * matches "mallory@example.com" by substring; a path or a URL is a location, so it covers what is
- * inside it. A comma or space list is split, and a rule naming a domain also covers the addresses
- * on it.
- */
-function targetMatches(glob: string, value: string, mode: "allow" | "deny"): boolean {
-  const pattern = globToRegExp(glob)
-  const address = /<([^>]+)>/u.exec(value)?.[1]?.trim()
-  const subject = address ?? value
+function addressMatches(glob: string, value: string, mode: PermissionEffect): boolean {
+  const address = value.toLowerCase()
+  const pattern = glob.toLowerCase()
+  const domain = address.split("@").at(-1) ?? ""
 
-  if (pattern.test(value)) return true
+  if (pattern.includes("@")) return address === pattern
 
-  if (address && pattern.test(address)) return true
-
-  if (!glob.includes("@") && pattern.test(subject.split("@").at(-1) ?? "")) return true
-
-  if (mode === "deny" && coversSubdomain(glob, subject)) return true
-
-  return locationMatches(glob, subject, mode) || basenameMatches(glob, subject)
+  return domain === pattern || (mode === "deny" && domain.endsWith(`.${pattern}`))
 }
 
 function stringTargets(value: unknown, depth = 0): string[] {
   if (depth > 3 || isNull(value)) return []
 
-  if (isString(value)) return [value.toLowerCase()]
+  if (isString(value)) return [value]
 
   if (isArray(value)) return value.flatMap((entry) => stringTargets(entry, depth + 1))
 
@@ -770,25 +765,13 @@ export interface CompiledStandingRule {
 }
 
 const EMAIL_IN_TEXT = /[\w.+-]+@[\w.-]+\.[a-z]{2,}/giu
-const URL_IN_TEXT = /https?:\/\/[^\s]+/giu
+const URL_IN_TEXT = /https?:\/\/[^\s"'`<>]+/giu
+const QUOTED_TARGET = /(?<!\w)(["'`])([^\r\n]+?)\1/gu
 const PATH_IN_TEXT =
-  /(?<![\w/.~$])(?:\.\/)?[\w.-]+\/[\w.-]*\.[A-Za-z0-9]+|~(?:\/[\w.-]+)+|\$home(?:\/[\w.-]+)+|\/[\w.-]+(?:\/[\w.-]+)+/gu
+  /(?<![\w/.~$])(?:(?:~|\$home)(?:\/[\w.-]+)+|(?:\.{1,2}\/|(?:[a-z]:)?\/)[\w.-]+(?:\/[\w.-]+)*|[\w.-]+(?:\/[\w.-]+){2,}|[\w.-]+\/[\w.-]*\.[a-z0-9]+)/giu
 const DOMAIN_IN_TEXT = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b/giu
-const HOME_PREFIX = /^(?:~|\$home)(?=\/)/u
+const HOME_PREFIX = /^(?:~|\$home)(?=\/)/iu
 const TRAILING_PUNCTUATION = /[.,;:!?]+$/u
-/** The segment a path match starts in when its first separator is not the start of the word. */
-const SEGMENT_HEAD = /[\w.-]+$/u
-
-/**
- * Kinds of target, most specific first. The first kind the words name is the rule's: a rule naming
- * addresses is about those addresses, not also about the domain inside each one.
- */
-const TARGET_KINDS: readonly { match: (text: string) => NamedTarget[]; path?: true }[] = [
-  { match: (text) => namedOf(text, EMAIL_IN_TEXT) },
-  { match: (text) => namedOf(text, URL_IN_TEXT) },
-  { match: pathTargets, path: true },
-  { match: (text) => namedOf(text, DOMAIN_IN_TEXT) },
-]
 
 /** A bare file name such as `package.json`, which is a path even though it reads like a domain. */
 const FILE_NAME = /^[\w-]+\.[\w-]+$/u
@@ -799,26 +782,26 @@ const MAX_TARGET_LENGTH = 200
 interface NamedTarget {
   text: string
   at: number
+  quoted?: true
 }
 
 function namedOf(text: string, pattern: RegExp): NamedTarget[] {
   return [...text.matchAll(pattern)].map((match) => ({ text: match[0], at: match.index }))
 }
 
-/**
- * Every path the words name. `PATH_IN_TEXT` starts a match at a separator, so a repo-relative path
- * such as `src/components/Button.tsx` is first found as `/components/button.tsx`; the segment the
- * match starts in is put back, because the words named a path relative to the project, not the
- * filesystem root. A path that really starts at a separator keeps it.
- */
-function pathTargets(text: string): NamedTarget[] {
-  return namedOf(text, PATH_IN_TEXT).map((target) => {
-    if (!target.text.startsWith("/")) return target
+/** A quoted path can contain spaces and punctuation. Match it before unquoted paths. */
+function quotedTargets(text: string): NamedTarget[] {
+  return [...text.matchAll(QUOTED_TARGET)].flatMap((match) => {
+    const target = match[2]
 
-    const head = SEGMENT_HEAD.exec(text.slice(0, target.at))?.[0]
+    if (!target?.includes("/")) return []
 
-    return head ? { text: `${head}${target.text}`, at: target.at - head.length } : target
+    return [{ text: target, at: match.index + 1, quoted: true }]
   })
+}
+
+function outside(targets: readonly NamedTarget[], spans: readonly NamedTarget[]): NamedTarget[] {
+  return targets.filter((target) => !spans.some((span) => inside(target, span)))
 }
 
 /** Whether one match sits inside another, so it names the same thing more narrowly. */
@@ -847,38 +830,41 @@ function besideTheFolder(words: string): boolean {
   return SECOND_LOCATION.test(words) && !POSSESSED_FILE.test(words)
 }
 
-function normalizedTarget(target: string): string {
-  return target.toLowerCase().replace(HOME_PREFIX, "~").replace(TRAILING_PUNCTUATION, "")
+function normalizedTarget(target: NamedTarget, preserveCase: boolean): string {
+  const spelling = preserveCase ? target.text : target.text.toLowerCase()
+  const normalized = spelling.replace(HOME_PREFIX, "~")
+
+  return target.quoted ? normalized : normalized.replace(TRAILING_PUNCTUATION, "")
 }
 
-/**
- * Every target the words name, of the kind they name most specifically, and whether they also name
- * one of another kind. Each is lowered, has its home prefix dropped so both spellings of a path
- * agree, and loses the sentence's punctuation.
- */
 function namedTargets(
   policy: string,
   effect: PermissionEffect,
-): { targets: string[]; mixed: boolean; droppedFileNames: boolean; tooLong: boolean } {
-  const lowered = policy.toLowerCase()
-  const kinds = TARGET_KINDS.map((kind) => kind.match(lowered))
+): {
+  targets: string[]
+  mixed: boolean
+  droppedFileNames: boolean
+  tooLong: boolean
+  action: string
+} {
+  const quoted = quotedTargets(policy)
+  const urls = outside(namedOf(policy, URL_IN_TEXT), quoted)
+  const knownLocations = [...quoted, ...urls]
+  const addresses = outside(namedOf(policy, EMAIL_IN_TEXT), knownLocations)
+  const paths = outside(namedOf(policy, PATH_IN_TEXT), knownLocations)
+  const domains = namedOf(policy, DOMAIN_IN_TEXT)
+  const quotedUrls = quoted.filter((target) => /^https?:\/\//iu.test(target.text))
+  const quotedPaths = quoted.filter((target) => !/^https?:\/\//iu.test(target.text))
+  const kinds = [addresses, [...urls, ...quotedUrls], [...paths, ...quotedPaths], domains]
   const first = kinds.findIndex((named) => named.length > 0)
+  const chosen = (kinds[first] ?? []).toSorted((left, right) => left.at - right.at)
+  const extra = first < 0 ? [] : outside(kinds.slice(first + 1).flat(), chosen)
+  const lowered = policy.toLowerCase()
 
-  if (first === -1) return { targets: [], mixed: false, droppedFileNames: false, tooLong: false }
-
-  const chosen = kinds[first] ?? []
-  // A match inside one of the rule's own targets says nothing new: the domain of an address, or
-  // the path of a link, is part of what was already named.
-  const extra = kinds
-    .slice(first + 1)
-    .flat()
-    .filter((target) => !chosen.some((span) => inside(target, span)))
   // A rule may name a file beside a folder, so a bare file name matched as a domain is read as the
   // path it is. A Never gains a wall for it; an Always must never gain a target the words did not
   // name as a location, so there the file name is only what the folder already holds.
-  const fileNames = TARGET_KINDS[first]?.path
-    ? extra.filter((target) => FILE_NAME.test(target.text))
-    : []
+  const fileNames = first === 2 ? extra.filter((target) => FILE_NAME.test(target.text)) : []
   const promoted = effect === "deny" ? fileNames : []
   const mixed = extra.some((target) => !fileNames.includes(target))
   // An allow covers what sits inside the folder it names, so a file the words put *inside* that
@@ -894,7 +880,7 @@ function namedTargets(
   let tooLong = false
 
   for (const target of [...chosen, ...promoted]) {
-    const normalized = normalizedTarget(target.text)
+    const normalized = normalizedTarget(target, first === 1 || first === 2)
 
     if (!normalized) continue
 
@@ -903,7 +889,14 @@ function namedTargets(
     targets.add(normalized)
   }
 
-  return { targets: [...targets], mixed, droppedFileNames, tooLong }
+  const action = [...chosen, ...extra]
+    .toSorted((left, right) => right.at - left.at)
+    .reduce(
+      (text, target) => `${text.slice(0, target.at)} ${text.slice(target.at + target.text.length)}`,
+      policy,
+    )
+
+  return { targets: [...targets], mixed, droppedFileNames, tooLong, action }
 }
 
 /** Compiles a plain-English policy into matchable structure. Conservative: no structure, no match. */
@@ -914,7 +907,7 @@ export function compileStandingRule(
   const named = namedTargets(policy, effect)
 
   return {
-    category: inferActionCategory(policy),
+    category: inferActionCategory(named.action),
     toolPattern: null,
     targetGlobs: named.targets,
     mixedTargetKinds: named.mixed,
@@ -976,9 +969,7 @@ export function standingRuleCovers(
 
   if (globs.length > 0) {
     const covers =
-      mode === "deny"
-        ? denyCovers(globs, rule.category, input)
-        : allowCovers(globs, rule.category, input)
+      mode === "deny" ? denyCovers(globs, category, input) : allowCovers(globs, category, input)
 
     if (!covers) return false
   }
@@ -997,30 +988,48 @@ export function standingRuleCovers(
  * names no destination is not covered.
  */
 function allowCovers(globs: readonly string[], category: ActionCategory, input: unknown): boolean {
-  const targets = authoritativeTargets(category, input)
+  if (isAddressRule(globs, category)) {
+    const { addresses, complete } = readRecipients(category, input, "allow")
 
-  if (targets.length === 0) return false
-
-  return targets.every((target) => globs.some((glob) => targetMatches(glob, target, "allow")))
-}
-
-/**
- * Whether a Never covers the call. It fires as soon as the call reaches any destination it names,
- * and it stands when a call about addresses names a destination the rule cannot read — a channel id
- * where the rule forbids addresses — because a wall that turns into a prompt is not a wall.
- */
-function denyCovers(globs: readonly string[], category: ActionCategory, input: unknown): boolean {
-  const targets = denyTargets(category, input)
-
-  if (targets.length === 0) return true
-
-  if (targets.some((target) => globs.some((glob) => targetMatches(glob, target, "deny")))) {
-    return true
+    return (
+      complete &&
+      addresses.length > 0 &&
+      addresses.every((address) => globs.some((glob) => addressMatches(glob, address, "allow")))
+    )
   }
 
-  if (!ADDRESS_CATEGORIES.has(category)) return false
+  const targets = locationTargets(category, input)
 
-  return !targets.some((target) => target.includes("@"))
+  return (
+    targets.length > 0 &&
+    targets.every((target) => globs.some((glob) => targetMatches(glob, target, "allow")))
+  )
+}
+
+/** A Never applies when any destination matches or an address destination is unreadable. */
+function denyCovers(globs: readonly string[], category: ActionCategory, input: unknown): boolean {
+  if (isAddressRule(globs, category)) {
+    const { addresses, complete } = readRecipients(category, input, "deny")
+
+    return (
+      !complete ||
+      addresses.length === 0 ||
+      addresses.some((address) => globs.some((glob) => addressMatches(glob, address, "deny")))
+    )
+  }
+
+  const targets = denyLocations(locationTargets(category, input))
+
+  return (
+    targets.length === 0 ||
+    targets.some((target) => globs.some((glob) => targetMatches(glob, target, "deny")))
+  )
+}
+
+function isAddressRule(globs: readonly string[], category: ActionCategory): boolean {
+  return globs.every(
+    (glob) => !glob.includes("/") && (glob.includes("@") || ADDRESS_CATEGORIES.has(category)),
+  )
 }
 
 /** Categories whose destinations are addresses, where an unreadable destination fails the wall. */

@@ -37,10 +37,10 @@ describe("compileStandingRule", () => {
       "billing.example.com",
     ])
     expect(compileStandingRule("never delete ~/Projects/keep").targetGlobs).toEqual([
-      "~/projects/keep",
+      "~/Projects/keep",
     ])
     expect(compileStandingRule("never delete $HOME/Projects/keep").targetGlobs).toEqual([
-      "~/projects/keep",
+      "~/Projects/keep",
     ])
   })
 
@@ -294,15 +294,15 @@ describe("standingRuleCovers path roots", () => {
   const allowCovers = (policy: string, path: string) =>
     standingRuleCovers(boundAllow(policy), "file_write", { path }, "local_work", "allow")
 
-  test("an allow on a folder covers that folder, in every spelling of home", () => {
+  test("an allow on a home folder requires an explicit home root", () => {
     const policy = "Always allow saving files in ~/skills"
 
     expect(boundAllow(policy).targetGlobs).toEqual(["~/skills"])
     expect(allowCovers(policy, "~/skills/drafts/a.md")).toBe(true)
-    expect(allowCovers(policy, "/Users/me/skills/drafts/a.md")).toBe(true)
-    expect(allowCovers(policy, "/home/me/skills/a.md")).toBe(true)
+    expect(allowCovers(policy, "/Users/me/skills/drafts/a.md")).toBe(false)
+    expect(allowCovers(policy, "/home/me/skills/a.md")).toBe(false)
     expect(allowCovers(policy, "$home/skills/a.md")).toBe(true)
-    expect(allowCovers(policy, "skills/a.md")).toBe(true)
+    expect(allowCovers(policy, "skills/a.md")).toBe(false)
   })
 
   test("an allow on a folder never reaches another root or climbs out with ..", () => {
@@ -355,7 +355,7 @@ describe("standingRuleCovers path roots", () => {
       const compiled = boundAllow(`Always allow editing ${policy}`)
 
       // The rule keeps the path whole, so the settings row names a real project path.
-      expect(compiled.targetGlobs).toEqual([policy.toLowerCase()])
+      expect(compiled.targetGlobs).toEqual([policy])
       expect(allowCovers(`Always allow editing ${policy}`, policy)).toBe(true)
       // The folder the call runs in is not known here, so a rooted path names a folder the words
       // never named: it asks rather than carrying the call.
@@ -395,7 +395,7 @@ describe("standingRuleCovers path roots", () => {
         standingRuleCovers(compiled, "file_write", { path }, "local_work", "deny")
 
       // The rule keeps the path whole, and the wall lines up wherever the project sits.
-      expect(compiled.targetGlobs).toEqual([policy.toLowerCase()])
+      expect(compiled.targetGlobs).toEqual([policy])
       expect(blocks(policy)).toBe(true)
       expect(blocks(`/Users/me/vex/${policy}`)).toBe(true)
       expect(blocks(`${policy}.bak`)).toBe(false)

@@ -843,7 +843,7 @@ describe("evaluatePermission", () => {
         })
       ).verdict
 
-    expect(await verdictFor("/Users/me/skills/drafts/a.md")).toBe("allow")
+    expect(await verdictFor("~/skills/drafts/a.md")).toBe("allow")
     expect(await verdictFor("/tmp/evil/skills/payload.sh")).not.toBe("allow")
     expect(await verdictFor("~/skills/../Desktop/payroll.csv")).not.toBe("allow")
   })
