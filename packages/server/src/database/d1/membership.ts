@@ -33,3 +33,15 @@ export const usageMonths = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.userId, table.month] })],
 )
+
+/** Attempts admitted against each platform web provider pool and period. */
+export const platformWebUsage = sqliteTable(
+  "platform_web_usage",
+  {
+    pool: text("pool").notNull(),
+    period: text("period").notNull(),
+    userId: text("user_id").notNull(),
+    units: integer("units").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.pool, table.period, table.userId] })],
+)
