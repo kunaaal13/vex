@@ -188,6 +188,8 @@ export function useAttachments({
   const input = useRef<HTMLInputElement | null>(null)
   const files = useRef(new Map<string, File>())
   const aborts = useRef(new Map<string, () => void>())
+  /** The live upload attempt per key: a retry replaces it and the older attempt stops applying. */
+  const attempts = useRef(new Map<string, symbol>())
   const count = useRef(0)
   const dragDepth = useRef(0)
 
@@ -197,15 +199,34 @@ export function useAttachments({
 
   const start = useCallback(
     (key: string, file: File, mime: string) => {
-      const { done, abort } = upload(file, mime, (progress) => patch(key, { progress }))
+      const attempt = Symbol(key)
+
+      attempts.current.set(key, attempt)
+      aborts.current.get(key)?.()
+
+      // A cancelled or retried file keeps its key, so an older upload's late progress, failure or
+      // success must not overwrite the state the current attempt owns.
+      const current = () => attempts.current.get(key) === attempt
+      const { done, abort } = upload(file, mime, (progress) => {
+        if (current()) patch(key, { progress })
+      })
 
       aborts.current.set(key, abort)
       done
-        .then((ref) => patch(key, { status: "done", progress: 1, ref, error: null }))
-        .catch((cause: unknown) => {
-          patch(key, { status: "failed", error: errorMessage(cause, "Upload failed.") })
+        .then((ref) => {
+          if (current()) patch(key, { status: "done", progress: 1, ref, error: null })
         })
-        .finally(() => aborts.current.delete(key))
+        .catch((cause: unknown) => {
+          const failure = errorMessage(cause, "Upload failed.")
+
+          if (current()) patch(key, { status: "failed", error: failure })
+        })
+        .finally(() => {
+          if (!current()) return
+
+          aborts.current.delete(key)
+          attempts.current.delete(key)
+        })
     },
     [patch],
   )
@@ -266,6 +287,9 @@ export function useAttachments({
 
   const forget = useCallback((item: PendingAttachment) => {
     aborts.current.get(item.key)?.()
+    aborts.current.delete(item.key)
+    // Dropping the attempt stops the aborted upload's rejection from patching a removed file.
+    attempts.current.delete(item.key)
     files.current.delete(item.key)
 
     if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
