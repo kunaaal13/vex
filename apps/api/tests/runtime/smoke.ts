@@ -2,6 +2,8 @@ import assert from "node:assert/strict"
 import { mkdtemp } from "node:fs/promises"
 import { join } from "node:path"
 
+import { Routine } from "@vex/core/routines/schema"
+import { InstallTemplateResult, TemplateListing } from "@vex/core/templates/template-schema"
 import { z } from "zod"
 
 import { checkConnections } from "./connections"
@@ -212,6 +214,34 @@ try {
   console.log(
     "PASS durable memory and idempotent roster across actual UserHub eviction/reinitialization",
   )
+
+  const gallery = await worker.fetch(`${FIXTURE.origin}/api/v1/templates`, { headers })
+
+  assert.equal(gallery.status, 200)
+  const templates = TemplateListing.array().parse(await gallery.json())
+  const marketBrief = templates.find((template) => template.id === "market-brief")
+
+  assert.equal(marketBrief?.source, "builtin")
+  const install = await callSocket(reopenedSocket, "install-market-brief", "installTemplate", [
+    { templateId: marketBrief.id, timezone: "Asia/Kolkata" },
+  ])
+
+  assert.equal(install.success, true, install.error ?? "Could not install Market Brief")
+  const installed = InstallTemplateResult.parse(install.result)
+  const routineResponse = await worker.fetch(
+    `${FIXTURE.origin}/api/v1/bots/${installed.bot.id}/routines`,
+    { headers },
+  )
+
+  assert.equal(installed.bot.name, "Market Brief")
+  assert.equal(routineResponse.status, 200)
+  const routines = Routine.array().parse(await routineResponse.json())
+
+  assert.equal(routines.length, 1)
+  assert.equal(routines[0]?.paused, true)
+  assert.equal(routines[0]?.timezone, "Asia/Kolkata")
+  assert.deepEqual(routines[0]?.schedule, { kind: "weekly", day: 1, time: "09:00" })
+  console.log("PASS Market Brief installs from the gallery with its weekly routine paused")
 
   const vector = before.find((bot) => bot.kind === "vector")
 
