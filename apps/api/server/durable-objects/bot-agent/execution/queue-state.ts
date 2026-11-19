@@ -2,12 +2,14 @@ import type { ThreadQueue } from "@vex/core/chat/queue-schema"
 import { ThreadIdInput } from "@vex/core/chat/schema"
 import type { ServerMessage } from "@vex/core/protocol/bot-socket"
 import { queuedAttachments } from "@vex/server/chat/attachment-cells"
-import { endTurn } from "@vex/server/chat/thread-store"
 
 import type { BotHost } from "../host"
+import { closeExecutionTurn } from "./close-turn"
 
 type QueueStateHost = Pick<BotHost, "state" | "sql" | "broadcast">
-type QueueResumeHost = QueueStateHost & Pick<BotHost, "storage" | "drainQueue">
+type QueueResumeHost = QueueStateHost &
+  Parameters<typeof closeExecutionTurn>[0] &
+  Pick<BotHost, "drainQueue">
 
 /** The thread's queued messages, and whether the queue waits for the user. */
 export function listQueue(host: QueueStateHost, input: ThreadIdInput): ThreadQueue {
@@ -24,7 +26,7 @@ export async function resumeQueue(host: QueueResumeHost, input: ThreadIdInput): 
 
   if (pending) {
     // Synchronous: no admission can interleave between closure and releasing the hold.
-    endTurn(host.storage, pending.turnId, pending.outcome, pending.endedAt)
+    closeExecutionTurn(host, { threadId, ...pending })
     host.state.pendingClosures.delete(threadId)
   }
 

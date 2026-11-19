@@ -1,6 +1,6 @@
 {
   "extends": "../../../../tsconfig.base.json",
-  "include": [".", "../../../api/worker-configuration.d.ts"],
+  "include": [".", "../../../api/worker-configuration.d.ts", "../../../api/server/env.d.ts"],
   "exclude": ["public"],
   "compilerOptions": {
     "jsx": "react-jsx",
