@@ -29,6 +29,12 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 9. **Several accounts per engine.** Use one account until it nears a limit, then the one that resets first. UserHub stores one sealed credential per `provider` in `api_keys`, including one sandbox sign-in per subscription CLI. [openbot: `agent/provider-account-pool.ts`] Where: UserHub, Sandbox credentials.
 10. **Fast path.** Answer short, action-free messages without starting a CLI, with one `escalate` tool whose status replaces the loader; first token under 1.2 s. [busy: `docs/fast-path.md`]
 
+## InstaBox pilot
+
+6. **Only a turn wakes the box.** Folder listing, git actions, view previews, file restore and model listing all need the runner's socket, so a paused InstaBox reads as offline for everything except a turn, in Settings too. Waking it for those needs a lease that is not a turn. Where: `runner-hub/requests.ts`, Settings → Computers.
+7. **The lease is shorter than the machine's own cap.** InstaBox allows up to 15 continuous minutes and the pilot takes a 10-minute lease with no renewal, so a long turn is killed at 10. `checkLimits` already parses `maxRunMinutes` and does not use it: either ask for that many seconds or renew halfway, once InstaBox confirms a longer TTL (or a second `PUT` on the same lease) is accepted. Where: `runner-hub/instabox.ts`.
+8. **A CLI outlives a restarted `Sandbox`.** Running turns are held in the Durable Object's memory, so after a deploy or an eviction `stopTurn` finds nothing and the cloud sandbox's CLI keeps working until it exits or the container idles out. Where: `sandbox/execution.ts`.
+
 ## Approvals and safety
 
 13. **Guard inference hosts.** `@vex/runner/guard` defines one contract and only the HTTP runtime exists: the points a reviewer saves today come from a sidecar URL the desktop runner host reads. An in-process ONNX session (int8 on CPU, FP16 on GPU) is one more `GuardRuntime` once a model revision is pinned, and the 0.2/0.65 bands need calibration per deployment before either is trusted. Where: `packages/runner/src/guard.ts`, runner host, sandbox image.

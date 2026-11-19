@@ -9,9 +9,13 @@ import {
   ACCESS_CACHE_MS,
   AccountAccess,
   addTokens,
+  accountRefusal,
   claimTurn,
   isDisabled,
   listPeople,
+  RENEW_URL,
+  refusalText,
+  refundTurn,
   setLimit,
 } from "./monthly-turns"
 
@@ -85,6 +89,27 @@ test("concurrent claims cannot spend the same final monthly turn", async () => {
     })),
   )
   expect((await listPeople(db, now)).find((person) => person.id === id)?.turns).toBe(2)
+})
+
+test("a refunded turn is not spent, and a month never counts below zero", async () => {
+  const id = "refunded-turn"
+
+  await createUser(id)
+  await setLimit(db, id, { turnsPerMonth: 1 })
+  expect(await claimTurn(db, id, now)).toBeNull()
+  expect(await claimTurn(db, id, now)).not.toBeNull()
+
+  await refundTurn(db, id, now)
+
+  expect((await listPeople(db, now)).find((person) => person.id === id)?.turns).toBe(0)
+
+  // The turn the refusal gave back can be claimed again, which is the point of the refund.
+  expect(await claimTurn(db, id, now)).toBeNull()
+
+  await refundTurn(db, id, now)
+  await refundTurn(db, id, now)
+
+  expect((await listPeople(db, now)).find((person) => person.id === id)?.turns).toBe(0)
 })
 
 test("concurrent first claims create only the allowed monthly usage", async () => {
@@ -201,6 +226,30 @@ test("a billing outage keeps a paid term and an ended term still locks the accou
   expect(await isDisabled(env, id, ended)).toBe(true)
 })
 
+test("a Whop outage refuses on the stored term without claiming a lapse", async () => {
+  const id = "outage-lapsed"
+  const endedAt = now - 3 * 86_400_000
+
+  await buyer(id, endedAt, now - 60_000)
+
+  const env = { DB: db, WHOP_API_KEY: "apik_test", WHOP_PLAN_ID: "plan_test" }
+  const outage: WhopSend = () => Promise.reject(new Error("Whop is unreachable"))
+
+  // Whop cannot answer, so the pre-turn check lets the turn through, and the claim still refuses.
+  expect(await accountRefusal(env, id, now, outage)).toBeNull()
+
+  const refused = await claimTurn(db, id, now)
+
+  expect(refused).toEqual({ reason: "billing", endedAt })
+
+  if (refused?.reason !== "billing") throw new Error("Expected a billing refusal")
+
+  expect(refusalText(refused)).toContain(
+    "Your Vex subscription's paid term ended on November 14, 2026.",
+  )
+  expect(refusalText(refused)).not.toContain("Your Vex subscription ended")
+})
+
 test("one object reuses an allowed verdict briefly and never a refused one", async () => {
   const id = "cached-access"
   const now = Date.now()
@@ -217,4 +266,67 @@ test("one object reuses an allowed verdict briefly and never a refused one", asy
 
   await setLimit(db, id, { disabled: false })
   expect(await access.disabled(now + ACCESS_CACHE_MS + 1)).toBe(false)
+})
+
+async function buyer(id: string, paidUntil: number, checkedAt: number) {
+  await createUser(id)
+  await db
+    .prepare(
+      "INSERT INTO whop_buyers (email, member_id, user_id, paid_until, checked_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(`${id}@example.com`, `mem_${id}`, id, paidUntil, checkedAt)
+    .run()
+}
+
+test("an ended purchase is refused as billing, not as an account the owner turned off", async () => {
+  const id = "lapsed-buyer"
+  const endedAt = now - 3 * 86_400_000
+
+  await buyer(id, endedAt, now - 60_000)
+
+  expect(await claimTurn(db, id, now)).toEqual({ reason: "billing", endedAt })
+  expect((await listPeople(db, now)).find((person) => person.id === id)?.turns).toBe(0)
+})
+
+test("an owner's own switch still reads as disabled when a purchase also ended", async () => {
+  const id = "lapsed-and-off"
+
+  await buyer(id, now - 1000, now - 60_000)
+  await setLimit(db, id, { disabled: true })
+
+  expect(await claimTurn(db, id, now)).toEqual({ reason: "disabled" })
+})
+
+test("the billing refusal names the renewal, never the owner", () => {
+  const dated = refusalText({ reason: "billing", endedAt: Date.UTC(2026, 10, 3) })
+  const undated = refusalText({ reason: "billing", endedAt: null })
+
+  expect(dated).toContain("Your Vex subscription's paid term ended on November 3, 2026.")
+  expect(undated).toContain("Your Vex subscription has no paid term on record.")
+  expect(dated).toContain(RENEW_URL)
+  expect(undated).toContain(RENEW_URL)
+  expect(dated).not.toContain("owner")
+})
+
+test("accountRefusal says why before anything is counted", async () => {
+  const live = "refusal-live"
+  const lapsed = "refusal-lapsed"
+
+  await buyer(live, Date.now() + 30 * 86_400_000, Date.now())
+  await buyer(lapsed, 0, 0)
+
+  const env = { DB: db, WHOP_API_KEY: "apik_test", WHOP_PLAN_ID: "plan_test" }
+  const unpaid: WhopSend = () =>
+    Promise.resolve(
+      new Response(JSON.stringify({ data: [], page_info: { has_next_page: false } }), {
+        headers: { "Content-Type": "application/json" },
+      }),
+    )
+
+  expect(await accountRefusal(env, live, Date.now(), unpaid)).toBeNull()
+  // Whop recorded no paid term at all, so there is no end date to name.
+  expect(await accountRefusal(env, lapsed, Date.now(), unpaid)).toEqual({
+    reason: "billing",
+    endedAt: null,
+  })
 })
