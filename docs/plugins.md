@@ -92,3 +92,7 @@ The seam is a transport: `new ComposioClient({apiKey, transport})` takes any fun
 - **Revoking a connection.** Rows stay connected; a person disconnects the app in Composio's own dashboard. A delete path needs Composio's connected-accounts endpoint and a decision on what a bot loses when it lands.
 - **Triggers and webhooks.** Composio's trigger subscriptions would need their own callback route and a per-user webhook secret.
 - **Custom auth configs.** Managed auth covers every row today; using Vex's own OAuth app would change the consent screen and the provider quotas, not this contract.
+
+## Treg data connector
+
+Connect Treg from **Settings → Plugins** and choose your Treg team in the OAuth screen. Enable the connection for each bot that needs SEO, social or company data. Treg uses the chosen team's credits for paid calls. The bot can search the catalog and check pricing or balance before it requests data. Vex treats requests that may spend credits as actions that need approval or a matching standing rule. Use Composio to perform actions in connected apps.

@@ -3,6 +3,7 @@ import {
   FEATURED_MCP_SERVERS,
   MCP_REGISTRY_URL,
   registryEntries,
+  TREG_MCP_URL,
 } from "@vex/core/connectors/mcp/directory"
 import {
   authorizationUrl,
@@ -71,6 +72,17 @@ const PLUGIN_META_TOOLS = new Set([
   "COMPOSIO_EXECUTE_TOOL",
   "COMPOSIO_MULTI_EXECUTE_TOOL",
 ])
+
+const TREG_CATALOG_TOOLS = new Set([
+  "catalog_search",
+  "catalog_get",
+  "balance",
+  "catalog_call_read",
+])
+
+function isTregCatalog(url: string): boolean {
+  return url === TREG_MCP_URL || url === TREG_MCP_URL.slice(0, -1)
+}
 
 /** Only expose meta tools whose app actions can be checked by the permission gate. */
 function canUsePluginTool(name: string): boolean {
@@ -203,10 +215,33 @@ export class HubConnectors {
         (row) => [row.server_id, row],
       ),
     )
-    const tools: McpToolListing[] = state.tools.filter(
-      (tool) =>
-        tool.serverId !== pluginServerId || (pluginsConfigured && canUsePluginTool(tool.name)),
-    )
+    const tools: McpToolListing[] = []
+
+    for (const tool of state.tools) {
+      if (
+        tool.serverId === pluginServerId &&
+        (!pluginsConfigured || !canUsePluginTool(tool.name))
+      ) {
+        continue
+      }
+
+      const server = servers[tool.serverId]
+
+      if (server && isTregCatalog(server.url)) {
+        if (!TREG_CATALOG_TOOLS.has(tool.name)) continue
+
+        // Treg's read endpoint may deduct credits even though its HTTP method only reads data.
+        if (tool.name === "catalog_call_read") {
+          tools.push({
+            ...tool,
+            annotations: { ...tool.annotations, readOnlyHint: false, destructiveHint: true },
+          })
+          continue
+        }
+      }
+
+      tools.push(tool)
+    }
 
     for (const [id, native] of this.nativeConnectors()) {
       const grant = grants.get(id)
@@ -428,6 +463,12 @@ export class HubConnectors {
       (this.deps.pluginsConfigured?.() === false || !canUsePluginTool(call.toolName))
     ) {
       throw new Error("That action is unavailable through Vex plugins.")
+    }
+
+    const server = this.deps.getMcpServers().servers[call.serverId]
+
+    if (server && isTregCatalog(server.server_url) && !TREG_CATALOG_TOOLS.has(call.toolName)) {
+      throw new Error("Vex supports catalog lookups and data reads on this Treg connection.")
     }
 
     await this.deps.mcp.waitForConnections({ timeout: 10_000 })

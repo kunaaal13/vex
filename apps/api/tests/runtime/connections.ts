@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 
 import { ThreadReplay } from "@vex/core/chat/history-schema"
+import { TREG_MCP_URL } from "@vex/core/connectors/mcp/directory"
+import { McpServerSummary } from "@vex/core/connectors/mcp/schema"
 import { ModelInfo } from "@vex/core/engines/models-schema"
 import type { JsonValue } from "@vex/core/utils/json"
 import { ApiKeySummary } from "@vex/core/vault/key-schema"
@@ -20,6 +22,41 @@ const GATEWAY = "fixture-gateway"
 const GATEWAY_MODEL = "openai/gpt-4.1-mini"
 const FIXTURE_REPLY = "Reply from the provider fixture"
 const STOP_PROMPT = "Pause this fixture response before sending text."
+
+const McpRequest = z.object({
+  id: z.union([z.string(), z.number()]).optional(),
+  method: z.string(),
+})
+
+function tregResponse(request: z.infer<typeof McpRequest>): Response {
+  const reply = (result: JsonValue) =>
+    Response.json({ jsonrpc: "2.0", id: request.id ?? null, result })
+
+  switch (request.method) {
+    case "server/discover":
+      return Response.json({
+        jsonrpc: "2.0",
+        id: request.id ?? null,
+        error: { code: -32601, message: "Method not found" },
+      })
+    case "initialize":
+      return reply({
+        protocolVersion: "2025-03-26",
+        capabilities: { tools: {} },
+        serverInfo: { name: "fixture-treg", version: "1" },
+      })
+    case "tools/list":
+      return reply({
+        tools: ["catalog_search", "catalog_call_read", "catalog_call_write", "catalog_request"].map(
+          (name) => ({ name, inputSchema: { type: "object" } }),
+        ),
+      })
+    case "notifications/initialized":
+      return new Response(null, { status: 202 })
+    default:
+      throw new Error(`Unexpected Treg fixture request: ${request.method}`)
+  }
+}
 
 const PROVIDERS = [
   {
@@ -129,6 +166,14 @@ export async function checkConnections(directory: string) {
     reply: "Fixture text for title generation",
     async respond(request) {
       const auth = request.headers.get("Authorization")
+
+      if (request.url === TREG_MCP_URL) {
+        if (request.method !== "POST") return new Response(null, { status: 405 })
+
+        assert.equal(auth, "Bearer fixture-treg-token")
+
+        return tregResponse(McpRequest.parse(await request.json()))
+      }
 
       if (request.url === "https://models.dev/api.json") return Response.json({})
 
@@ -290,6 +335,25 @@ export async function checkConnections(directory: string) {
     }
     const hub = await connect(`user-hub/${USER}`)
     const editor = await connect(`user-hub/${USER}`)
+    const treg = await callSocket(hub, crypto.randomUUID(), "connectMcpServer", [
+      { name: "treg", url: TREG_MCP_URL, bearerToken: "fixture-treg-token" },
+    ])
+
+    assert.equal(treg.success, true, treg.error ?? "Treg could not connect")
+    const mcpServers = await worker.fetch(`${FIXTURE.origin}/api/v1/mcp-servers`, { headers })
+
+    assert.equal(mcpServers.status, 200)
+    const connected = McpServerSummary.array()
+      .parse(await mcpServers.json())
+      .find((server) => server.url === TREG_MCP_URL)
+
+    assert.equal(connected?.state, "ready")
+    assert.deepEqual(
+      connected.tools.map((tool) => tool.name),
+      ["catalog_search", "catalog_call_read"],
+    )
+    console.log("PASS Treg connects through MCP and exposes catalog search and data reads")
+
     const old = await callSocket(editor, crypto.randomUUID(), "setCustomProvider", [
       { baseUrl: CUSTOM, model: "old-model", key: OLD_KEY },
     ])
