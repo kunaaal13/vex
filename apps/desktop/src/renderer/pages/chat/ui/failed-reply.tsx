@@ -43,7 +43,7 @@ export function FailedReplyNote({
   onRetry: () => void
 }) {
   const fix = SETTINGS_FIX[failure.kind]
-  const retryable = RETRY_KINDS.has(failure.kind)
+  const retryable = RETRY_KINDS.has(failure.kind) && failure.ref !== "rate/limit"
   const reloadable = RELOAD_KINDS.has(failure.kind)
 
   return (

@@ -1053,7 +1053,7 @@ export async function runTurn(
         type: "error",
         message: userErrorText({
           kind: "rate",
-          message: `${engineLabel} reached its usage limit. ${when} Your message is above; send it again once the limit lifts.`,
+          message: `${engineLabel} reached its usage limit. ${when}`,
           ref: "rate/limit",
         }),
       })
