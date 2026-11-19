@@ -531,9 +531,10 @@ function SaveSkillButton({
 }
 
 /**
- * One quiet line under a turn: "Worked for 1m 4s", then (once it finished) copy the reply and
- * branch from here, and "Save as skill" when the bot suggested one (`skill`). A running turn
- * ticks in place without re-rendering the chat.
+ * One quiet line under a turn: "Worked for 1m 4s" — nothing at all when the turn ended within a
+ * second, because a turn stopped before it started did no work to time — then (once it finished)
+ * copy the reply and branch from here, and "Save as skill" when the bot suggested one (`skill`).
+ * A running turn ticks in place without re-rendering the chat.
  */
 export function TurnFooter({
   time,
@@ -558,7 +559,7 @@ export function TurnFooter({
   return (
     <div className={cn(INDENT, "-mt-2 flex h-6 items-center gap-0.5")}>
       <p className="mr-1.5 text-2xs text-muted-foreground tabular-nums">
-        {time.endedAt !== null && !time.failed
+        {time.endedAt !== null && !time.failed && time.endedAt - time.startedAt >= 1000
           ? `Worked for ${formatDuration(time.endedAt - time.startedAt)}`
           : null}
         {time.endedAt !== null && time.failed

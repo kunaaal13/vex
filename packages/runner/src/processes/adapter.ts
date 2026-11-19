@@ -1,12 +1,21 @@
-import { type ChildProcess, spawn } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { type ChildProcess, execFileSync, spawn } from "node:child_process"
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { homedir } from "node:os"
+import { basename, dirname, join } from "node:path"
 import { Readable, Writable } from "node:stream"
 import { setTimeout as sleep } from "node:timers/promises"
 
 import type { RunnerEngine } from "@vex/core/protocol/runner"
 import { errorMessage } from "@vex/core/utils/errors"
-import { isObject, isOwnKeyOf, isString } from "@vex/core/utils/guards"
+import { isNumber, isObject, isOwnKeyOf, isString } from "@vex/core/utils/guards"
 
 import type { RunnerLog } from "../log"
 import { childEnvironment } from "./child-env"
@@ -29,6 +38,12 @@ const TERM_GRACE_MS = 2000
 /** How often a stopping adapter's group is checked for processes still running. */
 const GROUP_POLL_MS = 100
 
+/** How long a group a dead runner left behind gets to end on SIGTERM before it is killed. */
+const LEFTOVER_TERM_MS = 3000
+
+/** How long that group then gets to disappear after SIGKILL. */
+const LEFTOVER_KILL_MS = 2000
+
 /** How to start an engine's adapter: the program, its arguments and extra environment. */
 export interface AdapterCommand {
   command: string
@@ -47,6 +62,44 @@ export type AdapterLauncher = (engine: RunnerEngine) => AdapterCommand | null
  * once), so the runner can end them all when it exits.
  */
 const groups = new Map<number, () => Promise<void>>()
+
+/** An adapter on disk: what a runner that starts again reads to find what its predecessor left. */
+interface LiveAdapter {
+  /** The adapter's pid, which also leads its own process group. */
+  pid: number
+  /** The runner that started it: while that process runs, the group is its to end. */
+  owner: number
+  /** The program that was started, so a pid the system reused is not mistaken for it. */
+  command: string
+}
+
+/**
+ * Where records of live adapters are kept: `~/.vex/runner/adapters`, one file per adapter, so two
+ * runners on one computer never write the same record. `VEX_RUNNER_ADAPTERS_DIR` moves it aside
+ * for a test.
+ */
+function stateDir(): string {
+  return process.env["VEX_RUNNER_ADAPTERS_DIR"] ?? join(homedir(), ".vex", "runner", "adapters")
+}
+
+function recordOf(pid: number): string {
+  return join(stateDir(), `${pid}.json`)
+}
+
+/** Writes an adapter's record, so a runner killed outright can be cleaned up by the next one. */
+function recordLive(adapter: LiveAdapter, log: RunnerLog): void {
+  try {
+    mkdirSync(stateDir(), { recursive: true })
+    writeFileSync(recordOf(adapter.pid), JSON.stringify(adapter), { mode: 0o600 })
+  } catch (cause) {
+    // A runner that cannot write the record still runs turns; it only loses that cleanup.
+    log.error(`Could not record adapter ${adapter.pid}: ${errorMessage(cause, "unknown error")}`)
+  }
+}
+
+function forgetLive(pid: number): void {
+  rmSync(recordOf(pid), { force: true })
+}
 
 /** A started ACP adapter: its streams for the ACP client, and how to stop it with its children. */
 export interface RunningAdapter {
@@ -233,6 +286,115 @@ async function shutDown(child: ChildProcess, pid: number, log: RunnerLog): Promi
   await groupEmptyBy(pid, deadline)
   signalGroup(pid, "SIGKILL", log)
   groups.delete(pid)
+  forgetLive(pid)
+}
+
+/** True while process `pid` runs. */
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The command line a live process runs, or null when the system will not say. */
+function commandLineOf(pid: number): string | null {
+  try {
+    const line = execFileSync("ps", ["-o", "command=", "-p", String(pid)], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim()
+
+    return line === "" ? null : line
+  } catch {
+    return null
+  }
+}
+
+/** Whether the pid still runs the program the record names, rather than one the system reused. */
+function stillThatProgram(record: LiveAdapter): boolean {
+  const line = commandLineOf(record.pid)
+
+  if (line === null) return false
+
+  const program = line.split(/\s+/u)[0] ?? ""
+
+  return program === record.command || basename(program) === basename(record.command)
+}
+
+/** Ends a group nobody owns any more, the way a stop does: SIGTERM, a wait, then SIGKILL. */
+async function endGroup(pgid: number, log: RunnerLog): Promise<void> {
+  signalGroup(pgid, "SIGTERM", log)
+  await groupEmptyBy(pgid, Date.now() + LEFTOVER_TERM_MS)
+  signalGroup(pgid, "SIGKILL", log)
+  await groupEmptyBy(pgid, Date.now() + LEFTOVER_KILL_MS)
+}
+
+/** Reads the records on disk; a broken one is deleted rather than left to be read again. */
+function recordsOnDisk(log: RunnerLog): { adapter: LiveAdapter; file: string }[] {
+  let entries: string[]
+
+  try {
+    entries = readdirSync(stateDir())
+  } catch {
+    return []
+  }
+
+  const records: { adapter: LiveAdapter; file: string }[] = []
+
+  for (const file of entries.map((entry) => join(stateDir(), entry))) {
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(file, "utf8"))
+      const record = isObject(parsed) ? parsed : null
+      const pid = record ? Number(record["pid"]) : Number.NaN
+
+      if (
+        !record ||
+        !Number.isInteger(pid) ||
+        !isString(record["command"]) ||
+        !isNumber(record["owner"])
+      ) {
+        rmSync(file, { force: true })
+        continue
+      }
+
+      records.push({ adapter: { pid, owner: record["owner"], command: record["command"] }, file })
+    } catch (cause) {
+      log.error(`Could not read ${file}: ${errorMessage(cause, "unknown error")}`)
+      rmSync(file, { force: true })
+    }
+  }
+
+  return records
+}
+
+/**
+ * Ends the adapter groups a runner that was killed outright left behind — an OOM kill takes the
+ * runner and leaves the CLI it started `detached`, working in the same folder — so a turn of this
+ * runner never shares a folder with a CLI nothing is watching. A record is adopted only when its
+ * process still is the program recorded and the runner that started it is gone: a second runner on
+ * the same computer keeps its own, and a pid the system reused is not touched.
+ */
+export async function stopLeftoverAdapters(log: RunnerLog): Promise<void> {
+  // Windows has no process group to signal, so a leftover CLI there cannot be reached this way.
+  if (process.platform === "win32") return
+
+  for (const { adapter, file } of recordsOnDisk(log)) {
+    // Its runner still runs: that turn is live, or being stopped by the runner that owns it.
+    if (processAlive(adapter.owner)) continue
+
+    if (!groupAlive(adapter.pid) || !stillThatProgram(adapter)) {
+      rmSync(file, { force: true })
+      continue
+    }
+
+    log.info(`Ending adapter ${adapter.pid}, left behind by a runner that stopped`)
+    await endGroup(adapter.pid, log)
+    rmSync(file, { force: true })
+  }
 }
 
 /**
@@ -267,6 +429,7 @@ export function spawnAdapter(
   }
 
   groups.set(pid, stop)
+  recordLive({ pid, owner: process.pid, command: launch.command }, log)
 
   // The adapter's own logs, into the runner's log.
   child.stderr.setEncoding("utf8")

@@ -129,6 +129,17 @@ export async function claimTurn(
   throw new Error("Monthly turn admission failed")
 }
 
+/**
+ * Gives back the turn a refusal took. A turn that ended before the machine was given it ran
+ * nothing, and the chat tells the person to send it again: charging for that would charge twice.
+ */
+export async function refundTurn(db: D1Database, userId: string, now: number): Promise<void> {
+  await db
+    .prepare(`UPDATE usage_months SET turns = MAX(turns - 1, 0) WHERE user_id = ?1 AND month = ?2`)
+    .bind(userId, monthOf(now))
+    .run()
+}
+
 /** Adds a turn's tokens to the user's month. */
 export async function addTokens(
   db: D1Database,

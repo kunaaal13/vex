@@ -18,7 +18,7 @@ const OUTDATED = "Update the InstaBox runner and connect it before using automat
  * the lease of that turn ends, plus a minute of grace: never as little as a moment.
  */
 const BUSY =
-  "This InstaBox computer is still finishing its last turn. Send this one again in about 12 minutes."
+  "This InstaBox computer is still finishing its last turn. Send this one again once that turn ends."
 
 const STOPPED = "The InstaBox turn was stopped before the runner was ready."
 
@@ -42,6 +42,8 @@ export interface PilotDeps {
   ): Promise<AcpTurnResult>
   /** Whether the account may still run turns. */
   disabled(): Promise<boolean>
+  /** Gives back the owner's monthly turn: this one never reached the machine. */
+  refund(): Promise<void>
   /** Whether this hub still has that runner paired. */
   paired(runnerId: string): boolean
   /** Whether the runner advertised a capability in its last hello. */
@@ -159,6 +161,10 @@ export class PilotTurns {
       } finally {
         if (this.starting.get(stopKey) === stop) this.starting.delete(stopKey)
       }
+
+      // Nothing was handed to the machine, so the owner keeps the turn it was counted as: the
+      // message they get asks them to send it again, and that must not cost a second one.
+      if (!dispatched) await this.deps.refund().catch(() => undefined)
     }
   }
 

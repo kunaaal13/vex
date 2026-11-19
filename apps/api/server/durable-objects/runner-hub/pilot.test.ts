@@ -85,7 +85,7 @@ function harness(
   } = {},
 ) {
   const { data, storage } = memoryStorage()
-  const calls = { checks: 0, wakes: 0, releases: [] as string[], runs: 0 }
+  const calls = { checks: 0, wakes: 0, releases: [] as string[], runs: 0, refunds: 0 }
   let now = 1_000_000
   let ready = options.ready ?? true
 
@@ -119,6 +119,9 @@ function harness(
     storage,
     run,
     disabled: () => Promise.resolve(false),
+    refund: async () => {
+      calls.refunds += 1
+    },
     paired: () => true,
     capable: () => true,
     ready: () => ready,
@@ -187,6 +190,42 @@ test("a turn that never reported back does not block the machine past its lease"
     "The InstaBox task lease expired during the turn.",
   )
   expect(run.calls.wakes).toBe(2)
+})
+
+test("a turn refused because the machine is busy costs the owner nothing", async () => {
+  const run = harness()
+
+  run.data.set("instabox-turn:runner-1", { leaseId: "earlier-hub", expiresAt: 1_000_000 + 10_000 })
+
+  expect(
+    await run.turns.run(turn, bridge, "stop").catch((cause: Error) => cause.message),
+  ).toContain("still finishing its last turn")
+
+  // The message asks the person to send the turn again, so the one it was counted as goes back.
+  expect(run.calls.refunds).toBe(1)
+  expect(run.calls.wakes).toBe(0)
+})
+
+test("a turn that reached the machine is never refunded, even when it fails there", async () => {
+  const run = harness({
+    run: (_runnerId, _turn, _bridge, _stopKey, lease) => {
+      lease.deliveryChanged(false)
+
+      return Promise.reject(new Error("The InstaBox task lease expired during the turn."))
+    },
+  })
+
+  await run.turns.run(turn, bridge, "stop").catch(() => undefined)
+
+  expect(run.calls.refunds).toBe(0)
+})
+
+test("a machine that never came back gives the turn back, since nothing ran on it", async () => {
+  const run = harness({ ready: false })
+
+  await run.turns.run(turn, bridge, "stop").catch(() => undefined)
+
+  expect(run.calls.refunds).toBe(1)
 })
 
 test("a turn the runner confirmed frees the machine for the next one at once", async () => {
@@ -304,6 +343,7 @@ test("an unpaired runner is refused before anything is woken", async () => {
     storage: memoryStorage().storage,
     run: async () => done,
     disabled: () => Promise.resolve(false),
+    refund: async () => {},
     paired: () => false,
     capable: () => true,
     ready: () => true,

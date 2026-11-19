@@ -40,6 +40,7 @@ import {
   type RunningAdapter,
   spawnAdapter,
   stopAllAdapters,
+  stopLeftoverAdapters,
 } from "./processes/adapter"
 import { runGitAction } from "./projects/git-actions"
 import { excludeVexFolder, listDirs, projectFolder } from "./projects/project"
@@ -145,6 +146,10 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
 
   const report = () => options.onStatus?.(status())
   let offline: ReturnType<typeof setTimeout> | undefined
+
+  // A runner that was killed outright left its CLI working in a folder nothing watches: end it
+  // before this one answers anything, so the hub's hello does mean the folder is clear.
+  void stopLeftoverAdapters(log)
 
   const connection = new RunnerConnection(
     config,
@@ -560,6 +565,9 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     }
 
     try {
+      checkTurn()
+      // A turn can arrive before the first sweep finishes, and the folder has to be quiet first.
+      await stopLeftoverAdapters(log)
       checkTurn()
       const cwd = workFolder(turn.folder, turn.project)
 

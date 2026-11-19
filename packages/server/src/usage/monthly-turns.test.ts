@@ -15,6 +15,7 @@ import {
   listPeople,
   RENEW_URL,
   refusalText,
+  refundTurn,
   setLimit,
 } from "./monthly-turns"
 
@@ -83,6 +84,27 @@ test("concurrent claims cannot spend the same final monthly turn", async () => {
     })),
   )
   expect((await listPeople(db, now)).find((person) => person.id === id)?.turns).toBe(2)
+})
+
+test("a refunded turn is not spent, and a month never counts below zero", async () => {
+  const id = "refunded-turn"
+
+  await createUser(id)
+  await setLimit(db, id, { turnsPerMonth: 1 })
+  expect(await claimTurn(db, id, now)).toBeNull()
+  expect(await claimTurn(db, id, now)).not.toBeNull()
+
+  await refundTurn(db, id, now)
+
+  expect((await listPeople(db, now)).find((person) => person.id === id)?.turns).toBe(0)
+
+  // The turn the refusal gave back can be claimed again, which is the point of the refund.
+  expect(await claimTurn(db, id, now)).toBeNull()
+
+  await refundTurn(db, id, now)
+  await refundTurn(db, id, now)
+
+  expect((await listPeople(db, now)).find((person) => person.id === id)?.turns).toBe(0)
 })
 
 test("concurrent first claims create only the allowed monthly usage", async () => {

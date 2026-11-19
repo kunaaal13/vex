@@ -319,7 +319,10 @@ export class RunnerTurns {
       }
 
       // A runner that does not hold the turn is not running it: it restarted and took the job
-      // with it, so the machine can be claimed again without waiting out the lease.
+      // with it, so the machine can be claimed again without waiting out the lease. That is safe
+      // only because a runner ends the adapter groups its predecessor left behind before it takes
+      // a turn (packages/runner/src/processes/adapter.ts): the CLI of this turn cannot still be
+      // working in the folder when the next turn starts.
       turn.lease?.deliveryChanged(true)
       this.finish(turnId)?.reject(
         new Error("The runner restarted during the turn, so the turn stopped. Send it again."),
