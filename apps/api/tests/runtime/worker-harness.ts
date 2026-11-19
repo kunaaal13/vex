@@ -25,6 +25,8 @@ interface BuyerProviders {
   plan: string
   reply: string
   composioKey?: string
+  tinyfishKey?: string
+  exaKey?: string
   respond(request: RuntimeRequest): Promise<RuntimeResponse | null>
 }
 
@@ -85,6 +87,10 @@ export async function startWorker(
   }
 
   if (buyer?.composioKey) providers.COMPOSIO_API_KEY = { type: "text", value: buyer.composioKey }
+
+  if (buyer?.tinyfishKey) providers.TINYFISH_API_KEY = { type: "text", value: buyer.tinyfishKey }
+
+  if (buyer?.exaKey) providers.EXA_API_KEY = { type: "text", value: buyer.exaKey }
 
   const flags = ["nodejs_compat", "global_fetch_strictly_public"]
   const modelWorkers: NonNullable<MiniflareOptions["workers"]> = []

@@ -65,6 +65,7 @@ import { botAuthor } from "@vex/server/memory/history"
 import { MEMORY_FILE_LIMIT } from "@vex/server/memory/store"
 import { runBuiltin } from "@vex/server/tools/builtin-tools"
 import { gatewayCallId, handleGatewayMessage } from "@vex/server/tools/gateway"
+import { claimPlatformWebRequest } from "@vex/server/usage/platform-web"
 import { runVectorTool } from "@vex/server/vector/run"
 import { getAgentByName } from "agents"
 
@@ -457,7 +458,12 @@ export async function dispatch(
     botAuthor({ botId: turn.botId, threadId: turn.threadId, turnId: turn.turnId }),
     // Memory writes wait for the turn to finish (`settleMemory`).
     turn.turnId,
-    { tinyfish: host.env.TINYFISH_API_KEY, exa: host.env.EXA_API_KEY, signal: turn.stop.signal },
+    {
+      tinyfish: host.env.TINYFISH_API_KEY,
+      exa: host.env.EXA_API_KEY,
+      signal: turn.stop.signal,
+      reserve: (request) => claimPlatformWebRequest(host.env.DB, turn.userId, request, Date.now()),
+    },
   )
 }
 

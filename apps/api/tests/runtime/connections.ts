@@ -20,6 +20,9 @@ const GATEWAY_TOKEN = "fixture-cloudflare-gateway-token"
 const ACCOUNT = "0123456789abcdef0123456789abcdef"
 const GATEWAY = "fixture-gateway"
 const GATEWAY_MODEL = "openai/gpt-4.1-mini"
+const WEB_PROMPT = "Run the web allowance fixture."
+const WEB_QUERY = "fixture public source"
+
 const FIXTURE_REPLY = "Reply from the provider fixture"
 const STOP_PROMPT = "Pause this fixture response before sending text."
 
@@ -128,6 +131,31 @@ function chatReply() {
   )
 }
 
+function webSearchReply() {
+  return streamingReply(
+    {
+      id: "fixture-web-search",
+      choices: [
+        {
+          index: 0,
+          delta: {
+            tool_calls: [
+              {
+                index: 0,
+                id: "fixture-web-tool",
+                type: "function",
+                function: { name: "web_search", arguments: JSON.stringify({ query: WEB_QUERY }) },
+              },
+            ],
+          },
+          finish_reason: null,
+        },
+      ],
+    },
+    { id: "fixture-web-search", choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] },
+  )
+}
+
 function responsesReply() {
   const item = { id: "fixture-message", type: "message", phase: "final_answer" }
 
@@ -165,11 +193,15 @@ export async function checkConnections(directory: string) {
   let pluginDisconnects = 0
   let pluginCallback = ""
   const verifiedPluginLinks = new Set<string>()
+  let tinyfishRequests = 0
+  let exaRequests = 0
 
   const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory, {
     plan: "connections",
     reply: "Fixture text for title generation",
     composioKey: "fixture-composio-key",
+    exaKey: "fixture-exa-key",
+    tinyfishKey: "fixture-tinyfish-key",
     async respond(request) {
       const auth = request.headers.get("Authorization")
       const url = new URL(request.url)
@@ -248,6 +280,24 @@ export async function checkConnections(directory: string) {
         }
       }
 
+      if (url.origin === "https://api.search.tinyfish.ai") {
+        assert.equal(request.headers.get("X-API-Key"), "fixture-tinyfish-key")
+        assert.equal(url.searchParams.get("query"), WEB_QUERY)
+        tinyfishRequests++
+
+        return new Response(null, { status: 402 })
+      }
+
+      if (request.url === "https://api.exa.ai/search") {
+        assert.equal(request.headers.get("X-API-Key"), "fixture-exa-key")
+        assert.equal(z.object({ query: z.string() }).parse(await request.json()).query, WEB_QUERY)
+        exaRequests++
+
+        return Response.json({
+          results: [{ title: "Fixture web result", url: "https://example.test" }],
+        })
+      }
+
       if (request.url === TREG_MCP_URL) {
         if (request.method !== "POST") return new Response(null, { status: 405 })
 
@@ -301,6 +351,8 @@ export async function checkConnections(directory: string) {
 
         assert.equal(z.object({ model: z.string() }).parse(JSON.parse(body)).model, "new-model")
         started.add("custom")
+
+        if (body.includes(WEB_PROMPT) && !body.includes('"role":"tool"')) return webSearchReply()
 
         if (body.includes(STOP_PROMPT)) {
           replyStarted.resolve()
@@ -691,6 +743,53 @@ export async function checkConnections(directory: string) {
       assert.ok(Date.now() < deadline, "the stopped turn did not end")
       await Bun.sleep(25)
     }
+
+    const month = new Date().toISOString().slice(0, 7)
+
+    await db
+      .prepare(
+        "INSERT INTO platform_web_usage (pool, period, user_id, units) VALUES ('exa', ?, 'other-fixture', 9993000)",
+      )
+      .bind(month)
+      .run()
+
+    for (const expected of ["Fixture web result", "usage limit"]) {
+      const webThread = await callSocket(chat, crypto.randomUUID(), "createThread")
+      const webThreadId = z.object({ id: z.int().positive() }).parse(webThread.result).id
+      const sent = await callSocket(chat, crypto.randomUUID(), "send", [
+        { threadId: webThreadId, clientId: crypto.randomUUID(), text: WEB_PROMPT },
+      ])
+
+      assert.equal(sent.success, true, sent.error ?? "Could not start web fixture")
+      const webDeadline = Date.now() + 10_000
+
+      while (true) {
+        const replay = await callSocket(chat, crypto.randomUUID(), "subscribe", [
+          { threadId: webThreadId, fromSeq: 0 },
+        ])
+        const events = ThreadReplay.parse(replay.result).events
+
+        if (events.some((record) => record.event.type === "done")) {
+          assert.ok(JSON.stringify(events).includes(expected), `Missing tool result: ${expected}`)
+          break
+        }
+
+        assert.ok(Date.now() < webDeadline, "The web fixture did not finish")
+        await Bun.sleep(25)
+      }
+    }
+
+    assert.equal(tinyfishRequests, 2)
+    assert.equal(exaRequests, 1)
+    const spent = await db
+      .prepare(
+        "SELECT SUM(units) AS total FROM platform_web_usage WHERE pool = 'exa' AND period = ?",
+      )
+      .bind(month)
+      .first<{ total: number }>()
+
+    assert.equal(spent?.total, 10_000_000)
+    console.log("PASS web research falls back once and stops at the shared Exa allowance")
 
     const redirect = await callSocket(hub, crypto.randomUUID(), "setCustomProvider", [
       {

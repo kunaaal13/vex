@@ -2,6 +2,7 @@ import { RESULT_CHAR_LIMIT } from "@vex/core/connectors/mcp/results"
 import { z } from "zod"
 
 import { checkUrl } from "../browser/page-url"
+import type { PlatformWebRequest } from "../usage/platform-web"
 
 /** HTML → readable text: drops scripts, styles and tags, keeps line structure. Crude but dependency-free. Pure. */
 export function htmlToText(html: string): string {
@@ -24,6 +25,7 @@ export interface WebKeys {
   tinyfish?: string | undefined
   exa?: string | undefined
   signal?: AbortSignal | undefined
+  reserve?: (request: PlatformWebRequest) => Promise<boolean>
 }
 
 const SearchResponse = z.object({
@@ -75,7 +77,7 @@ async function provider(
     throw new Error("Web provider request failed")
   }
 
-  if (response.status === 429 || response.status >= 500)
+  if (response.status === 402 || response.status === 429 || response.status >= 500)
     throw new RecoverableProviderError(`Web provider answered ${response.status}`)
 
   if (!response.ok) throw new Error(`Web provider answered ${response.status}`)
@@ -109,6 +111,12 @@ async function parseProvider<T>(response: Response, schema: z.ZodType<T>): Promi
   throw new Error("Web provider returned an invalid response")
 }
 
+async function allowed(keys: WebKeys, request: PlatformWebRequest, signal: AbortSignal) {
+  signal.throwIfAborted()
+
+  return keys.reserve ? keys.reserve(request) : true
+}
+
 function deadline(keys: WebKeys): AbortSignal {
   const timeout = AbortSignal.timeout(20_000)
 
@@ -128,8 +136,11 @@ export async function webSearch(
   filters: WebSearchFilters,
 ): Promise<string> {
   const signal = deadline(keys)
+  let capped = false
 
-  if (keys.tinyfish) {
+  if (keys.tinyfish && !(await allowed(keys, "tinyfish-search", signal))) capped = true
+
+  if (keys.tinyfish && !capped) {
     try {
       const url = new URL("https://api.search.tinyfish.ai")
 
@@ -150,7 +161,9 @@ export async function webSearch(
     }
   }
 
-  if (keys.exa) {
+  if (keys.exa && !(await allowed(keys, "exa-search", signal))) {
+    capped = true
+  } else if (keys.exa) {
     const response = await provider(
       "https://api.exa.ai/search",
       keys.exa,
@@ -169,7 +182,11 @@ export async function webSearch(
     return formatSearch(result.results)
   }
 
-  throw new Error("Web search is unavailable")
+  throw new Error(
+    capped
+      ? "Web search has reached its usage limit. Try again later."
+      : "Web search is unavailable",
+  )
 }
 
 async function checkedUrl(rawUrl: string, signal: AbortSignal): Promise<string> {
@@ -198,16 +215,18 @@ export async function webFetch(rawUrl: string, keys: WebKeys = {}): Promise<stri
   for (const entry of [
     {
       key: keys.tinyfish,
+      request: "tinyfish-fetch" as const,
       endpoint: "https://api.fetch.tinyfish.ai",
       body: { urls: [url], format: "markdown" },
     },
     {
       key: keys.exa,
+      request: "exa-fetch" as const,
       endpoint: "https://api.exa.ai/contents",
       body: { urls: [url], text: { maxCharacters: RESULT_CHAR_LIMIT } },
     },
   ]) {
-    if (!entry.key) continue
+    if (!entry.key || !(await allowed(keys, entry.request, signal))) continue
 
     try {
       const response = await provider(entry.endpoint, entry.key, signal, JSON.stringify(entry.body))
