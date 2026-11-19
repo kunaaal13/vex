@@ -37,13 +37,6 @@ const ENGINE_LABEL: Record<RunnerSummary["engines"][number], string> = {
   "claude-code": "Claude Code",
 }
 
-/** An open pairing and the runner ids present when it started. */
-interface Pairing {
-  pairToken: string
-  expiresAt: number
-  before: string[] | null
-}
-
 /** "Runs Claude Code and Codex", or what the row says instead when there is something to tell. */
 function detailLine(runner: RunnerSummary): string {
   if (runner.outdated) return "Install the latest runner on it, then restart it."
@@ -69,14 +62,7 @@ export function RunnersPage() {
   const thisComputerId = desktop.status?.runnerId ?? null
   const thisComputer = thisComputerId !== null
 
-  const [pairing, setPairing] = useState<Pairing | null>(null)
-
-  const pairingRequest = useActionMutation({
-    mutationFn: actions.createRunnerPairing,
-    errorMessage: "Could not start pairing",
-    onSuccess: (result) =>
-      setPairing({ ...result, before: runners?.map((runner) => runner.id) ?? null }),
-  })
+  const [pairing, setPairing] = useState<{ before: string[] } | null>(null)
 
   const deletion = useActionMutation({
     mutationFn: async (runnerId: string) => {
@@ -89,9 +75,9 @@ export function RunnersPage() {
     errorMessage: "Could not remove the computer",
   })
 
-  const before = pairing?.before ?? null
   const pairedOnline =
-    before !== null && !!runners?.some((runner) => runner.online && !before.includes(runner.id))
+    pairing !== null &&
+    !!runners?.some((runner) => runner.online && !pairing.before.includes(runner.id))
   const failure = list.error
   const error = failure ? errorMessage(failure, "Could not update your computers.") : null
 
@@ -116,11 +102,10 @@ export function RunnersPage() {
         action={
           <Button
             variant={thisComputer ? "default" : "outline"}
-            disabled={pairingRequest.isPending}
-            onClick={() => pairingRequest.mutate()}
+            onClick={() => setPairing({ before: runners?.map((runner) => runner.id) ?? [] })}
           >
             <Plus aria-hidden="true" />
-            {pairingRequest.isPending ? "Starting…" : "Add computer"}
+            Add computer
           </Button>
         }
       />
@@ -177,9 +162,8 @@ export function RunnersPage() {
         ) : null}
       </div>
       <PairDialog
-        pairing={pairing}
+        open={pairing !== null}
         online={pairedOnline}
-        fromCheckout={desktop.runner !== null}
         onClose={() => {
           setPairing(null)
         }}
@@ -223,88 +207,73 @@ function RunnerMenu({
   )
 }
 
-/** The installation command and the one-time code the computer asks for. */
+/** Where the user starts an install and sees the new computer connect. */
 function PairDialog({
-  pairing,
+  open,
   online,
-  fromCheckout,
   onClose,
 }: {
-  pairing: Pairing | null
+  open: boolean
   online: boolean
-  fromCheckout: boolean
   onClose: () => void
 }) {
-  const [copied, setCopied] = useState<string | null>(null)
-
+  const [copied, setCopied] = useState(false)
   const origin = new URL(apiOrigin()).origin.replaceAll("'", "'\\''")
-  const install = fromCheckout
-    ? `read -rs code && printf '%s\\n' "$code" | bun run runner pair --stdin --url '${origin}'`
-    : `curl -fsS '${origin}/runner/install.sh' | bash -s -- '${origin}' --pair`
-  const steps = [{ label: fromCheckout ? "Pair in the Vex checkout" : "Install", value: install }]
+  const command =
+    origin === "https://app.tryvex.cc"
+      ? "curl -fsSL https://app.tryvex.cc/runner/install.sh | bash"
+      : `curl -fsSL '${origin}/runner/install.sh' | bash -s -- '${origin}'`
 
-  if (pairing) steps.push({ label: "Pairing code", value: pairing.pairToken })
-
-  if (fromCheckout) steps.push({ label: "Start", value: "bun run runner" })
-
-  async function onCopy(command: string) {
+  async function onCopy() {
     await navigator.clipboard.writeText(command)
-    setCopied(command)
+    setCopied(true)
   }
 
   return (
     <Dialog
-      open={pairing !== null}
+      open={open}
       onOpenChange={(next) => {
         if (!next) {
-          setCopied(null)
+          setCopied(false)
           onClose()
         }
       }}
     >
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{fromCheckout ? "Add a computer" : "Add a Linux computer"}</DialogTitle>
+          <DialogTitle>Add a computer</DialogTitle>
           <DialogDescription>
-            {fromCheckout
-              ? "Run the pair command, then paste the code and press Enter."
-              : "Run the command on your Linux computer, then paste the code when asked. Use the account where you sign in to Codex or Claude."}
-            {" The code expires in 10 minutes."}
+            Run this command on the computer you want to connect. Follow the terminal prompts to
+            approve it in Vex.
           </DialogDescription>
         </DialogHeader>
-        <ol className="grid gap-3">
-          {steps.map(({ label, value }) => (
-            <li key={label} className="grid gap-1.5">
-              <span className="text-xs text-muted-foreground">{label}</span>
-              <div className="flex items-center gap-2">
-                <code className="min-w-0 flex-1 rounded-md border bg-chat-code-surface px-3 py-2 text-xs break-all">
-                  {value}
-                </code>
-                <IconTooltip
-                  label={`Copy ${label === "Pairing code" ? "pairing code" : "command"}`}
-                >
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    aria-label={`Copy ${label === "Pairing code" ? "pairing code" : "command"}`}
-                    onClick={() => void onCopy(value)}
-                  >
-                    {copied === value ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-                  </Button>
-                </IconTooltip>
-              </div>
-            </li>
-          ))}
-        </ol>
-        <p className="flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="grid gap-1.5">
+          <span className="text-xs text-muted-foreground">macOS or Linux · Windows with WSL 2</span>
+          <div className="flex items-center gap-2">
+            <code className="min-w-0 flex-1 rounded-md border bg-chat-code-surface px-3 py-2 text-xs break-all">
+              {command}
+            </code>
+            <IconTooltip label="Copy install command">
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Copy install command"
+                onClick={() => void onCopy()}
+              >
+                {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+              </Button>
+            </IconTooltip>
+          </div>
+        </div>
+        <output className="flex items-center gap-2 text-xs text-muted-foreground">
           {online ? (
             <>
               <Check className="size-3.5 text-success" aria-hidden="true" /> Computer online.
             </>
           ) : (
-            "This page shows the computer once it connects."
+            "Waiting for the computer to connect."
           )}
-        </p>
+        </output>
       </DialogContent>
     </Dialog>
   )
