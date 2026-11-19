@@ -72,12 +72,17 @@ function landingTop(scroller: HTMLElement, target: Element): number {
  * (`content-visibility`) and may change height as the scroll reveals them, so a landing that
  * drifted is corrected once when the scroll ends.
  */
-function jumpToTurn(scroller: HTMLElement, seq: number): (() => void) | undefined {
+function jumpToTurn(
+  scroller: HTMLElement,
+  seq: number,
+  motion: "smooth" | "instant" = "smooth",
+): (() => void) | undefined {
   const target = turnElement(scroller, seq)
 
   if (!target) return undefined
 
-  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  const still =
+    motion === "instant" || window.matchMedia("(prefers-reduced-motion: reduce)").matches
   const top = Math.max(
     0,
     Math.min(landingTop(scroller, target), scroller.scrollHeight - scroller.clientHeight),
@@ -476,7 +481,8 @@ export function ChatOutline({
     if (seq === null || !element || !turnElement(element, seq)) return
 
     cancelJump.current?.()
-    cancelJump.current = jumpToTurn(element, seq)
+    // Measuring a just-mounted row can interrupt a smooth scroll before it reaches the target.
+    cancelJump.current = jumpToTurn(element, seq, "instant")
     pending.current = null
   }, [messages, scroller, revealSeq])
 
