@@ -2,52 +2,19 @@ import type { AttachmentRef } from "@vex/core/attachments/schema"
 import { type CardChange, cardChangeFor } from "@vex/core/chat/cards"
 import type { EventRecord, LogEvent } from "@vex/core/chat/events"
 import { type MessageChange, messageChangeFor } from "@vex/core/chat/messages"
-import { isNumber, isUndefined } from "@vex/core/utils/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 import { EventRow, MessageRow, TurnRow } from "@vex/server/database/bot-agent"
 
-import { loggedText } from "./history-store"
 import { toChatMessage, toEventRecord } from "./rows"
 import { createThread, endTurn, startTurn, titleFromFirstMessage } from "./thread-store"
-
-/** Where a message's seq range ends in its row, while the message's text is still streaming. */
-function lastSeqOfMessage(storage: DurableObjectStorage, firstSeq: number): number | null {
-  const [row] = storage.sql
-    .exec<{ last_seq: number }>("SELECT last_seq FROM messages WHERE first_seq = ?", firstSeq)
-    .toArray()
-
-  return isNumber(row?.last_seq) ? row.last_seq : null
-}
-
-/**
- * Writes a message's text once, from the log: every `text` delta its seq range covers, then what
- * its close added (a failure's words). Delta writes move `last_seq` only, so a long reply never
- * rewrites a growing column.
- */
-function settleMessage(
-  storage: DurableObjectStorage,
-  input: { firstSeq: number; status: "done" | "error"; lastSeq?: number; delta?: string },
-): void {
-  const lastSeq = input.lastSeq ?? lastSeqOfMessage(storage, input.firstSeq)
-
-  if (lastSeq === null) return
-
-  storage.sql.exec(
-    "UPDATE messages SET text = ?, status = ?, last_seq = ? WHERE first_seq = ?",
-    `${loggedText(storage, input.firstSeq, lastSeq)}${input.delta ?? ""}`,
-    input.status,
-    lastSeq,
-    input.firstSeq,
-  )
-}
 
 function applyToTable(storage: DurableObjectStorage, change: MessageChange): void {
   switch (change.kind) {
     case "open": {
       const m = change.message
 
-      // A message steered into a running turn ends the reply before it, which settles here.
       if (!isUndefined(change.closes)) {
-        settleMessage(storage, { firstSeq: change.closes, status: "done" })
+        storage.sql.exec("UPDATE messages SET status = 'done' WHERE first_seq = ?", change.closes)
       }
 
       storage.sql.exec(
@@ -70,7 +37,8 @@ function applyToTable(storage: DurableObjectStorage, change: MessageChange): voi
 
     case "append": {
       storage.sql.exec(
-        "UPDATE messages SET last_seq = ? WHERE first_seq = ?",
+        "UPDATE messages SET text = text || ?, last_seq = ? WHERE first_seq = ?",
+        change.delta,
         change.seq,
         change.firstSeq,
       )
@@ -79,12 +47,13 @@ function applyToTable(storage: DurableObjectStorage, change: MessageChange): voi
     }
 
     case "close": {
-      settleMessage(storage, {
-        firstSeq: change.firstSeq,
-        status: change.status,
-        lastSeq: change.seq,
-        ...(change.delta === undefined ? {} : { delta: change.delta }),
-      })
+      storage.sql.exec(
+        "UPDATE messages SET text = text || ?, status = ?, last_seq = ? WHERE first_seq = ?",
+        change.delta ?? "",
+        change.status,
+        change.seq,
+        change.firstSeq,
+      )
 
       break
     }
@@ -142,13 +111,6 @@ export function appendEvent(
           JSON.stringify(entry.event),
         )
         .one(),
-    )
-
-    storage.sql.exec(
-      "UPDATE threads SET last_at = ? WHERE id = ? AND (last_at IS NULL OR last_at < ?)",
-      entry.at,
-      entry.threadId,
-      entry.at,
     )
 
     const record = toEventRecord(row)

@@ -226,7 +226,7 @@ function openedTurn() {
   return { storage, threadId, turnId }
 }
 
-/** The message rows as stored: what a delta write leaves behind, before any log text is read. */
+/** The projected message rows as stored on disk. */
 function rows(storage: Storage) {
   return storage.sql
     .exec<{ role: string; text: string; status: string; last_seq: number }>(
@@ -245,7 +245,7 @@ function foldedChat(storage: Storage, threadId: number): ChatMessage[] {
 }
 
 describe("a message's text", () => {
-  test("moves only the message's range on each delta, then settles once when it closes", () => {
+  test("projects each delta before the reply closes", () => {
     const { storage, threadId, turnId } = openedTurn()
 
     appendEvent(storage, { threadId, turnId, at: 2, event: { type: "text", delta: "Hel" } })
@@ -257,7 +257,7 @@ describe("a message's text", () => {
     })
     const [streaming] = rows(storage).filter((row) => row.role === "assistant")
 
-    expect(streaming?.text).toBe("Hel")
+    expect(streaming?.text).toBe("Hello")
     expect(streaming?.last_seq).toBe(second.seq)
     expect(threadMessages(storage, threadId)[1]?.text).toBe("Hello")
 
