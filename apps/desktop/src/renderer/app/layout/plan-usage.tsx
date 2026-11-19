@@ -234,6 +234,7 @@ export function PlanUsage({
       aria-label={`${ENGINE_LABEL[primary.engineId]} usage: ${summary || "not available"}`}
       aria-expanded={expanded}
       aria-controls="sidebar-plan-usage"
+      data-analytics-action="click_plan_usage"
       onPointerEnter={(event) => {
         if (event.pointerType === "mouse" && state === "expanded") {
           setClosing(false)

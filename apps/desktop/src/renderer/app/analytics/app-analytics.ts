@@ -1,8 +1,18 @@
 import { useRouter } from "@tanstack/react-router"
+import { isString } from "@vex/core/shared/guards"
 import { useEffect } from "react"
 
 import type { SessionUser } from "@/shared/auth/session"
 import { desktopBridge } from "@/shared/lib/desktop"
+
+const APP_ACTIONS = [
+  "open_search",
+  "click_plan_usage",
+  "new_chat",
+  "pick_attachment",
+  "record_voice",
+  "send",
+] as const
 
 /** Tracks resolved screens and records the signed-in renderer with private data masked. */
 export function useAppAnalytics(config: SessionUser["analytics"]): void {
@@ -81,8 +91,21 @@ export function useAppAnalytics(config: SessionUser["analytics"]): void {
             surface,
           }
 
-          if (event.event === "vex_screen_view")
-            return { ...event, properties: { ...common, screen: properties.screen } }
+          if (event.event === "vex_screen_view" || event.event === "vex_app_action") {
+            const screen = properties.screen
+
+            if (!isString(screen) || !Object.hasOwn(router.routesById, screen)) return null
+
+            if (event.event === "vex_screen_view") {
+              return { ...event, properties: { ...common, screen } }
+            }
+
+            const action = APP_ACTIONS.find((candidate) => candidate === properties.action)
+
+            if (!action) return null
+
+            return { ...event, properties: { ...common, screen, action } }
+          }
 
           if (event.event !== "$snapshot") return null
 
@@ -105,12 +128,28 @@ export function useAppAnalytics(config: SessionUser["analytics"]): void {
           analytics.capture("vex_screen_view", { screen: routeId })
       }
 
+      const clicked = (event: MouseEvent) => {
+        if (!event.isTrusted || !(event.target instanceof Element)) return
+
+        const control = event.target.closest("button[data-analytics-action]")
+        const action = APP_ACTIONS.find(
+          (candidate) => candidate === control?.getAttribute("data-analytics-action"),
+        )
+        const screen = router.state.matches.at(-1)?.routeId
+
+        if (action && screen?.startsWith("/_authed") && !control?.matches("[aria-disabled=true]")) {
+          analytics.capture("vex_app_action", { action, screen })
+        }
+      }
+
       screenViewed()
+      document.addEventListener("click", clicked, { capture: true, passive: true })
       const unsubscribe = router.subscribe("onResolved", ({ pathChanged }) => {
         if (pathChanged) screenViewed()
       })
 
       stop = () => {
+        document.removeEventListener("click", clicked, true)
         unsubscribe()
         void analytics.shutdown().catch(() => console.warn("posthog could not stop"))
       }

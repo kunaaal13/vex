@@ -154,6 +154,7 @@ function SidebarTopBar({ onSearch }: { onSearch: () => void }) {
               type="button"
               onClick={onSearch}
               aria-label="Search"
+              data-analytics-action="open_search"
               className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:focus-ring"
             />
           }

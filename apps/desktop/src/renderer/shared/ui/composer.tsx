@@ -180,6 +180,7 @@ export function Composer({
             type="button"
             className={cn(touchTarget, "composer-tool")}
             aria-label="Attach files"
+            data-analytics-action="pick_attachment"
             // aria-disabled (not disabled) keeps it hoverable, so the tooltip can say why.
             aria-disabled={attach.disabled || undefined}
             onClick={() => !attach.disabled && attach.onClick()}
@@ -245,6 +246,7 @@ export function Composer({
           canSend ? "composer-send-armed" : "composer-primary",
         )}
         aria-label={sendLabel}
+        data-analytics-action="send"
         disabled={!canSend}
         onClick={() => {
           haptic()
@@ -277,6 +279,7 @@ export function Composer({
           type="button"
           className={cn(touchTarget, "composer-tool")}
           aria-label="Record a voice note"
+          data-analytics-action="record_voice"
           disabled={voice.state === "starting"}
           onClick={() => {
             voice.clearError()
