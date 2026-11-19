@@ -37,7 +37,8 @@ For a local WorkOS emulator instead of Staging, set `WORKOS_DEV_PORT` to its por
 
 After paying through Whop, buyers enter the checkout email at `/welcome` to get an invitation.
 
-- Plan: `plan_YddLZ7vnfOv41` (`Vex Beta`, $29 monthly) in account `biz_pJYgbSR7jjfhce`. Checkout: <https://whop.com/checkout/plan_YddLZ7vnfOv41>.
+- Plan: `plan_h9kcP6Hg32KKt` (`Vex Beta`, $29 monthly) in account `biz_SjQnY4uxWX7nsM`. Checkout: <https://whop.com/checkout/plan_h9kcP6Hg32KKt>.
+- The primary checkout remains hidden and out of stock while the public site is in waitlist mode.
 - In the Vex checkout link's **Advanced options**, set **Redirect after checkout** to `https://app.tryvex.cc/welcome`. The public site's `/welcome` also takes buyers there.
 - Set `WHOP_API_KEY`, `WHOP_PLAN_ID` and `WHOP_WORKOS_INVITER_ID` on the Worker. The API key is an account key with `member:basic:read`, `member:email:read`, and `payment:basic:read`. Set the issuer to a dedicated user in the same WorkOS environment as the API key for WorkOS. When a binding is missing, `/welcome` returns 503 and logs the setting name. [Whop developer dashboard](https://whop.com/dashboard/developer)
 - The check is `GET https://api.whop.com/api/v1/members` using Whop API version `2026-10-27-2`, filtered to `membership_status=active` on that plan and queried by the submitted address. A member must come back with that exact address, so a name match, an address on another product in the same account, or a lapsed membership all refuse. A Whop outage refuses too, and says to try again.

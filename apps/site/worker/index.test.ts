@@ -193,7 +193,7 @@ describe("worker.fetch access modes", () => {
 
     expect(res.status).toBe(200)
     expect(res.headers.get("cache-control")).toBe("no-store")
-    expect(body).toContain("https://whop.com/checkout/plan_YddLZ7vnfOv41")
+    expect(body).toContain("https://whop.com/checkout/plan_h9kcP6Hg32KKt")
     expect(body).toContain("pay $29 a month")
     expect(body).toContain('href="/welcome"')
     expect(body).not.toContain("data-waitlist")

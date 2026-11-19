@@ -61,7 +61,7 @@ const CHECKOUT_ACCESS =
   "Vex costs $29 a month. Pay at https://tryvex.cc/, then request your invitation at https://app.tryvex.cc/welcome with the email you used at checkout."
 const CHECKOUT_HTML = `
 <div class="join">
-  <a class="button" href="https://whop.com/checkout/plan_YddLZ7vnfOv41" data-analytics-action="checkout"
+  <a class="button" href="https://whop.com/checkout/plan_h9kcP6Hg32KKt" data-analytics-action="checkout"
     ><span>pay $29 a month</span>
     <svg
       class="button-arrow"

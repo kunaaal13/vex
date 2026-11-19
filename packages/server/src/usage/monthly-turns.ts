@@ -20,7 +20,7 @@ export function monthEnd(now: number): number {
 }
 
 /** Where a buyer whose Whop term ended starts a new one. */
-export const RENEW_URL = "https://whop.com/checkout/plan_YddLZ7vnfOv41"
+export const RENEW_URL = "https://whop.com/checkout/plan_h9kcP6Hg32KKt"
 
 /** Why a turn may not start: the user is turned off, paid no more, or used this month's turns. */
 export type TurnRefusal =
