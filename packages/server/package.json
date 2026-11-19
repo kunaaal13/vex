@@ -72,7 +72,7 @@
   },
   "scripts": {
     "typecheck": "bun check -p tsconfig.production.json && bun check",
-    "test": "bun test --isolate --timeout 30000"
+    "test": "bun test --parallel --isolate --timeout 30000"
   },
   "dependencies": {
     "@cloudflare/puppeteer": "1.4.0",
