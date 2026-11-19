@@ -10,6 +10,7 @@ import {
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools"
 import { describeFailure, SessionExpiredError } from "@vex/core/shared/failure"
 
+import { QuitConfirmation } from "@/app/layout/quit-confirmation"
 import { useDesktopNavigation } from "@/shared/hooks/use-desktop-navigation"
 import { useThemeSync } from "@/shared/hooks/use-theme-sync"
 import { useWindowGlass } from "@/shared/hooks/use-window-glass"
@@ -105,6 +106,7 @@ function RootLayout() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <Outlet />
+        <QuitConfirmation />
       </TooltipProvider>
       {import.meta.env.DEV ? (
         <TanStackDevtools config={devtoolsConfig} plugins={devtoolsPlugins} />
