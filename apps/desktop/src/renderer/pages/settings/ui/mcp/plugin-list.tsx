@@ -1,6 +1,6 @@
 import { pluginSections } from "@vex/core/plugins/catalog"
 import type { PluginRow } from "@vex/core/plugins/schema"
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { desktopBridge } from "@/shared/lib/desktop"
@@ -85,6 +85,7 @@ export function PluginList({
   searchFailed,
   onQueryChange,
   onConnect,
+  children,
 }: {
   /** The apps this read returned: the first pageful of Composio's catalog. */
   rows: PluginRow[]
@@ -95,6 +96,7 @@ export function PluginList({
   searchFailed: boolean
   onQueryChange: (query: string) => void
   onConnect: (toolkit: string) => Promise<{ redirectUrl: string }>
+  children: ReactNode
 }) {
   const request = useActionMutation({
     mutationFn: async (toolkit: string) => {
@@ -109,7 +111,7 @@ export function PluginList({
 
   const onConnectRow = (id: string) => request.mutate(id)
 
-  if (rows.length === 0) return null
+  if (rows.length === 0 && !query) return children
 
   const needle = query.trim().toLowerCase()
   const matching = needle
@@ -141,7 +143,7 @@ export function PluginList({
           Could not search plugins. Change your search to try again.
         </p>
       ) : null}
-      {sections.length === 0 && !searchFailed ? (
+      {matching.length === 0 && !searchFailed ? (
         <p className="px-1 text-xs text-muted-foreground">
           {searching ? `Searching all of Composio for “${query.trim()}”…` : null}
           {!searching ? `No plugin matches “${query.trim()}”.` : null}
@@ -156,6 +158,7 @@ export function PluginList({
           </SettingsCard>
         </SettingsSection>
       ) : null}
+      {children}
       {sections.map(({ group, rows: sectionRows }) => (
         <SettingsSection key={group.id} title={group.title} description={group.description}>
           <SettingsCard>

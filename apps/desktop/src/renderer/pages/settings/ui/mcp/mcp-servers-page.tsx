@@ -91,11 +91,12 @@ export function McpServersPage() {
           searchFailed={settledQuery === pluginQuery.trim() && pluginMatches.isError}
           onQueryChange={setPluginQuery}
           onConnect={actions.connectPlugin}
-        />
-        <ConnectedList
-          servers={servers.data ? ownServers : null}
-          onRemove={actions.disconnectMcpServer}
-        />
+        >
+          <ConnectedList
+            servers={servers.data ? ownServers : null}
+            onRemove={actions.disconnectMcpServer}
+          />
+        </PluginList>
         <Directory connectedUrls={connectedUrls} busyId={busyId} onPick={onPick} />
       </div>
       <details className="group not-first:mt-6">

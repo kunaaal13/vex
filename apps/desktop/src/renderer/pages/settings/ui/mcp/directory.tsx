@@ -103,10 +103,8 @@ export function Directory({
             Anyone can publish to the registry, so connect only what you trust the publisher of.
           </p>
           {searchError ? <p className="text-xs text-destructive">{searchError}</p> : null}
-          {found.length === 0 && !searching ? (
-            <SettingsEmptyState>
-              No connector matches “{trimmed}”. Try another name.
-            </SettingsEmptyState>
+          {found.length === 0 && !searching && !searchError ? (
+            <SettingsEmptyState>No registry result matches “{trimmed}”.</SettingsEmptyState>
           ) : null}
           {found.length > 0 ? (
             <SettingsCard>
