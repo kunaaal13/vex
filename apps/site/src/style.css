@@ -4,6 +4,18 @@
   font-display: swap;
 }
 
+@property --metal-angle {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 200deg;
+}
+
+@property --btn-fill {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: #f4f3ef;
+}
+
 :root {
   color-scheme: dark;
   --bg: #08090a;
@@ -199,6 +211,7 @@ body {
 }
 
 .mark-orb-canvas {
+  z-index: 1;
   filter: brightness(1.9);
 }
 
@@ -251,10 +264,68 @@ body {
   gap: 0.5rem;
 }
 
-.join-frame input[type="email"] {
+/* The bezel's material, in two layers. `--metal` is the static machined ramp: one lit
+   side falling to a shadow side, and nothing else, so 2 px reads as one edge instead of a
+   row of stripes. `--sheen` is the travelling specular: one hot stop with a long falloff,
+   so exactly one lit region crosses the rim on focus and the rest of it stays where it was.
+   Both are appearance-aware: a bright rim framed by the light page's two near-whites
+   (#f4f3ef page, #fbfaf7 fill) is invisible, so light gets a dark steel body whose every
+   band still separates from both by 3:1. No `@property` support leaves the rim static. */
+.field,
+.button {
+  --metal: conic-gradient(
+    from 200deg at 50% 50%,
+    #9999a3 0deg,
+    #75757e 96deg,
+    #6d6d76 180deg,
+    #75757e 264deg,
+    #9999a3 360deg
+  );
+  --sheen: conic-gradient(
+    from var(--metal-angle, 200deg) at 50% 50%,
+    rgba(255, 255, 255, 0.92) 0deg,
+    rgba(255, 255, 255, 0) 54deg,
+    rgba(255, 255, 255, 0) 306deg,
+    rgba(255, 255, 255, 0.92) 360deg
+  );
+}
+
+@media (prefers-color-scheme: light) {
+  .field,
+  .button {
+    --metal: conic-gradient(
+      from 200deg at 50% 50%,
+      #6a6a74 0deg,
+      #3f3f47 96deg,
+      #34343c 180deg,
+      #3f3f47 264deg,
+      #6a6a74 360deg
+    );
+    --sheen: conic-gradient(
+      from var(--metal-angle, 200deg) at 50% 50%,
+      rgba(139, 139, 148, 0.9) 0deg,
+      rgba(139, 139, 148, 0) 54deg,
+      rgba(139, 139, 148, 0) 306deg,
+      rgba(139, 139, 148, 0.9) 360deg
+    );
+  }
+}
+
+/* The bezel: a 2 px liquid-metal rim around the field, the same substance as the mark. */
+.field {
+  display: flex;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 3.25rem;
+  padding: 2px;
+  background: var(--sheen), var(--metal);
+  border-radius: calc(0.5rem + 2px);
+}
+
+.join-frame input[type="email"] {
+  flex: 1;
+  min-width: 0;
+  min-height: calc(3.25rem - 4px);
   padding: 0 0.875rem;
   color: var(--ink);
   background: var(--field);
@@ -273,10 +344,10 @@ body {
 .join-frame input[type="email"]:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
-  border-color: transparent;
 }
 
 .button {
+  --btn-fill: var(--accent);
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -285,8 +356,11 @@ body {
   min-height: 3.25rem;
   padding: 0 1.125rem;
   color: var(--on-accent);
-  background: var(--accent);
-  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--btn-fill) 0 0) padding-box,
+    var(--sheen) border-box,
+    var(--metal) border-box;
+  border: 2px solid transparent;
   border-radius: 0.5rem;
   font: inherit;
   font-size: var(--t-small);
@@ -299,7 +373,7 @@ body {
 
 @media (hover: hover) {
   .button:hover {
-    background: var(--accent-hover);
+    --btn-fill: var(--accent-hover);
   }
 }
 
@@ -329,17 +403,36 @@ body {
   line-height: 1.5;
 }
 
+/* The line's height is reserved before there is anything in it: `.hero` centres its
+   column, so a status line that appears only on submit moves the mark 14.7 px at the
+   instant it starts to melt. `visibility` alone is not enough — an empty block has no
+   line box at all. */
 .status:empty {
-  display: none;
+  min-height: calc(var(--t-small) * 1.5);
+}
+
+.join[data-state="done"] {
+  position: relative;
+  padding-bottom: calc(0.625rem + var(--t-small) * 1.5);
 }
 
 .join[data-state="done"] .join-frame {
-  display: none;
+  visibility: hidden;
 }
 
 .join[data-state="done"] .status {
-  margin-top: 0;
+  position: absolute;
+  inset: 0;
+  width: max-content;
+  max-width: 100%;
+  height: max-content;
+  margin: auto;
   color: var(--ink);
+}
+
+.status:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
 }
 
 .fine {
@@ -432,8 +525,14 @@ body {
   .button,
   .button-arrow {
     transition:
-      background-color 120ms ease,
+      --btn-fill 120ms ease,
       transform 120ms ease;
+  }
+
+  .field:focus-within,
+  .button:hover,
+  .button:focus-visible {
+    animation: metal-travel 1500ms cubic-bezier(0.25, 0.6, 0.2, 1) both;
   }
 
   @media (hover: hover) {
@@ -452,5 +551,15 @@ body {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes metal-travel {
+  from {
+    --metal-angle: 200deg;
+  }
+
+  to {
+    --metal-angle: 560deg;
   }
 }
