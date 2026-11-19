@@ -2,14 +2,10 @@ import { QueryCache, QueryClient } from "@tanstack/react-query"
 import { createRouter as createTanStackRouter, isRedirect } from "@tanstack/react-router"
 import { SessionExpiredError } from "@vex/core/shared/failure"
 
+import { signInRoute } from "@/shared/lib/return-to"
 import { viewTransitionTypes } from "@/shared/lib/screen-transition"
 
 import { routeTree } from "./routeTree.gen"
-
-/** The sign-in page, with the page that lost its session to come back to. */
-export function signInRoute(returnTo: string) {
-  return { to: "/sign-in", search: { redirect: returnTo } } as const
-}
 
 /** The app's router, with the query cache in its context for loaders. */
 export function getRouter() {

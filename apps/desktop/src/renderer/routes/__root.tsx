@@ -2,12 +2,12 @@ import { TanStackDevtools } from "@tanstack/react-devtools"
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { Link, Outlet, createRootRouteWithContext, useRouterState } from "@tanstack/react-router"
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools"
-import { describeFailure } from "@vex/core/shared/failure"
+import { describeFailure, SessionExpiredError } from "@vex/core/shared/failure"
 
 import { useDesktopNavigation } from "@/shared/hooks/use-desktop-navigation"
 import { useThemeSync } from "@/shared/hooks/use-theme-sync"
 import { useWindowGlass } from "@/shared/hooks/use-window-glass"
-import { returnTo } from "@/shared/lib/return-to"
+import { signInRoute } from "@/shared/lib/return-to"
 import { Button } from "@/shared/ui/button"
 import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
 import { TooltipProvider } from "@/shared/ui/tooltip"
@@ -40,7 +40,15 @@ export function RootError({ error, reset }: { error: unknown; reset: () => void 
         />
         <div className="flex flex-wrap justify-center gap-2">
           {failure.signIn ? (
-            <Button render={<Link to="/sign-in" search={{ redirect: returnTo() }} />}>
+            <Button
+              render={
+                <Link
+                  {...signInRoute(
+                    error instanceof SessionExpiredError ? error.returnTo : undefined,
+                  )}
+                />
+              }
+            >
               Sign in
             </Button>
           ) : (

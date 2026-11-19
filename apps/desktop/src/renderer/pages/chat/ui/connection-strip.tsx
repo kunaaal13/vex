@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router"
 
 import type { ConnectionState } from "@/shared/api/bot-thread"
-import { returnTo } from "@/shared/lib/return-to"
+import { signInRoute } from "@/shared/lib/return-to"
 import { Button } from "@/shared/ui/button"
 import { Unplug } from "@/shared/ui/icons"
 
@@ -57,11 +57,7 @@ export function ConnectionStrip({
         </Button>
       ) : null}
       {connection === "ended" ? (
-        <Button
-          variant="ghost"
-          size="xs"
-          render={<Link to="/sign-in" search={{ redirect: returnTo() }} />}
-        >
+        <Button variant="ghost" size="xs" render={<Link {...signInRoute()} />}>
           Sign in
         </Button>
       ) : null}

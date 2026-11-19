@@ -30,7 +30,9 @@ test("a page that lost its session points at signing in", async () => {
   ))
 
   expect(screen.getByText("Your session ended")).toBeDefined()
-  expect(screen.getByText("Sign in")).toBeDefined()
+  const href = screen.getByRole("link", { name: "Sign in" }).getAttribute("href") ?? ""
+
+  expect(new URL(href, "https://vex.test").searchParams.get("redirect")).toBe("/settings/people")
   expect(screen.queryByText("Try again")).toBeNull()
 })
 
