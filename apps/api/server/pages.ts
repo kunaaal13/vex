@@ -1,6 +1,6 @@
 import { VIEW_CSP, VIEW_FRAME_HTML, VIEW_FRAME_PATH } from "@vex/core/attachments/view-frame"
 import { isUndefined } from "@vex/core/utils/guards"
-import { WORKOS_SESSION_COOKIE } from "@vex/server/auth/workos"
+import { WORKOS_SESSION_COOKIE, identify } from "@vex/server/auth/workos"
 import { Hono } from "hono"
 import { getCookie } from "hono/cookie"
 
@@ -26,6 +26,8 @@ const MCP_SETTINGS_LINK = `${APP_SCHEME}://settings/mcp`
 
 /** Where sign-in hands the desktop app its ticket, or the reason it stopped. */
 const SIGNED_IN_LINK = `${APP_SCHEME}://signed-in`
+
+const LANDING_ORIGINS = new Set(["https://tryvex.cc", "https://www.tryvex.cc"])
 
 /** Sends the browser back into the desktop app with `params`, with a button if it does not open. */
 function backToApp(heading: string, message: string, params: Record<string, string>): Response {
@@ -84,6 +86,31 @@ export function pageMissed(response: Response): boolean {
  */
 export const pages = new Hono<{ Bindings: Env }>()
   .route("/", workosRoutes(signInPages))
+  .get("/auth/landing-session", async (c) => {
+    const origin = c.req.header("Origin")
+
+    c.header("Cache-Control", "private, no-store")
+    c.header("Vary", "Origin")
+
+    if (!origin || !LANDING_ORIGINS.has(origin)) return c.body(null, 403)
+
+    c.header("Access-Control-Allow-Origin", origin)
+    c.header("Access-Control-Allow-Credentials", "true")
+
+    if (c.req.header("Authorization") || !getCookie(c, WORKOS_SESSION_COOKIE))
+      return c.body(null, 401)
+
+    // The landing page only needs to know if the app would accept the browser's session.
+    try {
+      const identity = await identify(c.req.raw, c.env)
+
+      return c.body(null, identity ? 204 : 401)
+    } catch {
+      console.error("Could not check the landing-page session")
+
+      return c.body(null, 503)
+    }
+  })
   .route(
     "/",
     welcomeRoutes(welcomeDoorFor, (task, c) => c.executionCtx.waitUntil(task)),

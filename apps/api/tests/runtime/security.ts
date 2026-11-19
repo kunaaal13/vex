@@ -82,6 +82,42 @@ export async function checkSecurity(directory: string) {
     assert.equal(redirected.status, 503)
     assert.equal(calls, 3)
     console.log("PASS security widget token uses the signed-in account and fails safely")
+
+    const landing = new URL("/auth/landing-session", await mf.ready)
+    const site = "https://tryvex.cc"
+    const cookie = `vex_session=${FIXTURE.token}`
+    const unsigned = await mf.dispatchFetch(landing, { headers: { Origin: site } })
+
+    assert.equal(unsigned.status, 401)
+
+    const signed = await mf.dispatchFetch(landing, { headers: { Origin: site, Cookie: cookie } })
+
+    assert.equal(signed.status, 204)
+    assert.equal(await signed.text(), "")
+    assert.equal(signed.headers.get("Access-Control-Allow-Origin"), site)
+    assert.equal(signed.headers.get("Access-Control-Allow-Credentials"), "true")
+    assert.equal(signed.headers.get("Cache-Control"), "private, no-store")
+    assert.equal(signed.headers.get("Vary"), "Origin")
+
+    const wrongSite = await mf.dispatchFetch(landing, {
+      headers: { Origin: "https://example.test", Cookie: cookie },
+    })
+
+    assert.equal(wrongSite.status, 403)
+    assert.equal(wrongSite.headers.get("Access-Control-Allow-Origin"), null)
+
+    const bearer = await mf.dispatchFetch(landing, {
+      headers: { Origin: site, Authorization: `Bearer ${FIXTURE.token}` },
+    })
+
+    assert.equal(bearer.status, 401)
+
+    await db.prepare("UPDATE workos_sessions SET expires_at = 0").run()
+
+    const expired = await mf.dispatchFetch(landing, { headers: { Origin: site, Cookie: cookie } })
+
+    assert.equal(expired.status, 401)
+    console.log("PASS homepage session probe allows a live browser session from the landing site")
   } finally {
     await mf.dispose()
   }
