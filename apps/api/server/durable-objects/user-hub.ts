@@ -555,11 +555,16 @@ export class UserHub extends Agent<Env> {
 
       const response = await super.fetch(request)
 
-      if (!(await isDisabled(this.env, this.name))) return response
+      // A disablement that lands during startup closes the socket from here instead of holding
+      // the upgrade open for another pair of D1 reads; the per-message check bounds how long a
+      // late-admitted socket can live.
+      this.ctx.waitUntil(
+        isDisabled(this.env, this.name).then((disabled) => {
+          if (disabled) return this.account.disconnectAccount()
+        }),
+      )
 
-      for (const connection of this.getConnections()) connection.close(1008, "Account disabled")
-
-      return new Response("Unauthorized", { status: 401 })
+      return response
     })
   }
 

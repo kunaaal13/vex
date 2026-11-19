@@ -17,6 +17,7 @@ import {
   refusalText,
   refundTurn,
   setLimit,
+  TurnAccount,
 } from "./monthly-turns"
 
 const now = Date.UTC(2026, 10, 17)
@@ -329,4 +330,41 @@ test("accountRefusal says why before anything is counted", async () => {
     reason: "billing",
     endedAt: null,
   })
+})
+
+test("a turned-off account is refused without asking Whop", async () => {
+  const id = "disabled-no-whop"
+
+  await buyer(id, Date.now() + 30 * 86_400_000, Date.now())
+  await setLimit(db, id, { disabled: true })
+
+  const asked: string[] = []
+  const send: WhopSend = () => {
+    asked.push("asked")
+
+    return Promise.reject(new Error("Whop is unreachable"))
+  }
+
+  const env = { DB: db, WHOP_API_KEY: "apik_test", WHOP_PLAN_ID: "plan_test" }
+
+  expect(await accountRefusal(env, id, Date.now(), send)).toEqual({ reason: "disabled" })
+  expect(asked).toHaveLength(0)
+})
+
+test("one turn's verdict answers every later check without reading again", async () => {
+  const id = "turn-verdict"
+
+  await createUser(id)
+
+  const account = new TurnAccount({ DB: db }, id)
+
+  expect(await account.refusal()).toBeNull()
+  expect(await account.blocked()).toBe(false)
+
+  // The turn's answer is the one read: a check after the owner turned the account off still gets
+  // what the turn was admitted on, because `disconnectAccount` stops a running turn — not a read.
+  await setLimit(db, id, { disabled: true })
+
+  expect(await account.blocked()).toBe(false)
+  expect(await account.refusal()).toBeNull()
 })

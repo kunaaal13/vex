@@ -243,11 +243,15 @@ export class BotAgent extends Agent<Env> {
 
       const response = await super.fetch(request)
 
-      if (!(await isDisabled(this.env, owner.userId))) return response
+      // Closes a socket admitted just before the account was turned off without holding its
+      // upgrade open; the per-message check bounds how long a late-admitted socket can live.
+      this.ctx.waitUntil(
+        isDisabled(this.env, owner.userId).then((disabled) => {
+          if (disabled) return this.disconnectAccount()
+        }),
+      )
 
-      await this.disconnectAccount()
-
-      return new Response("Unauthorized", { status: 401 })
+      return response
     })
   }
 

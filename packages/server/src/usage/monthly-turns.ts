@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/d1"
 
 import { user, whopBuyers } from "../database/d1/auth"
 import { usageMonths, userLimits, userRoles } from "../database/d1/membership"
-import { type BuyerEnv, buyerAccessLive } from "../entitlement/buyer-access"
+import { type BuyerEnv, buyerGrantLive } from "../entitlement/buyer-access"
 import type { WhopSend } from "../entitlement/whop"
 
 /** Per-user monthly usage and the owner's limits, in D1. Effectful. */
@@ -167,6 +167,10 @@ export async function addTokens(
 /**
  * Why this account may not start a turn right now, or null when it may. A provider that cannot
  * answer leaves the stored term in place; `paid_until` already bounds it.
+ *
+ * The owner's switch and the purchase grant are read in one round trip: they answer different
+ * questions about the same account and neither depends on the other. A turned-off account still
+ * answers without asking Whop, so it costs no provider call.
  */
 export async function accountRefusal(
   env: BuyerEnv,
@@ -174,23 +178,20 @@ export async function accountRefusal(
   now = Date.now(),
   send?: WhopSend,
 ): Promise<TurnRefusal | null> {
-  const [row] = await drizzle(env.DB)
-    .select({ disabled: userLimits.disabled })
-    .from(userLimits)
-    .where(eq(userLimits.userId, userId))
-    .limit(1)
+  const [limits, grant] = await Promise.all([
+    drizzle(env.DB)
+      .select({ disabled: userLimits.disabled })
+      .from(userLimits)
+      .where(eq(userLimits.userId, userId))
+      .limit(1),
+    drizzle(env.DB).select().from(whopBuyers).where(eq(whopBuyers.userId, userId)).get(),
+  ])
 
-  if (row?.disabled) return { reason: "disabled" }
+  if (limits[0]?.disabled) return { reason: "disabled" }
 
-  const live = await buyerAccessLive(env, userId, false, send)
+  const live = grant ? await buyerGrantLive(env, grant, false, send) : true
 
   if (live !== false) return null
-
-  const [grant] = await drizzle(env.DB)
-    .select({ paidUntil: whopBuyers.paidUntil })
-    .from(whopBuyers)
-    .where(eq(whopBuyers.userId, userId))
-    .limit(1)
 
   // `paid_until` of 0 means Whop never recorded a paid period, so there is no end date to name.
   const endedAt = grant && grant.paidUntil > 0 && grant.paidUntil <= now ? grant.paidUntil : null
@@ -204,6 +205,31 @@ export async function accountRefusal(
  */
 export async function isDisabled(env: BuyerEnv, userId: string, send?: WhopSend): Promise<boolean> {
   return (await accountRefusal(env, userId, Date.now(), send)) !== null
+}
+
+/**
+ * One turn's account verdict. The policy is read on the first ask and every later check in the
+ * same turn gets that answer back, so a turn pays for one account read however many places ask,
+ * and no two checks in one turn can disagree. `disconnectAccount` is what stops a turn whose
+ * owner is turned off after the verdict was taken.
+ */
+export class TurnAccount {
+  private verdict: Promise<TurnRefusal | null> | undefined
+
+  constructor(
+    private readonly env: BuyerEnv,
+    private readonly userId: string,
+  ) {}
+
+  /** Why this account may not run the turn, or null when it may; read once per turn. */
+  refusal(): Promise<TurnRefusal | null> {
+    return (this.verdict ??= accountRefusal(this.env, this.userId))
+  }
+
+  /** Whether this turn's account is turned off or unpaid, from the turn's single verdict. */
+  async blocked(): Promise<boolean> {
+    return (await this.refusal()) !== null
+  }
 }
 
 /**
