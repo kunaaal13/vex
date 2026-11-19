@@ -300,7 +300,7 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
   let frame = 0
   let visible = true
   let started = 0
-  let last = 0
+  let last = STILL_SECONDS
   let active = true
   let destroyed = false
 
@@ -333,12 +333,10 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
   }
 
   function still() {
-    paint(last || STILL_SECONDS)
+    paint(last)
   }
 
   function tick(time: number) {
-    if (!started) started = time
-
     paint((time - started) / 1000)
     frame = requestAnimationFrame(tick)
   }
@@ -359,6 +357,7 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
       return
     }
 
+    started = performance.now() - last * 1000
     frame = requestAnimationFrame(tick)
   }
 
@@ -415,7 +414,6 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
     },
     paintAt(seconds: number) {
       paint(seconds)
-      started = performance.now() - seconds * 1000
     },
     setActive(next: boolean) {
       active = next
