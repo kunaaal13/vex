@@ -231,7 +231,7 @@ const MUTATING_ARGUMENT_WORDS = new Set([
  * Composio serves the names in upper case, and the MCP listing keeps that case, so it is matched
  * without case: a missed match would gate a whole multi-action call as one opaque tool.
  */
-const ROUTER_TOOL = /^(?:composio_)?(?:multi_)?execute_tool$/i
+const ROUTER_TOOL = /^composio_(?:multi_)?execute_tool$/i
 
 /** The array fields a router call names several actions in, each entry a slug or `{tool_slug}`. */
 const ROUTER_ACTION_LISTS = ["tools", "tool_slugs"] as const
@@ -246,6 +246,8 @@ const SANDBOX_TOOL = /^composio_remote_(?:workbench|bash_tool)$/i
 /** The argument fields that name who or where a message goes, in every spelling a toolkit uses. */
 const ADDRESS_KEYS = [
   "to",
+  "cc",
+  "bcc",
   "recipient",
   "recipients",
   "recipient_email",
@@ -427,9 +429,11 @@ function actionsNamed(input: JsonValue, server: string | null): ComposedAction[]
   }
 
   for (const key of ROUTER_ACTION_LISTS) {
-    const list = hasKey(input, key) ? input[key] : null
+    if (!hasKey(input, key)) continue
 
-    if (!isArray(list)) continue
+    const list = input[key]
+
+    if (!isArray(list)) return "unreadable"
 
     for (const entry of list) {
       const action = actionIn(toJsonValue(entry), server)
@@ -447,9 +451,10 @@ function actionsNamed(input: JsonValue, server: string | null): ComposedAction[]
 
 /** One router argument as an action, or null when it does not name one the gate can read. */
 function actionIn(entry: JsonValue, server: string | null): ComposedAction | null {
-  if (isString(entry)) return entry.trim() ? { name: actionName(server, entry), input: {} } : null
+  if (isString(entry))
+    return isAppAction(entry) ? { name: actionName(server, entry), input: {} } : null
 
-  if (!isObject(entry) || !isString(entry.tool_slug) || !entry.tool_slug.trim()) return null
+  if (!isObject(entry) || !isString(entry.tool_slug) || !isAppAction(entry.tool_slug)) return null
 
   const name = actionName(server, entry.tool_slug)
 
@@ -472,6 +477,12 @@ function actionIn(entry: JsonValue, server: string | null): ComposedAction | nul
   } catch {
     return null
   }
+}
+
+function isAppAction(slug: string): boolean {
+  const name = slug.trim()
+
+  return /^[A-Z0-9_-]+$/i.test(name) && !/^composio_/i.test(name)
 }
 
 /** The name an action would have if its server served it directly: `composio__gmail_send_email`. */
@@ -783,7 +794,7 @@ function classifyMcpOrOther(
   def: ToolDef,
   input: JsonValue,
   serverName: string | null,
-  flags: readonly string[],
+  flags: string[],
   composedAction: boolean,
 ): { category: ActionCategory; risk: ActionRisk; reversible: boolean; summary: string } {
   // Composio's sandbox meta tools run the caller's code against the session's connected accounts.
@@ -838,7 +849,9 @@ function classifyMcpOrOther(
   }
 
   if (words.some((word) => COMMUNICATION_WORDS.has(word))) {
-    const to = stringField(input, ADDRESS_KEYS)
+    const to = [...new Set(ADDRESS_KEYS.flatMap((key) => stringField(input, [key]) ?? []))].join(
+      ", ",
+    )
     const subject = stringField(input, ["subject", "title"])
     const summary =
       to && subject
@@ -973,6 +986,8 @@ function classifyMcpOrOther(
   // itself had before its action was read: an action nobody can name is reviewed, not waved
   // through on the category the tool says it belongs to.
   if (composedAction) {
+    flags.push("unclassified_composed_action")
+
     return {
       category: "system_or_credentials",
       risk: "high",
@@ -1004,21 +1019,32 @@ export function classifyToolCall(
 
   if (composed === "unnamed") return unnamedActionDescriptor(def, input)
 
-  const actions = composed.map((action) =>
-    classifyOne({ ...def, name: action.name, description: "" }, action.input, {
-      composedAction: true,
-    }),
-  )
-  const worst = actions.toSorted((left, right) => severityOf(right) - severityOf(left))[0]
+  const actions = composed
+    .map((action) => classifyComposedAction(def, action))
+    .sort((left, right) => severityOf(right) - severityOf(left))
+  const [worst, ...others] = actions
 
   if (!worst) return classifyOne(def, input, { cli })
 
   return {
     ...worst,
+    reversible: actions.every((action) => action.reversible),
     untrustedRiskFlags: [...new Set(actions.flatMap((action) => action.untrustedRiskFlags))],
-    summary:
-      actions.length > 1 ? `${worst.summary} (+${actions.length - 1} more actions)` : worst.summary,
+    summary: others.length
+      ? `${worst.summary} (+${others.length} more actions): ${others.map((action) => action.summary).join("; ")}`
+      : worst.summary,
   }
+}
+
+/** Classifies a routed app action without applying the router's aggregate risk hint to it. */
+export function classifyComposedAction(def: ToolDef, action: ComposedAction): ActionDescriptor {
+  return classifyOne(
+    { ...def, name: action.name, effect: "write", description: "" },
+    action.input,
+    {
+      composedAction: true,
+    },
+  )
 }
 
 /** One number to compare two actions by: the risk first, then the category's severity. */
