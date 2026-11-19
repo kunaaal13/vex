@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./analytics/activity": "./src/analytics/activity.ts",
+    "./analytics/posthog": "./src/analytics/posthog.ts",
     "./analytics/store": "./src/analytics/store.ts",
     "./attachments/cleanup": "./src/attachments/cleanup.ts",
     "./attachments/load": "./src/attachments/load.ts",

@@ -26,6 +26,32 @@ Nothing else moved, and nothing on the request path was moved. Identity, limits,
 templates stay in D1 exactly as they were; a deployment with no analytics URL set behaves as it did
 before this change, and the report endpoint answers that it is not configured.
 
+## Product analytics
+
+The site and app Workers send explicit events to PostHog. Set the same `POSTHOG_PROJECT_TOKEN` and
+random `POSTHOG_IDENTITY_SECRET` as secrets on both Workers. Set `POSTHOG_REGION` to `eu` for an EU
+project. The default is `us`. Either missing secret leaves server capture off.
+
+Set `POSTHOG_REPLAY_ENABLED=1` on each Worker to offer browser analytics and masked replay.
+The public landing page and signed-in app load the bundled recorder only when configured.
+The PostHog project controls replay sampling. Use a separate project token or a local stand-in
+for development. With no token, local runs send no data.
+
+- `vex_site_view` counts the landing page. Link it to the waitlist event by PostHog session ID.
+- `vex_screen_view` records the app's route template and surface without URL parameters.
+- `vex_waitlist_joined` counts a new row after the waitlist insert succeeds.
+- `vex_signed_in` counts a browser session issued or a desktop ticket redeemed. A verified email
+  links its waitlist ID to its account ID. Both IDs are keyed hashes computed inside Vex.
+- `vex_turn_closed` records outcome and duration. Use outcome `done` for activation and weekly
+  return cohorts. A retried closure uses the same event ID.
+
+For the waitlist funnel, use signup, sign-in and a completed turn in that order. PostHog receives
+only the event time, pseudonymous IDs and those properties for server events. The recorder masks
+text, inputs and element attributes. It blocks media and embedded content and omits console, network
+and canvas capture. Use the production token only on the production Workers. Keep the identity
+secret stable so new events match existing events. The Workers log delivery failures and send events
+after the owning operation.
+
 ## The boundary
 
 The server's analytics module owns the ledger's SQL and database connection:

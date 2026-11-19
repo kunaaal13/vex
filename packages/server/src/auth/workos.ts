@@ -4,6 +4,7 @@ import { WorkOS, type User } from "@workos-inc/node/worker"
 import { and, eq, gt, isNull, lt, or, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
+import { type PosthogEnv, posthogEnabled, trackSignIn } from "../analytics/posthog"
 import { user, whopBuyers, workosRevocations, workosSessions } from "../database/d1/auth"
 import { userLimits, userRoles } from "../database/d1/membership"
 import {
@@ -26,7 +27,7 @@ import {
 } from "./desktop-handoff"
 
 /** The Worker bindings WorkOS sign-in needs; the app's generated `Env` satisfies it. */
-export interface WorkosEnv extends BuyerEnv {
+export interface WorkosEnv extends BuyerEnv, PosthogEnv {
   /** The first account, created for this address once; also an allowed API origin. */
   OWNER_EMAIL: string
   /** The Worker's own origin: redirect targets, cookies and absolute links. */
@@ -279,6 +280,7 @@ export async function accountFor(env: WorkosEnv, profile: User): Promise<string 
 export async function startWorkosSession(
   env: WorkosEnv,
   input: { code: string; codeVerifier: string; challenge?: string | undefined },
+  defer?: (promise: Promise<void>) => void,
 ): Promise<string | null> {
   const client = workosClient(env)
   const response = await client.userManagement
@@ -343,13 +345,22 @@ export async function startWorkosSession(
     )
   `)
 
-  return issued.meta.changes > 0 ? token : null
+  if (issued.meta.changes === 0) return null
+
+  if (!input.challenge && posthogEnabled(env)) {
+    const verifiedEmail = response.user.emailVerified ? response.user.email : undefined
+
+    defer?.(trackSignIn(env, { userId, verifiedEmail, at: now, surface: "web" }))
+  }
+
+  return token
 }
 
 /** Replace a verifier-bound desktop ticket with its session credential, once. */
 export async function redeemWorkosHandoff(
   env: WorkosEnv,
   input: { ticket: string; verifier: string },
+  defer?: (promise: Promise<void>) => void,
 ): Promise<string | null> {
   const token = newHandoffSecret()
   const [ticketHash, challenge, tokenHash] = await Promise.all([
@@ -394,10 +405,28 @@ export async function redeemWorkosHandoff(
         sql`not exists (select 1 from ${whopBuyers} where ${whopBuyers.userId} = ${workosSessions.userId} and ${whopBuyers.paidUntil} <= ${redeemedAt})`,
       ),
     )
-    .returning({ tokenHash: workosSessions.tokenHash })
+    .returning({ userId: workosSessions.userId })
     .get()
 
-  return redeemed ? token : null
+  if (!redeemed) return null
+
+  if (posthogEnabled(env)) defer?.(trackDesktopSignIn(env, redeemed.userId, redeemedAt))
+
+  return token
+}
+
+async function trackDesktopSignIn(env: WorkosEnv, userId: string, at: number): Promise<void> {
+  try {
+    const verified = await drizzle(env.DB)
+      .select({ email: user.email })
+      .from(user)
+      .where(and(eq(user.id, userId), eq(user.emailVerified, true)))
+      .get()
+
+    await trackSignIn(env, { userId, verifiedEmail: verified?.email, at, surface: "desktop" })
+  } catch {
+    console.warn("posthog could not link desktop sign-in")
+  }
 }
 
 async function tokenHashOf(request: Request): Promise<string | null> {

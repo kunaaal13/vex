@@ -1,3 +1,5 @@
+import { posthogBrowserConfig } from "@vex/server/analytics/posthog"
+
 import { type WaitlistBindings, waitlistRequest } from "./waitlist"
 
 export interface Env extends WaitlistBindings {
@@ -118,13 +120,17 @@ function markdownResponse(request: Request, body: string, status = 200): Respons
 }
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url)
     const { pathname } = url
     const checkout = env.VEX_SITE_MODE === "checkout"
     const access = checkout ? CHECKOUT_ACCESS : WAITLIST_ACCESS
 
-    if (pathname === "/api/waitlist") return waitlistRequest(request, env, checkout)
+    if (pathname === "/api/analytics" && request.method === "GET") {
+      return Response.json(posthogBrowserConfig(env), { headers: { "cache-control": "no-store" } })
+    }
+
+    if (pathname === "/api/waitlist") return waitlistRequest(request, env, checkout, ctx)
 
     const isRead = request.method === "GET" || request.method === "HEAD"
     const markdown = isRead && acceptsMarkdown(request)

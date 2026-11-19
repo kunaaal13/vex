@@ -16,7 +16,7 @@ export function pageCsp(input: { apiOrigin: string; devServer: string | null }):
     "img-src 'self' data: blob: https:",
     "media-src 'self' data: blob:",
     "font-src 'self' data:",
-    `connect-src 'self' ${sockets}${dev?.connect ?? ""}`,
+    `connect-src 'self' ${sockets} https://us.i.posthog.com https://eu.i.posthog.com https://us-assets.i.posthog.com https://eu-assets.i.posthog.com${dev?.connect ?? ""}`,
     "frame-src 'self' blob: data: about:",
     "worker-src 'self' blob:",
     "object-src 'none'",

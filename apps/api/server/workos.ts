@@ -108,11 +108,15 @@ async function beginSignIn(c: WorkosContext, pages: SignInPages, desktop?: Deskt
  * unexpected is logged rather than shown.
  */
 async function startSession(
-  env: Env & WorkosEnv,
+  c: WorkosContext,
   input: Parameters<typeof startWorkosSession>[1],
 ): Promise<{ token: string | null; unavailable: boolean }> {
   try {
-    return { token: await startWorkosSession(env, input), unavailable: false }
+    const token = await startWorkosSession(c.env, input, (promise) => {
+      c.executionCtx.waitUntil(promise)
+    })
+
+    return { token, unavailable: false }
   } catch (error) {
     if (error instanceof WorkosUnavailable) return { token: null, unavailable: true }
 
@@ -160,7 +164,7 @@ async function callback(c: WorkosContext, pages: SignInPages) {
   const { codeVerifier, desktop, returnTo } = transaction.data
   const code = c.req.query("code")
   const issued = code
-    ? await startSession(c.env, { code, codeVerifier, challenge: desktop?.challenge })
+    ? await startSession(c, { code, codeVerifier, challenge: desktop?.challenge })
     : { token: null, unavailable: false }
 
   if (desktop) {

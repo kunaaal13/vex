@@ -1,6 +1,7 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
 import { useEffect } from "react"
 
+import { useAppAnalytics } from "@/app/analytics/app-analytics"
 import { AppShell } from "@/app/layout/app-shell"
 import { GreetingSession } from "@/features/contextual-greetings"
 import { BotConnectionProvider } from "@/shared/api/bot-connection"
@@ -73,6 +74,7 @@ export const Route = createFileRoute("/_authed")({
     const { user } = Route.useRouteContext()
 
     useSessionWatched(user.id, user.role)
+    useAppAnalytics(user.analytics)
 
     return (
       <BotConnectionProvider key={user.id} userId={user.id}>
