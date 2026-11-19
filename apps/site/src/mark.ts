@@ -254,6 +254,9 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
   const program = gl.createProgram()
 
   if (!vertex || !fragment || !program) {
+    gl.deleteShader(vertex)
+    gl.deleteShader(fragment)
+    gl.deleteProgram(program)
     releaseContext()
 
     return null
@@ -262,18 +265,18 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
   gl.attachShader(program, vertex)
   gl.attachShader(program, fragment)
   gl.linkProgram(program)
+  gl.deleteShader(vertex)
+  gl.deleteShader(fragment)
 
   const linked = gl.getProgramParameter(program, gl.LINK_STATUS)
-  const buffer = gl.createBuffer()
+  const buffer = linked ? gl.createBuffer() : null
 
-  if (!linked || !buffer) {
+  if (!buffer) {
+    gl.deleteProgram(program)
     releaseContext()
 
     return null
   }
-
-  gl.deleteShader(vertex)
-  gl.deleteShader(fragment)
 
   const corner = gl.getAttribLocation(program, "a_corner")
 
@@ -375,6 +378,9 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
     dark.removeEventListener("change", sync)
     reduced.removeEventListener("change", sync)
     canvas.remove()
+    gl.useProgram(null)
+    gl.deleteBuffer(buffer)
+    gl.deleteProgram(program)
     releaseContext()
   }
 

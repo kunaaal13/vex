@@ -37,7 +37,7 @@ export function FailedReplyNote({
 }) {
   if (!failure.message) {
     return (
-      <p className="mt-2 flex items-center gap-1.5 text-xs text-destructive">
+      <p role="alert" className="mt-2 flex items-center gap-1.5 text-xs text-destructive">
         <CircleAlert className="size-3.5" aria-hidden="true" /> Reply failed
       </p>
     )
