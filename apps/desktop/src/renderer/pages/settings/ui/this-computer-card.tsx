@@ -3,7 +3,7 @@ import type { DesktopBridge, DesktopRunnerStatus } from "@vex/core/protocol/desk
 import { useHubActions } from "@/shared/api/hub"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { Button } from "@/shared/ui/button"
-import { Monitor } from "@/shared/ui/icons"
+import { Laptop } from "@/shared/ui/icons"
 import { SettingsCard, SettingsRow } from "@/shared/ui/settings-panel"
 
 /**
@@ -37,9 +37,9 @@ export function ThisComputerCard({
   return (
     <SettingsCard>
       <SettingsRow
-        leading={<Monitor aria-hidden="true" />}
+        icon={<Laptop aria-hidden="true" />}
         title="Run bots on this computer"
-        description="Codex and Claude Code bots use this computer's own logins and files; Vex then keeps running in the menu bar."
+        description="Codex and Claude Code turns run here, with this computer's logins and files. Vex keeps running in the menu bar."
         control={
           <Button disabled={pairing.isPending} onClick={() => pairing.mutate()}>
             Use this computer

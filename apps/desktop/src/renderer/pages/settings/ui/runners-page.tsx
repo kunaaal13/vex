@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import type { RunnerSummary } from "@vex/core/protocol/runner"
 import { errorMessage } from "@vex/core/shared/errors"
-import { cn } from "cn"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -20,8 +19,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
-import { Check, Copy, Laptop, Plus } from "@/shared/ui/icons"
-import { SettingsEmptyState, SettingsList } from "@/shared/ui/settings-panel"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu"
+import { Check, Copy, Laptop, MoreHorizontal, Plus } from "@/shared/ui/icons"
+import { SettingsEmptyState, SettingsList, SettingsStatus } from "@/shared/ui/settings-panel"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { SettingsHeader } from "./settings-layout"
@@ -39,7 +44,26 @@ interface Pairing {
   before: string[] | null
 }
 
-/** Runners: the user's own computers, running CLI engine turns with their own logins and files. */
+/** "Runs Claude Code and Codex", or what the row says instead when there is something to tell. */
+function detailLine(runner: RunnerSummary): string {
+  if (runner.outdated) return "Install the latest runner on it, then restart it."
+
+  const names = runner.engines.map((engine) => ENGINE_LABEL[engine])
+  const runs =
+    names.length === 0
+      ? "No engine set up on it yet"
+      : names.length === 1
+        ? `Runs ${names[0]}`
+        : `Runs ${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+
+  if (runner.online) return runs
+
+  return runner.lastSeenAt
+    ? `${runs} · last seen ${new Date(runner.lastSeenAt).toLocaleString()}`
+    : `${runs} · never connected`
+}
+
+/** Computers: the user's own machines, running CLI bots with their own logins and files. */
 export function RunnersPage() {
   const alert = useAlert()
   const { userId, actions } = useHubActions()
@@ -48,14 +72,13 @@ export function RunnersPage() {
 
   const runners = list.data ?? null
   const thisComputerId = desktop.status?.runnerId ?? null
+  const thisComputer = thisComputerId !== null
 
   const [pairing, setPairing] = useState<Pairing | null>(null)
 
   const pairingRequest = useActionMutation({
-    loadingMessage: "Starting pairing…",
-    successMessage: "Pairing ready",
-    errorMessage: "Could not start pairing",
     mutationFn: actions.createRunnerPairing,
+    errorMessage: "Could not start pairing",
     onSuccess: (result) =>
       setPairing({ ...result, before: runners?.map((runner) => runner.id) ?? null }),
   })
@@ -67,38 +90,42 @@ export function RunnersPage() {
 
       await actions.deleteRunner(runnerId)
     },
-    loadingMessage: "Removing runner…",
-    successMessage: "Runner removed",
-    errorMessage: "Could not remove runner",
+    successMessage: "Computer removed",
+    errorMessage: "Could not remove the computer",
   })
 
   const before = pairing?.before ?? null
   const pairedOnline =
     before !== null && !!runners?.some((runner) => runner.online && !before.includes(runner.id))
   const failure = list.error
-  const error = failure ? errorMessage(failure, "Could not update runners. Try again.") : null
+  const error = failure ? errorMessage(failure, "Could not update your computers.") : null
 
   async function onDelete(runner: RunnerSummary) {
-    const remove = await alert.confirm({
+    const confirmed = await alert.confirm({
       title: `Remove ${runner.name}?`,
-      description: "Its CLI bots need another computer to run.",
+      description: "Bots set to run on it need another computer until you add it again.",
       destructive: true,
       confirmLabel: "Remove",
     })
 
-    if (!remove) return
-
-    deletion.mutate(runner.id)
+    if (confirmed) deletion.mutate(runner.id)
   }
+
+  const empty = runners?.length === 0 && !desktop.runner
 
   return (
     <>
       <SettingsHeader
         title="Computers"
-        description="Run bots using your computers' logins and files."
+        description="Where Claude Code and Codex bots run, with that computer's own logins and files."
         action={
-          <Button disabled={pairingRequest.isPending} onClick={() => pairingRequest.mutate()}>
-            <Plus aria-hidden="true" /> Add computer
+          <Button
+            variant={thisComputer ? "default" : "outline"}
+            disabled={pairingRequest.isPending}
+            onClick={() => pairingRequest.mutate()}
+          >
+            <Plus aria-hidden="true" />
+            {pairingRequest.isPending ? "Starting…" : "Add computer"}
           </Button>
         }
       />
@@ -109,66 +136,44 @@ export function RunnersPage() {
             <p className="text-sm text-muted-foreground">Loading…</p>
           </Delayed>
         ) : null}
-        {runners?.length === 0 &&
-        (!desktop.runner || !desktop.status || desktop.status.runnerId !== null) ? (
-          <SettingsEmptyState>No computers connected.</SettingsEmptyState>
-        ) : null}
         {runners && runners.length > 0 ? (
           <SettingsList>
             {runners.map((runner) => (
-              <li key={runner.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
-                <span className="flex min-w-0 items-center gap-3">
-                  <Laptop className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <span className="grid min-w-0 gap-0.5">
-                    <span className="flex items-center gap-2">
-                      <span className="truncate text-md font-medium">{runner.name}</span>
-                      {runner.id === thisComputerId ? (
-                        <Badge variant="secondary">This computer</Badge>
-                      ) : null}
-                      <span
-                        className={cn(
-                          "size-2 shrink-0 rounded-full",
-                          runner.online ? "bg-success" : "bg-muted-foreground/40",
-                        )}
-                        aria-hidden="true"
-                      />
-                      <span className="text-xs text-muted-foreground">
-                        {runner.online ? "Online" : "Offline"}
-                      </span>
-                    </span>
-                    <span className="text-xs text-muted-foreground tabular-nums">
-                      {runner.version ? `Version ${runner.version} · ` : null}
-                      {runner.lastSeenAt
-                        ? `Last seen ${new Date(runner.lastSeenAt).toLocaleString()}`
-                        : "Never connected"}
-                    </span>
-                    {runner.outdated ? (
-                      <span className="text-xs text-warning">
-                        Install the latest runner on this computer, then restart it.
-                      </span>
+              <li
+                key={runner.id}
+                className="flex min-h-14 items-center gap-3 p-4 text-md transition-colors hover:bg-hover"
+              >
+                <Laptop aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                <span className="grid min-w-0 flex-1 gap-0.5">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate font-medium">{runner.name}</span>
+                    {runner.id === thisComputerId ? (
+                      <Badge variant="secondary">This computer</Badge>
                     ) : null}
                   </span>
+                  <span className="truncate text-xs text-muted-foreground">
+                    {detailLine(runner)}
+                  </span>
                 </span>
-                <span className="flex flex-wrap items-center gap-2">
-                  {runner.outdated ? <Badge variant="secondary">Update needed</Badge> : null}
-                  {runner.engines.map((engine) => (
-                    <Badge key={engine} variant="secondary">
-                      {ENGINE_LABEL[engine]}
-                    </Badge>
-                  ))}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-muted-foreground hover:text-destructive"
-                    disabled={deletion.isPending}
-                    onClick={() => void onDelete(runner)}
-                  >
-                    Remove
-                  </Button>
-                </span>
+                <SettingsStatus tone={runner.online ? "success" : "muted"}>
+                  {runner.online ? "Online" : "Offline"}
+                </SettingsStatus>
+                {runner.outdated ? (
+                  <SettingsStatus tone="warning">Update needed</SettingsStatus>
+                ) : null}
+                <RunnerMenu
+                  name={runner.name}
+                  busy={deletion.isPending}
+                  onRemove={() => void onDelete(runner)}
+                />
               </li>
             ))}
           </SettingsList>
+        ) : null}
+        {empty ? (
+          <SettingsEmptyState>
+            No computers yet. Add one to run Claude Code and Codex turns on it.
+          </SettingsEmptyState>
         ) : null}
         {error ? (
           <p className="text-md text-destructive" role="alert">
@@ -185,6 +190,41 @@ export function RunnersPage() {
         }}
       />
     </>
+  )
+}
+
+function RunnerMenu({
+  name,
+  busy,
+  onRemove,
+}: {
+  name: string
+  busy: boolean
+  onRemove: () => void
+}) {
+  return (
+    <DropdownMenu>
+      <IconTooltip label="Computer actions">
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground"
+              aria-label={`${name} actions`}
+              disabled={busy}
+            />
+          }
+        >
+          <MoreHorizontal aria-hidden="true" />
+        </DropdownMenuTrigger>
+      </IconTooltip>
+      <DropdownMenuContent align="end" className="w-40">
+        <DropdownMenuItem variant="destructive" onClick={onRemove}>
+          Remove
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -235,12 +275,6 @@ function PairDialog({
               ? "Run the pair command, then paste the code and press Enter."
               : "Run the command on your Linux computer, then paste the code when asked. Use the account where you sign in to Codex or Claude."}
             {" The code expires in 10 minutes."}
-            {fromCheckout ? null : (
-              <>
-                {" "}
-                If you removed this computer from Vex, add <code>--pair</code> to the command.
-              </>
-            )}
           </DialogDescription>
         </DialogHeader>
         <ol className="grid gap-3">
@@ -273,7 +307,7 @@ function PairDialog({
               <Check className="size-3.5 text-success" aria-hidden="true" /> Computer online.
             </>
           ) : (
-            "Check this page for the computer’s status when setup finishes."
+            "This page shows the computer once it connects."
           )}
         </p>
       </DialogContent>
