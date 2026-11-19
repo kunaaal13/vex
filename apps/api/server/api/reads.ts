@@ -9,6 +9,7 @@ import type { Routine } from "@vex/core/routines/schema"
 import { TemplateListing } from "@vex/core/templates/template-schema"
 import { SecretSummary } from "@vex/core/vault/schema"
 import { instanceActivity } from "@vex/server/analytics/activity"
+import { posthogAccountConfig } from "@vex/server/analytics/posthog"
 import { roleOf } from "@vex/server/auth/accounts"
 import { getAgentByName } from "agents"
 import { Hono } from "hono"
@@ -74,14 +75,22 @@ export function legacyAvatar(avatar: BotLook): ReturnType<typeof lookOf> {
 export const v1 = new Hono<ApiEnv>()
   .get("/session", async (c) => {
     const user = c.get("user")
-    const [role, cloudCliAvailable] = await Promise.all([
+    const [role, cloudCliAvailable, analytics] = await Promise.all([
       roleOf(c.env.DB, user.id),
       c.env.SANDBOX.getByName("worker:cli-backend")
         .hasCliBackend()
         .catch(() => false),
+      posthogAccountConfig(c.env, user.id).catch(() => null),
     ])
 
-    return c.json({ id: user.id, email: user.email, name: user.name, role, cloudCliAvailable })
+    return c.json({
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role,
+      cloudCliAvailable,
+      analytics,
+    })
   })
   .get("/bots", async (c) => {
     const bots = await (await userHub(c.env, c.get("user"))).listBots()

@@ -1,0 +1,126 @@
+import { useRouter } from "@tanstack/react-router"
+import { useEffect } from "react"
+
+import type { SessionUser } from "@/shared/auth/session"
+import { desktopBridge } from "@/shared/lib/desktop"
+
+/** Tracks resolved screens and records the signed-in renderer with private data masked. */
+export function useAppAnalytics(config: SessionUser["analytics"]): void {
+  const router = useRouter()
+  const token = config?.token
+  const host = config?.host
+  const distinctId = config?.distinctId
+
+  useEffect(() => {
+    if (
+      !token?.startsWith("phc_") ||
+      (host !== "https://us.i.posthog.com" && host !== "https://eu.i.posthog.com") ||
+      !distinctId ||
+      navigator.doNotTrack === "1" ||
+      ("globalPrivacyControl" in navigator && navigator.globalPrivacyControl === true)
+    )
+      return
+
+    let disposed = false
+    let stop: (() => void) | undefined
+
+    const start = async () => {
+      const { PostHog } = await import("posthog-js/dist/module.full.no-external")
+
+      if (disposed) return
+
+      const analytics = new PostHog()
+      const surface = desktopBridge() ? "desktop" : "web"
+      const page = "https://app.tryvex.cc/"
+
+      analytics.init(token, {
+        api_host: host,
+        bootstrap: { distinctID: distinctId },
+        autocapture: false,
+        capture_pageview: false,
+        capture_pageleave: false,
+        capture_heatmaps: false,
+        capture_dead_clicks: false,
+        capture_performance: false,
+        enable_recording_console_log: false,
+        disable_surveys: true,
+        disable_product_tours: true,
+        disable_web_experiments: true,
+        cross_subdomain_cookie: false,
+        person_profiles: "never",
+        persistence: "memory",
+        save_referrer: false,
+        save_campaign_params: false,
+        session_recording: {
+          maskAllInputs: true,
+          maskTextSelector: "*",
+          maskAllElementAttributes: true,
+          blockSelector:
+            "img, picture, video, audio, canvas, iframe, object, embed, svg image, input[type=file], [contenteditable]",
+          captureCanvas: { recordCanvas: false },
+          recordBody: false,
+          recordHeaders: false,
+          recordCrossOriginIframes: false,
+          maskCapturedNetworkRequestFn: (request) =>
+            request.method ? null : { ...request, name: page },
+        },
+        before_send: (event) => {
+          if (!event) return null
+
+          const properties = event.properties ?? {}
+          const common = {
+            token: properties.token,
+            distinct_id: distinctId,
+            $session_id: properties.$session_id,
+            $window_id: properties.$window_id,
+            $lib: properties.$lib,
+            $lib_version: properties.$lib_version,
+            $geoip_disable: true,
+            $process_person_profile: false,
+            $current_url: page,
+            surface,
+          }
+
+          if (event.event === "vex_screen_view")
+            return { ...event, properties: { ...common, screen: properties.screen } }
+
+          if (event.event !== "$snapshot") return null
+
+          return {
+            ...event,
+            properties: {
+              ...common,
+              $snapshot_data: properties.$snapshot_data,
+              $snapshot_bytes: properties.$snapshot_bytes,
+              $snapshot_host: "app.tryvex.cc",
+            },
+          }
+        },
+      })
+
+      const screenViewed = () => {
+        const routeId = router.state.matches.at(-1)?.routeId
+
+        if (routeId?.startsWith("/_authed"))
+          analytics.capture("vex_screen_view", { screen: routeId })
+      }
+
+      screenViewed()
+      const unsubscribe = router.subscribe("onResolved", ({ pathChanged }) => {
+        if (pathChanged) screenViewed()
+      })
+
+      stop = () => {
+        unsubscribe()
+        void analytics.shutdown().catch(() => console.warn("posthog could not stop"))
+      }
+    }
+
+    void start().catch(() => console.warn("posthog could not start"))
+
+    return () => {
+      disposed = true
+      stop?.()
+    }
+  }, [router, token, host, distinctId])
+}

@@ -12,6 +12,12 @@ export interface SessionUser {
   role: Role | null
   /** Older Workers omit this field. */
   cloudCliAvailable?: boolean
+  /** The optional public capture configuration from the signed-in Worker. */
+  analytics?: {
+    token: string
+    host: string
+    distinctId: string
+  } | null
 }
 
 /** Preserve native choices and require a configured backend in the browser. */
