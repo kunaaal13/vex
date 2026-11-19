@@ -37,8 +37,10 @@ export interface InstanceActivity {
   /** The window's last instant, exclusive, epoch ms. */
   until: number
   /**
-   * Ledger writes this instance has seen refused since its isolate started. It is per isolate and
-   * best effort, so non-zero always means turns are missing, while zero does not prove they are not.
+   * Ledger writes the isolate answering this report has seen refused since it started. Turns are
+   * recorded in each bot's own Durable Object, so this counts only the refusals that isolate saw:
+   * non-zero always means turns are missing, and zero proves nothing — an empty report with `dropped`
+   * at 0 is what a ledger broken in every writing isolate looks like too.
    */
   dropped: number
   days: ActivityDay[]
@@ -130,7 +132,7 @@ export async function instanceActivity(
     available: true,
     reason:
       dropped > 0
-        ? `${dropped} ledger writes have failed on this instance since its isolate started, so turns may be missing.`
+        ? `${dropped} ledger writes have failed in the isolate answering this report since it started, so turns may be missing.`
         : null,
     since,
     until,

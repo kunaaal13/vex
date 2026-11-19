@@ -42,12 +42,20 @@ before this change, and the report endpoint answers that it is not configured.
 now })`, in a single query. The Worker exposes it as `GET /api/v1/instance-activity?days=14`, owner
 and admins only. No call site imports SQL, a driver or a hostname.
 
-The report carries `dropped` beside the days: how many ledger writes this isolate has seen refused
-since it started, with `reason` naming them when it is non-zero. So a role whose grants refuse
-inserts reads as "writes are failing", never as an idle instance with an empty report. The count is
-per isolate and best effort — a bot's Durable Object is not always the isolate that answers the
-report — so a non-zero count always means turns are missing, while zero does not prove they are not;
-the log line is the reliable signal.
+A row is keyed on the account, the bot and the turn together. `bots.id` and `turns.id` are each a
+primary key inside one account's own UserHub, so two people's first turns are both `(1, 1)`: keying
+on the bot and the turn alone merged them into one row, froze `user_id` on whoever wrote first, and
+added everyone else's tokens to that person's day. `0001_turn_ledger.sql` has shipped, so the key
+moves in `0002_turn_ledger_account.sql`.
+
+The report carries `dropped` beside the days: how many ledger writes the isolate answering this
+report has seen refused since it started, with `reason` naming them when it is non-zero. It is not
+a health check for the ledger. Turns are recorded in each bot's own Durable Object, so the refusals
+happen in whichever isolate wrote, and the isolate that happens to answer the report usually saw
+none: a role whose grants refuse inserts, or any other broken write, is logged by the writing
+Durable Object and reads on the report as an ordinary empty window with `dropped` at 0. The log line
+is the only reliable signal, and a non-zero count only proves that the answering isolate also saw
+refusals. Read an empty report beside the logs, never as proof the instance is idle.
 
 The transport is [PlanetScale Postgres over HTTP](https://planetscale.com/docs/postgres/connecting/neon-serverless-driver)
 with the Neon serverless driver and `neonConfig.fetchEndpoint = https://<host>/sql`: one POST per

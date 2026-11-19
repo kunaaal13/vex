@@ -22,17 +22,12 @@ export interface AnalyticsEnv {
   ANALYTICS_DATABASE_URL?: string
 }
 
-// `wrangler types` cannot know a secret the deployment may not set, and this module is where it is
-// read: declaring it here reaches every program that imports the seam, not only the Worker's.
-declare global {
-  interface Env extends AnalyticsEnv {}
-}
-
 /**
- * Ledger writes this isolate has seen refused since it started. Best effort: a turn is recorded in
- * the bot's Durable Object, which is not always the isolate answering the report, so a zero here
- * never proves every write landed. The log line is the reliable signal; this gives the report a way
- * to say an empty ledger is a failing one.
+ * Ledger writes this isolate has seen refused since it started. Not durable, and not shared: a
+ * turn is recorded in the bot's Durable Object, which is almost never the isolate answering the
+ * report, so an isolate that has refused nothing reads as zero however broken the ledger is. The
+ * log line is the only reliable signal; this exists so a report answered by an isolate that has
+ * seen refusals says so instead of reading as an idle instance.
  */
 let failedWrites = 0
 

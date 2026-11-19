@@ -38,5 +38,7 @@ GATEWAY_SECRET=
 #   pscale role create vex-analytics <branch> <name> --inherited-roles postgres --format json
 # and apply the schema with `bun scripts/analytics-migrate.ts`. See docs/data.md.
 # The role must be able to insert into turn_ledger: `pg_read_all_data` is the read role, so it
-# serves the report and refuses every write, which shows up as a non-zero `dropped` on it.
+# serves the report and refuses every write. That refusal is logged by the bot's Durable Object that
+# tried to write, and the report is answered by another isolate, so it reads as an empty window with
+# `dropped` at 0 like an idle instance. Check the log line, not `dropped`.
 # ANALYTICS_DATABASE_URL=
