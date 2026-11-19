@@ -33,6 +33,7 @@ import {
 import { reportedSection } from "@vex/core/tools/reported"
 import { isUndefined } from "@vex/core/utils/guards"
 import { sha256Text } from "@vex/core/utils/hash"
+import { posthogEnabled, trackProductFeature } from "@vex/server/analytics/posthog"
 import { recentActivity, threadMessages, turnOfClientId } from "@vex/server/chat/history-store"
 import { createThread, openTurnOf, renameThread } from "@vex/server/chat/thread-store"
 import type { RoutineRow } from "@vex/server/database/bot-agent"
@@ -119,6 +120,12 @@ export async function saveRoutine(host: BotHost, input: SaveRoutineInput): Promi
 
   await host.schedule(new Date(nextAt), "runRoutine", { id, at: nextAt })
   publishThreads(host)
+
+  if (isUndefined(routine.id) && posthogEnabled(host.env)) {
+    const owner = parseBotAgentName(host.name)
+
+    if (owner) host.waitUntil(trackProductFeature(host.env, owner.userId, "routine_created"))
+  }
 
   return routineOf(host, id)
 }
