@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { expect, test } from "bun:test"
 import { spawn, spawnSync } from "node:child_process"
 import {
   existsSync,
@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, dirname, join } from "node:path"
+import { dirname, join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { pathToFileURL } from "node:url"
 
@@ -20,15 +20,17 @@ import { spawnAdapter, stopAllAdapters, stopLeftoverAdapters } from "./adapter"
 const quiet: RunnerLog = { info: () => {}, error: () => {} }
 
 /** Starts `script` as a fake adapter (run by this same runtime) in a fresh folder. */
-function fakeAdapter(script: string): { dir: string; stop: () => void } {
+function fakeAdapter(script: string, state?: string): { dir: string; stop: () => void } {
   const dir = mkdtempSync(join(tmpdir(), "kriyabot-adapter-"))
   const adapter = spawnAdapter(
     { command: process.execPath, args: ["-e", script], env: {} },
     dir,
     quiet,
+    {},
+    state,
   )
 
-  return { dir, stop: adapter.stop }
+  return { dir, stop: () => void adapter.stop() }
 }
 
 /** True while process `pid` runs. */
@@ -94,15 +96,6 @@ test("an adapter that ignores stdin gets SIGTERM on its pid alone, then its grou
   expect(alive(child)).toBe(false)
 }, 10_000)
 
-/** Points the adapter records at a folder of this test's own, so the user's home is never touched. */
-function useStateDir(dir: string): void {
-  process.env["VEX_RUNNER_ADAPTERS_DIR"] = dir
-}
-
-afterEach(() => {
-  delete process.env["VEX_RUNNER_ADAPTERS_DIR"]
-})
-
 /**
  * Starts a CLI the way a runner does and then dies without stopping it, as an OOM kill would. The
  * CLI is `detached`, so it outlives its runner and keeps working in the same folder. Returns the
@@ -115,7 +108,7 @@ afterEach(() => {
 function runThenDie(state: string): { pid: number; dir: string } {
   const dir = mkdtempSync(join(tmpdir(), "vex-orphan-"))
   const moduleUrl = pathToFileURL(join(import.meta.dir, "adapter.ts")).href
-  const script = join(dir, "adapter-cli.js")
+  const script = join(dir, "adapter cli.js")
   const cli = `
     const { writeFileSync } = require("node:fs")
     writeFileSync(${JSON.stringify(join(dir, "cli-pid"))}, String(process.pid))
@@ -130,6 +123,8 @@ function runThenDie(state: string): { pid: number; dir: string } {
       { command: ${JSON.stringify(script)}, args: [], env: {} },
       ${JSON.stringify(dir)},
       { info() {}, error() {} },
+      {},
+      ${JSON.stringify(state)},
     )
     const until = Date.now() + 5000
     while (!existsSync(${JSON.stringify(join(dir, "cli-pid"))}) && Date.now() < until) {
@@ -138,7 +133,6 @@ function runThenDie(state: string): { pid: number; dir: string } {
     process.exit(0)
   `
   const result = spawnSync(process.execPath, ["-e", runner], {
-    env: { ...process.env, VEX_RUNNER_ADAPTERS_DIR: state },
     encoding: "utf8",
     timeout: 20_000,
   })
@@ -152,13 +146,14 @@ function runThenDie(state: string): { pid: number; dir: string } {
 test("adapter records live in a folder only their owner can read", async () => {
   const state = join(mkdtempSync(join(tmpdir(), "vex-adapters-")), "adapters")
 
-  useStateDir(state)
-
-  const { dir, stop } = fakeAdapter(`
+  const { dir, stop } = fakeAdapter(
+    `
     const { writeFileSync } = require("node:fs")
     writeFileSync("ready", "1")
     setInterval(() => {}, 1000)
-  `)
+  `,
+    state,
+  )
 
   await waitForFile(join(dir, "ready"))
 
@@ -176,8 +171,6 @@ test("adapter records live in a folder only their owner can read", async () => {
 test("an adapter a killed runner left behind is ended before a turn of this runner starts", async () => {
   const state = mkdtempSync(join(tmpdir(), "vex-adapters-"))
 
-  useStateDir(state)
-
   const { pid, dir } = runThenDie(state)
   const record = join(state, `${pid}.json`)
 
@@ -185,7 +178,7 @@ test("an adapter a killed runner left behind is ended before a turn of this runn
     expect(alive(pid)).toBe(true)
     expect(existsSync(record)).toBe(true)
 
-    await stopLeftoverAdapters(quiet)
+    await stopLeftoverAdapters(state, quiet)
 
     expect(alive(pid)).toBe(false)
     expect(existsSync(record)).toBe(false)
@@ -204,13 +197,14 @@ test("an adapter a killed runner left behind is ended before a turn of this runn
 test("an adapter whose runner is still running is left to that runner", async () => {
   const state = mkdtempSync(join(tmpdir(), "vex-adapters-"))
 
-  useStateDir(state)
-
-  const { dir, stop } = fakeAdapter(`
+  const { dir, stop } = fakeAdapter(
+    `
     const { writeFileSync } = require("node:fs")
     writeFileSync("ready", String(process.pid))
     setInterval(() => {}, 1000)
-  `)
+  `,
+    state,
+  )
 
   await waitForFile(join(dir, "ready"))
 
@@ -218,7 +212,7 @@ test("an adapter whose runner is still running is left to that runner", async ()
   const record = join(state, `${pid}.json`)
 
   try {
-    await stopLeftoverAdapters(quiet)
+    await stopLeftoverAdapters(state, quiet)
 
     expect(alive(pid)).toBe(true)
     expect(existsSync(record)).toBe(true)
@@ -237,10 +231,8 @@ function deadPid(): number {
   return spawnSync(process.execPath, ["-e", ""], { encoding: "utf8" }).pid ?? 0
 }
 
-test("a process that only carries the adapter's path in an argument is never signalled", async () => {
+test("a newer process using an adapter's old PID is never signalled", async () => {
   const state = mkdtempSync(join(tmpdir(), "vex-adapters-"))
-
-  useStateDir(state)
 
   const dir = mkdtempSync(join(tmpdir(), "vex-unrelated-"))
   const script = join(dir, "adapter-cli.js")
@@ -255,8 +247,7 @@ test("a process that only carries the adapter's path in an argument is never sig
   `,
   )
 
-  // A reused pid: the interpreter is the one the record names, and the adapter's path is there,
-  // but as an argument of another program, not the script this process runs.
+  // A stale record points to the other process group but carries an older start time.
   const unrelated = spawn(process.execPath, [program, script], {
     cwd: dir,
     detached: true,
@@ -273,12 +264,12 @@ test("a process that only carries the adapter's path in an argument is never sig
       JSON.stringify({
         pid,
         owner: deadPid(),
-        command: script,
-        interpreter: basename(process.execPath),
+        started: "older start",
+        ownerStarted: "older owner start",
       }),
     )
 
-    await stopLeftoverAdapters(quiet)
+    await stopLeftoverAdapters(state, quiet)
 
     expect(alive(pid)).toBe(true)
     expect(existsSync(record)).toBe(false)

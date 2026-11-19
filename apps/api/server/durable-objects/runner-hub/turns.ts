@@ -9,9 +9,10 @@ import {
   type SteerOutcome,
   type ToRunner,
 } from "@vex/core/protocol/runner"
-import { isUndefined } from "@vex/core/utils/guards"
+import { isError, isUndefined } from "@vex/core/utils/guards"
 import type { AcpBridge, AcpTurnResult } from "@vex/engines/acp-client"
 
+import { PILOT_CAPABILITIES } from "./instabox"
 import { type RunnerRegistry, tooOld, updateHint } from "./registry"
 
 /** A turn with no word from its runner for this long fails (the runner may have hung). */
@@ -24,7 +25,7 @@ const LEASE_EXPIRED = "The InstaBox task lease expired during the turn."
 
 interface TurnLease {
   expiresAt: number
-  /** False before sending a start, true only after a terminal reply. */
+  /** False when attempting to send a start, true when the runner can no longer be working on it. */
   deliveryChanged: (settled: boolean) => void
 }
 
@@ -175,11 +176,16 @@ export class RunnerTurns {
       return Promise.reject(new Error(tooOld(name, "make worktrees")))
     }
 
-    if (lease && !this.registry.capable(runnerId, "turn-deadline"))
-      return Promise.reject(new Error(tooOld(name, "enforce the InstaBox lease deadline")))
+    if (lease) {
+      const supported = PILOT_CAPABILITIES.every((capability) =>
+        this.registry.capable(runnerId, capability),
+      )
 
-    if (lease && lease.expiresAt <= Date.now()) {
-      return Promise.reject(new Error("The InstaBox task lease expired. Try again."))
+      if (!supported) return Promise.reject(new Error(tooOld(name, "run InstaBox turns safely")))
+
+      if (lease.expiresAt <= Date.now()) {
+        return Promise.reject(new Error("The InstaBox task lease expired. Try again."))
+      }
     }
 
     const turnId = crypto.randomUUID()
@@ -205,12 +211,18 @@ export class RunnerTurns {
         offline: null,
       })
       lease?.deliveryChanged(false)
-      this.send(runnerId, {
-        type: "turn.start",
-        turnId,
-        turn,
-        ...(lease ? { expiresAt: lease.expiresAt } : {}),
-      })
+
+      try {
+        this.send(runnerId, {
+          type: "turn.start",
+          turnId,
+          turn,
+          ...(lease ? { expiresAt: lease.expiresAt } : {}),
+        })
+      } catch (cause) {
+        this.finish(turnId)
+        reject(isError(cause) ? cause : new Error("Could not send the turn to the runner"))
+      }
     })
   }
 
@@ -266,6 +278,9 @@ export class RunnerTurns {
     // An old runner gets no welcome (it would not understand it) and no turns; runTurn says why.
     if (message.protocol < MIN_RUNNER_PROTOCOL) return
 
+    const pilotCapable = PILOT_CAPABILITIES.every((capability) =>
+      message.capabilities.includes(capability),
+    )
     const held = new Map(message.turns.map((live) => [live.turnId, live]))
     const resume: { turnId: string; seq: number }[] = []
     const drop: string[] = []
@@ -273,7 +288,11 @@ export class RunnerTurns {
     for (const live of message.turns) {
       const turn = this.turns.get(live.turnId)
 
-      if (turn?.runnerId === runnerId && !this.expireIfOverdue(live.turnId, turn)) {
+      if (
+        turn?.runnerId === runnerId &&
+        (!turn.lease || pilotCapable) &&
+        !this.expireIfOverdue(live.turnId, turn)
+      ) {
         resume.push({ turnId: live.turnId, seq: turn.seq })
       } else {
         drop.push(live.turnId)
@@ -287,6 +306,13 @@ export class RunnerTurns {
 
       if (this.expireIfOverdue(turnId, turn)) continue
 
+      if (turn.lease && !pilotCapable) {
+        // The previous runner may still be cleaning up. Keep its claim until expiry.
+        this.expire(turnId, "Update the InstaBox runner before starting another turn.")
+
+        continue
+      }
+
       const live = held.get(turnId)
 
       if (live) {
@@ -296,18 +322,13 @@ export class RunnerTurns {
 
       if (turn.cancelled) {
         turn.lease?.deliveryChanged(true)
+
         this.finish(turnId)?.reject(new Error("The turn was stopped."))
         continue
       }
 
       // It never reached the runner (lost with the old socket): send it again.
       if (turn.seq === 0) {
-        if (turn.lease && !this.registry.capable(runnerId, "turn-deadline")) {
-          this.expire(turnId, "The InstaBox runner can no longer enforce the lease deadline.")
-
-          continue
-        }
-
         this.reattach(turnId, turn, [])
         this.send(runnerId, {
           type: "turn.start",
@@ -318,12 +339,9 @@ export class RunnerTurns {
         continue
       }
 
-      // A runner that does not hold the turn is not running it: it restarted and took the job
-      // with it, so the machine can be claimed again without waiting out the lease. That is safe
-      // only because a runner ends the adapter groups its predecessor left behind before it takes
-      // a turn (packages/runner/src/processes/adapter.ts): the CLI of this turn cannot still be
-      // working in the folder when the next turn starts.
+      // The reconnecting runner verified adapter cleanup before it sent hello.
       turn.lease?.deliveryChanged(true)
+
       this.finish(turnId)?.reject(
         new Error("The runner restarted during the turn, so the turn stopped. Send it again."),
       )

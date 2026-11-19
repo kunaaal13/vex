@@ -1,3 +1,4 @@
+import type { RunnerCapability } from "@vex/core/protocol/runner"
 import { z } from "zod"
 
 const ORIGIN = "https://api.instabox.sh"
@@ -5,6 +6,12 @@ const ORIGIN = "https://api.instabox.sh"
 /** How long one task lease keeps the machine awake. Vex asks for no renewal: the term is the cap. */
 export const LEASE_SECONDS = 10 * 60
 export const LEASE_MS = LEASE_SECONDS * 1000
+
+/** A leased turn must stop at expiry and finish adapter cleanup before it ends. */
+export const PILOT_CAPABILITIES = [
+  "turn-deadline",
+  "turn-cleanup",
+] as const satisfies readonly RunnerCapability[]
 
 const PilotConfig = z.strictObject({
   userId: z.string().min(1),

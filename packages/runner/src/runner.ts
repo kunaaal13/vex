@@ -135,6 +135,8 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
   // Which turns' prompts went to a CLI, across restarts: a turn handed over again is checked first.
   const deliveries = fileDeliveryLog(join(root, ".deliveries.json"))
 
+  const adapterState = join(root, ".active-adapters")
+  let adaptersClean = false
   let online = false
 
   mkdirSync(root, { recursive: true })
@@ -146,10 +148,6 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
 
   const report = () => options.onStatus?.(status())
   let offline: ReturnType<typeof setTimeout> | undefined
-
-  // A runner that was killed outright left its CLI working in a folder nothing watches: end it
-  // before this one answers anything, so the hub's hello does mean the folder is clear.
-  void stopLeftoverAdapters(log)
 
   const connection = new RunnerConnection(
     config,
@@ -164,6 +162,8 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
           if (capability === "preview") return Boolean(options.preview)
 
           if (capability === "guard") return Boolean(options.guard)
+
+          if (capability === "turn-cleanup") return adaptersClean
 
           return true
         }),
@@ -330,7 +330,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
 
     if (!command) throw new Error(`The ${engine} adapter is not installed next to the runner`)
 
-    return spawnAdapter(command, cwd, log, env)
+    return spawnAdapter(command, cwd, log, env, adapterState)
   }
 
   /** Scores one formatted prompt with the local `auto-200m-2` model, failing closed on error. */
@@ -564,11 +564,21 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       if (changes) emit(turnId, { type: "turn.event", turnId, event: changes })
     }
 
+    const stopAdapter = async () => {
+      const closing = adapter?.stop()
+
+      if (expiresAt !== undefined) await closing
+    }
+
     try {
       checkTurn()
-      // A turn can arrive before the first sweep finishes, and the folder has to be quiet first.
-      await stopLeftoverAdapters(log)
-      checkTurn()
+
+      if (expiresAt !== undefined && !adaptersClean) {
+        throw new Error(
+          "The runner could not verify its previous adapter stopped. Restart the computer and try again.",
+        )
+      }
+
       const cwd = workFolder(turn.folder, turn.project)
 
       live.cwd = cwd
@@ -618,13 +628,13 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         deliveries,
       )
 
-      adapter.stop()
+      await stopAdapter()
 
       if (!live.dropped) await reportChanges()
 
       emit(turnId, { type: "turn.done", turnId, result })
     } catch (cause) {
-      adapter?.stop()
+      await stopAdapter()
 
       if (!live.dropped) await reportChanges()
 
@@ -632,7 +642,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     } finally {
       clearTimeout(deadline)
       // The adapter's whole process group: the CLI and anything it started.
-      adapter?.stop()
+      void adapter?.stop()
       live.running = false
 
       if (live.dropped) turns.delete(turnId)
@@ -662,7 +672,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         error: errorMessage(cause, "Could not list models"),
       })
     } finally {
-      adapter?.stop()
+      void adapter?.stop()
     }
   }
 
@@ -675,6 +685,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
 
       for (const turn of turns.values()) turn.stop.abort()
 
+      await startup
       await stopAllAdapters()
       turns.clear()
       online = false
@@ -684,7 +695,11 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     return stopping
   }
 
-  connection.start()
+  // A new connection can only vouch for the old process groups after the sweep completes.
+  const startup = (async () => {
+    adaptersClean = await stopLeftoverAdapters(adapterState, log)
+    connection.start()
+  })()
 
   return { status, stop }
 }

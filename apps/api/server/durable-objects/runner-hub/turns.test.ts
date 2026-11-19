@@ -59,7 +59,7 @@ function setup(resumable = true, leased = false) {
       version: "test",
       protocol: 3,
       engines: ["codex"],
-      capabilities: ["resume"],
+      capabilities: leased ? ["resume", "turn-deadline", "turn-cleanup"] : ["resume"],
       turns: held ? [{ turnId, seq: 1, asks: ["ask"] }] : [],
     })
 
