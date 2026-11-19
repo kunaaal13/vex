@@ -6,8 +6,8 @@ import { desktopBridge } from "@/shared/lib/desktop"
 /** The app's open quit question: idle, waiting on the person, or quitting already. */
 export type DesktopQuitState =
   | { phase: "idle" }
-  | { phase: "asking"; turns: DesktopQuitRequest["turns"] }
-  | { phase: "quitting"; turns: DesktopQuitRequest["turns"] }
+  | { phase: "asking"; request: DesktopQuitRequest }
+  | { phase: "quitting"; request: DesktopQuitRequest }
 
 /**
  * The desktop app's open quit question and `answer` to settle it. A quit keeps the question up
@@ -19,7 +19,11 @@ export function useDesktopQuit(): {
   answer: (answer: DesktopQuitAnswer) => void
 } {
   const [state, setState] = useState<DesktopQuitState>({ phase: "idle" })
-  const answered = useRef(false)
+
+  /** The question on screen, so an answer knows which one it settles. */
+  const open = useRef<DesktopQuitRequest | null>(null)
+  /** The last question settled, so its own late delivery cannot bring it back. */
+  const settled = useRef<string | null>(null)
 
   useEffect(() => {
     const quit = desktopBridge()?.quit
@@ -28,12 +32,10 @@ export function useDesktopQuit(): {
 
     /** Takes a question the app sent, or one that was already waiting when the page mounted. */
     const take = (request: DesktopQuitRequest | null) => {
-      if (!request) return
+      if (!request || request.id === settled.current) return
 
-      answered.current = false
-      setState((current) =>
-        current.phase === "idle" ? { phase: "asking", turns: request.turns } : current,
-      )
+      open.current = request
+      setState((current) => (current.phase === "idle" ? { phase: "asking", request } : current))
     }
 
     // A question sent while the page was still loading is picked up here, so no quit is missed.
@@ -43,17 +45,14 @@ export function useDesktopQuit(): {
   }, [])
 
   const answer = useCallback((next: DesktopQuitAnswer) => {
-    if (answered.current) return
+    const request = open.current
 
-    answered.current = true
+    if (!request) return
 
-    setState((current) => {
-      if (current.phase !== "asking") return current
+    open.current = null
+    settled.current = request.id
 
-      if (!next.quit) return { phase: "idle" }
-
-      return { phase: "quitting", turns: current.turns }
-    })
+    setState(next.quit ? { phase: "quitting", request } : { phase: "idle" })
 
     void desktopBridge()?.quit.answer(next)
   }, [])

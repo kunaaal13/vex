@@ -1,10 +1,8 @@
-import { formatDuration } from "@vex/core/chat/turn-times"
 import type { DesktopQuitTurn } from "@vex/core/protocol/desktop"
 import { useRef } from "react"
 
 import { useDesktopQuit } from "@/shared/hooks/use-desktop-quit"
 import { useDesktopQuitPreference } from "@/shared/hooks/use-desktop-quit-preference"
-import { useNow } from "@/shared/hooks/use-now"
 import { desktopBridge } from "@/shared/lib/desktop"
 import { Button } from "@/shared/ui/button"
 import {
@@ -18,14 +16,16 @@ import {
 import { ShortcutKbd } from "@/shared/ui/kbd"
 import { Switch } from "@/shared/ui/switch"
 import { VexMark } from "@/shared/ui/vex-lockup"
-import { PixelLoader } from "@/shared/ui/working-status"
+import { Elapsed, PixelLoader } from "@/shared/ui/working-status"
 
 /** How many of the running turns the question lists before it counts the rest. */
 const LISTED_TURNS = 4
 
 /** The quit shortcut as this computer writes it: ⌘Q on a Mac, Ctrl+Q elsewhere. */
-function quitKey(): string {
-  return desktopBridge()?.platform === "darwin" ? "⌘Q" : "Ctrl+Q"
+function quitKey(): { keys: string; shortcuts: string } {
+  if (desktopBridge()?.platform === "darwin") return { keys: "⌘Q", shortcuts: "Meta+Q" }
+
+  return { keys: "Ctrl+Q", shortcuts: "Control+Q" }
 }
 
 /** The question, with what it would interrupt when turns are running. */
@@ -56,118 +56,123 @@ export function QuitConfirmation() {
 
   if (state.phase === "idle") return null
 
-  return <QuitQuestion turns={state.turns} quitting={state.phase === "quitting"} answer={answer} />
+  return (
+    <QuitQuestion
+      count={state.request.count}
+      turns={state.request.turns}
+      quitting={state.phase === "quitting"}
+      answer={answer}
+    />
+  )
 }
 
 /** One quit question: what it would interrupt, and the two answers. */
 function QuitQuestion({
+  count,
   turns,
   quitting,
   answer,
 }: {
+  count: number
   turns: DesktopQuitTurn[]
   quitting: boolean
   answer: (answer: { quit: boolean }) => void
 }) {
   const popup = useRef<HTMLDivElement>(null)
-  const now = useNow(1000)
-  const askPreference = useDesktopQuitPreference()
+  const quit = quitKey()
 
-  const working = turns.length > 0
+  const working = count > 0
 
   /** Answers once; a question already being acted on ignores later answers. */
-  function settle(quit: boolean): void {
+  function settle(quitTheApp: boolean): void {
     if (quitting) return
 
-    answer({ quit })
+    answer({ quit: quitTheApp })
   }
 
   return (
     <Dialog open onOpenChange={(open) => !open && settle(false)}>
-      {/* Return answers Quit, as a native alert's default button would, whatever holds the focus. */}
+      {/* Return answers Quit, as a native alert's default button would, while the dialog itself
+          holds the focus; a focused control keeps its own Return. */}
       <DialogContent
         ref={popup}
-        className="gap-4 sm:max-w-sm"
+        className="gap-4 focus-visible:focus-ring-inset sm:max-w-sm"
         initialFocus={popup}
         onKeyDown={(event) => {
-          if (event.key !== "Enter") return
+          if (event.key !== "Enter" || event.target !== event.currentTarget) return
 
           event.preventDefault()
           settle(true)
         }}
       >
         <DialogHeader>
-          <span
-            aria-hidden="true"
-            className="mb-2 grid size-9 place-items-center rounded-lg bg-secondary text-muted-foreground"
-          >
-            <VexMark size={24} />
-          </span>
-          <DialogTitle>{quitTitle(turns.length)}</DialogTitle>
-          <DialogDescription>{quitDescription(turns.length)}</DialogDescription>
+          <VexMark size={28} className="mb-2" />
+          <DialogTitle>{quitTitle(count)}</DialogTitle>
+          <DialogDescription>{quitDescription(count)}</DialogDescription>
         </DialogHeader>
         {working ? (
           <ul className="grid gap-3">
             {turns.slice(0, LISTED_TURNS).map((turn) => (
-              <li
-                key={`${turn.startedAt}-${turn.text}`}
-                className="flex items-start justify-between gap-4"
-              >
+              <li key={turn.id} className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
                   <p className="truncate text-md text-foreground">
                     {turn.text || "A turn with no message"}
                   </p>
-                  <p className="text-xs text-muted-foreground tabular-nums">
-                    {formatDuration(now - turn.startedAt)}
-                  </p>
+                  <Elapsed since={turn.startedAt} />
                 </div>
                 <PixelLoader className="mt-1.5" />
               </li>
             ))}
-            {turns.length > LISTED_TURNS ? (
-              <li className="text-xs text-muted-foreground">
-                and {turns.length - LISTED_TURNS} more
-              </li>
+            {count > LISTED_TURNS ? (
+              <li className="text-xs text-muted-foreground">and {count - LISTED_TURNS} more</li>
             ) : null}
           </ul>
         ) : (
-          <div className="mt-1 flex items-center justify-between gap-4 text-sm text-muted-foreground">
-            <span aria-hidden="true">Quit without asking while no bot is running</span>
-            <Switch
-              aria-label="Quit without asking while no bot is running"
-              checked={!askPreference.asks}
-              disabled={quitting}
-              onCheckedChange={(quiet) => askPreference.setAsks(!quiet)}
-            />
-          </div>
+          <QuietQuitToggle disabled={quitting} />
         )}
+        <output className="sr-only">{quitting ? "Quitting" : ""}</output>
         <DialogFooter>
           {working ? (
             <>
               <Button
                 variant="ghost"
                 disabled={quitting}
-                aria-keyshortcuts="Meta+Q Control+Q"
+                aria-keyshortcuts={quit.shortcuts}
                 onClick={() => settle(true)}
               >
                 {quitting ? "Quitting…" : "Quit Anyway"}
-                <ShortcutKbd keys={quitKey()} />
+                <ShortcutKbd keys={quit.keys} aria-hidden="true" />
               </Button>
-              <Button disabled={quitting} onClick={() => settle(false)}>
+              <Button disabled={quitting} aria-keyshortcuts="Escape" onClick={() => settle(false)}>
                 Keep Running
-                <ShortcutKbd keys="Esc" label="Escape" />
+                <ShortcutKbd
+                  keys="Esc"
+                  aria-hidden="true"
+                  className="bg-primary-foreground/15 text-primary-foreground"
+                />
               </Button>
             </>
           ) : (
             <>
-              <Button variant="ghost" disabled={quitting} onClick={() => settle(false)}>
+              <Button
+                variant="ghost"
+                disabled={quitting}
+                aria-keyshortcuts="Escape"
+                onClick={() => settle(false)}
+              >
                 Cancel
-                <ShortcutKbd keys="Esc" label="Escape" />
+                <ShortcutKbd keys="Esc" aria-hidden="true" className="bg-secondary" />
               </Button>
-              <Button variant="destructive" disabled={quitting} onClick={() => settle(true)}>
+              <Button
+                variant="destructive"
+                disabled={quitting}
+                aria-keyshortcuts={quit.shortcuts}
+                onClick={() => settle(true)}
+              >
                 {quitting ? "Quitting…" : "Quit"}
                 <ShortcutKbd
-                  keys={quitKey()}
+                  keys={quit.keys}
+                  aria-hidden="true"
                   className="bg-destructive-foreground/20 text-destructive-foreground"
                 />
               </Button>
@@ -176,5 +181,22 @@ function QuitQuestion({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** The idle question's way to stop asking: quitting stays instant while nothing is running. */
+function QuietQuitToggle({ disabled }: { disabled: boolean }) {
+  const preference = useDesktopQuitPreference()
+
+  return (
+    <div className="mt-1 flex items-center justify-between gap-4 text-sm text-muted-foreground">
+      <span aria-hidden="true">Quit without asking while no bot is running</span>
+      <Switch
+        aria-label="Quit without asking while no bot is running"
+        checked={!preference.asks}
+        disabled={disabled}
+        onCheckedChange={(quiet) => preference.setAsks(!quiet)}
+      />
+    </div>
   )
 }

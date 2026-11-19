@@ -20,9 +20,12 @@ let askFromApp: (request: DesktopQuitRequest) => void = () => {
 
 /** Two turns running, as the runner reports them. */
 const running = [
-  { text: "Tidy the settings page", startedAt: Date.now() - 5000 },
-  { text: "Review the diff", startedAt: Date.now() - 65_000 },
+  { id: "turn-1", text: "Tidy the settings page", startedAt: Date.now() - 5000 },
+  { id: "turn-2", text: "Review the diff", startedAt: Date.now() - 65_000 },
 ]
+
+/** The question the app sends. */
+const question = { id: "quit-1", count: running.length, turns: running }
 
 /** The page's half of the quit question: the app sends one, the page answers through `answers`. */
 function stubBridge(pending: DesktopQuitRequest | null = null): void {
@@ -61,7 +64,7 @@ afterEach(() => {
 async function askAbout(turns: DesktopQuitRequest["turns"]): Promise<void> {
   render(<QuitConfirmation />)
 
-  askFromApp({ turns })
+  askFromApp({ id: "quit-1", count: turns.length, turns })
 
   await screen.findByRole("dialog")
 }
@@ -142,23 +145,29 @@ test("Escape keeps the app running", async () => {
 
 test("one turn reads as one", async () => {
   stubBridge()
-  await askAbout([running[0] ?? { text: "", startedAt: 0 }])
+  await askAbout([running[0] ?? { id: "turn-0", text: "", startedAt: 0 }])
 
   expect(screen.getByRole("heading", { name: "Quit Vex? A turn is running" })).toBeDefined()
 })
 
 test("more turns than the list holds are counted, not dropped", async () => {
   stubBridge()
-  await askAbout(
-    Array.from({ length: 6 }, (_, index) => ({ text: `Turn ${index}`, startedAt: Date.now() })),
-  )
+  const many = Array.from({ length: 6 }, (_, index) => ({
+    id: `turn-${index}`,
+    text: `Turn ${index}`,
+    startedAt: Date.now(),
+  }))
 
-  expect(screen.getByText("and 2 more")).toBeDefined()
+  render(<QuitConfirmation />)
+  askFromApp({ id: "quit-1", count: 9, turns: many })
+  await screen.findByRole("dialog")
+
+  expect(screen.getByText("and 5 more")).toBeDefined()
   expect(screen.queryByRole("switch")).toBeNull()
 })
 
 test("a question sent while the page was loading is still asked", async () => {
-  stubBridge({ turns: running })
+  stubBridge(question)
 
   render(<QuitConfirmation />)
 
@@ -173,4 +182,53 @@ test("a page outside the app asks nothing", () => {
   render(<QuitConfirmation />)
 
   expect(screen.queryByRole("dialog")).toBeNull()
+})
+
+test("Return on the quiet switch toggles it instead of quitting", async () => {
+  stubBridge()
+  await askAbout([])
+
+  const quiet = screen.getByRole("switch", { name: "Quit without asking while no bot is running" })
+
+  fireEvent.keyDown(quiet, { key: "Enter" })
+
+  expect(answers).toEqual([])
+})
+
+test("a question delivered again after it was answered does not come back", async () => {
+  let deliver: (request: DesktopQuitRequest | null) => void = () => {}
+
+  stubBridge()
+
+  Object.defineProperty(window, "kriyabotDesktop", {
+    configurable: true,
+    value: {
+      quit: {
+        pending: () => new Promise<DesktopQuitRequest | null>((resolve) => (deliver = resolve)),
+        onRequest: (listener: (request: DesktopQuitRequest) => void) => {
+          askFromApp = listener
+
+          return () => {}
+        },
+        answer: async (answer: DesktopQuitAnswer) => {
+          answers.push(answer)
+        },
+        asks: async () => true,
+        setAsks: async () => {},
+      },
+    },
+  })
+
+  render(<QuitConfirmation />)
+
+  askFromApp(question)
+  await screen.findByRole("dialog")
+
+  fireEvent.click(screen.getByRole("button", { name: /Keep Running/ }))
+  await waitFor(() => expect(answers).toEqual([{ quit: false }]))
+
+  // The pull that started before the answer lands afterwards, and must not reopen the question.
+  deliver(question)
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
 })
