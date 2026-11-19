@@ -90,7 +90,7 @@ export function ProjectsPage() {
             <h2 id="archived-projects" className="text-xs font-medium text-muted-foreground">
               Archived
             </h2>
-            <SettingsList className="opacity-80" labelledBy="archived-projects">
+            <SettingsList labelledBy="archived-projects">
               {archived.map((project) => (
                 <ProjectRow key={project.id} project={project} runnerName={runnerName(project)} />
               ))}

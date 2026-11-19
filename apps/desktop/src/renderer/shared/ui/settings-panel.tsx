@@ -87,7 +87,7 @@ export function SettingsCard({
   children: ReactNode
   /** `warning` tints the edge for rows that wait on the user. */
   tone?: "plain" | "warning"
-  className?: string | undefined
+  className?: string
 }) {
   return (
     <div
@@ -109,15 +109,13 @@ export function SettingsCard({
  */
 export function SettingsList({
   children,
-  className,
   labelledBy,
 }: {
   children: ReactNode
-  className?: string | undefined
   labelledBy?: string | undefined
 }) {
   return (
-    <SettingsCard className={className}>
+    <SettingsCard>
       <ul aria-labelledby={labelledBy} className="divide-y divide-border">
         {children}
       </ul>
