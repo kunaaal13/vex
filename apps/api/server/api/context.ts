@@ -30,11 +30,8 @@ export const versionGate = createMiddleware<ApiEnv>(async (c, next) => {
   await next()
 })
 
-/** Account data never sits in a shared cache. */
-export const noStore = createMiddleware<ApiEnv>(async (c, next) => {
-  await next()
-  c.header("Cache-Control", "private, no-store")
-})
+/** Account data never sits in a shared cache; see {@link noStore}. */
+export { noStore } from "./no-store"
 
 /**
  * Requires a signed-in user (session cookie or `Authorization: Bearer`), refused when the owner

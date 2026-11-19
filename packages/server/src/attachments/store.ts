@@ -24,6 +24,11 @@ export function markdownKey(userId: string, id: AttachmentId): string {
 }
 
 /** Stores an upload. `name` must be a `safeFileName` and `mime` an allowed type. */
+/** Whether a conditional read returned the bytes or only the metadata its precondition refused. */
+function carriesBody(object: R2Object | R2ObjectBody): object is R2ObjectBody {
+  return "body" in object
+}
+
 export async function putAttachment(
   bucket: R2Bucket,
   userId: string,
@@ -62,14 +67,38 @@ export async function headAttachment(
   return object ? refOf(id, object) : null
 }
 
-/** A stored attachment with its body, or null when it is not there. */
+/** A stored attachment with its body and `ETag`, or null when it is not there. */
 export async function getAttachment(
   bucket: R2Bucket,
   userId: string,
   id: AttachmentId,
-): Promise<{ ref: AttachmentRef; body: R2ObjectBody } | null> {
-  const object = await bucket.get(attachmentKey(userId, id))
+): Promise<{ ref: AttachmentRef; etag: string; body: R2ObjectBody } | null>
+
+/**
+ * The same, for a caller that revalidates: R2 answers with the object's metadata alone when the
+ * caller's own copy is still current, so `body` is null and the `etag` is all it needs.
+ */
+export async function getAttachment(
+  bucket: R2Bucket,
+  userId: string,
+  id: AttachmentId,
+  revalidate: Headers,
+): Promise<{ ref: AttachmentRef; etag: string; body: R2ObjectBody | null } | null>
+
+export async function getAttachment(
+  bucket: R2Bucket,
+  userId: string,
+  id: AttachmentId,
+  revalidate?: Headers,
+): Promise<{ ref: AttachmentRef; etag: string; body: R2ObjectBody | null } | null> {
+  const key = attachmentKey(userId, id)
+  const object = revalidate ? await bucket.get(key, { onlyIf: revalidate }) : await bucket.get(key)
   const ref = object ? refOf(id, object) : null
 
-  return object && ref ? { ref, body: object } : null
+  if (!object || !ref) return null
+
+  // A failed precondition comes back as metadata with no body; the caller's copy is current.
+  if (!carriesBody(object)) return { ref, etag: object.httpEtag, body: null }
+
+  return { ref, etag: object.httpEtag, body: object }
 }
