@@ -316,16 +316,6 @@ const ALL_ROUTES: readonly ShotRoute[] = [
   },
 
   {
-    name: "settings",
-    path: "/settings",
-    expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
-      contrast: AA,
-      clipped: 0,
-      scrolls: false,
-    },
-  },
-  {
     name: "settings-advanced",
     path: "/settings/advanced",
     expect: {
@@ -336,24 +326,13 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     },
   },
   {
-    name: "settings-api-keys",
-    path: "/settings/api-keys",
-    expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
-      contrast: AA,
-      clipped: 0,
-      // Four sections over a long list, so the narrow viewport is the taller of the two.
-      scrolls: 3876,
-    },
-  },
-  {
     name: "settings-appearance",
     path: "/settings/appearance",
     expect: {
       column: column([768, 380, 132], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
-      scrolls: 784,
+      scrolls: 817,
     },
   },
   {
@@ -364,7 +343,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
       column: column([768, 380, 132], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
-      scrolls: 784,
+      scrolls: 817,
     },
   },
   {
@@ -378,13 +357,14 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     },
   },
   {
-    name: "settings-engines",
-    path: "/settings/engines",
+    name: "settings-models",
+    path: "/settings/models",
     expect: {
       column: column([768, 380, 132], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
-      scrolls: false,
+      // Connected over four directory sections, so the narrow viewport is the taller of the two.
+      scrolls: 2143,
     },
   },
   {
@@ -394,7 +374,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
       column: column([768, 380, 132], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
-      scrolls: 3293,
+      scrolls: 3453,
     },
   },
   {
@@ -414,7 +394,8 @@ const ALL_ROUTES: readonly ShotRoute[] = [
       column: column([768, 380, 132], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
-      scrolls: false,
+      // Three sections, so the narrow viewport runs a little past its window.
+      scrolls: 51,
     },
   },
   {
@@ -424,7 +405,8 @@ const ALL_ROUTES: readonly ShotRoute[] = [
       column: column([768, 380, 132], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
-      scrolls: false,
+      // Two sections and a row per person, so the narrow viewport just passes its window.
+      scrolls: 48,
     },
   },
   {
@@ -454,7 +436,8 @@ const ALL_ROUTES: readonly ShotRoute[] = [
       column: column([768, 380, 132], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
-      scrolls: false,
+      // Three settings sections and a row per skill, so a phone scrolls a hair.
+      scrolls: 10,
     },
   },
 

@@ -316,7 +316,7 @@ export function PlanUsage({
               <span className="text-sm font-medium text-foreground">Plan usage</span>
               <div className="flex items-center gap-2">
                 <Link
-                  to="/settings/engines"
+                  to="/settings/models"
                   onKeyDown={closeOnEscape}
                   className="text-xs text-muted-foreground hover:text-foreground"
                 >

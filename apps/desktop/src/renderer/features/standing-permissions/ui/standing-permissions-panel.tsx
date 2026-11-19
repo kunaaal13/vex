@@ -205,7 +205,7 @@ export function StandingPermissionsPanel({
               return (
                 <SettingsRow
                   key={rule.id}
-                  leading={
+                  icon={
                     isDeny ? (
                       <ShieldAlert className="text-destructive" aria-hidden="true" />
                     ) : (

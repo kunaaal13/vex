@@ -2,6 +2,6 @@ import { createFileRoute, redirect } from "@tanstack/react-router"
 
 export const Route = createFileRoute("/_authed/settings/")({
   beforeLoad: () => {
-    throw redirect({ to: "/settings/engines", replace: true })
+    throw redirect({ to: "/settings/models", replace: true })
   },
 })

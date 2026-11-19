@@ -50,7 +50,7 @@ export function InviteLink() {
   }
 
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-2 p-4">
       <form
         className="grid gap-2"
         onSubmit={(event) => {
@@ -69,17 +69,17 @@ export function InviteLink() {
             required
             readOnly={busy}
           />
-          <Button type="submit" variant="outline" disabled={busy || email.trim() === ""}>
+          <Button type="submit" disabled={busy || email.trim() === ""}>
             <UserPlus aria-hidden="true" />
             Invite
           </Button>
         </div>
-        <p className="px-1 text-xs text-muted-foreground">
-          WorkOS emails them the invitation. They join by signing in with that address, and get
-          their own bots and engine logins.
+        <p className="text-xs text-muted-foreground">
+          They get an email, join by signing in with that address, and start with their own bots and
+          model connections.
         </p>
       </form>
-      {sentTo ? <output className="px-1 text-xs">Invitation emailed to {sentTo}.</output> : null}
+      {sentTo ? <output className="text-xs">Invitation emailed to {sentTo}.</output> : null}
       {error ? (
         <p role="alert" className="text-xs text-destructive">
           {error}

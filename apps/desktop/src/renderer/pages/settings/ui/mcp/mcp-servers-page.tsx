@@ -65,11 +65,7 @@ export function McpServersPage() {
     <>
       <SettingsHeader
         title="Plugins"
-        description={
-          plugins.data?.length
-            ? "Your own connected apps, and the apps Vex reaches through Composio."
-            : "Your own connected apps."
-        }
+        description="Apps and connectors your bots can use. An app is a service you sign in to once; a connector adds one service's tools and asks for nothing else."
       />
       {servers.error ? (
         <p role="alert" className="text-md text-destructive">
@@ -95,16 +91,17 @@ export function McpServersPage() {
           searchFailed={settledQuery === pluginQuery.trim() && pluginMatches.isError}
           onQueryChange={setPluginQuery}
           onConnect={actions.connectPlugin}
-        />
-        <ConnectedList
-          servers={servers.data ? ownServers : null}
-          onRemove={actions.disconnectMcpServer}
-        />
+        >
+          <ConnectedList
+            servers={servers.data ? ownServers : null}
+            onRemove={actions.disconnectMcpServer}
+          />
+        </PluginList>
         <Directory connectedUrls={connectedUrls} busyId={busyId} onPick={onPick} />
       </div>
-      <details className="mt-8 px-1">
-        <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">
-          Advanced
+      <details className="group not-first:mt-6">
+        <summary className="flex min-h-7 cursor-pointer list-none items-center text-sm font-medium text-foreground outline-none focus-visible:focus-ring">
+          Custom connector
         </summary>
         <Button variant="outline" className="mt-3" onClick={() => setDraft({ name: "", url: "" })}>
           <Plus aria-hidden="true" /> Custom connector

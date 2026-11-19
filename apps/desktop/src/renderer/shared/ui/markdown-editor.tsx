@@ -94,7 +94,7 @@ export function MarkdownEditor({
         className,
       )}
     >
-      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+      <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2">
         <span className="font-mono text-xs text-muted-foreground">{label}</span>
         <SegmentedControl
           aria-label="View"
@@ -137,7 +137,7 @@ export function MarkdownEditor({
         </div>
       )}
       {footer ? (
-        <div className="flex items-center justify-end gap-2 border-t border-border px-3 py-2">
+        <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-2">
           {footer}
         </div>
       ) : null}

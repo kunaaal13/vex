@@ -155,8 +155,8 @@ function ThemeSection({ theme, setTheme }: { theme: Theme; setTheme: (theme: The
           )
         })}
       </fieldset>
-      <p className="px-1 pt-1 text-xs text-muted-foreground">
-        System follows your computer&apos;s light or dark setting.
+      <p className="pt-1 text-xs text-muted-foreground">
+        System follows this computer&apos;s light or dark setting.
       </p>
     </SettingsSection>
   )
@@ -441,11 +441,14 @@ export function AppearancePage() {
 
   return (
     <>
-      <SettingsHeader title="Appearance" />
+      <SettingsHeader
+        title="Appearance"
+        description="How Vex looks on this computer. Pick a theme, then a look; advanced colour work is below."
+      />
       <ThemeSection theme={theme} setTheme={setTheme} />
       <StyleSection />
       <details className="group mt-8">
-        <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between rounded-md px-1 text-sm font-medium text-foreground outline-none focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
+        <summary className="flex min-h-7 cursor-pointer list-none items-center justify-between text-sm font-medium text-foreground outline-none focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
           Colour and device options
           <ChevronDown
             className="size-4 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"

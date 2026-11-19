@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test"
 
-import { CONNECTION_GROUPS } from "../engines/connections"
-import { type PluginToolkit, pluginGroupOf, pluginRowOf, pluginSections } from "./catalog"
+import {
+  PLUGIN_GROUPS,
+  type PluginToolkit,
+  pluginGroupOf,
+  pluginRowOf,
+  pluginSections,
+} from "./catalog"
 
 /** A toolkit as the session reports it, with every field a row reads. */
 function toolkit(overrides: Partial<PluginToolkit> = {}): PluginToolkit {
@@ -76,7 +81,7 @@ test("every row names an app, a section, and a line long enough to explain itsel
     pluginRowOf(toolkit({ id: "slack", name: "Slack", authSchemes: ["API_KEY"] })),
     pluginRowOf(toolkit({ id: "none", name: "None", authSchemes: [] })),
   ]
-  const groups = CONNECTION_GROUPS.map((group) => group.id)
+  const groups = PLUGIN_GROUPS.map((group) => group.id)
 
   for (const row of rows) {
     expect(groups).toContain(row.group)

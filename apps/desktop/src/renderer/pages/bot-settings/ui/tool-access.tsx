@@ -278,7 +278,7 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
               return (
                 <SettingsRow
                   key={server.id}
-                  leading={<ServiceLogo name={title} url={server.url} />}
+                  logo={<ServiceLogo name={title} url={server.url} />}
                   title={title}
                   description={
                     server.plugin ? (
@@ -319,7 +319,7 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
               )
             })}
             <SettingsRow
-              leading={<CalendarClock aria-hidden="true" />}
+              icon={<CalendarClock aria-hidden="true" />}
               title="Use connected apps in background tasks"
               description="Allows routines and scheduled check-ins to read from connected apps while keeping risky changes blocked unless allowed."
               control={
@@ -352,7 +352,7 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
               return (
                 <SettingsRow
                   key={entry.id}
-                  leading={verdictIcon(entry.verdict)}
+                  icon={verdictIcon(entry.verdict)}
                   title={entry.summary}
                   description={
                     <span className="grid gap-1">

@@ -19,9 +19,7 @@ test("mobile settings navigation shows the current section and respects the user
   expect(view.getByRole("link", { name: "Permissions" }).getAttribute("href")).toBe(
     "/settings/permissions",
   )
-  expect(view.getByRole("link", { name: "Models & Plans" }).getAttribute("href")).toBe(
-    "/settings/engines",
-  )
+  expect(view.getByRole("link", { name: "Models" }).getAttribute("href")).toBe("/settings/models")
 })
 
 test("mobile settings navigation includes People for admins", async () => {
@@ -35,7 +33,7 @@ function ChangingSection() {
 
   return (
     <>
-      <button onClick={() => setPathname("/settings/engines")}>Change section</button>
+      <button onClick={() => setPathname("/settings/models")}>Change section</button>
       <MobileSettingsStrip pathname={pathname} admin={false} />
     </>
   )
@@ -46,7 +44,7 @@ test("the current route updates and its link can receive focus", async () => {
 
   fireEvent.click(view.getByRole("button", { name: "Change section" }))
 
-  const active = view.getByRole("link", { name: "Models & Plans" })
+  const active = view.getByRole("link", { name: "Models" })
 
   expect(active.getAttribute("aria-current")).toBe("page")
   expect(view.getByRole("link", { name: "Memory" }).getAttribute("aria-current")).toBeNull()

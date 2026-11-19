@@ -528,7 +528,7 @@ function PauseCard({ bot }: { bot: Bot }) {
   return (
     <SettingsCard>
       <SettingsRow
-        leading={<Pause aria-hidden="true" />}
+        icon={<Pause aria-hidden="true" />}
         title="Pause bot"
         description="Skips its routines, check-ins, webhooks, commitment checks and tasks from other bots; each skipped run is logged. Chats you start still work."
         control={

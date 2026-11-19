@@ -9,13 +9,11 @@ import { ChevronRight } from "@/shared/ui/icons"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
-import { SandboxCard } from "./engines-page"
+import { SandboxCard } from "./sandbox-card"
 import { SettingsHeader } from "./settings-layout"
 
-const ADVANCED_GROUPS = [
-  { group: "Bots run on", title: "Models and workspaces" },
-  { group: "What bots can use", title: "Bot tools" },
-] as const
+/** The groups that only Advanced lists, in nav order. */
+const ADVANCED_GROUPS = [{ group: "What bots can use", title: "Bot tools" }] as const
 
 /** Device-wide advanced controls and technical settings. */
 export function AdvancedPage() {
@@ -27,12 +25,15 @@ export function AdvancedPage() {
 
   return (
     <>
-      <SettingsHeader title="Advanced" />
+      <SettingsHeader
+        title="Advanced"
+        description="Extra controls, and the settings most people never need to open."
+      />
       <SettingsSection title="Preferences">
         <SettingsCard>
           <SettingsRow
             title="Advanced mode"
-            description="Show more controls and metallic orb finishes."
+            description="Show more controls, and metal finishes on the orb and composer."
             control={
               <Switch aria-label="Advanced mode" checked={advanced} onCheckedChange={setAdvanced} />
             }
@@ -83,7 +84,7 @@ export function AdvancedPage() {
                 <Link
                   key={to}
                   to={to}
-                  className="flex min-h-14 items-center gap-3 px-4 text-md text-foreground transition-colors hover:bg-hover focus-visible:focus-ring-inset"
+                  className="flex items-center gap-3 px-4 py-3 text-md text-foreground transition-colors hover:bg-hover focus-visible:focus-ring-inset"
                 >
                   <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1">{label}</span>
