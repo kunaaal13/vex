@@ -138,6 +138,7 @@ import { useSecondOpinion } from "../model/second-opinion"
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { ChatPlaceRow } from "./chat-place-row"
 import { ColdResumeStrip } from "./cold-resume-strip"
+import { ConnectionStrip } from "./connection-strip"
 import { ContextRing } from "./context-ring"
 import { FailedReplyNote } from "./failed-reply"
 import { QueuePanel } from "./queue-panel"
@@ -904,9 +905,11 @@ function Conversation({
     reasoning,
     error,
     retry,
+    reconnect,
     send,
     answer,
     busy,
+    connection,
     queue,
     stop,
     steer,
@@ -1813,6 +1816,9 @@ function Conversation({
                   </Button>
                 </div>
               ) : null}
+              {connection === "open" ? null : (
+                <ConnectionStrip connection={connection} busy={busy} onRetry={reconnect} />
+              )}
               {composer.error ? (
                 <p className="text-md text-destructive" role="alert">
                   {composer.error}
@@ -1895,7 +1901,12 @@ function Conversation({
                   label={`Message ${bot.name}`}
                   placeholder={composerHint(bot.name, asking, busy)}
                   suggestion={suggestion}
-                  canSend={composer.canSend && !runnerMissing}
+                  canSend={
+                    composer.canSend &&
+                    !runnerMissing &&
+                    connection !== "ended" &&
+                    connection !== "disabled"
+                  }
                   attach={{
                     onClick: files.openPicker,
                     disabled: support.reason !== null,

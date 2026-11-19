@@ -1,5 +1,5 @@
 import type { AttachmentRef } from "@vex/core/attachments/schema"
-import { errorMessage } from "@vex/core/shared/errors"
+import { describeFailure } from "@vex/core/shared/failure"
 import { useCallback, useRef, useState } from "react"
 
 import { readDraft, saveDraft } from "@/shared/lib/drafts"
@@ -76,6 +76,13 @@ export function useMessageDraft(userId: string, key: string, send: SendMessage) 
       attempt.current = { fingerprint, clientId: crypto.randomUUID() }
     }
 
+    // Nothing can leave the device offline, so say so now instead of waiting on a socket.
+    if (!navigator.onLine) {
+      setError("You're offline. Your message is saved here; send it when you're back.")
+
+      return false
+    }
+
     const { clientId } = attempt.current
     const signal = flights.restart()
 
@@ -86,7 +93,9 @@ export function useMessageDraft(userId: string, key: string, send: SendMessage) 
     try {
       await send(text, refs, clientId)
     } catch (cause) {
-      if (!signal.aborted) setError(errorMessage(cause, "Could not send"))
+      if (!signal.aborted) {
+        setError(describeFailure(cause, "Could not send this message. Try again.").message)
+      }
 
       return false
     } finally {

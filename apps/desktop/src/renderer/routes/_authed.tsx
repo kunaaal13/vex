@@ -8,6 +8,7 @@ import { HubProvider } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { keepReadError } from "@/shared/api/route-reads"
 import { getSessionUser, type SessionUser } from "@/shared/auth/session"
+import { signInRoute } from "@/shared/lib/return-to"
 import { AlertProvider } from "@/shared/ui/alert"
 import { ToastViewport } from "@/shared/ui/toast"
 
@@ -30,7 +31,7 @@ function useSessionWatched(userId: string, role: SessionUser["role"]) {
       if (stopped) return
 
       if (user === null) {
-        await navigate({ to: "/sign-in" })
+        await navigate(signInRoute())
 
         return
       }
@@ -62,7 +63,7 @@ export const Route = createFileRoute("/_authed")({
   beforeLoad: async ({ location }) => {
     const user = await getSessionUser()
 
-    if (!user) throw redirect({ to: "/sign-in", search: { redirect: location.href } })
+    if (!user) throw redirect(signInRoute(location.href))
 
     return { user }
   },

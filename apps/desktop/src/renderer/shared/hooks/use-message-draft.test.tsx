@@ -30,7 +30,7 @@ test("failed sends preserve text and retry with the same client ID", async () =>
     useMessageDraft("a", key, async (_text, _files, clientId) => {
       ids.push(clientId)
 
-      if (ids.length === 1) throw new Error("Offline")
+      if (ids.length === 1) throw new Error("fetch failed")
     }),
   )
 
@@ -39,7 +39,9 @@ test("failed sends preserve text and retry with the same client ID", async () =>
     expect(await result.current.submit([])).toBe(false)
   })
   expect(result.current.draft).toBe("keep me")
-  expect(result.current.error).toBe("Offline")
+  expect(result.current.error).toBe(
+    "The connection to Vex dropped, so this may not have gone through. Check first.",
+  )
   expect(readDraft("a", key)).toBe("keep me")
   await act(async () => {
     expect(await result.current.submit([])).toBe(true)
@@ -125,4 +127,52 @@ test("switching conversations loads that draft, retires the old send and never r
     expect(await sending).toBe(false)
   })
   expect(readDraft("a", key)).toBe("same")
+})
+
+test("a send while the browser is offline is kept, says so, and never reaches the transport", async () => {
+  const sent: string[] = []
+
+  const { result } = renderHook(() =>
+    useMessageDraft("a", key, async (_text, _files, clientId) => {
+      sent.push(clientId)
+    }),
+  )
+
+  act(() => result.current.setDraft("keep me"))
+
+  const online = navigator.onLine
+
+  Object.defineProperty(navigator, "onLine", { value: false, configurable: true })
+
+  try {
+    await act(async () => {
+      expect(await result.current.submit([])).toBe(false)
+    })
+  } finally {
+    Object.defineProperty(navigator, "onLine", { value: online, configurable: true })
+  }
+
+  expect(sent).toEqual([])
+  expect(result.current.draft).toBe("keep me")
+  expect(result.current.error).toBe(
+    "You're offline. Your message is saved here; send it when you're back.",
+  )
+})
+
+test("a dropped socket says the message may not have landed, not that Vex was unreachable", async () => {
+  const { result } = renderHook(() =>
+    useMessageDraft("a", key, async () => {
+      throw new Error("WebSocket connection closed unexpectedly")
+    }),
+  )
+
+  act(() => result.current.setDraft("hello"))
+  await act(async () => {
+    expect(await result.current.submit([])).toBe(false)
+  })
+
+  expect(result.current.error).toBe(
+    "The connection to Vex dropped, so this may not have gone through. Check first.",
+  )
+  expect(result.current.draft).toBe("hello")
 })
