@@ -196,6 +196,7 @@ export function ConnectProviderDialog({
   const planSignIn = row?.kind === "credential" ? row.signIn : null
   const field = row ? CREDENTIAL_FIELDS.get(row.provider) : undefined
   const signInBusy = signIn.kind === "starting" || signIn.kind === "submitting"
+  const planName = engineId === "codex" ? "ChatGPT" : row?.label
 
   return (
     <Dialog open={connection !== null} onOpenChange={(open) => (open ? null : close())}>
@@ -209,9 +210,16 @@ export function ConnectProviderDialog({
 
             {planSignIn && !pasting ? (
               <div className="grid gap-4">
-                {signIn.kind === "idle" ? (
+                {signIn.kind === "failed" ? (
+                  <p role="alert" className="text-xs text-destructive">
+                    {signIn.text}
+                  </p>
+                ) : null}
+                {signIn.kind === "idle" || signIn.kind === "failed" ? (
                   <>
-                    <Button onClick={() => void onSignIn()}>Sign in with {row.label}</Button>
+                    <Button onClick={() => void onSignIn()}>
+                      {signIn.kind === "failed" ? "Try sign-in again" : `Sign in with ${planName}`}
+                    </Button>
                     <button
                       type="button"
                       className="justify-self-start text-md text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
@@ -236,11 +244,6 @@ export function ConnectProviderDialog({
                     label={row.label}
                     onSubmit={(code) => void onSubmitCode(signIn.prompt, code)}
                   />
-                ) : null}
-                {signIn.kind === "failed" ? (
-                  <p role="alert" className="text-xs text-destructive">
-                    {signIn.text}
-                  </p>
                 ) : null}
               </div>
             ) : (
@@ -274,6 +277,17 @@ export function ConnectProviderDialog({
                 ) : null}
                 <div className="grid gap-2">
                   <Label htmlFor="connect-key">{field?.label ?? "API key"}</Label>
+                  {engineId === "codex" ? (
+                    <p id="connect-key-source" className="text-xs text-muted-foreground">
+                      Copy the contents of <code>~/.codex/auth.json</code> after signing in to
+                      Codex.
+                    </p>
+                  ) : null}
+                  {engineId === "claude-code" ? (
+                    <p id="connect-key-source" className="text-xs text-muted-foreground">
+                      Run <code>claude setup-token</code> to get a token.
+                    </p>
+                  ) : null}
                   <Input
                     id="connect-key"
                     name="key"
@@ -283,7 +297,13 @@ export function ConnectProviderDialog({
                     minLength={8}
                     required
                     readOnly={save.isPending}
-                    aria-describedby={keyError ? "connect-hint connect-key-error" : "connect-hint"}
+                    aria-describedby={[
+                      "connect-hint",
+                      engineId ? "connect-key-source" : null,
+                      keyError ? "connect-key-error" : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
                     aria-invalid={keyError ? true : undefined}
                     onChange={() => {
                       setKeyError(null)
@@ -377,6 +397,18 @@ function DeviceCodeSteps({ prompt }: { prompt: LoginPrompt }) {
       <li className="flex items-center gap-2 text-muted-foreground">
         <Loader2 className="size-4 animate-spin" aria-hidden="true" />
         Waiting for you to finish. The code expires in 15 minutes.
+      </li>
+      <li className="text-xs text-muted-foreground">
+        If ChatGPT asks you to enable device code sign-in, turn it on in{" "}
+        <a
+          className="underline underline-offset-4"
+          href="https://chatgpt.com/#settings/Security"
+          target="_blank"
+          rel="noreferrer"
+        >
+          ChatGPT Security settings
+        </a>
+        , then start again here.
       </li>
     </ol>
   )
