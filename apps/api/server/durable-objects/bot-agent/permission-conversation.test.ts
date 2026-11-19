@@ -77,6 +77,7 @@ function setup() {
         [TURN_ID, { threadId: THREAD_ID, redactor: new SecretRedactor(), ids: new Map() }],
       ]),
       reasoning: new Map(),
+      text: new Map(),
       running: new Map(),
       inboxTimer: {},
     },

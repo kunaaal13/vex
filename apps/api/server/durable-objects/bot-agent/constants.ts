@@ -40,3 +40,9 @@ export const HANDOFF_SECONDS = 30 * 60
 
 /** How often merged reasoning text is written and sent while a model thinks. */
 export const REASONING_FLUSH_MS = 250
+
+/**
+ * How often merged reply text is written and sent while a model writes. Short enough that the chat
+ * still reads as a stream, long enough that a burst of tiny deltas becomes one log row.
+ */
+export const TEXT_FLUSH_MS = 100
