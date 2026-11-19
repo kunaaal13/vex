@@ -87,7 +87,7 @@ test("an idle quit asks, with Quit ready for Return", async () => {
   stubBridge()
   await askAbout([])
 
-  expect(screen.getByRole("heading", { name: "Quit Vex?" })).toBeDefined()
+  expect(screen.getByRole("heading", { name: "Quit Vex? This computer disconnects" })).toBeDefined()
   expect(answers).toEqual([])
 
   // No button opens with the focus ring; Return is read by the dialog itself.

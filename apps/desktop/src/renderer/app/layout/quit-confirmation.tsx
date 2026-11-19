@@ -30,7 +30,7 @@ function quitKey(): { keys: string; shortcuts: string } {
 
 /** The question, with what it would interrupt when turns are running. */
 function quitTitle(count: number): string {
-  if (count === 0) return "Quit Vex?"
+  if (count === 0) return "Quit Vex? This computer disconnects"
 
   if (count === 1) return "Quit Vex? A turn is running"
 
@@ -39,7 +39,9 @@ function quitTitle(count: number): string {
 
 /** What quitting costs, said once and briefly. */
 function quitDescription(count: number): string {
-  if (count === 0) return "Bots stop running until you open Vex again."
+  if (count === 0) {
+    return "No turns are running here. Threads lose access to this computer’s folders until you reopen Vex."
+  }
 
   if (count === 1) return "Quitting interrupts it mid-turn."
 
