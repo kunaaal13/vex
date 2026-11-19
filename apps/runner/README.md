@@ -3,7 +3,7 @@
 Runs a user's Codex and Claude Code turns on their own computer, with its CLI logins and files, for bots set to "Runs on: <this runner>". This is the terminal front end of `@vex/runner`; the desktop app (`apps/desktop`) runs the same runner without a terminal. Design: [Local execution constraints](../../docs/constraints.md#desktop-and-local-execution).
 
 ```sh
-bun run runner pair <token> --url https://<vex-host>   # token from Settings → Computers → Add computer
+bun run runner pair --device --url https://app.tryvex.cc
 bun run runner [--root ~/vex-workspace]                      # keep it running
 ```
 
@@ -46,20 +46,19 @@ bun run runner uninstall                               # stop it and remove the 
 
 The service runs this checkout's `src/main.ts` with the Bun and the `PATH` of the shell that installed it. After moving the checkout or changing Bun, run `install` again.
 
-## Add a Linux server from the web app
+## Install and pair a computer
 
-On the server, use a non-root account with Bash, Bun, Node.js 22 or later, Git and a systemd user session. Use that account to sign in to Codex or Claude Code.
-
-Open **Settings → Computers → Add computer** in Vex. Run its install command and paste the pairing code when prompted. The installer verifies the runner archive, installs pinned adapters, and starts `vex-runner.service` for your user. Enable lingering for this account if the server stops user services when you sign out. When the computer is online in Vex, select it for a CLI bot or a new chat.
-
-Run the same command to upgrade. It keeps the current pairing and workspace. If you removed this runner from Vex, add `--pair` to pair it again as a new computer. To install without a terminal, download the script first and pass the code from your secret store on stdin:
+Use a non-root account with Bash, Bun, Node.js 22 or later, and Git. The installer supports macOS and Linux on x86-64 and ARM64, including Linux under WSL 2. Use the account that has your Codex or Claude Code sign-in.
 
 ```sh
-curl -fsS https://app.tryvex.cc/runner/install.sh -o ./vex-runner-install.sh
-printf '%s\n' "$VEX_PAIRING_CODE" | bash ./vex-runner-install.sh https://app.tryvex.cc --pair
+curl -fsSL https://app.tryvex.cc/runner/install.sh | bash
 ```
 
-The service keeps using this account's vendor logins. To stop it and prevent it from starting at login, run `systemctl --user disable --now vex-runner.service`. Remove the computer in Vex to revoke its pairing. An online runner exits when Vex revokes it.
+Choose **Open browser** or **Headless** in the terminal. The browser opens with the code filled in. In headless mode, open the link on another device and enter the displayed code. Sign in to Vex, check the computer name and code, then select **Pair runner**. The computer appears in **Settings → Computers** when it connects.
+
+The installer checks the archive and installs pinned adapters. It starts a login service on a macOS desktop or in a Linux systemd user session. Without a service manager, it runs in the terminal. To select headless mode without a prompt, pass `bash -s -- --headless`. On Linux, enable lingering if the server stops user services when you sign out.
+
+Run the same command to upgrade. This keeps the current pairing. Use `bash -s -- --repair` after removing the old computer from Vex. Existing automation can still pass a legacy pairing token to a downloaded installer on stdin with `--pair`.
 
 ## Private InstaBox pilot
 
