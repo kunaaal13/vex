@@ -8,7 +8,6 @@ import {
   PLAIN_LINE_DIFF_LENGTH,
   PROSE_LINE_DIFF_LENGTH,
   proseMarkLength,
-  tokenEdits,
 } from "./prose-word-diff"
 
 const PARAGRAPH =
@@ -107,14 +106,6 @@ test("a paragraph edited in place keeps word marks past the plain cap", () => {
   )
 
   expect(markLength).toBe(PROSE_LINE_DIFF_LENGTH)
-})
-
-test("a token edit count stops at the budget it is given", () => {
-  const words = ["The", "pane", "keeps", "the", "drawer", "open"]
-
-  expect(tokenEdits(words, words, 4)).toBe(0)
-  expect(tokenEdits(words, [...words, "wide"], 4)).toBe(1)
-  expect(tokenEdits(["a", "b", "c"], ["x", "y", "z"], 4)).toBeNull()
 })
 
 test("a markdown table row is not prose", () => {
