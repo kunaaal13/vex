@@ -22,6 +22,12 @@ const userRow = (turn: number) => `document.querySelector('[data-message-seq="${
 const installDesktopFind = `
   if (!new URLSearchParams(location.search).has("perfWeb")) {
     const listeners = new Set()
+    const accessibilityListeners = new Set()
+    let accessibilityEnabled = false
+    window.__perfAccessibility = (enabled) => {
+      accessibilityEnabled = enabled
+      for (const listener of accessibilityListeners) listener(enabled)
+    }
     window.kriyabotDesktop = {
       platform: "darwin",
       version: "perf",
@@ -34,6 +40,13 @@ const installDesktopFind = `
       onNavigate: () => () => undefined,
       runner: { status: async () => null, onStatus: () => () => undefined },
       update: { ready: async () => null, onReady: () => () => undefined },
+      accessibility: {
+        read: async () => accessibilityEnabled,
+        onChange: (listener) => {
+          accessibilityListeners.add(listener)
+          return () => accessibilityListeners.delete(listener)
+        },
+      },
       find: {
         start: async ({ text, forward }) => {
           const matches = window.find(text, false, !forward, true) ? 1 : 0
@@ -156,6 +169,38 @@ async function press(page: ChromePage, key: string, virtualKey: number, modifier
   await page.send("Input.dispatchKeyEvent", { ...options, type: "keyUp" })
 }
 
+async function windowingModes(page: ChromePage, url: string) {
+  await openChat(page, url, TURNS)
+  await waitFor(page, `${ROWS}.length < 80`, "initial transcript window")
+  await page.evaluate("(window.__perfAccessibility(true), true)", z.boolean())
+  await waitFor(page, `${ROWS}.length === 800`, "accessibility full transcript")
+  await page.evaluate("(window.__perfAccessibility(false), true)", z.boolean())
+  await waitFor(page, `${ROWS}.length < 80`, "window after accessibility mode")
+
+  await press(page, "Tab", 9)
+  await waitFor(page, `${ROWS}.length === 800`, "keyboard full transcript")
+
+  await openChat(page, url, TURNS)
+  await waitFor(page, `${ROWS}.length < 80`, "window after navigation")
+  await page.evaluate(
+    `(() => {
+    const selection = window.getSelection()
+    const range = document.createRange()
+    range.selectNodeContents(${userRow(TURNS)}.querySelector("p"))
+    selection.removeAllRanges()
+    selection.addRange(range)
+    return true
+  })()`,
+    z.boolean(),
+  )
+  await waitFor(page, `${ROWS}.length === 800`, "selection full transcript")
+  await page.evaluate(`(${SCROLLER}.scrollTop = 0)`, z.number())
+  const selection = await page.evaluate("window.getSelection().toString()", z.string())
+
+  assert.ok(selection.includes(question(TURNS)), "scrolling should keep the selected text")
+  report("windowing-modes", { accessibility: true, keyboard: true, selection: true })
+}
+
 await Bun.$`bun apps/api/scripts/build-web.ts`.cwd(ROOT).quiet()
 
 const events = transcript()
@@ -196,6 +241,19 @@ try {
 
     await waitFor(page, inView(userRow(1)), "scroll to first turn")
     report("scroll-back", { slowFrames: scroll, ...(await stats(page)) })
+
+    if (EXPECT_WINDOWING) {
+      await openChat(page, url, TURNS)
+      const rail = "document.querySelector('[aria-label=\"Conversation outline\"]')"
+      const firstMark = 'document.getElementById("conversation-mark-1")'
+
+      await waitFor(page, rail, "conversation outline")
+      await page.evaluate(`(${rail}.scrollTop = 0)`, z.number())
+      await waitFor(page, firstMark, "first outline mark")
+      await page.evaluate(`(${firstMark}.click(), true)`, z.boolean())
+      await waitFor(page, inView(userRow(1)), "outline jump to an unmounted message")
+      report("outline", { revealed: true })
+    }
 
     const middle = 200
     const jumpMs = await openChat(page, url + `&at=${seqOf(middle)}`, middle)
@@ -242,6 +300,9 @@ try {
 
     await press(page, "Escape", 27)
     await waitFor(page, `!${field}`, "find close")
+
+    if (EXPECT_WINDOWING) await waitFor(page, `${ROWS}.length < 80`, "window after closing find")
+
     report("desktop-find", { beforeFind, whileFinding, found: true })
 
     await openChat(page, url + "&perfWeb=1", TURNS)
@@ -252,6 +313,8 @@ try {
 
     assert.equal(found, true, "web find should reach offscreen loaded messages")
     report("web-find", { found })
+
+    if (EXPECT_WINDOWING) await windowingModes(page, url)
 
     thread.fromTurn = 201
     await openChat(page, url, TURNS)

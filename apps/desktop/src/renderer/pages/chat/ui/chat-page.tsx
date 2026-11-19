@@ -44,6 +44,7 @@ import {
 import { cn } from "cn"
 import {
   type FormEvent,
+  isValidElement,
   memo,
   type ReactNode,
   Suspense,
@@ -90,6 +91,7 @@ import { useTags } from "@/shared/api/tags"
 import { canUseCloudCli, type SessionUser } from "@/shared/auth/session"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
+import { useDesktopWindowing } from "@/shared/hooks/use-desktop-windowing"
 import { useDraftStash } from "@/shared/hooks/use-draft-stash"
 import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
 import { useLatest } from "@/shared/hooks/use-latest"
@@ -151,6 +153,7 @@ import { ConclusionsMessage, GuestMessage } from "./second-opinion-messages"
 import { SecondOpinionStrip } from "./second-opinion-strip"
 import { SideChatPanel, type SideTimeline } from "./side-chat-panel"
 import { ChatSwitcher, NewChatButton } from "./thread-list"
+import { TranscriptRows, type TranscriptRow } from "./transcript-rows"
 import { UsageLimitStrip } from "./usage-limit-strip"
 
 /** Marks a message's row with its seq, so a pin can scroll to it. */
@@ -447,6 +450,7 @@ const Timeline = memo(function Timeline({
   pinned,
   onTogglePin,
   notes,
+  transcript,
 }: {
   bot: Bot
   threadId: number
@@ -481,6 +485,13 @@ const Timeline = memo(function Timeline({
   onTogglePin: (seq: number) => void
   /** Notes side chats brought back into this chat. */
   notes: readonly ChatNote[]
+  transcript?:
+    | {
+        scroller: Parameters<typeof TranscriptRows>[0]["scroller"]
+        expanded: boolean
+        reveal: number | null
+      }
+    | undefined
 }) {
   const liveView = useLiveView(bot.id)
   const secrets = useBotSecretActions(bot.id)
@@ -680,15 +691,54 @@ const Timeline = memo(function Timeline({
     },
   ]
 
-  return groupToolRuns(entries).map((entry) => {
+  const persistentMessages = new Set(
+    messages.flatMap((message) =>
+      (message.role === "user" && message.text.length > FOLD_CHARS) || message.status === "error"
+        ? [message.firstSeq]
+        : [],
+    ),
+  )
+  const rows = groupToolRuns(entries).map((entry): TranscriptRow => {
     if ("calls" in entry)
-      return <ToolRun key={`r${entry.seq}`} calls={entry.calls} loadDetail={toolDetail} />
+      return {
+        seq: entry.seq,
+        key: `r${entry.seq}`,
+        content: <ToolRun key={`r${entry.seq}`} calls={entry.calls} loadDetail={toolDetail} />,
+        keep: true,
+        estimate: 30,
+      }
 
     if ("call" in entry)
-      return <ToolChip key={`t${entry.call.callId}`} call={entry.call} loadDetail={toolDetail} />
+      return {
+        seq: entry.seq,
+        key: `t${entry.call.callId}`,
+        content: (
+          <ToolChip key={`t${entry.call.callId}`} call={entry.call} loadDetail={toolDetail} />
+        ),
+        keep: true,
+        estimate: 30,
+      }
 
-    return entry.node
+    const { node } = entry
+    const empty = !isValidElement(node)
+    const assistant = !empty && node.type === BotMessage
+    const user = !empty && node.type === UserMessage
+    const footer = !empty && node.type === TurnFooter
+    const key = empty ? String(entry.seq) : (node.key ?? String(entry.seq))
+
+    return {
+      seq: entry.seq,
+      key,
+      content: node,
+      keep: persistentMessages.has(entry.seq) || (!user && !assistant && !footer),
+      outline: user,
+      estimate: assistant ? 230 : 44,
+    }
   })
+
+  if (!transcript) return rows.map((row) => row.content)
+
+  return <TranscriptRows rows={rows} {...transcript} />
 })
 
 /** The bot's newest action, for the header: waiting, the tool it is using, writing or thinking. */
@@ -1199,10 +1249,22 @@ function Conversation({
     (turnId: number) => rewindOrAsk({ kind: "branch", turnId }),
     [rewindOrAsk],
   )
+  const { available: nativeWindowing, allowed: windowing } = useDesktopWindowing()
+  const [finding, setFinding] = useState(false)
+  const [revealSeq, setRevealSeq] = useState<number | null>(null)
+
+  const revealTurn = (seq: number) => {
+    if (!nativeWindowing) return false
+
+    setRevealSeq(seq)
+
+    return messages.some((message) => message.firstSeq === seq)
+  }
+
   const { scroller, content, atEnd, jump, release } = useStickToBottom(messages.length > 0)
   const returningToLatest = useRef(false)
   // Older pages arrive as whole turns, so the first message moves whenever earlier ones load.
-  const holdScroll = useKeepScrollOnPrepend(scroller, messages[0]?.firstSeq)
+  const holdScroll = useKeepScrollOnPrepend(scroller, messages[0]?.firstSeq, MESSAGE_ATTRIBUTE)
 
   useEffect(() => {
     if (viewingHistory || !returningToLatest.current) return
@@ -1676,7 +1738,10 @@ function Conversation({
               </PopoverContent>
             </Popover>
           </header>
-          <FindInChat className="absolute top-[calc(var(--app-header-height)+0.5rem)] right-3 z-20" />
+          <FindInChat
+            className="absolute top-[calc(var(--app-header-height)+0.5rem)] right-3 z-20"
+            onOpenChange={setFinding}
+          />
 
           {chats.error ? (
             <div role="alert" className="px-4 text-md text-destructive">
@@ -1697,7 +1762,7 @@ function Conversation({
             <div className="@container relative flex min-h-0 flex-1 flex-col">
               <section
                 ref={scroller}
-                className="relative flex-1 overflow-y-auto mask-[linear-gradient(to_bottom,transparent,black_1.5rem)]"
+                className="relative flex-1 overflow-y-auto mask-[linear-gradient(to_bottom,transparent,black_1.5rem)] [&:has([data-transcript-windowed])]:[overflow-anchor:none]"
                 aria-label="Conversation"
               >
                 <div
@@ -1738,6 +1803,11 @@ function Conversation({
                     pinned={pins.pinned}
                     onTogglePin={togglePinHere}
                     notes={notes}
+                    transcript={
+                      nativeWindowing
+                        ? { scroller, expanded: !windowing || finding, reveal: at ?? revealSeq }
+                        : undefined
+                    }
                   />
                   {viewingHistory ? (
                     <Button
@@ -1769,6 +1839,9 @@ function Conversation({
                 onTogglePin={togglePinHere}
                 onJump={release}
                 onLoadThrough={loadThrough}
+                onReveal={revealTurn}
+                revealSeq={revealSeq}
+                observeWindow={nativeWindowing}
               />
               <JumpToLatest
                 visible={viewingHistory || !atEnd}
