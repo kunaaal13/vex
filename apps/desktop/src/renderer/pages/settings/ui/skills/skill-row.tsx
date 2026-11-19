@@ -13,6 +13,15 @@ import { Eye, MoreHorizontal, Trash2 } from "@/shared/ui/icons"
 import { SettingsRow } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
+/** Where a skill reaches: every chat, or the bots that were given it. */
+function reachLine(global: boolean, usedBy: number): string {
+  if (global) return "In every chat"
+
+  if (usedBy === 0) return "No bot uses it yet"
+
+  return `Used by ${usedBy} bot${usedBy === 1 ? "" : "s"}`
+}
+
 /** One skill in the library: what it is, whether every bot gets it, and edit or delete. */
 export function SkillRow({
   skill,
@@ -30,12 +39,12 @@ export function SkillRow({
   onDelete: () => void
 }) {
   const origin = skillOrigin(skill.source)
-  const reach = skill.global ? "On for every bot" : `On for ${usedBy} bot${usedBy === 1 ? "" : "s"}`
+  const reach = reachLine(skill.global, usedBy)
   const status = origin ? `${origin} · ${reach}` : reach
 
   return (
     <SettingsRow
-      leading={<SkillLogo source={skill.source} />}
+      logo={<SkillLogo source={skill.source} />}
       title={skill.name}
       description={skill.description}
       status={status}
