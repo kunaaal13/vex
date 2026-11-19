@@ -34,7 +34,7 @@ test("all other built-in templates keep classic avatars", () => {
     return [template.avatar]
   })
 
-  expect(classic).toHaveLength(12)
+  expect(classic).toHaveLength(BUILTIN_TEMPLATES.length - namedTemplates.length)
 
   for (const avatar of classic) expect("sculpture" in avatar).toBe(false)
 })

@@ -7,8 +7,12 @@ import {
 } from "@vex/core/engines/catalog"
 import type { LoginPrompt } from "@vex/core/engines/cli-login"
 import type { CustomProviderSummary } from "@vex/core/engines/custom-provider"
-import type { EngineLoginInput, SubmitEngineLoginInput } from "@vex/core/engines/login-schema"
-import { type EngineLoginStatus } from "@vex/core/engines/login-schema"
+import {
+  CLAUDE_HOSTED_LOGIN_PAUSED,
+  type EngineLoginInput,
+  type EngineLoginStatus,
+  type SubmitEngineLoginInput,
+} from "@vex/core/engines/login-schema"
 import { toolCallingModels } from "@vex/core/engines/model-catalogs"
 import { modelFacts, withFacts } from "@vex/core/engines/model-facts"
 import type {
@@ -74,19 +78,23 @@ export class HubEngines {
   async startEngineLogin(input: EngineLoginInput): Promise<LoginPrompt> {
     const { engineId } = input
 
+    if (engineId === "claude-code") throw new Error(CLAUDE_HOSTED_LOGIN_PAUSED)
+
     return this.deps.env.SANDBOX.getByName(this.deps.name()).startLogin(engineId)
   }
 
   /** A paste-back sign-in (Claude): types the user's code into the waiting CLI and seals the result. */
   async submitEngineLogin(input: SubmitEngineLoginInput): Promise<EngineLoginStatus> {
     const { engineId, code } = input
+
+    if (engineId === "claude-code") return { state: "failed", error: CLAUDE_HOSTED_LOGIN_PAUSED }
+
     const { status, loginFile } = await this.deps.env.SANDBOX.getByName(
       this.deps.name(),
     ).submitLoginCode(code)
-    const provider = engineId === "codex" ? "codex-auth" : "claude-auth"
 
     if (status.state === "done" && loginFile) {
-      await this.deps.setApiKey({ provider, key: loginFile })
+      await this.deps.setApiKey({ provider: "codex-auth", key: loginFile })
     }
 
     return status
@@ -95,13 +103,15 @@ export class HubEngines {
   /** Polled while signing in. When the CLI has written its login, seals it like a pasted key. */
   async engineLoginStatus(input: EngineLoginInput): Promise<EngineLoginStatus> {
     const { engineId } = input
+
+    if (engineId === "claude-code") return { state: "failed", error: CLAUDE_HOSTED_LOGIN_PAUSED }
+
     const { status, loginFile } = await this.deps.env.SANDBOX.getByName(
       this.deps.name(),
     ).collectLogin()
-    const provider = engineId === "codex" ? "codex-auth" : "claude-auth"
 
     if (status.state === "done" && loginFile) {
-      await this.deps.setApiKey({ provider, key: loginFile })
+      await this.deps.setApiKey({ provider: "codex-auth", key: loginFile })
     }
 
     return status

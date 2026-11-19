@@ -50,6 +50,7 @@ import { CUSTOM_ENGINE_ID, type EngineKey, EngineKeyProvider } from "@vex/core/e
 import type { LoginPrompt } from "@vex/core/engines/cli-login"
 import { CustomProviderInput, type CustomProviderSummary } from "@vex/core/engines/custom-provider"
 import {
+  CLAUDE_HOSTED_LOGIN_PAUSED,
   EngineLoginInput,
   SubmitEngineLoginInput,
   type EngineLoginStatus,
@@ -1170,6 +1171,8 @@ export class UserHub extends Agent<Env> {
   @callable()
   async setApiKey(input: SetApiKeyInput): Promise<ApiKeySummary> {
     const parsed = SetApiKeyInput.parse(input)
+
+    if (parsed.provider === "claude-auth") throw new Error(CLAUDE_HOSTED_LOGIN_PAUSED)
 
     return this.credentials.setApiKey(parsed)
   }

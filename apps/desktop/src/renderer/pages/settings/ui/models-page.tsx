@@ -151,7 +151,11 @@ export function ModelsPage() {
   }
 
   const available = offered.filter(
-    (row) => !isUndefined(keys.data) && row.kind !== "declared" && !stored.has(row.provider),
+    (row) =>
+      !isUndefined(keys.data) &&
+      row.kind !== "declared" &&
+      (row.kind !== "credential" || row.enrollmentPaused !== true) &&
+      !stored.has(row.provider),
   )
 
   const groups = CONNECTION_GROUPS.flatMap((group) => {
@@ -165,7 +169,10 @@ export function ModelsPage() {
   })
 
   const unavailable = offered.filter(
-    (row) => row.kind === "declared" && matches(needle, `${row.label} ${row.vendor} ${row.hint}`),
+    (row) =>
+      (row.kind === "declared" ||
+        (row.kind === "credential" && row.enrollmentPaused && !stored.has(row.provider))) &&
+      matches(needle, `${row.label} ${row.vendor} ${row.hint}`),
   )
 
   const shownConnected = connected.filter((item) => matches(needle, `${item.label} ${item.detail}`))
@@ -278,8 +285,11 @@ export function ModelsPage() {
                 {item.removable ? (
                   <ConnectedMenu
                     busy={removal.isPending || customRemoval.isPending}
-                    onReplace={() =>
-                      item.connection ? setConnecting(item.connection) : setCustomOpen(true)
+                    onReplace={
+                      item.connection?.kind === "credential" && item.connection.enrollmentPaused
+                        ? null
+                        : () =>
+                            item.connection ? setConnecting(item.connection) : setCustomOpen(true)
                     }
                     onRemove={() =>
                       item.connection ? void onRemove(item.connection) : void onRemoveCustom()
@@ -424,7 +434,7 @@ function ConnectedMenu({
   onRemove,
 }: {
   busy: boolean
-  onReplace: () => void
+  onReplace: (() => void) | null
   onRemove: () => void
 }) {
   return (
@@ -445,8 +455,12 @@ function ConnectedMenu({
         </DropdownMenuTrigger>
       </IconTooltip>
       <DropdownMenuContent align="end" className="w-40">
-        <DropdownMenuItem onClick={onReplace}>Replace…</DropdownMenuItem>
-        <DropdownMenuSeparator />
+        {onReplace ? (
+          <>
+            <DropdownMenuItem onClick={onReplace}>Replace…</DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
         <DropdownMenuItem variant="destructive" onClick={onRemove}>
           Remove
         </DropdownMenuItem>

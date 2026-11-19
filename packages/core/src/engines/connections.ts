@@ -62,6 +62,7 @@ export type Connection =
       provider: ApiKeyProvider
       /** The CLI sign-in that also produces this credential, when Vex drives one. */
       signIn: LoginEngineId | null
+      enrollmentPaused?: true
     })
   | (ConnectionBase & { kind: "declared" })
 
@@ -79,7 +80,8 @@ const SUBSCRIPTIONS: readonly Connection[] = [
     kind: "credential",
     provider: "claude-auth",
     signIn: "claude-code",
-    hint: "Runs Claude Code on your Claude Pro or Max plan.",
+    enrollmentPaused: true,
+    hint: "Hosted plan sign-in is paused. You can add an Anthropic API key.",
   },
   {
     id: "codex-auth",

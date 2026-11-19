@@ -1,5 +1,8 @@
 import { z } from "zod"
 
+export const CLAUDE_HOSTED_LOGIN_PAUSED =
+  "Hosted Claude plan sign-in is paused. Add an Anthropic API key to use Claude in Vex."
+
 /** Where a user's in-sandbox CLI sign-in stands. The login file itself never leaves the server. */
 export const EngineLoginStatus = z.discriminatedUnion("state", [
   z.object({ state: z.literal("none") }),
