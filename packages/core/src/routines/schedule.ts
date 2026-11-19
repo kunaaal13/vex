@@ -58,15 +58,31 @@ function offsetAt(ms: number, timezone: string): number {
   )
 }
 
-/** The moment a clock in `timezone` shows this date and time. */
+/** In an overlap use the first occurrence. In a gap use the first valid minute after it. */
 function fromZoned(date: Omit<ZonedDate, "weekday">, timezone: string): number {
-  const guess = Date.UTC(date.year, date.month - 1, date.day, date.hour, date.minute)
-  const first = guess - offsetAt(guess, timezone)
+  const target = Date.UTC(date.year, date.month - 1, date.day, date.hour, date.minute)
+  const beforeOffset = offsetAt(target - DAY_MS, timezone)
+  const afterOffset = offsetAt(target + DAY_MS, timezone)
 
-  // Across a DST change the offset at the answer can differ from the guess's: correct once.
-  const corrected = guess - offsetAt(first, timezone)
+  if (beforeOffset === afterOffset) return target - beforeOffset
 
-  return corrected
+  let first = target - Math.max(beforeOffset, afterOffset)
+  let last = target - Math.min(beforeOffset, afterOffset)
+  const firstOffset = offsetAt(first, timezone)
+
+  if (first + firstOffset === target) return first
+
+  if (last + offsetAt(last, timezone) === target) return last
+
+  // A skipped interval maps to one instant so consecutive cron minutes stay in order.
+  while (last - first > 60_000) {
+    const middle = Math.floor((first + last) / 120_000) * 60_000
+
+    if (offsetAt(middle, timezone) === firstOffset) first = middle
+    else last = middle
+  }
+
+  return last
 }
 
 /** Whether `timezone` is one `Intl` knows. */
