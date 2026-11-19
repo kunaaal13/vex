@@ -61,7 +61,7 @@ const CHECKOUT_ACCESS =
   "Vex costs $29 a month. Pay at https://tryvex.cc/, then request your invitation at https://app.tryvex.cc/welcome with the email you used at checkout."
 const CHECKOUT_HTML = `
 <div class="join">
-  <a class="button" href="https://whop.com/checkout/plan_YddLZ7vnfOv41"
+  <a class="button" href="https://whop.com/checkout/plan_YddLZ7vnfOv41" data-analytics-action="checkout"
     ><span>pay $29 a month</span>
     <svg
       class="button-arrow"
@@ -82,9 +82,9 @@ const CHECKOUT_HTML = `
     </svg></a
   >
 </div>
-<p class="fine"><a href="/welcome">already paid? get access</a></p>
+<p class="fine"><a href="/welcome" data-analytics-action="get_access">already paid? get access</a></p>
 <p class="fine">
-  payment goes through whop. read the <a href="/privacy">privacy notice</a>.
+  payment goes through whop. read the <a href="/privacy" data-analytics-action="privacy">privacy notice</a>.
 </p>
 `
 

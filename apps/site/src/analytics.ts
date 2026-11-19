@@ -1,15 +1,153 @@
 import type { PostHog } from "posthog-js/dist/module.full.no-external"
 
+import {
+  clearAnalyticsSession,
+  rememberAnalyticsSession,
+  startAnalyticsSession,
+} from "./analytics-session"
+import { siteAttribution } from "./attribution"
+
+const ACTIONS = [
+  "home",
+  "about",
+  "privacy",
+  "sign_in",
+  "checkout",
+  "get_access",
+  "join_waitlist",
+  "waitlist_started",
+  "waitlist_submitted",
+  "waitlist_failed",
+] as const
+
+type SiteAction = (typeof ACTIONS)[number]
+
+type PendingAction = { action: SiteAction; timestamp: Date }
+
+const NAVIGATION_ACTIONS = new Set<SiteAction>([
+  "home",
+  "about",
+  "privacy",
+  "sign_in",
+  "checkout",
+  "get_access",
+])
+
 let siteAnalytics: PostHog | undefined
+let pendingActions: PendingAction[] | undefined
+let journeySessionId: string | undefined
+
+function allowedAction(value: string): value is SiteAction {
+  return ACTIONS.some((action) => action === value)
+}
+
+function sitePage(path: string): "/" | "/about" | "/privacy" {
+  if (path === "/about" || path === "/about.html") return "/about"
+
+  if (path === "/privacy" || path === "/privacy.html") return "/privacy"
+
+  return "/"
+}
+
+/** Tracks a known site action before it can change the page. */
+export function trackSiteAction(action: SiteAction, timestamp = new Date()): void {
+  if (siteAnalytics) {
+    const transport = NAVIGATION_ACTIONS.has(action) ? "sendBeacon" : undefined
+
+    siteAnalytics.capture(
+      "vex_site_action",
+      { action },
+      { send_instantly: true, timestamp, transport },
+    )
+    const sessionId = siteAnalytics.get_session_id()
+
+    if (sessionId) rememberAnalyticsSession(sessionId)
+
+    return
+  }
+
+  if (pendingActions && pendingActions.length < 10) pendingActions.push({ action, timestamp })
+}
+
+function onClick(event: MouseEvent): void {
+  if (!(event.target instanceof Element)) return
+
+  const action = event.target
+    .closest("[data-analytics-action]")
+    ?.getAttribute("data-analytics-action")
+
+  if (action && allowedAction(action)) trackSiteAction(action)
+}
+
+function trackSitePresence(analytics: PostHog): void {
+  let visibleMs = 0
+  let visibleSince = document.hidden ? null : performance.now()
+
+  const update = () => {
+    const now = performance.now()
+
+    if (visibleSince !== null) visibleMs += now - visibleSince
+
+    visibleSince = document.hidden ? null : now
+  }
+
+  document.addEventListener("visibilitychange", update)
+  window.addEventListener("pagehide", () => {
+    update()
+    analytics.capture(
+      "vex_site_leave",
+      { visible_ms: Math.round(visibleMs) },
+      { send_instantly: true, transport: "sendBeacon" },
+    )
+    visibleSince = null
+  })
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return
+
+    visibleMs = 0
+    update()
+    analytics.capture("vex_site_view")
+  })
+}
 
 /** Loads the recorder after the page starts and counts the public landing page. */
 export async function startSiteAnalytics(): Promise<void> {
   if (
     navigator.doNotTrack === "1" ||
     ("globalPrivacyControl" in navigator && navigator.globalPrivacyControl === true)
-  )
-    return
+  ) {
+    clearAnalyticsSession()
 
+    return
+  }
+
+  const sessionId = startAnalyticsSession()
+  const landedAt = new Date()
+  const actions: PendingAction[] = []
+
+  journeySessionId = sessionId
+
+  pendingActions = actions
+  document.addEventListener("click", onClick, { capture: true, passive: true })
+
+  try {
+    await initializeSiteAnalytics(actions, sessionId, landedAt)
+  } finally {
+    pendingActions = undefined
+
+    if (!siteAnalytics) {
+      journeySessionId = undefined
+      clearAnalyticsSession()
+      document.removeEventListener("click", onClick, true)
+    }
+  }
+}
+
+async function initializeSiteAnalytics(
+  actions: PendingAction[],
+  sessionId: string,
+  landedAt: Date,
+): Promise<void> {
   const response = await fetch("/api/analytics", {
     cache: "no-store",
     signal: AbortSignal.timeout(3000),
@@ -27,11 +165,16 @@ export async function startSiteAnalytics(): Promise<void> {
   )
     return
 
+  rememberAnalyticsSession(sessionId)
+
   const { default: posthog } = await import("posthog-js/dist/module.full.no-external")
-  const page = "https://tryvex.cc/"
+  const path = sitePage(location.pathname)
+  const page = `https://tryvex.cc${path}`
+  const attribution = siteAttribution(location.search, document.referrer, navigator.userAgent)
 
   siteAnalytics = posthog.init(config.token, {
     api_host: config.host,
+    bootstrap: { sessionID: sessionId },
     autocapture: false,
     capture_pageview: false,
     capture_pageleave: false,
@@ -77,7 +220,26 @@ export async function startSiteAnalytics(): Promise<void> {
         surface: "site",
       }
 
-      if (event.event === "vex_site_view") return { ...event, properties: common }
+      if (event.event === "vex_site_view") {
+        return { ...event, properties: { ...common, ...attribution, page: path } }
+      }
+
+      if (event.event === "vex_site_action") {
+        const action = ACTIONS.find((candidate) => candidate === properties.action)
+
+        if (!action) return null
+
+        return { ...event, properties: { ...common, page: path, action } }
+      }
+
+      if (event.event === "vex_site_leave") {
+        if (!Number.isSafeInteger(properties.visible_ms)) return null
+
+        return {
+          ...event,
+          properties: { ...common, page: path, visible_ms: properties.visible_ms },
+        }
+      }
 
       if (event.event !== "$snapshot") return null
 
@@ -92,10 +254,18 @@ export async function startSiteAnalytics(): Promise<void> {
       }
     },
   })
-  siteAnalytics?.capture("vex_site_view")
+
+  if (!siteAnalytics) return
+
+  siteAnalytics.onSessionId(rememberAnalyticsSession)
+  siteAnalytics.capture("vex_site_view", undefined, { send_instantly: true, timestamp: landedAt })
+
+  for (const { action, timestamp } of actions) trackSiteAction(action, timestamp)
+
+  trackSitePresence(siteAnalytics)
 }
 
 /** Shares the recording's session ID with the signup request to measure site conversion. */
 export function siteAnalyticsSession(): string | undefined {
-  return siteAnalytics?.get_session_id()
+  return siteAnalytics?.get_session_id() || journeySessionId
 }
