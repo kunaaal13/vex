@@ -105,7 +105,8 @@ function trackSitePresence(analytics: PostHog): void {
       analytics,
       "vex_site_leave",
       { visible_ms: visibleMs },
-      { send_instantly: true, transport: "sendBeacon" },
+      // The SDK uses keepalive for this small request so delivery can continue after navigation.
+      { send_instantly: true, transport: "fetch" },
     )
   }
 
