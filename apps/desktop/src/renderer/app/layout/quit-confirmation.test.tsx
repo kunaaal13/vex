@@ -134,7 +134,11 @@ test("Quit Anyway quits, and the dialog holds while it does", async () => {
   fireEvent.click(screen.getByRole("button", { name: /Quit Anyway/ }))
 
   await waitFor(() => expect(answers).toEqual([{ id: "quit-1", quit: true }]))
-  expect(screen.getByRole("button", { name: /Quitting/ })).toHaveProperty("disabled", true)
+  // The answer leaves the component before its own re-render lands, so the held button is waited
+  // for rather than read once.
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: /Quitting/ })).toHaveProperty("disabled", true),
+  )
 })
 
 test("Escape keeps the app running", async () => {

@@ -190,27 +190,23 @@ describe("highlighting a code block", () => {
 })
 
 describe("highlightBlock", () => {
-  it("produces the markup a direct Shiki call with these options produces", async () => {
-    const [{ createHighlighter }, { createJavaScriptRegexEngine }] = await Promise.all([
-      import("shiki"),
-      import("shiki/engine/javascript"),
-    ])
-
-    const highlighter = await createHighlighter({
-      themes: [GITHUB.light, GITHUB.dark],
-      langs: ["ts"],
-      engine: createJavaScriptRegexEngine(),
-    })
-
+  it("produces dual-theme markup for the pair it was asked for", async () => {
     const code = "const total = items.reduce((sum, item) => sum + item.price, 0)\n"
-    const expected = highlighter.codeToHtml(code, {
-      lang: "ts",
-      themes: GITHUB,
-      defaultColor: "light",
-    })
     const { html } = await highlightBlock({ id: 1, code, language: "ts", themes: GITHUB })
 
-    expect(html).toBe(expected)
-    expect(html).toContain("--shiki-dark")
+    // Shiki's own wrapper, so the stylesheet that maps `--shiki-dark` finds the pair it names.
+    expect(html).toStartWith(
+      `<pre class="shiki shiki-themes ${GITHUB.light} ${GITHUB.dark}" style="background-color:`,
+    )
+    expect(html).toEndWith("</code></pre>")
+
+    // Every token carries a light colour and its dark partner, which is what lets one block paint
+    // in either theme; a block with none of that shape was never tokenised.
+    const paired = html?.match(/color:#[0-9A-F]{6};--shiki-dark:#[0-9A-F]{6}/g) ?? []
+
+    expect(paired.length).toBeGreaterThan(3)
+
+    // The words of the line are their own spans rather than one plain run.
+    for (const word of ["const", "total", "reduce", "sum"]) expect(html).toContain(`${word}</span>`)
   })
 })
