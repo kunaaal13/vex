@@ -39,7 +39,7 @@ Read the section matching the boundary you are changing. These are project-speci
 - Bind a chat's project/place before work and recheck team and runner on execution. Validate proposed browsing/creation paths separately from registered execution paths, including real-path containment and symlink escapes. These checks constrain Vex's placement, not arbitrary vendor CLI behavior.
 - Keep checkpoints outside the user's repository, separate per worktree, with an undo capture before restore. Mutating Git operations, restore and removal refuse busy folders. Write Vex skills to bot workspaces, not project checkouts. Cloud workspace snapshot recovery is not implemented; do not promise cloud project persistence.
 - Load the login-shell environment for local tools, then sanitize the child environment. Close adapter input and pending asks before escalating process termination: a vendor child may be writing rotated credentials. Setup cancellation must also terminate the process group.
-- Closing the macOS window may leave local work running; ordinary quit and update restart warn on active turns. Cancelling restart keeps the runner alive; confirmed quit stops it before installation. Keep renderer resources and patch caches under account/bot keys so account changes and bot deletion remove private data.
+- Closing the macOS window may leave local work running; ordinary quit and update restart ask in the app while turns run. Cancelling restart keeps the runner alive; a confirmed quit stops the runner within a short budget before installation, so quitting never hangs on a CLI. Keep renderer resources and patch caches under account/bot keys so account changes and bot deletion remove private data.
 
 ## Compatibility
 
