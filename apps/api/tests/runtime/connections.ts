@@ -163,6 +163,7 @@ export async function checkConnections(directory: string) {
   let pluginActive = true
   let pluginOwner = "other-fixture-user"
   let pluginDisconnects = 0
+  let pluginCallback = ""
 
   const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory, {
     plan: "connections",
@@ -197,6 +198,21 @@ export async function checkConnections(directory: string) {
                 connected_account: pluginActive ? { id: "ca_fixture", status: "ACTIVE" } : null,
               },
             ],
+          })
+        }
+
+        if (url.pathname === "/api/v3.1/tool_router/session/composio_fixture_session/link") {
+          const body = z
+            .object({ toolkit: z.string(), callback_url: z.url() })
+            .parse(await request.json())
+
+          assert.equal(body.toolkit, "gmail")
+          pluginCallback = body.callback_url
+
+          return Response.json({
+            link_token: "fixture-link-token",
+            redirect_url: "https://auth.composio.dev/fixture",
+            connected_account_id: "ca_fixture",
           })
         }
 
@@ -384,6 +400,30 @@ export async function checkConnections(directory: string) {
     }
     const hub = await connect(`user-hub/${USER}`)
     const editor = await connect(`user-hub/${USER}`)
+    const link = await callSocket(hub, crypto.randomUUID(), "connectPlugin", [
+      { toolkit: "gmail", surface: "desktop" },
+    ])
+
+    assert.equal(link.success, true, link.error ?? "Could not start the plugin sign-in")
+    const callback = new URL(pluginCallback)
+
+    assert.equal(callback.searchParams.get("surface"), "desktop")
+
+    const desktopReturn = await worker.fetch(callback.href, {
+      headers: { Cookie: `vex_session=${token}` },
+    })
+
+    assert.match(await desktopReturn.text(), /href="vex:\/\/settings\/mcp"/)
+    callback.searchParams.set("surface", "web")
+    callback.searchParams.set("status", "failed")
+    const webReturn = await worker.fetch(callback.href)
+    const webPage = await webReturn.text()
+
+    assert.match(webPage, /href="\/settings\/mcp"/)
+    assert.match(webPage, /Sign-in didn't finish/)
+    assert.doesNotMatch(webPage, /href="vex:\/\/settings\/mcp"/)
+    console.log("PASS plugin OAuth returns to the app or browser that opened it")
+
     const disconnectPlugin = () =>
       callSocket(hub, crypto.randomUUID(), "disconnectPlugin", [{ toolkit: "gmail" }])
 

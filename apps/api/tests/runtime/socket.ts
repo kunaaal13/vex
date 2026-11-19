@@ -32,6 +32,7 @@ export function callSocket(
     | "removeApiKey"
     | "setCustomProvider"
     | "connectMcpServer"
+    | "connectPlugin"
     | "disconnectPlugin"
     | "installTemplate"
     | "updateBot",

@@ -66,7 +66,7 @@ import { useAgent } from "agents/react"
 import { createContext, type ReactNode, use, useCallback, useEffect, useMemo, useRef } from "react"
 
 import { useLatest } from "@/shared/hooks/use-latest"
-import { agentSocketTarget } from "@/shared/lib/desktop"
+import { agentSocketTarget, desktopBridge } from "@/shared/lib/desktop"
 import { showNotification } from "@/shared/lib/notifications"
 
 import { discardAccountCache } from "./account-cache"
@@ -380,7 +380,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       connectMcpServer: (input) => call("connectMcpServer", [input]),
       disconnectMcpServer: (serverId) => call("disconnectMcpServer", [{ serverId }]),
       listPlugins: () => call("listPlugins"),
-      connectPlugin: (toolkit) => call("connectPlugin", [{ toolkit }]),
+      connectPlugin: (toolkit) =>
+        call("connectPlugin", [{ toolkit, surface: desktopBridge() ? "desktop" : "web" }]),
       disconnectPlugin: (toolkit) => call("disconnectPlugin", [{ toolkit }]),
       setBotServers: (botId, serverIds) => call("setBotServers", [{ botId, serverIds }]),
       setBotTool: (input) => call("setBotTool", [input]),

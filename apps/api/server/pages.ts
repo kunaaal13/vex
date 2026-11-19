@@ -145,7 +145,9 @@ export const pages = new Hono<{ Bindings: Env }>()
       : plugin
         ? "Open Vex: the app turns Connected in Settings → Plugins once Composio reports the account."
         : "You can close this tab. Vex shows the server in Settings → Plugins."
-    const desktop = !getCookie(c, WORKOS_SESSION_COOKIE)
+    const surface = plugin ? c.req.query("surface") : undefined
+    const fallbackToDesktop = !getCookie(c, WORKOS_SESSION_COOKIE)
+    const desktop = surface === "desktop" || (surface !== "web" && fallbackToDesktop)
     const settings = desktop ? MCP_SETTINGS_LINK : "/settings/mcp"
 
     return page(

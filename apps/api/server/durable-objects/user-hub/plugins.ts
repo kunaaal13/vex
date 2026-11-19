@@ -33,7 +33,10 @@ export const ListPluginsInput = z.object({ search: z.string().trim().max(64).opt
 export type ListPluginsInput = z.infer<typeof ListPluginsInput>
 
 /** What the Plugins screen asks for when a person presses Connect. */
-export const ConnectPluginInput = z.object({ toolkit: PluginSlug })
+export const ConnectPluginInput = z.object({
+  toolkit: PluginSlug,
+  surface: z.enum(["desktop", "web"]).optional(),
+})
 
 export type ConnectPluginInput = z.infer<typeof ConnectPluginInput>
 
@@ -61,7 +64,7 @@ export interface PluginConnectAnswer {
 }
 
 /** What `disconnectPlugin` asks for: the toolkit whose connection should go. */
-export const DisconnectPluginInput = ConnectPluginInput
+export const DisconnectPluginInput = ConnectPluginInput.pick({ toolkit: true })
 
 export type DisconnectPluginInput = z.infer<typeof DisconnectPluginInput>
 
@@ -219,14 +222,18 @@ export class HubPlugins {
 
   /** A Connect Link for one toolkit, kept so the row can show the sign-in as started. */
   async connectLink(input: ConnectPluginInput): Promise<PluginConnectAnswer> {
-    const { toolkit } = ConnectPluginInput.parse(input)
+    const { toolkit, surface } = ConnectPluginInput.parse(input)
     const composio = this.deps.composio
 
     if (!composio) throw new ComposioUnconfigured()
 
     this.reserveLinkStart()
     const session = await this.sessionOf(composio)
-    const link = await composio.connectLink(session.session_id, toolkit, this.callbackUrl(toolkit))
+    const link = await composio.connectLink(
+      session.session_id,
+      toolkit,
+      this.callbackUrl(toolkit, surface),
+    )
 
     this.deps.sql`INSERT INTO composio_links (toolkit, connected_account_id, created_at)
       VALUES (${toolkit}, ${link.connected_account_id}, ${Date.now()})
@@ -406,11 +413,13 @@ export class HubPlugins {
     )
   }
 
-  /** Where Composio sends the person back, carrying the toolkit so the page can say what happened. */
-  private callbackUrl(toolkit: string): string {
+  /** Where Composio sends the person back, carrying the starting surface if the client sent it. */
+  private callbackUrl(toolkit: string, surface: ConnectPluginInput["surface"]): string {
     const url = new URL(PLUGIN_CALLBACK_PATH, this.deps.origin)
 
     url.searchParams.set("plugin", toolkit)
+
+    if (surface) url.searchParams.set("surface", surface)
 
     return url.toString()
   }
