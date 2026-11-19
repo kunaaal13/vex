@@ -12,7 +12,7 @@
 import { SQL } from "bun"
 import { Miniflare } from "miniflare"
 
-import { ACTIVITY_SQL } from "../src/analytics/ledger"
+import { ACTIVITY_SQL, TURN_LEDGER_KEY_COLUMNS } from "../src/analytics/ledger"
 import { postgresLedger } from "../src/analytics/postgres"
 
 const TURNS = Number(process.argv[2] ?? 360_000)
@@ -110,7 +110,7 @@ async function measureD1(rows: Turn[]) {
           bot_id INTEGER NOT NULL, turn_id INTEGER NOT NULL, user_id TEXT NOT NULL,
           thread_id INTEGER NOT NULL, settled_at INTEGER NOT NULL,
           input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
-          PRIMARY KEY (bot_id, turn_id)
+          PRIMARY KEY (${TURN_LEDGER_KEY_COLUMNS})
         )`,
       )
       .run()
@@ -208,12 +208,37 @@ async function measureD1(rows: Turn[]) {
   }
 }
 
+/**
+ * Fails the PlanetScale leg when the branch's primary key is not the one the bulk load's conflict
+ * target names. Postgres refuses such an insert with "there is no unique or exclusion constraint
+ * matching the ON CONFLICT specification" from inside a 500-row batch and says nothing about which
+ * key the branch actually has, so the leg dies without numbers and without the reason.
+ */
+async function assertLedgerKey(sql: SQL) {
+  const found = await sql.unsafe(
+    `SELECT string_agg(k.column_name, ', ' ORDER BY k.ordinal_position) AS key
+       FROM information_schema.table_constraints c
+       JOIN information_schema.key_column_usage k
+         ON k.constraint_name = c.constraint_name AND k.table_schema = c.table_schema
+      WHERE c.table_name = 'turn_ledger' AND c.table_schema = current_schema()
+        AND c.constraint_type = 'PRIMARY KEY'`,
+  )
+  const key = String(found[0]?.key ?? "")
+
+  if (key !== TURN_LEDGER_KEY_COLUMNS) {
+    throw new Error(
+      `turn_ledger's primary key is (${key || "missing"}), but the bulk load's conflict target is (${TURN_LEDGER_KEY_COLUMNS}). Apply the analytics migrations to this branch, or fix TURN_LEDGER_KEY, before trusting these numbers.`,
+    )
+  }
+}
+
 async function measurePlanetScale(rows: Turn[]) {
   if (!url) return null
 
   const sql = new SQL({ url, max: 1 })
 
   try {
+    await assertLedgerKey(sql)
     await sql`DELETE FROM turn_ledger WHERE user_id LIKE 'bench_%'`
 
     const started = performance.now()
@@ -231,7 +256,7 @@ async function measurePlanetScale(rows: Turn[]) {
         `INSERT INTO turn_ledger
           (bot_id, turn_id, user_id, thread_id, settled_at, input_tokens, output_tokens)
          VALUES ${values.join(", ")}
-         ON CONFLICT (bot_id, turn_id) DO NOTHING`,
+         ON CONFLICT (${TURN_LEDGER_KEY_COLUMNS}) DO NOTHING`,
       )
     }
 

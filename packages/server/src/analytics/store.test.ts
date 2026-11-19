@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test"
 import { readdir, readFile } from "node:fs/promises"
 
 import { ACTIVITY_MAX_DAYS, instanceActivity } from "./activity"
-import { type ActivityRow, appendTurnParams, APPEND_TURN_SQL, dayOf } from "./ledger"
+import {
+  type ActivityRow,
+  appendTurnParams,
+  APPEND_TURN_SQL,
+  dayOf,
+  TURN_LEDGER_KEY_COLUMNS,
+} from "./ledger"
 import { analyticsStore, type AnalyticsStore, ledgerWriteFailures, recordTurn } from "./store"
 
 const NOW = Date.UTC(2026, 10, 19, 6, 0, 0)
@@ -250,5 +256,35 @@ describe("the ledger's seam", () => {
     expect(shipped[0]).toContain("PRIMARY KEY (bot_id, turn_id)")
     expect(accountKey).toHaveLength(1)
     expect(accountKey[0]).toContain("DROP CONSTRAINT turn_ledger_pkey")
+  })
+
+  test("the benchmark's bulk load writes the key the migrations build", async () => {
+    const dir = new URL("../../analytics/migrations/", import.meta.url)
+    const files = (await readdir(dir)).filter((name) => name.endsWith(".sql")).toSorted()
+    const shipped = await Promise.all(files.map((name) => readFile(new URL(name, dir), "utf8")))
+    const built = shipped.flatMap((sql) =>
+      [...sql.matchAll(/PRIMARY KEY \(([^)]+)\)/g)].map((match) => match[1]),
+    )
+
+    // The last migration to name a key is the one the branch has.
+    expect(built.at(-1) ?? "").toBe(TURN_LEDGER_KEY_COLUMNS)
+
+    const bench = await readFile(
+      new URL("../../scripts/bench-analytics.ts", import.meta.url),
+      "utf8",
+    )
+    const table = bench.slice(
+      bench.indexOf("CREATE TABLE turn_ledger"),
+      bench.indexOf("CREATE TABLE usage_months"),
+    )
+    const mirror = /PRIMARY KEY \(([^)]+)\)/.exec(table)?.[1]
+    const load = /ON CONFLICT \(([^)]+)\)/.exec(bench)?.[1]
+
+    // The D1 mirror's table and the PlanetScale load's conflict target both read the constant, so
+    // neither can sit on a copy of the key that a later migration leaves behind: Postgres refuses a
+    // conflict target the branch does not have, which is how the benchmark's other half died.
+    expect(mirror).toBe("${TURN_LEDGER_KEY_COLUMNS}")
+    expect(load).toBe("${TURN_LEDGER_KEY_COLUMNS}")
+    expect(bench).not.toContain("(bot_id, turn_id)")
   })
 })

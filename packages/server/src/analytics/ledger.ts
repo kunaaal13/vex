@@ -30,15 +30,27 @@ export const ActivityRow = z.object({
 export type ActivityRow = z.infer<typeof ActivityRow>
 
 /**
+ * The ledger's primary key, as migration 0002 builds it: the account, the bot and the turn.
+ * `bots.id` and `turns.id` are each a primary key inside one account's own UserHub, so two
+ * accounts' first turns are both `(1, 1)` and only the account keeps them apart.
+ *
+ * Every statement that names the key reads it from here — the append below and the benchmark's
+ * bulk load — because a conflict target the branch does not have is refused outright, and a
+ * hardcoded copy is what let the benchmark rot through the rekey.
+ */
+export const TURN_LEDGER_KEY = ["user_id", "bot_id", "turn_id"] as const
+
+/** The key as a statement spells it. */
+export const TURN_LEDGER_KEY_COLUMNS = TURN_LEDGER_KEY.join(", ")
+
+/**
  * Adds a turn's tokens, or adds them again to the row a longer turn already wrote (a second
- * opinion spends its own tokens inside the same turn). The account, the bot and the turn are the
- * primary key: `bots.id` and `turns.id` are each a primary key inside one account's own UserHub, so
- * two accounts' first turns are both `(1, 1)` and only the account keeps them apart.
+ * opinion spends its own tokens inside the same turn).
  */
 export const APPEND_TURN_SQL = `INSERT INTO turn_ledger
   (user_id, bot_id, turn_id, thread_id, settled_at, input_tokens, output_tokens)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-ON CONFLICT (user_id, bot_id, turn_id) DO UPDATE SET
+ON CONFLICT (${TURN_LEDGER_KEY_COLUMNS}) DO UPDATE SET
   settled_at = EXCLUDED.settled_at,
   input_tokens = turn_ledger.input_tokens + EXCLUDED.input_tokens,
   output_tokens = turn_ledger.output_tokens + EXCLUDED.output_tokens`
