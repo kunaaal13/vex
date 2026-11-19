@@ -152,7 +152,11 @@ test("one session is created for the user and attached with Composio's key", asy
 
   await plugins.rows()
 
-  expect(await requests[0]?.text()).toBe(JSON.stringify({ user_id: "user_01J9F4M2K8", mcp: true }))
+  expect(await requests[0]?.json()).toEqual({
+    user_id: "user_01J9F4M2K8",
+    workbench: { enable: false },
+    instant: false,
+  })
   expect(db.statements.some((text) => text.includes("INSERT INTO composio_sessions"))).toBe(true)
   expect(sdk.getMcpServers().servers.composio?.server_url).toBe(MCP_URL)
   expect(sdk.headers.composio?.get("x-api-key")).toBe("sk_key")

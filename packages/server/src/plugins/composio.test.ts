@@ -43,7 +43,11 @@ test("a session request carries the project key and asks for MCP", async () => {
   expect(request?.method).toBe("POST")
   expect(request?.url).toBe("https://backend.composio.dev/api/v3.1/tool_router/session")
   expect(request?.headers.get("x-api-key")).toBe(KEY)
-  expect(await request?.text()).toBe(JSON.stringify({ user_id: "user_01J9F4M2K8", mcp: true }))
+  expect(await request?.json()).toEqual({
+    user_id: "user_01J9F4M2K8",
+    workbench: { enable: false },
+    instant: false,
+  })
 })
 
 test("an MCP endpoint on another host is refused, and the key is never named", async () => {

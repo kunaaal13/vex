@@ -15,7 +15,11 @@ test("a session is created for the app's user id, with MCP turned on", () => {
   expect(sessionRequest("user_01J9F4M2K8")).toEqual({
     method: "POST",
     url: "https://backend.composio.dev/api/v3.1/tool_router/session",
-    body: JSON.stringify({ user_id: "user_01J9F4M2K8", mcp: true }),
+    body: JSON.stringify({
+      user_id: "user_01J9F4M2K8",
+      workbench: { enable: false },
+      instant: false,
+    }),
   })
 })
 

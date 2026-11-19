@@ -57,11 +57,15 @@ function get(path: string, query: Record<string, string> = {}): ComposioRequest 
 }
 
 /**
- * `POST /tool_router/session` for one user, with `mcp: true` so the session serves its meta tools
- * over MCP. `user_id` must be the app's own immutable id for that person, never an email.
+ * `POST /tool_router/session` for one user. The REST API always returns the MCP endpoint.
+ * `user_id` must be the app's own immutable id for that person.
  */
 export function sessionRequest(userId: string): ComposioRequest {
-  return post("/tool_router/session", { user_id: userId, mcp: true })
+  return post("/tool_router/session", {
+    user_id: userId,
+    workbench: { enable: false },
+    instant: false,
+  })
 }
 
 /** `GET /tool_router/session/{id}/toolkits`: one page of a session's toolkits and their accounts. */
