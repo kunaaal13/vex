@@ -47,6 +47,7 @@
     "metal-fx": "2.0.11",
     "motion": "12.23.12",
     "pele": "1.13.0",
+    "posthog-js": "^1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-markdown": "10.1.0",
