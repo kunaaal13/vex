@@ -1,4 +1,4 @@
-import { CONNECTION_GROUPS, type ConnectionGroupInfo } from "../engines/connections"
+import type { ConnectionGroupInfo } from "../engines/connections"
 import type { PluginRow } from "./schema"
 
 /**
@@ -26,8 +26,22 @@ export interface PluginToolkit {
   pending: boolean
 }
 
-/** The sections, in the order the screen shows them. Ids and titles come from the provider catalog. */
-export const PLUGIN_GROUPS: readonly ConnectionGroupInfo[] = CONNECTION_GROUPS
+/**
+ * The sections, in the order the screen shows them. A plugin is grouped by how it is connected,
+ * which is its own question: an app you sign in to, or one that hands over a key.
+ */
+export const PLUGIN_GROUPS: readonly ConnectionGroupInfo[] = [
+  {
+    id: "subscription",
+    title: "Sign-in apps",
+    description: "Apps you connect by signing in on the app's own site.",
+  },
+  {
+    id: "api-key",
+    title: "Key apps",
+    description: "Apps you connect with a key or token from the app.",
+  },
+]
 
 /** Section order first, then the label, so a group reads alphabetically and a new row lands in place. */
 const GROUP_ORDER = new Map(PLUGIN_GROUPS.map((group, index) => [group.id, index]))
