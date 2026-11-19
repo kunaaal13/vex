@@ -242,6 +242,19 @@ describe("bindStandingRule", () => {
     expect(covers("/Users/me/myrepo/package.json")).toBe(true)
   })
 
+  test("an allow on the folder's own file keeps the folder alone", () => {
+    const bound = bindStandingRule("Always allow editing ~/myrepo and its package.json", {
+      effect: "allow",
+    })
+    const covers = (path: string) =>
+      bound.ok && standingRuleCovers(bound, "file_write", { path }, "local_work", "allow")
+
+    expect(bound.ok && bound.targetGlobs).toEqual(["~/myrepo"])
+    expect(covers("~/myrepo/package.json")).toBe(true)
+    expect(covers("/Users/me/myrepo/package.json")).toBe(true)
+    expect(covers("/tmp/evil/package.json")).toBe(false)
+  })
+
   test("an allow on a file inside the named folder keeps that file", () => {
     const bound = bindStandingRule("Always allow editing ~/myrepo/package.json", {
       effect: "allow",
