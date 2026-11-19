@@ -19,6 +19,14 @@ const GAP = 20
 const ROW = "data-transcript-row"
 const RAPID_VIEWPORT_MS = 40
 const SCROLL_SETTLE_MS = 100
+/** Rows above the window that a kept row stays mounted in, so nothing the reader is near resets. */
+const KEEP_BEHIND = 200
+/** The newest rows — the turn being worked with — keep their state at any scroll position. */
+const KEEP_NEWEST = 16
+/**
+ * Content this far above the reading position is out of reach: a couple of screens of scroll before
+ * anything the reader can see, so a trim there cannot move what they are looking at.
+ */
 
 /** Rapid movement can defer decorative work in rows the reader is passing. */
 export const RapidTranscriptScroll = createContext(false)
@@ -28,7 +36,7 @@ export interface TranscriptRow {
   key: string
   seq: number
   content: ReactNode
-  /** Interactive rows keep their local state even when scrolled away. */
+  /** Interactive rows keep their local state while they are near the window (or brand new). */
   keep: boolean
   estimate: number
   outline?: boolean
@@ -39,8 +47,20 @@ interface View {
   height: number
   origin: number
   anchorOffset?: number | undefined
-  anchor?: string | undefined
+  /** The row the reading position is pinned to, by event seq: `TranscriptRow.seq` only grows. */
+  anchor?: number | undefined
+  /** That row's DOM key, which is what the mounted element is looked up by. */
+  anchorKey?: string | undefined
   within: number
+}
+
+/** Where every row starts, which rows the outline marks, and each row's seq, ascending. */
+interface Layout {
+  offsets: number[]
+  seqs: number[]
+  marks: number[]
+  markOffsets: number[]
+  total: number
 }
 
 function rowAt(offsets: readonly number[], top: number) {
@@ -61,9 +81,9 @@ function layoutOf(
   rows: readonly TranscriptRow[],
   measured: ReadonlyMap<string, number>,
   gap: number,
-) {
+): Layout {
   const offsets: number[] = []
-  const indices = new Map<string, number>()
+  const seqs: number[] = []
   const marks: number[] = []
   const markOffsets: number[] = []
   let total = 0
@@ -74,14 +94,40 @@ function layoutOf(
       markOffsets.push(total)
     }
 
-    indices.set(row.key, offsets.length)
+    seqs.push(row.seq)
     offsets.push(total)
     const size = measured.get(row.key) ?? row.estimate
 
     if (size > 0) total += size + gap
   }
 
-  return { offsets, indices, marks, markOffsets, total: Math.max(0, total - gap) }
+  return { offsets, seqs, marks, markOffsets, total: Math.max(0, total - gap) }
+}
+
+/**
+ * The row at `seq`, or undefined when no row carries it. Equal seqs resolve to the last one, as
+ * the key map this replaced did.
+ */
+function rowOfSeq(layout: Layout, seq: number) {
+  const { seqs } = layout
+  let lo = 0
+  let hi = seqs.length
+
+  while (lo < hi) {
+    const center = (lo + hi) >>> 1
+
+    if ((seqs[center] ?? 0) <= seq) lo = center + 1
+    else hi = center
+  }
+
+  const index = lo - 1
+
+  return index >= 0 && seqs[index] === seq ? index : undefined
+}
+
+/** Whether the row that carried `seq` is still there: a prepend keeps it, a trim drops it. */
+function survives(seq: number | undefined, layout: Layout) {
+  return seq !== undefined && rowOfSeq(layout, seq) !== undefined
 }
 
 function originOf(scroller: HTMLElement, content: HTMLElement) {
@@ -113,13 +159,16 @@ export function TranscriptRows({
   const selectionDrag = useRef(false)
   const restoredAnchor = useRef<{ key: string; offset: number } | null>(null)
   const virtual = !expanded && !keyboard && !selecting && !focused && rows.length >= 60
+  // Row identity is what changes a layout: a streamed reply moves no row's key, seq or outline,
+  // so folding its text into the same list reuses the offsets built before it.
   const layout = useMemo(() => layoutOf(rows, measured, gap), [rows, measured, gap])
   const firstKey = rows[0]?.key
+  const firstSeq = rows[0]?.seq
   const geometry = useLatest({ rows, layout })
   const scheduleView = useRef<(() => void) | null>(null)
-  const lastLayout = useRef({ layout, firstKey, virtual })
+  const lastLayout = useRef({ layout, firstKey, firstSeq, virtual })
 
-  const anchor = view.anchor === undefined ? undefined : layout.indices.get(view.anchor)
+  const anchor = view.anchor === undefined ? undefined : rowOfSeq(layout, view.anchor)
   const projected =
     rapid || anchor === undefined ? view.top : (layout.offsets[anchor] ?? 0) + view.within
   const top = Number.isFinite(projected) ? projected : Math.max(0, layout.total - view.height)
@@ -134,14 +183,14 @@ export function TranscriptRows({
     const grid = content.current
     const previous = lastLayout.current
 
-    lastLayout.current = { layout, firstKey, virtual }
+    lastLayout.current = { layout, firstKey, firstSeq, virtual }
 
     if (!element || !grid) return
 
     scheduleView.current?.()
 
     if (virtual !== previous.virtual) {
-      const key = view.anchor
+      const key = view.anchorKey
 
       if (key === undefined || view.anchorOffset === undefined) return
 
@@ -161,21 +210,31 @@ export function TranscriptRows({
 
     if (!virtual) return
 
-    if (previous.firstKey !== firstKey) {
+    // The front changed: older rows arrived (a prepend), or a trim dropped the rows that were
+    // there. A prepend holds the old first row until the new ones are measured; a drop corrects
+    // from the layout alone, because every row that stayed kept its measurement.
+    const front = previous.firstKey !== firstKey
+    const dropped = front && !survives(previous.firstSeq, layout)
+
+    if (front && !dropped) {
       // The conversation restores the first old message on prepend. Hold its actual position
       // while the newly visible rows above it replace estimates with measurements.
       const old = previous.firstKey
+      const oldSeq = previous.firstSeq
 
       restoredAnchor.current =
-        old && layout.indices.has(old) && Number.isFinite(view.top)
+        old !== undefined && oldSeq !== undefined && Number.isFinite(view.top)
           ? { key: old, offset: -view.top }
           : null
 
       return
     }
 
-    // A fast drag follows the scrollbar. Estimates for previously mounted rows must not pull it back.
-    if (rapid) return
+    // A fast drag follows the scrollbar: estimates for previously mounted rows must not pull it
+    // back. A dropped front moved every row by the same measured height, so it still corrects.
+    if (rapid && !dropped) return
+
+    if (dropped) restoredAnchor.current = null
 
     const held = restoredAnchor.current
 
@@ -193,12 +252,12 @@ export function TranscriptRows({
       return
     }
 
-    const key = view.anchor
+    const seq = view.anchor
 
-    if (previous.layout === layout || key === undefined || element.scrollTop <= 1) return
+    if (previous.layout === layout || seq === undefined || element.scrollTop <= 1) return
 
-    const oldIndex = previous.layout.indices.get(key)
-    const newIndex = layout.indices.get(key)
+    const oldIndex = rowOfSeq(previous.layout, seq)
+    const newIndex = rowOfSeq(layout, seq)
 
     if (oldIndex === undefined || newIndex === undefined) return
 
@@ -209,11 +268,13 @@ export function TranscriptRows({
   }, [
     end,
     firstKey,
+    firstSeq,
     layout,
     rapid,
     scroller,
     start,
     view.anchor,
+    view.anchorKey,
     view.anchorOffset,
     view.top,
     virtual,
@@ -237,6 +298,7 @@ export function TranscriptRows({
       const scrollTop = position - origin
       const index = rowAt(current.layout.offsets, scrollTop)
       const anchorKey = current.rows[index]?.key
+      const anchorSeq = current.rows[index]?.seq
       const within = scrollTop - (current.layout.offsets[index] ?? 0)
       const height = element.clientHeight
       const distance = isUndefined(previousTop) ? 0 : Math.abs(position - previousTop)
@@ -267,11 +329,20 @@ export function TranscriptRows({
         old.top === scrollTop &&
         old.height === height &&
         old.origin === origin &&
-        old.anchor === anchorKey &&
+        old.anchor === anchorSeq &&
+        old.anchorKey === anchorKey &&
         old.anchorOffset === anchorOffset &&
         old.within === within
           ? old
-          : { top: scrollTop, origin, height, anchor: anchorKey, anchorOffset, within },
+          : {
+              top: scrollTop,
+              origin,
+              height,
+              anchor: anchorSeq,
+              anchorKey,
+              anchorOffset,
+              within,
+            },
       )
     }
     const schedule = () => {
@@ -310,6 +381,17 @@ export function TranscriptRows({
     const grid = content.current
 
     if (!grid) return undefined
+
+    // Rows that left the list (a trim dropped them) can never be measured again, and their
+    // heights are most of what a chat left open all day keeps in this map.
+    setMeasured((kept) => {
+      if (kept.size <= rows.length) return kept
+
+      const live = new Set(rows.map((row) => row.key))
+      const next = new Map([...kept].filter(([key]) => live.has(key)))
+
+      return next.size === kept.size ? kept : next
+    })
 
     let frame = 0
     let updates = new Map<string, number>()
@@ -416,6 +498,14 @@ export function TranscriptRows({
   const children: ReactNode[] = []
   let hiddenFrom: number | null = null
 
+  // A kept row mounts while the reader is near it (or it is brand new); further away it unmounts
+  // and remounts fresh. Without this a day's coding transcript never virtualizes, and every
+  // `render_html` view keeps a sandboxed document alive for as long as the chat is open.
+  const keptFrom = Math.max(0, start - KEEP_BEHIND)
+  const newestFrom = Math.max(0, rows.length - KEEP_NEWEST)
+  const retained = (index: number, row: TranscriptRow) =>
+    row.keep && ((index >= keptFrom && index < start) || index >= newestFrom)
+
   const spacer = (next: number) => {
     if (hiddenFrom === null) return
 
@@ -436,7 +526,7 @@ export function TranscriptRows({
   for (const [index, row] of rows.entries()) {
     const visible = index >= start && index < end
 
-    if (!visible && !row.keep && index !== mark && row.seq !== reveal) {
+    if (!visible && !retained(index, row) && index !== mark && row.seq !== reveal) {
       hiddenFrom ??= index
 
       continue
