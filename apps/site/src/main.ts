@@ -38,6 +38,7 @@ const paintIcon = () => {
   if (current?.getAttribute("href") === href) return
 
   const link = document.createElement("link")
+
   link.rel = "icon"
   link.type = "image/svg+xml"
   link.href = href
