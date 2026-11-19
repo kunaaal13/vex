@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { FileDiff } from "../engines/events"
 import { EventRecord } from "./events"
 import { Seq, ThreadId, TurnId } from "./ids"
 
@@ -79,6 +80,11 @@ export const ChangesPatch = z.object({ patch: z.string(), chatPatch: z.string() 
 export type ChangesPatch = z.infer<typeof ChangesPatch>
 
 /** A tool call's input and result as text (capped); `output` is null while it runs. */
-export const ToolCallDetail = z.object({ input: z.string(), output: z.string().nullable() })
+export const ToolCallDetail = z.object({
+  input: z.string(),
+  output: z.string().nullable(),
+  /** Both sides of every file it changed, whole: the events only carry a preview. */
+  diffs: z.array(FileDiff).optional(),
+})
 
 export type ToolCallDetail = z.infer<typeof ToolCallDetail>

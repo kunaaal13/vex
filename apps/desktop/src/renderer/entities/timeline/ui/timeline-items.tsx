@@ -101,10 +101,12 @@ function CallDetails({ call, loaded }: { call: ToolCallView; loaded: LoadedDetai
   const detail = loaded.kind === "loaded" && loaded.status === call.status ? loaded.detail : call
   const activity = activityOf(call)
 
-  if (activity === "edit" && call.diffs.length > 0) {
+  const diffs = detail.diffs ?? call.diffs
+
+  if (activity === "edit" && diffs.length > 0) {
     return (
       <div className="mt-1.5 mb-1 grid max-w-2xl gap-2">
-        {call.diffs.map((diff) => (
+        {diffs.map((diff) => (
           <div key={diff.path} className="overflow-hidden rounded-lg border border-border-light">
             <TextDiff path={diff.path} oldText={diff.oldText} newText={diff.newText} />
           </div>
@@ -413,8 +415,8 @@ export function ApprovalCardView({
   onAnswer: (input: AnswerInput) => void
   onStop?: () => void
   shortcuts?: boolean
-  openBrowser?: (threadId: number) => Promise<string>
-  provideSecret?: ProvideSecret
+  openBrowser?: ((threadId: number) => Promise<string>) | undefined
+  provideSecret?: ProvideSecret | undefined
   /** Drawn inside a subagent's row, under the step that asked: no indent of its own. */
   nested?: boolean
 }) {
