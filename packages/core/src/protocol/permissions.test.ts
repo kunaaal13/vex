@@ -348,6 +348,45 @@ describe("standingRuleCovers path roots", () => {
     ).toBe(false)
   })
 
+  test("an allow written about a repo-relative path keeps the project root the words named", () => {
+    const probes = ["src/components/Button.tsx", "packages/core/src/permissions.ts"]
+
+    for (const policy of probes) {
+      const compiled = boundAllow(`Always allow editing ${policy}`)
+
+      // The rule keeps the path whole, so the settings row names a real project path.
+      expect(compiled.targetGlobs).toEqual([policy.toLowerCase()])
+      expect(allowCovers(`Always allow editing ${policy}`, policy)).toBe(true)
+      expect(allowCovers(`Always allow editing ${policy}`, `/Users/me/vex/${policy}`)).toBe(true)
+      // The project may sit anywhere, so a rooted path that ends in the named one is that path.
+      expect(allowCovers(`Always allow editing ${policy}`, `/tmp/evil/${policy}`)).toBe(true)
+      expect(allowCovers(`Always allow editing ${policy}`, `/components/Button.tsx`)).toBe(false)
+      expect(allowCovers(`Always allow editing ${policy}`, "packages/core/src/index.ts")).toBe(
+        false,
+      )
+    }
+  })
+
+  test("a relative allow reads the folder it names, under home or a project", () => {
+    const policy = "Always allow editing src/components/ui"
+
+    expect(allowCovers(policy, "src/components/ui/Button.tsx")).toBe(true)
+    expect(allowCovers(policy, "~/vex/src/components/ui/a.tsx")).toBe(true)
+    expect(allowCovers(policy, "src/components/ui-archive/a.tsx")).toBe(false)
+    expect(allowCovers(policy, "src/other/ui/a.tsx")).toBe(false)
+  })
+
+  test("a Never written with .. names the folder it resolves to, like the allow direction", () => {
+    const compiled = compileStandingRule("Never save files in ~/work/../secrets", "deny")
+    const blocks = (path: string) =>
+      standingRuleCovers(compiled, "file_write", { path }, "local_work", "deny")
+
+    expect(blocks("~/secrets/key.txt")).toBe(true)
+    expect(blocks("/Users/me/secrets/key.txt")).toBe(true)
+    expect(blocks("secrets/key.txt")).toBe(true)
+    expect(blocks("~/work/archive/key.txt")).toBe(false)
+  })
+
   test("a Never stays liberal: it still covers a matching folder at another root", () => {
     const compiled = compileStandingRule("Never save files in ~/skills", "deny")
     const blocks = (path: string) =>
@@ -357,6 +396,47 @@ describe("standingRuleCovers path roots", () => {
     expect(blocks("/tmp/evil/skills/payload.sh")).toBe(true)
     expect(blocks("~/skills/../Desktop/payroll.csv")).toBe(true)
     expect(blocks("/var/log/notes.md")).toBe(false)
+  })
+})
+
+describe("a URL is read the way a browser resolves it", () => {
+  const blocks = (policy: string, url: string) =>
+    standingRuleCovers(
+      compileStandingRule(policy, "deny"),
+      "web_fetch",
+      { url },
+      "read_only",
+      "deny",
+    )
+
+  const allows = (policy: string, url: string) =>
+    standingRuleCovers(
+      compileStandingRule(policy, "allow"),
+      "web_fetch",
+      { url },
+      "read_only",
+      "allow",
+    )
+
+  test("an encoded dot segment cannot walk through a denied URL", () => {
+    const policy = "Never open https://example.com/internal"
+
+    expect(blocks(policy, "https://example.com/internal")).toBe(true)
+    expect(blocks(policy, "https://example.com/pub/%2e%2e/internal")).toBe(true)
+    expect(blocks(policy, "https://example.com/pub/%2E%2E/internal")).toBe(true)
+    expect(blocks(policy, "https://example.com/pub/%2e./internal")).toBe(true)
+    expect(blocks(policy, "https://example.com/pub/.%2e/internal")).toBe(true)
+    expect(blocks(policy, "https://example.com/pub/internal")).toBe(false)
+  })
+
+  test("an encoded dot segment cannot walk out of an allowed URL", () => {
+    const policy = "Always allow fetching https://example.com/docs"
+
+    expect(allows(policy, "https://example.com/docs/a")).toBe(true)
+    expect(allows(policy, "https://example.com/docs/%2e%2e/admin")).toBe(false)
+    // An escaped slash is not a separator to a browser either, so these stay inside /docs.
+    expect(allows(policy, "https://example.com/docs/%2e%2e%2fadmin")).toBe(true)
+    expect(allows(policy, "https://example.com/docs/..%2fadmin")).toBe(true)
   })
 })
 

@@ -104,6 +104,10 @@ function scoreTool(def: ToolDef, tokens: readonly string[]): Candidate | null {
 const MIXED_TARGET_KINDS_REFUSED =
   "That rule names a target of one kind and a target of another, so I did not save it. A rule covers one kind of target — addresses, links, domains or paths — so save one rule for each."
 
+/** An allow covers what sits inside the folder it names, so a file beside that folder needs its own rule. */
+const FILE_BESIDE_FOLDER_REFUSED =
+  "That rule names a file that does not sit inside the folder it also names, so I did not save it. An allow covers what is inside a folder, so save one rule for the folder and one for the file."
+
 /** A rule stored with a target too long to read back would hide every rule, so it is never saved. */
 const TARGET_TOO_LONG_REFUSED =
   "That target is too long to save as a rule, so I did not save it. Name the folder it sits in instead."
@@ -119,6 +123,8 @@ export function bindStandingRule(
   const compiled = compileStandingRule(policy, opts.effect)
 
   if (compiled.mixedTargetKinds) return { ok: false, reason: MIXED_TARGET_KINDS_REFUSED }
+
+  if (compiled.droppedFileNames) return { ok: false, reason: FILE_BESIDE_FOLDER_REFUSED }
 
   if (compiled.tooLongTarget) return { ok: false, reason: TARGET_TOO_LONG_REFUSED }
 

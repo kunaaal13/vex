@@ -82,8 +82,9 @@ alice@a.com, bob@b.com, or carol@c.com` guards all three addresses. Words that n
 kind and a target of another — an address beside a path — are refused with a sentence, because one
 rule covers one kind of target and a row holding half of what was typed would read as a wall and
 not be one. A bare file name beside a folder is one kind: both are paths, and a Never keeps both,
-since blocking the file anywhere only takes permission away. An Always keeps the folder alone: it
-must never gain a location the words did not name.
+since blocking the file anywhere only takes permission away. An Always keeps the folder alone, and
+is refused with a sentence rather than silently dropping the file, because it must never gain a
+location the words did not name.
 
 A `target_glob` matches one kind of thing. An address is anchored whole, so a rule for
 `alice@example.com` never covers `mallory@example.com`. A rule naming a domain covers the
@@ -94,12 +95,18 @@ is a location, kept with the root it was written from: `~/skills/drafts` covers
 relative `skills/drafts/a.md`. An Always rule needs the call inside the named root: both sides are
 resolved (`.` and `..`, repeated separators) and lined up from the start, so `~/skills` never
 covers `/tmp/evil/skills/payload.sh` or `~/skills/../Desktop/payroll.csv`, and an absolute rule
-such as `/etc/nginx` covers only that path. A Never rule is deliberately looser, lining its
-segments up anywhere in the path so `~/skills` also blocks `/srv/skills/x`: a wall that is
-slightly too wide only takes permission away. A rule naming a bare file, `package.json`, covers
-that file at any root. A URL is a location too, keeping its own scheme and host, so
-`https://example.com/drops` covers `https://example.com/drops/a.png`, never a nearby host, and
-never `https://example.com/drops/../admin`. Trailing sentence punctuation is not part of a target.
+such as `/etc/nginx` covers only that path. A path the words give without a leading separator is
+a project path, not a filesystem one: `Always allow editing src/components/Button.tsx` keeps
+`src/components/button.tsx`, and covers that path wherever the project sits, because which folder
+a call runs in is not known when the rule is matched. A Never rule is deliberately looser, lining
+its segments up anywhere in the path — resolved with `.` and `..` like the allow direction — so
+`~/skills` also blocks `/srv/skills/x`: a wall that is slightly too wide only takes permission
+away. A rule naming a bare file, `package.json`, covers that file at any root. A URL is a location
+too, keeping its own scheme and host, so `https://example.com/drops` covers
+`https://example.com/drops/a.png`, never a nearby host, and never
+`https://example.com/drops/../admin`. Each segment is decoded before `.` and `..` are applied, so
+`https://example.com/drops/%2e%2e/admin` is read as the `/admin` a browser reaches. Trailing
+sentence punctuation is not part of a target.
 
 A target longer than 200 characters is refused at save with a sentence: a stored rule cannot carry
 one, and a row that did would make the whole list of rules unreadable.

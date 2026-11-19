@@ -551,21 +551,38 @@ function homeDepth(segments: readonly string[]): number {
   return 0
 }
 
-/** A URL's origin and its path segments, with `.` and `..` applied. */
+/**
+ * One URL segment as a browser reads it. An escape a URL may not carry is left as written, so a
+ * malformed address still matches itself.
+ */
+function decodedSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return segment
+  }
+}
+
+/**
+ * A URL's origin and its path segments, with `.` and `..` applied. Each segment is decoded first,
+ * because a browser resolves `%2e%2e` as `..`: `https://example.com/pub/%2e%2e/internal` lands on
+ * `/internal`, and a rule has to read the path the call actually reaches.
+ */
 function urlSegments(value: string): string[] {
   const parts = value
-    .toLowerCase()
     .split(/[\\/]+/u)
     .filter(Boolean)
+    .map((part) => decodedSegment(part).toLowerCase())
 
   return [...parts.slice(0, 2), ...resolveSegments(parts.slice(2)).segments]
 }
 
 /**
  * Whether an allow naming this path covers the value: the value has to sit inside the named folder,
- * read from the same root. A glob that starts with `~`, or with a bare relative path, is read from
- * the home folder, so it covers home in either spelling and never another folder named the same; an
- * absolute glob is read from the filesystem root and covers only itself.
+ * read from the same root. A glob that starts with `~` is read from the home folder, so it covers
+ * home in either spelling and never another folder named the same; an absolute glob is read from
+ * the filesystem root and covers only itself. A glob with no leading separator is a project path,
+ * so it covers that run of segments wherever the project sits.
  */
 function pathCovers(glob: string, value: string): boolean {
   const named = namedPath(glob)
@@ -577,10 +594,15 @@ function pathCovers(glob: string, value: string): boolean {
     return actual.root === "absolute" && alignsAt(named.segments, actual.segments, 0)
   }
 
+  // A name with no root of its own is relative to the folder the call runs in, which this cannot
+  // see, so it cannot be anchored. It covers that run of segments anywhere in the value, which is
+  // the project path wherever the project sits.
+  if (named.root === "relative") return linesUpAnywhere(named.segments, actual.segments)
+
   if (actual.root === "absolute") {
     const depth = homeDepth(actual.segments)
 
-    if (named.root !== "home" || depth === 0) return false
+    if (depth === 0) return false
 
     return alignsAt(named.segments, actual.segments.slice(depth), 0)
   }
@@ -592,7 +614,8 @@ function pathCovers(glob: string, value: string): boolean {
  * Whether a rule that names a path or a URL also names this value. An allow needs the value inside
  * the named root, so it is resolved and lined up from the start. A deny may line up anywhere in the
  * path: a wall that is slightly too wide is the safe direction, and taking permission away is the
- * only thing it can do.
+ * only thing it can do. Both sides are resolved first, so a wall written with `..` names the same
+ * folder the allow direction would.
  */
 function locationMatches(glob: string, value: string, mode: "allow" | "deny"): boolean {
   if (!glob.includes("/")) return false
@@ -606,11 +629,28 @@ function locationMatches(glob: string, value: string, mode: "allow" | "deny"): b
 
   if (mode === "allow") return pathCovers(glob, value)
 
-  const globSegments = targetSegments(glob)
-  const valueSegments = targetSegments(value)
+  const walls = wallReadings(glob)
+  const paths = wallReadings(value)
 
-  for (let start = 0; start <= valueSegments.length - globSegments.length; start += 1) {
-    if (alignsAt(globSegments, valueSegments, start)) return true
+  return walls.some((wall) => paths.some((path) => linesUpAnywhere(wall, path)))
+}
+
+/**
+ * The readings of a path a wall may line up against: the segments as written, and with `.` and `..`
+ * applied. A wall written with `..` needs the second to name anything real, and the first keeps a
+ * wall that is only slightly too wide, which is the safe direction.
+ */
+function wallReadings(value: string): string[][] {
+  const written = targetSegments(value)
+  const resolved = resolveSegments(written).segments
+
+  return resolved.join("/") === written.join("/") ? [written] : [written, resolved]
+}
+
+/** Whether a wall's segments appear anywhere in a path's, so a folder at another root still counts. */
+function linesUpAnywhere(wall: readonly string[], path: readonly string[]): boolean {
+  for (let start = 0; start <= path.length - wall.length; start += 1) {
+    if (alignsAt(wall, path, start)) return true
   }
 
   return false
@@ -692,6 +732,11 @@ export interface CompiledStandingRule {
    */
   mixedTargetKinds: boolean
   /**
+   * Whether the words name a bare file beside a folder, which one allow cannot cover: it is refused
+   * at save rather than dropped without a word.
+   */
+  droppedFileNames: boolean
+  /**
    * Whether a target is longer than a stored rule may carry, which would make the whole list of
    * rules unreadable. Such a rule is refused at save.
    */
@@ -704,16 +749,18 @@ const PATH_IN_TEXT = /~(?:\/[\w.-]+)+|\$home(?:\/[\w.-]+)+|\/[\w.-]+(?:\/[\w.-]+
 const DOMAIN_IN_TEXT = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b/giu
 const HOME_PREFIX = /^(?:~|\$home)(?=\/)/u
 const TRAILING_PUNCTUATION = /[.,;:!?]+$/u
+/** The segment a path match starts in when its first separator is not the start of the word. */
+const SEGMENT_HEAD = /[\w.-]+$/u
 
 /**
  * Kinds of target, most specific first. The first kind the words name is the rule's: a rule naming
  * addresses is about those addresses, not also about the domain inside each one.
  */
-const TARGET_KINDS: readonly { pattern: RegExp; path?: true }[] = [
-  { pattern: EMAIL_IN_TEXT },
-  { pattern: URL_IN_TEXT },
-  { pattern: PATH_IN_TEXT, path: true },
-  { pattern: DOMAIN_IN_TEXT },
+const TARGET_KINDS: readonly { match: (text: string) => NamedTarget[]; path?: true }[] = [
+  { match: (text) => namedOf(text, EMAIL_IN_TEXT) },
+  { match: (text) => namedOf(text, URL_IN_TEXT) },
+  { match: pathTargets, path: true },
+  { match: (text) => namedOf(text, DOMAIN_IN_TEXT) },
 ]
 
 /** A bare file name such as `package.json`, which is a path even though it reads like a domain. */
@@ -729,6 +776,22 @@ interface NamedTarget {
 
 function namedOf(text: string, pattern: RegExp): NamedTarget[] {
   return [...text.matchAll(pattern)].map((match) => ({ text: match[0], at: match.index }))
+}
+
+/**
+ * Every path the words name. `PATH_IN_TEXT` starts a match at a separator, so a repo-relative path
+ * such as `src/components/Button.tsx` is first found as `/components/button.tsx`; the segment the
+ * match starts in is put back, because the words named a path relative to the project, not the
+ * filesystem root. A path that really starts at a separator keeps it.
+ */
+function pathTargets(text: string): NamedTarget[] {
+  return namedOf(text, PATH_IN_TEXT).map((target) => {
+    if (!target.text.startsWith("/")) return target
+
+    const head = SEGMENT_HEAD.exec(text.slice(0, target.at))?.[0]
+
+    return head ? { text: `${head}${target.text}`, at: target.at - head.length } : target
+  })
 }
 
 /** Whether one match sits inside another, so it names the same thing more narrowly. */
@@ -748,12 +811,12 @@ function normalizedTarget(target: string): string {
 function namedTargets(
   policy: string,
   effect: PermissionEffect,
-): { targets: string[]; mixed: boolean; tooLong: boolean } {
+): { targets: string[]; mixed: boolean; droppedFileNames: boolean; tooLong: boolean } {
   const lowered = policy.toLowerCase()
-  const kinds = TARGET_KINDS.map((kind) => namedOf(lowered, kind.pattern))
+  const kinds = TARGET_KINDS.map((kind) => kind.match(lowered))
   const first = kinds.findIndex((named) => named.length > 0)
 
-  if (first === -1) return { targets: [], mixed: false, tooLong: false }
+  if (first === -1) return { targets: [], mixed: false, droppedFileNames: false, tooLong: false }
 
   const chosen = kinds[first] ?? []
   // A match inside one of the rule's own targets says nothing new: the domain of an address, or
@@ -770,6 +833,9 @@ function namedTargets(
     : []
   const promoted = effect === "deny" ? fileNames : []
   const mixed = extra.some((target) => !fileNames.includes(target))
+  // An allow cannot cover a file beside a folder it also names, so the file is left out of the
+  // globs and the rule says so instead of saving half of what was typed.
+  const droppedFileNames = effect === "allow" && fileNames.length > 0
   const targets = new Set<string>()
   let tooLong = false
 
@@ -783,7 +849,7 @@ function namedTargets(
     targets.add(normalized)
   }
 
-  return { targets: [...targets], mixed, tooLong }
+  return { targets: [...targets], mixed, droppedFileNames, tooLong }
 }
 
 /** Compiles a plain-English policy into matchable structure. Conservative: no structure, no match. */
@@ -798,6 +864,7 @@ export function compileStandingRule(
     toolPattern: null,
     targetGlobs: named.targets,
     mixedTargetKinds: named.mixed,
+    droppedFileNames: named.droppedFileNames,
     tooLongTarget: named.tooLong,
   }
 }
