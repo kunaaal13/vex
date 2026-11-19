@@ -137,6 +137,7 @@ export interface HubActions {
   testPush: () => Promise<{ sent: number; total: number }>
   createRunnerPairing: () => Promise<{ pairToken: string; expiresAt: number }>
   deleteRunner: (runnerId: string) => Promise<void>
+  uninstallRunner: (runnerId: string) => Promise<void>
   startEngineLogin: (engineId: LoginEngineId) => Promise<LoginPrompt>
   engineLoginStatus: (engineId: LoginEngineId) => Promise<EngineLoginStatus>
   submitEngineLogin: (engineId: LoginEngineId, code: string) => Promise<EngineLoginStatus>
@@ -405,6 +406,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       testPush: () => call("testPush"),
       createRunnerPairing: () => call("createRunnerPairing"),
       deleteRunner: (runnerId) => call("deleteRunner", [{ runnerId }]),
+      uninstallRunner: (runnerId) => call("uninstallRunner", [{ runnerId }]),
       setBrowserSiteBots: (site, botIds) => call("setBrowserSiteBots", [{ site, botIds }]),
       forgetBrowserSite: (site) => call("forgetBrowserSite", [{ site }]),
       actOnDeskCard: (input) => call("actOnDeskCard", [input]),

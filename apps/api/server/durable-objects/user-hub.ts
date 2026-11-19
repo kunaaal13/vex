@@ -709,6 +709,17 @@ export class UserHub extends Agent<Env> {
     return this.account.deleteRunner(parsed)
   }
 
+  /**
+   * Asks one paired standalone runner to remove its login service, then forgets it only if that
+   * machine confirms. Explicit Remove above still forgets a runner without asking it.
+   */
+  @callable()
+  async uninstallRunner(input: RunnerIdInput): Promise<void> {
+    const parsed = RunnerIdInput.parse(input)
+
+    return this.account.uninstallRunner(parsed)
+  }
+
   private recordProductFeature(feature: ProductFeature): void {
     if (!posthogEnabled(this.env)) return
 

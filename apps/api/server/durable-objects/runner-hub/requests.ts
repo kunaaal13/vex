@@ -51,6 +51,9 @@ const LIST_ANSWER_MS = 15_000
 /** How long a git action (a push, a pull request) waits for the runner's answer. */
 const GIT_ANSWER_MS = 120_000
 
+/** How long a machine has to answer a login-service uninstall before the hub gives up. */
+const UNINSTALL_ANSWER_MS = 10_000
+
 interface PendingGuard {
   resolve: (result: { ok: boolean; pDeny?: number; error?: string }) => void
 }
@@ -61,6 +64,14 @@ type RunnerAnswer = Extract<FromRunner, { type: "dirs.listed" | "worktree.remove
 interface PendingRequest {
   resolve: (answer: RunnerAnswer) => void
   reject: (error: Error) => void
+}
+
+interface PendingUninstall {
+  /** Only the runner this was sent to may confirm it, and only with the same request id. */
+  runnerId: string
+  resolve: () => void
+  reject: (error: Error) => void
+  timeout: ReturnType<typeof setTimeout>
 }
 
 /** Correlates non-turn requests with runner replies and enforces capability and timeout policy. */
@@ -74,6 +85,8 @@ export class RunnerRequests {
   private readonly guardRequests = new Map<string, PendingGuard>()
   /** Other requests sent to a runner (folder listings), waiting for its answer, by request id. */
   private readonly requests = new Map<string, PendingRequest>()
+  /** Uninstalls waiting for `service.uninstalled`, by request id. */
+  private readonly uninstalls = new Map<string, PendingUninstall>()
 
   constructor(
     private readonly registry: Pick<RunnerRegistry, "rows" | "capable" | "listRunners">,
@@ -81,8 +94,8 @@ export class RunnerRequests {
     private readonly send: (runnerId: string, message: ToRunner) => void,
   ) {}
 
-  /** Settles pending requests from parsed runner replies. */
-  handle(message: FromRunner): void {
+  /** Settles pending requests from parsed runner replies; `runnerId` is the replying socket's tag. */
+  handle(message: FromRunner, runnerId?: string): void {
     switch (message.type) {
       case "models.result": {
         const request = this.modelRequests.get(message.requestId)
@@ -136,6 +149,21 @@ export class RunnerRequests {
       case "git.result": {
         this.requests.get(message.requestId)?.resolve(message)
         this.requests.delete(message.requestId)
+        break
+      }
+
+      case "service.uninstalled": {
+        const request = this.uninstalls.get(message.requestId)
+
+        // A confirmation from another socket, or without one, cannot answer this request.
+        if (!request || request.runnerId !== runnerId) break
+
+        this.uninstalls.delete(message.requestId)
+        clearTimeout(request.timeout)
+
+        if (message.error) request.reject(new Error(message.error))
+        else request.resolve()
+
         break
       }
     }
@@ -192,6 +220,45 @@ export class RunnerRequests {
       setTimeout(() => {
         if (this.restoreRequests.delete(requestId)) reject(new Error("The runner did not answer"))
       }, RESTORE_ANSWER_MS)
+    })
+  }
+
+  /**
+   * Asks one runner to remove its login service and waits for that machine's confirmation. Refuses
+   * when the runner is gone, offline, or too old to uninstall.
+   */
+  uninstall(runnerId: string): Promise<void> {
+    const row = this.registry.rows().find((candidate) => candidate.id === runnerId)
+    const name = row?.name ?? "This runner"
+
+    if (!row) return Promise.reject(new Error("That runner was removed"))
+
+    if (!this.online(runnerId)) {
+      return Promise.reject(new Error(`${name} is offline. Start it with: bun run runner`))
+    }
+
+    if (!this.registry.capable(runnerId, "uninstall-service")) {
+      return Promise.reject(new Error(tooOld(name, "remove its login service")))
+    }
+
+    const requestId = crypto.randomUUID()
+
+    return new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        if (this.uninstalls.delete(requestId)) {
+          reject(new Error("The machine did not confirm the uninstall; its pairing is unchanged"))
+        }
+      }, UNINSTALL_ANSWER_MS)
+
+      this.uninstalls.set(requestId, { runnerId, resolve, reject, timeout })
+
+      try {
+        this.send(runnerId, { type: "service.uninstall", requestId })
+      } catch {
+        this.uninstalls.delete(requestId)
+        clearTimeout(timeout)
+        reject(new Error("Could not reach the runner to uninstall its login service"))
+      }
     })
   }
 

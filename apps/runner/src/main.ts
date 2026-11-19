@@ -25,12 +25,16 @@ import {
   DEFAULT_ROOT,
   LEGACY_CONFIG_FILE,
   LEGACY_DEFAULT_ROOT,
+  configFile,
   flag,
   readConfig,
 } from "./config"
 import { choosePairingMode, pairWithDevice } from "./device-pair"
 import {
+  canUninstallFromVex,
+  disableRunningService,
   installService,
+  requestServiceUninstall,
   RUNNER_REMOVED_EXIT_STATUS,
   savedLinuxRoot,
   uninstallService,
@@ -176,6 +180,20 @@ if (command === "pair") {
     console.error(errorMessage(cause, "Could not uninstall the runner"))
     process.exit(1)
   }
+} else if (command === "uninstall-running-service") {
+  try {
+    const pairing = configFile()
+
+    if (!pairing || readConfig().runnerId !== rest[0]) {
+      throw new Error("The runner pairing changed. Try again from Vex.")
+    }
+
+    disableRunningService()
+    rmSync(pairing)
+  } catch (cause) {
+    console.error(errorMessage(cause, "Could not uninstall the runner service"))
+    process.exit(1)
+  }
 } else {
   try {
     checkPairedOrigin(flag(args, "url"))
@@ -188,11 +206,16 @@ if (command === "pair") {
   // systemd unit and terminal callers retain the explicit removed exit status.
   const removedStatus =
     process.platform === "darwin" && args.includes("--launchd") ? 0 : RUNNER_REMOVED_EXIT_STATUS
+  const config = readConfig()
+  const uninstallFromVex = canUninstallFromVex()
+    ? () => requestServiceUninstall(config.runnerId)
+    : undefined
   const runner = startRunner({
-    config: readConfig(),
+    config,
     root: resolvePath(root ?? defaultRoot()),
     version: VERSION,
     launch: scriptLauncher(),
+    ...(uninstallFromVex ? { uninstallService: uninstallFromVex } : {}),
     onRemoved: () => process.exit(removedStatus),
   })
 

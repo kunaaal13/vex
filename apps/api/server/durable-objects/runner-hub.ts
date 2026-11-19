@@ -44,6 +44,8 @@ export class RunnerHub extends DurableObject<Env> {
   private readonly turns: RunnerTurns
   private readonly pilotTurns: PilotTurns | null
   private readonly access: AccountAccess
+  /** Runners whose login service is being uninstalled: latched out of new turns and maintenance. */
+  private readonly unavailable = new Set<string>()
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
@@ -52,6 +54,7 @@ export class RunnerHub extends DurableObject<Env> {
 
     const pilot = isString(secret) ? InstaBoxPilot.forUser(secret, ctx.id.name) : null
     const online = (runnerId: string) =>
+      !this.unavailable.has(runnerId) &&
       ctx.getWebSockets(runnerId).some((socket) => socket.readyState === WebSocket.OPEN)
     const send = (runnerId: string, message: ToRunner) => this.send(runnerId, message)
 
@@ -94,6 +97,38 @@ export class RunnerHub extends DurableObject<Env> {
       await pilot.forget().catch(() => {
         console.warn("Could not clear the removed InstaBox runner's claim. It will expire.")
       })
+    }
+  }
+
+  /**
+   * Asks one paired standalone runner to remove its login service, and forgets the pairing only if
+   * that exact machine confirms. The runner is latched out of new turns and maintenance from here
+   * until the operation resolves; a refusal or timeout leaves the server pairing untouched.
+   */
+  async uninstallService(runnerId: string): Promise<void> {
+    if (this.unavailable.has(runnerId)) {
+      throw new Error("This runner is already being uninstalled.")
+    }
+
+    if (this.pilotTurns?.runnerId === runnerId) {
+      throw new Error("An InstaBox computer cannot uninstall its login service here.")
+    }
+
+    if (this.turns.active(runnerId)) {
+      throw new Error("Wait for this runner's current turn to finish before uninstalling.")
+    }
+
+    // The request is sent synchronously. Latch before awaiting its reply so no new work starts
+    // while the runner removes its service.
+    const confirmed = this.requests.uninstall(runnerId)
+
+    this.unavailable.add(runnerId)
+
+    try {
+      await confirmed
+      await this.deleteRunner(runnerId)
+    } finally {
+      this.unavailable.delete(runnerId)
     }
   }
 
@@ -194,7 +229,7 @@ export class RunnerHub extends DurableObject<Env> {
     }
 
     this.turns.handle(runnerId, message)
-    this.requests.handle(message)
+    this.requests.handle(message, runnerId)
   }
 
   override webSocketClose(socket: WebSocket): void {

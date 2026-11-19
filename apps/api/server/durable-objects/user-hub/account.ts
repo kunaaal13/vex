@@ -198,4 +198,15 @@ export class HubAccount {
     await this.deps.env.RUNNER_HUB.getByName(this.deps.name()).deleteRunner(runnerId)
     this.deps.sql`UPDATE bots SET runner_id = NULL WHERE runner_id = ${runnerId}`
   }
+
+  /**
+   * Asks a paired standalone runner to remove its login service. Its pairing and its bots' assignment
+   * are cleared only after that exact machine confirms; a refusal or timeout changes nothing.
+   */
+  async uninstallRunner(input: RunnerIdInput): Promise<void> {
+    const { runnerId } = input
+
+    await this.deps.env.RUNNER_HUB.getByName(this.deps.name()).uninstallService(runnerId)
+    this.deps.sql`UPDATE bots SET runner_id = NULL WHERE runner_id = ${runnerId}`
+  }
 }

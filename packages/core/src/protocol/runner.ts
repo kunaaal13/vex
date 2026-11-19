@@ -186,6 +186,8 @@ export const RunnerCapability = z.enum([
   "git",
   /** Takes `guard.review`: scores a proposed tool call with a local auto-200m-2 model. */
   "guard",
+  /** Installed as a standalone service by our Linux CLI, which can uninstall it on request. */
+  "uninstall-service",
 ])
 
 /** How a steer went (`SteerOutcome` in `@vex/engines/acp-client`). */
@@ -311,6 +313,12 @@ export const ToRunner = z.discriminatedUnion("type", [
     action: GitAction,
   }),
   /**
+   * Uninstall this runner's standalone service; only to runners with the `uninstall-service`
+   * capability (our Linux CLI user service supplies the synchronous uninstall callback). No
+   * commands or paths travel here: the runner already knows what to tear down.
+   */
+  z.object({ type: z.literal("service.uninstall"), requestId: z.string() }),
+  /**
    * The answer to `hello`. `resume`: turns the hub still waits on, with the last `seq` it got, so
    * the runner replays what came after. `drop`: turns the hub has given up on; the runner stops
    * them. Turn messages flow only after this, so replay comes before anything new.
@@ -416,6 +424,12 @@ export const FromRunner = z.discriminatedUnion("type", [
     requestId: z.string(),
     result: GitResult.optional(),
     error: z.string().optional(),
+  }),
+  /** The answer to `service.uninstall`: that the service was removed, or why it was not. */
+  z.object({
+    type: z.literal("service.uninstalled"),
+    requestId: z.string(),
+    error: z.string().min(1).max(300).optional(),
   }),
   z.object({ type: z.literal("ping") }),
 ])
