@@ -247,24 +247,35 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
 
   // A narrowed name the closures below can capture without re-checking.
   const gl = context
+  const releaseContext = () => gl.getExtension("WEBGL_lose_context")?.loseContext()
 
   const vertex = compile(gl, gl.VERTEX_SHADER, VERT)
   const fragment = compile(gl, gl.FRAGMENT_SHADER, FRAG)
   const program = gl.createProgram()
 
-  if (!vertex || !fragment || !program) return null
+  if (!vertex || !fragment || !program) {
+    releaseContext()
+
+    return null
+  }
 
   gl.attachShader(program, vertex)
   gl.attachShader(program, fragment)
   gl.linkProgram(program)
 
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null
+  const linked = gl.getProgramParameter(program, gl.LINK_STATUS)
+  const buffer = gl.createBuffer()
+
+  if (!linked || !buffer) {
+    releaseContext()
+
+    return null
+  }
 
   gl.deleteShader(vertex)
   gl.deleteShader(fragment)
 
   const corner = gl.getAttribLocation(program, "a_corner")
-  const buffer = gl.createBuffer()
 
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
@@ -365,7 +376,7 @@ export function startMark(host: HTMLElement, options: MarkOptions): Mark | null 
     dark.removeEventListener("change", sync)
     reduced.removeEventListener("change", sync)
     canvas.remove()
-    gl.getExtension("WEBGL_lose_context")?.loseContext()
+    releaseContext()
   }
 
   function onBlur() {
