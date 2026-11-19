@@ -1,24 +1,24 @@
-import { afterEach, expect, mock, test } from "bun:test"
+import { afterEach, expect, test } from "bun:test"
 
 import { REDACTED, SecretRedactor } from "@vex/core/vault/redact"
+import { eventsAfter, threadMessages } from "@vex/server/chat/history-store"
 import { createThread, startTurn } from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
-import type { BotHost } from "../host"
-
-// `agents` ships Cloudflare-only entry points, and this test needs no Durable Object: the Inbox
-// push is the only thing that would reach it.
-await mock.module("agents", () => ({ getAgentByName: async () => ({}) }))
-
-const { appendEngineEvent, flushText } = await import("./events")
+import { type BotHost, initialState } from "../host"
+import { appendEngineEvent, flushText } from "./events"
 
 const cleanup: (() => void)[] = []
 
 afterEach(() => {
   for (const close of cleanup.splice(0)) close()
 })
+
+function unexpectedCapability(): never {
+  throw new Error("This fixture only logs and publishes stream events")
+}
 
 /** A bot whose only live parts are the chat log and the state a streamed turn holds. */
 function setup(...secrets: string[]) {
@@ -29,49 +29,41 @@ function setup(...secrets: string[]) {
 
   const threadId = createThread(storage, 100)
   const turnId = startTurn(storage, threadId, 100)
-  const published: string[] = []
+  const published: Parameters<BotHost["broadcast"]>[0][] = []
+  const state = initialState()
 
-  const host = {
-    name: "u1:1",
+  state.redactions.set(turnId, { threadId, redactor: new SecretRedactor(secrets), ids: new Map() })
+  cleanup.push(() => {
+    if (state.inboxTimer) clearTimeout(state.inboxTimer)
+  })
+
+  const host: BotHost = {
+    name: "text-batching-fixture",
     storage,
-    env: {},
-    state: {
-      redactions: new Map([
-        [turnId, { threadId, redactor: new SecretRedactor(secrets), ids: new Map() }],
-      ]),
-      reasoning: new Map(),
-      text: new Map(),
-      running: new Map([[turnId, { lastEventType: null, lastActivity: 0 }]]),
-      // A truthy timer keeps the inbox push away: this test has no UserHub.
-      inboxTimer: {},
+    state,
+    get env() {
+      return unexpectedCapability()
     },
-    sql: () => [],
-    broadcast: (message: string) => published.push(message),
-    waitUntil: () => undefined,
-  } as unknown as BotHost
+    broadcast(message) {
+      published.push(message)
+    },
+    sql: unexpectedCapability,
+    schedule: unexpectedCapability,
+    getConnections: unexpectedCapability,
+    waitUntil: unexpectedCapability,
+    runTurn: unexpectedCapability,
+    backgroundTurn: unexpectedCapability,
+    drainQueue: unexpectedCapability,
+  }
 
   return { host, threadId, turnId, published }
 }
 
-/** The turn's log, oldest first, with each payload decoded. */
-function logged(host: BotHost, turnId: number) {
-  return host.storage.sql
-    .exec("SELECT seq, type, payload FROM events WHERE turn_id = ? ORDER BY seq", turnId)
-    .toArray()
-    .map((row) => ({
-      seq: row.seq as number,
-      type: row.type as string,
-      event: JSON.parse(row.payload as string) as unknown,
-    }))
-}
-
 /** The turn's reply as the projection has it. */
-function reply(host: BotHost, turnId: number) {
-  const [row] = host.storage.sql
-    .exec("SELECT text, status FROM messages WHERE turn_id = ?", turnId)
-    .toArray()
+function reply(host: BotHost, threadId: number) {
+  const message = threadMessages(host.storage, threadId).find((entry) => entry.role === "assistant")
 
-  return row ? { text: row.text as string, status: row.status as string } : null
+  return message ? { text: message.text, status: message.status } : null
 }
 
 test("a burst of text deltas is one event, one message rewrite and one broadcast", () => {
@@ -82,18 +74,18 @@ test("a burst of text deltas is one event, one message rewrite and one broadcast
   }
 
   expect({
-    logged: logged(host, turnId),
+    logged: eventsAfter(host.storage, threadId, 0),
     published: published.length,
-    reply: reply(host, turnId),
+    reply: reply(host, threadId),
   }).toEqual({ logged: [], published: 0, reply: null })
 
   flushText(host, turnId)
 
-  expect(logged(host, turnId).map((row) => row.event)).toEqual([
+  expect(eventsAfter(host.storage, threadId, 0).map((row) => row.event)).toEqual([
     { type: "text", delta: "Hello there" },
   ])
   expect(published).toHaveLength(1)
-  expect(reply(host, turnId)).toEqual({ text: "Hello there", status: "streaming" })
+  expect(reply(host, threadId)).toEqual({ text: "Hello there", status: "streaming" })
 })
 
 test("held text is logged before the event that ends it, and its tail is masked there", () => {
@@ -107,7 +99,7 @@ test("held text is logged before the event that ends it, and its tail is masked 
     input: {},
   })
 
-  expect(logged(host, turnId).map((row) => row.event)).toEqual([
+  expect(eventsAfter(host.storage, threadId, 0).map((row) => row.event)).toEqual([
     { type: "text", delta: "the key is " },
     { type: "text", delta: REDACTED },
     { type: "tool_start", callId: expect.any(String), name: "read_file", input: {} },
@@ -120,12 +112,12 @@ test("a finished turn writes its held tail before the reply is marked done", () 
   appendEngineEvent(host, threadId, turnId, { type: "text", delta: "the key is sk_live_0123" })
   appendEngineEvent(host, threadId, turnId, { type: "done" })
 
-  expect(logged(host, turnId).map((row) => row.event)).toEqual([
+  expect(eventsAfter(host.storage, threadId, 0).map((row) => row.event)).toEqual([
     { type: "text", delta: "the key is " },
     { type: "text", delta: "sk_live_0123" },
     { type: "done" },
   ])
-  expect(reply(host, turnId)).toEqual({ text: "the key is sk_live_0123", status: "done" })
+  expect(reply(host, threadId)).toEqual({ text: "the key is sk_live_0123", status: "done" })
 })
 
 test("a delta the redactor holds back entirely waits for the chunk that resolves it", () => {
@@ -134,12 +126,12 @@ test("a delta the redactor holds back entirely waits for the chunk that resolves
   appendEngineEvent(host, threadId, turnId, { type: "text", delta: "sk_live_0123" })
   flushText(host, turnId)
 
-  expect(logged(host, turnId)).toEqual([])
+  expect(eventsAfter(host.storage, threadId, 0)).toEqual([])
 
   appendEngineEvent(host, threadId, turnId, { type: "text", delta: "456789 done" })
   flushText(host, turnId)
 
-  expect(logged(host, turnId).map((row) => row.event)).toEqual([
+  expect(eventsAfter(host.storage, threadId, 0).map((row) => row.event)).toEqual([
     { type: "text", delta: `${REDACTED} done` },
   ])
 })

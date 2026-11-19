@@ -3,7 +3,7 @@ import { toolLabel } from "@vex/core/connectors/mcp/catalog"
 import { type InboxItem, MarkSeenInput } from "@vex/core/inbox/schema"
 import { ASK_USER } from "@vex/core/tools/ask-user"
 import { inboxItems, markSeen } from "@vex/server/inbox/bot-projection"
-import { getAgentByName } from "agents"
+import { getAgentByName } from "agents/routing"
 
 import { INBOX_PUSH_MS } from "../constants"
 import type { BotHost } from "../host"

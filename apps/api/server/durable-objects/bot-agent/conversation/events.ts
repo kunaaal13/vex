@@ -98,6 +98,8 @@ export function appendEngineEvent(
     return
   }
 
+  flushText(host, turnId)
+
   const delta = redactor ? redactor.stream("reasoning", event.delta) : event.delta
   const pending = host.state.reasoning.get(turnId)
 
@@ -116,7 +118,7 @@ export function appendEngineEvent(
 
 /**
  * Holds streamed reply text until `TEXT_FLUSH_MS` passes or the turn logs anything else, so a burst
- * of tiny deltas becomes one row, one message rewrite and one broadcast.
+ * of tiny deltas becomes one row, one message update and one broadcast.
  */
 function holdText(host: BotHost, threadId: number, turnId: number, delta: string): void {
   const pending = host.state.text.get(turnId)
@@ -127,8 +129,12 @@ function holdText(host: BotHost, threadId: number, turnId: number, delta: string
     return
   }
 
-  host.state.text.set(turnId, { threadId, delta })
-  setTimeout(() => flushText(host, turnId), TEXT_FLUSH_MS)
+  const batch = { threadId, delta }
+
+  host.state.text.set(turnId, batch)
+  setTimeout(() => {
+    if (host.state.text.get(turnId) === batch) flushText(host, turnId)
+  }, TEXT_FLUSH_MS)
 }
 
 /**
