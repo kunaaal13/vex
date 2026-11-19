@@ -35,7 +35,7 @@ export function standingRule(overrides: Partial<StandingPermission> = {}): Stand
     policy: "Always allow sending routine email",
     category: "external_communication",
     toolPattern: null,
-    targetGlob: null,
+    targetGlobs: [],
     source: "settings",
     enabled: true,
     createdAt: 1,

@@ -216,7 +216,7 @@ export function InboxPage() {
             <SegmentedControl
               aria-label="Show"
               value={filter}
-              className="h-auto max-w-full flex-wrap rounded-xl"
+              className="h-auto max-w-full flex-wrap"
               onValueChange={(next) => isFilter(next) && setFilter(next)}
             >
               {FILTERS.map((option) => (

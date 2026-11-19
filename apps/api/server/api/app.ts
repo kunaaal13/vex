@@ -106,7 +106,10 @@ export const api = new Hono<ApiEnv>()
     // can be a sealed session.
     console.error("api error", error instanceof Error ? error.name : typeof error)
 
-    return c.json({ error: "Something went wrong. Try again." }, 500)
+    return c.json(
+      { error: "Vex could not confirm this request. Check whether it went through." },
+      500,
+    )
   })
 
 /** The API's routes and types, for the typed client (`hono/client`). */

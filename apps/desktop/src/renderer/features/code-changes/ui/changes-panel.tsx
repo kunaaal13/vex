@@ -504,10 +504,16 @@ export function ChangesPanel({
               <FileTreeList key={`${set?.seq}:${target.scope}`} files={files} onPick={scrollTo} />
             </div>
           ) : null}
-          <div ref={diffsRef} className="min-h-0 min-w-0 flex-1 overflow-auto p-3">
+          {/* A named region: a screen reader can jump to the diffs, and the browser tabs into a
+              scroll container on its own, so arrow keys scroll it without a second tab stop. */}
+          <section
+            ref={diffsRef}
+            aria-label="File diffs"
+            className="min-h-0 min-w-0 flex-1 overflow-auto p-3"
+          >
             {patch.loading ? <DiffSkeleton /> : null}
             {patch.error ? (
-              <p className="px-1 text-sm text-destructive">
+              <p className="px-1 text-xs text-destructive">
                 Could not load the diff. Close the pane and open it again.
               </p>
             ) : null}
@@ -539,7 +545,7 @@ export function ChangesPanel({
                 </section>
               ))}
             </div>
-          </div>
+          </section>
         </div>
         {footer}
       </SheetContent>

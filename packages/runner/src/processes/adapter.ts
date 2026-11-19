@@ -1,12 +1,22 @@
-import { type ChildProcess, spawn } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs"
+import { type ChildProcess, execFileSync, spawn } from "node:child_process"
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { dirname, join } from "node:path"
 import { Readable, Writable } from "node:stream"
 import { setTimeout as sleep } from "node:timers/promises"
 
 import type { RunnerEngine } from "@vex/core/protocol/runner"
 import { errorMessage } from "@vex/core/utils/errors"
-import { isObject, isOwnKeyOf, isString } from "@vex/core/utils/guards"
+import { hasKey, isObject, isOwnKeyOf, isString } from "@vex/core/utils/guards"
+import { z } from "zod"
 
 import type { RunnerLog } from "../log"
 import { childEnvironment } from "./child-env"
@@ -29,6 +39,12 @@ const TERM_GRACE_MS = 2000
 /** How often a stopping adapter's group is checked for processes still running. */
 const GROUP_POLL_MS = 100
 
+/** How long a group a dead runner left behind gets to end on SIGTERM before it is killed. */
+const LEFTOVER_TERM_MS = 3000
+
+/** How long that group then gets to disappear after SIGKILL. */
+const LEFTOVER_KILL_MS = 2000
+
 /** How to start an engine's adapter: the program, its arguments and extra environment. */
 export interface AdapterCommand {
   command: string
@@ -48,14 +64,55 @@ export type AdapterLauncher = (engine: RunnerEngine) => AdapterCommand | null
  */
 const groups = new Map<number, () => Promise<void>>()
 
+/** The kernel identity of the group leader and its owner when the adapter started. */
+const LiveAdapter = z.object({
+  pid: z.int().min(2),
+  owner: z.int().min(2),
+  started: z.string().min(1),
+  ownerStarted: z.string().min(1),
+})
+
+function recordLive(dir: string, pid: number): string {
+  const child = processIdentity(pid)
+  const owner = processIdentity(process.pid)
+
+  if (!child || child.group !== pid || !owner) throw new Error("Could not identify the adapter")
+
+  const file = join(dir, `${pid}.json`)
+  const pending = `${file}.${process.pid}.tmp`
+
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  writeFileSync(
+    pending,
+    JSON.stringify({
+      pid,
+      owner: process.pid,
+      started: child.started,
+      ownerStarted: owner.started,
+    }),
+    { mode: 0o600 },
+  )
+  renameSync(pending, file)
+
+  return file
+}
+
+function forgetLive(file: string, log: RunnerLog): void {
+  try {
+    rmSync(file, { force: true })
+  } catch (cause) {
+    log.error(`Could not clear adapter record: ${errorMessage(cause, "unknown error")}`)
+  }
+}
+
 /** A started ACP adapter: its streams for the ACP client, and how to stop it with its children. */
 export interface RunningAdapter {
   io: { stdin: WritableStream<Uint8Array>; stdout: ReadableStream<Uint8Array> }
   /**
    * Ends the adapter and its whole process group (the CLI it spawned included), gently first: see
-   * `shutDown`. Returns at once; safe to call twice.
+   * `shutDown`. Resolves once it has stopped; safe to call twice.
    */
-  stop: () => void
+  stop: () => Promise<void>
   /** Kill the whole process group on revocation or lease expiry. */
   terminate: () => void
 }
@@ -169,8 +226,8 @@ function groupAlive(pgid: number): boolean {
     process.kill(-pgid, 0)
 
     return true
-  } catch {
-    return false
+  } catch (cause) {
+    return hasKey(cause, "code") && cause.code === "EPERM"
   }
 }
 
@@ -203,7 +260,7 @@ function exitWithin(child: ChildProcess, ms: number): Promise<boolean> {
 /** Waits until group `pgid` is empty or `deadline` (epoch ms) passes. */
 async function groupEmptyBy(pgid: number, deadline: number): Promise<void> {
   while (groupAlive(pgid) && Date.now() < deadline) {
-    await sleep(GROUP_POLL_MS, undefined, { ref: false })
+    await sleep(GROUP_POLL_MS)
   }
 }
 
@@ -212,7 +269,12 @@ async function groupEmptyBy(pgid: number, deadline: number): Promise<void> {
  * exit, then SIGTERMs the adapter's pid alone, and only at the end SIGKILLs the whole group, so a
  * CLI's child (Claude Code's `security` saving a rotated token) gets to finish, and no orphan stays.
  */
-async function shutDown(child: ChildProcess, pid: number, log: RunnerLog): Promise<void> {
+async function shutDown(
+  child: ChildProcess,
+  pid: number,
+  log: RunnerLog,
+  record: string | null,
+): Promise<void> {
   const deadline = Date.now() + STDIN_GRACE_MS + TERM_GRACE_MS
 
   child.stdin?.end()
@@ -233,6 +295,108 @@ async function shutDown(child: ChildProcess, pid: number, log: RunnerLog): Promi
   await groupEmptyBy(pid, deadline)
   signalGroup(pid, "SIGKILL", log)
   groups.delete(pid)
+
+  if (record) forgetLive(record, log)
+}
+
+/** Process group and start time survive exec and distinguish most PID reuse. */
+function processIdentity(pid: number): { group: number; started: string } | null {
+  try {
+    if (process.platform === "linux") {
+      const boot = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim()
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8")
+      const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ")
+      const started = fields[19]
+
+      return started ? { group: Number(fields[2]), started: `${boot}:${started}` } : null
+    }
+
+    const fields = execFileSync("ps", ["-o", "pgid=", "-o", "lstart=", "-p", String(pid)], {
+      encoding: "utf8",
+      env: { LC_ALL: "C", TZ: "UTC" },
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim()
+    const separator = fields.indexOf(" ")
+
+    return separator > 0
+      ? { group: Number(fields.slice(0, separator)), started: fields.slice(separator + 1).trim() }
+      : null
+  } catch {
+    return null
+  }
+}
+
+/** Ends a group nobody owns any more, the way a stop does: SIGTERM, a wait, then SIGKILL. */
+async function endGroup(pgid: number, started: string, log: RunnerLog): Promise<boolean> {
+  signalGroup(pgid, "SIGTERM", log)
+  await groupEmptyBy(pgid, Date.now() + LEFTOVER_TERM_MS)
+
+  if (!groupAlive(pgid)) return true
+
+  const leader = processIdentity(pgid)
+
+  if (leader && (leader.group !== pgid || leader.started !== started)) return true
+
+  signalGroup(pgid, "SIGKILL", log)
+  await groupEmptyBy(pgid, Date.now() + LEFTOVER_KILL_MS)
+
+  return !groupAlive(pgid)
+}
+
+/** Clears orphaned groups for this runner before it reconnects. Reports when cleanup cannot be proved. */
+export async function stopLeftoverAdapters(dir: string, log: RunnerLog): Promise<boolean> {
+  if (process.platform === "win32") return false
+
+  try {
+    let clear = true
+
+    for (const name of readdirSync(dir)) {
+      if (!/^\d+\.json$/u.test(name)) continue
+
+      const file = join(dir, name)
+      const value: unknown = JSON.parse(readFileSync(file, "utf8"))
+      const parsed = LiveAdapter.safeParse(value)
+
+      if (!parsed.success || name !== `${parsed.data.pid}.json`) {
+        clear = false
+        continue
+      }
+
+      const { pid, owner, started, ownerStarted } = parsed.data
+
+      if (processIdentity(owner)?.started === ownerStarted) continue
+
+      if (groupAlive(pid)) {
+        const leader = processIdentity(pid)
+
+        // A live group without its original leader cannot be identified safely.
+        if (!leader) {
+          clear = false
+          continue
+        }
+
+        if (leader.group === pid && leader.started === started) {
+          log.info(`Ending adapter ${pid}, left behind by a runner that stopped`)
+          const ended = await endGroup(pid, started, log)
+
+          if (!ended) {
+            clear = false
+            continue
+          }
+        }
+      }
+
+      forgetLive(file, log)
+    }
+
+    return clear
+  } catch (cause) {
+    if (hasKey(cause, "code") && cause.code === "ENOENT") return !existsSync(dir)
+
+    log.error(`Could not inspect adapter records: ${errorMessage(cause, "unknown error")}`)
+
+    return false
+  }
 }
 
 /**
@@ -244,6 +408,7 @@ export function spawnAdapter(
   cwd: string,
   log: RunnerLog,
   env: Record<string, string> = {},
+  stateDir?: string,
 ): RunningAdapter {
   mkdirSync(cwd, { recursive: true })
 
@@ -258,15 +423,14 @@ export function spawnAdapter(
 
   if (pid === undefined) throw new Error(`Could not start ${launch.command}`)
 
+  let record: string | null = null
   let stopping: Promise<void> | null = null
 
   const stop = (): Promise<void> => {
-    stopping ??= shutDown(child, pid, log)
+    stopping ??= shutDown(child, pid, log, record)
 
     return stopping
   }
-
-  groups.set(pid, stop)
 
   // The adapter's own logs, into the runner's log.
   child.stderr.setEncoding("utf8")
@@ -274,6 +438,18 @@ export function spawnAdapter(
   child.on("error", (cause) => log.error(`Adapter error: ${errorMessage(cause, "unknown error")}`))
   // Closing stdin on an adapter that already exited is EPIPE, which needs no handling.
   child.stdin.on("error", () => {})
+  groups.set(pid, stop)
+
+  if (stateDir && process.platform !== "win32") {
+    try {
+      record = recordLive(stateDir, pid)
+    } catch (cause) {
+      signalGroup(pid, "SIGKILL", log)
+      void stop()
+
+      throw new Error("Could not record the running adapter.", { cause })
+    }
+  }
 
   return {
     io: {
@@ -282,7 +458,7 @@ export function spawnAdapter(
       // which are Uint8Arrays.
       stdout: Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
     },
-    stop: () => void stop(),
+    stop,
     terminate: () => {
       if (groups.has(pid)) signalGroup(pid, "SIGKILL", log)
 

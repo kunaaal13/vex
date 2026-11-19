@@ -16,7 +16,7 @@
     "cf-typegen": "wrangler types",
     "typecheck": "bun check -p tsconfig.production.json && bun check && bun check -p tsconfig.tools.json",
     "db:migrate:local": "wrangler d1 migrations apply vex-core --local",
-    "test": "bun test",
+    "test": "bun test --isolate --timeout 30000",
     "test:runtime": "bun --no-env-file tests/runtime/run.ts",
     "test:live": "bun --no-env-file tests/live/turn.ts"
   },

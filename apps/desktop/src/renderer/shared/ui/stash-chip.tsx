@@ -7,7 +7,7 @@ export function StashChip({ onRestore }: { onRestore: () => void }) {
       type="button"
       onClick={onRestore}
       title="Put the stashed draft back in the composer"
-      className="flex w-fit items-center gap-1.5 justify-self-start rounded-full bg-secondary px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      className="flex w-fit items-center gap-1.5 justify-self-start rounded-full bg-secondary px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:focus-ring"
     >
       <Archive className="size-3.5" aria-hidden="true" />
       Stashed draft · ⌘S to restore

@@ -65,11 +65,67 @@ The service keeps using this account's vendor logins. To stop it and prevent it 
 
 Use a dedicated Linux machine in the customer's own InstaBox workspace. Install and pair the Linux runner above, enable lingering, and verify a normal CLI turn on that computer before testing auto-pause. Keep the machine's ports and remote desktop private.
 
-To opt in, set the `VEX_INSTABOX_PILOT` Worker secret to a JSON object with `userId`, `runnerId`, `machineId`, and `apiKey`. Use the IDs of the customer and their dedicated paired computer. The key needs `machines:read` and `machines:exec` in that workspace. Keep it in the Worker secret store. Select the existing computer for a CLI chat as usual. Reconnect the runner after configuring the pilot so it reports a fresh hello.
+To opt in, set the `VEX_INSTABOX_PILOT` Worker secret to a JSON object with `userId`, `runnerId`, `machineId`, and `apiKey`. Use the IDs of the customer and their dedicated paired computer. The key needs `machines:read` and `machines:exec` in that workspace. Keep it in the Worker secret store. Select the existing computer for a CLI chat as usual. Update and reconnect the runner after configuring the pilot so it reports support for lease deadlines and adapter cleanup.
 
 The pilot accepts at most 4 vCPUs, 8 GiB of memory, and 20 GiB of persistent disk, with auto-pause within 5 idle minutes and a continuous runtime cap of 15 minutes or less. These limits require customer-approved InstaBox plan settings. Vex wakes the computer for one turn through a 10-minute task lease without renewals. A manually stopped or paused machine has to be started from InstaBox. See [auto-pause and runtime limits](https://instabox.sh/docs/machines/auto-pause) and [InstaBox pricing](https://instabox.sh/docs/pricing).
 
-If Vex reports an unconfirmed turn, stop the runner on the machine, remove its pairing from Vex, and re-pair it. Update the Worker secret to the new runner ID before sending another turn. To disable the pilot, remove the Worker secret. The computer then uses the normal runner connection.
+### The life of one turn
+
+The machine has five states, and every one of them is derived from two facts — the task lease on the
+machine and the claim in the user's `RunnerHub` — rather than from anything a process remembers.
+
+| State          | Held by                                            | Leaves it by                                              |
+| -------------- | -------------------------------------------------- | --------------------------------------------------------- |
+| Paused         | Nothing: no lease, so InstaBox pauses it when idle | A turn claims the machine (`instabox-turn:<runnerId>`)    |
+| Waking         | The claim                                          | InstaBox confirms the lease; a failed request releases it |
+| Awaiting hello | The claim and the lease                            | A hello newer than the wake starts the turn; 90 s ends it |
+| Running        | The claim and the lease                            | `turn.done`, `turn.failed`, the lease deadline, or a stop |
+| Unconfirmed    | The claim alone                                    | 60 s after the lease's end, when the next turn takes over |
+
+`RunnerHub` (`apps/api/server/durable-objects/runner-hub.ts`) owns every transition;
+`PilotTurns` (`runner-hub/pilot.ts`) is the whole sequence and `PilotReservation`
+(`runner-hub/reservation.ts`) is the claim.
+
+- **One turn at a time, and the claim is the lock.** It is written before the machine is woken and
+  deleted when the turn ends. A turn whose delivery was never confirmed leaves it in place, because a
+  fresh job must not join a job that may still be running; it expires 60 s after the lease it was
+  made for, so the next turn takes the machine over without anyone being contacted. A turn the
+  runner reports complete releases the claim at once. After a reconnect, an absent turn clears
+  the claim early only when both runner versions support adapter cleanup. The runner stores
+  active adapters in its own work root and checks them before connecting.
+- **A claim from an older Worker waits out a wake and lease.** The first attempt gives its old lease ID
+  a bounded expiry. A new turn can take the claim once that time passes.
+- **The claim expires; it is never cleared by hand.** A hub that is evicted, redeployed or killed
+  mid-turn cannot clean up after itself, so a claim that lived forever would strand the customer's
+  machine. The one case that clears it early is removing the runner in Settings, since a runner that
+  is gone cannot be running a turn.
+- **The lease is the deadline on both sides.** Vex asks InstaBox for 10 minutes and sends that
+  expiry with `turn.start`; the hub fails the turn at that instant and the runner kills the CLI's
+  process group at the same one. A turn is capped by the lease, not by the machine's own 15-minute
+  limit, and the lease is never renewed.
+- **The box is released however the turn ends.** A lease release has a five-second timeout.
+  If the release fails, the lease expires at its scheduled time.
+- **A refused turn keeps its monthly allowance** if it never reached the machine and no fallback
+  or approved action ran. BotAgent refunds that turn in the month it charged.
+- **A restarted hub loses no truth.** Its memory holds live turns, but the claim and the lease are
+  what decide who owns the machine, and both outlive it. A runner that comes back holding a turn the
+  hub no longer has is told to drop it.
+
+### When a turn does not run
+
+| What happened                         | What the chat says                                        |
+| ------------------------------------- | --------------------------------------------------------- |
+| Another turn still holds the machine  | Wait until its lease and grace period end                 |
+| The machine did not come back in 90 s | Start it from InstaBox, then send the message again       |
+| The runner is too old for the pilot   | Update Vex Runner on that computer                        |
+| The lease ran out mid-turn            | The task lease expired; send it again                     |
+| The computer was removed or re-paired | Pair it again, and update the secret to the new runner ID |
+
+A machine that someone stopped by hand stays stopped: Vex only wakes a machine InstaBox paused for
+idleness. If the computer is paired again, its runner ID changes and the pilot secret has to be
+updated to match before the next turn; until then the turn refuses with "Pair this InstaBox computer
+before using it." To disable the pilot, remove the Worker secret. The computer then uses the normal
+runner connection.
 
 ## Updating
 

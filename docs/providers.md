@@ -41,9 +41,9 @@ That proves the host and both paths exist and are the provider's own. It does no
 
 | Provider          | Engine id        | Sold as     | Pinned base URL                                    | Models listed at                   | Checked           |
 | ----------------- | ---------------- | ----------- | -------------------------------------------------- | ---------------------------------- | ----------------- |
-| Anthropic         | `anthropic`      | API key     | `https://api.anthropic.com/v1`                     | `/models`                          | endpoint answered |
+| Anthropic         | `anthropic`      | API key     | `https://api.anthropic.com/v1`                     | `/models?limit=100`                | endpoint answered |
 | OpenAI            | `openai`         | API key     | `https://api.openai.com/v1`                        | `/models`                          | endpoint answered |
-| Google AI         | `google`         | API key     | `https://generativelanguage.googleapis.com/v1beta` | `/models`                          | endpoint answered |
+| Google AI         | `google`         | API key     | `https://generativelanguage.googleapis.com/v1beta` | `/models?pageSize=1000`            | endpoint answered |
 | OpenRouter        | `openrouter`     | API key     | `https://openrouter.ai/api/v1`                     | `/models` (public)                 | endpoint answered |
 | Groq              | `groq`           | API key     | `https://api.groq.com/openai/v1`                   | `/models`                          | endpoint answered |
 | xAI               | `xai`            | API key     | `https://api.x.ai/v1`                              | `/models`                          | endpoint answered |

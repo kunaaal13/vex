@@ -21,7 +21,8 @@ import {
 } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
-import { RULE_EXAMPLES } from "../model/rule-examples"
+import { RULE_EXAMPLES, RULE_MULTI_TARGET_EXAMPLE } from "../model/rule-examples"
+import { BoundTargets } from "./bound-targets"
 
 function ownerLabel(rule: StandingPermission, botsById: ReadonlyMap<number, Bot>): string {
   if (rule.scope === "team" || rule.botId === null) return "Everyone"
@@ -180,10 +181,13 @@ export function StandingPermissionsPanel({
               </Select>
             ) : null}
           </div>
+          <p className="text-xs text-muted-foreground">
+            One rule can name several targets, like &ldquo;{RULE_MULTI_TARGET_EXAMPLE}&rdquo;.
+          </p>
         </form>
 
         {rulesList.error ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-xs text-destructive">
             {errorMessage(rulesList.error, "Could not load saved rules.")}
           </p>
         ) : null}
@@ -217,6 +221,7 @@ export function StandingPermissionsPanel({
                       <Badge variant="secondary" size="sm">
                         {ownerLabel(rule, botsById)}
                       </Badge>
+                      <BoundTargets rule={rule} />
                       {rule.source === "conversation" ? (
                         <Badge variant="outline" size="sm">
                           From chat

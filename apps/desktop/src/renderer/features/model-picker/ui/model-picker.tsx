@@ -214,7 +214,7 @@ export function ModelPicker({
                       aria-pressed={active}
                       onClick={() => setBrowsing(option.id)}
                       className={cn(
-                        "flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-left text-md whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-left text-md whitespace-nowrap transition-colors outline-none focus-visible:focus-ring",
                         active
                           ? "bg-secondary font-medium text-foreground"
                           : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",

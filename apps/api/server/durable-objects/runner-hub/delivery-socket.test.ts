@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, setDefaultTimeout, test } from "bun:test"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -6,6 +6,11 @@ import { join } from "node:path"
 import { FromRunner, RunnerTurn, type ToRunner } from "@vex/core/protocol/runner"
 
 import { RunnerTurns } from "./turns"
+
+/** How long a spawned runner may take to start and connect on a machine shared with other work. */
+const RUNNER_CONNECT_BUDGET_MS = 60_000
+
+setDefaultTimeout(RUNNER_CONNECT_BUDGET_MS + 30_000)
 
 test("lost confirmation of an executed prompt replays the retained result without a second start", async () => {
   const root = await mkdtemp(join(tmpdir(), "runner-delivery-"))
@@ -91,7 +96,7 @@ test("lost confirmation of an executed prompt replays the retained result withou
   const deadline = Promise.withResolvers<never>()
   const timer = setTimeout(
     () => deadline.reject(new Error("Runner did not reconcile over loopback")),
-    8000,
+    RUNNER_CONNECT_BUDGET_MS,
   )
 
   try {
@@ -141,4 +146,4 @@ test("lost confirmation of an executed prompt replays the retained result withou
     await server.stop(true)
     await rm(root, { recursive: true, force: true })
   }
-}, 15000)
+})

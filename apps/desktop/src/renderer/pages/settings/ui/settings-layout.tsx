@@ -170,7 +170,7 @@ export function MobileSettingsStrip({ pathname, admin }: { pathname: string; adm
           key={to}
           to={to}
           aria-current={activePath === to ? "page" : undefined}
-          className="group inline-flex h-11 shrink-0 items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          className="group inline-flex h-11 shrink-0 items-center rounded-full outline-none focus-visible:focus-ring-inset"
         >
           <span
             className={cn(
@@ -207,7 +207,7 @@ export function SettingsLayout() {
           {section?.advancedOnly ? (
             <Link
               to="/settings/advanced"
-              className="mb-4 inline-flex text-md text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="mb-4 inline-flex text-md text-muted-foreground hover:text-foreground focus-visible:focus-ring"
             >
               ← Advanced
             </Link>

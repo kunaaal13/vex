@@ -90,7 +90,7 @@ export function MarkdownEditor({
   return (
     <div
       className={cn(
-        "flex flex-col overflow-hidden rounded-xl border border-border bg-card",
+        "flex flex-col overflow-hidden rounded-xl border border-border bg-card has-[textarea:focus-visible]:focus-ring-field",
         className,
       )}
     >

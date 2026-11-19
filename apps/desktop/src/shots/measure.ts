@@ -236,6 +236,190 @@ export const MEASURE = `(() => {
     if (boxes.length === 80) break
   }
 
+  // The vocabulary a screen shares with the other screens, as numbers. Drift is invisible one
+  // screen at a time, since a 28px title here and a 24px title there each pass their own entry;
+  // recorded per screen, two screens can be held against each other, and a token change can be
+  // shown to reach every screen that carries the class.
+  // The nearest component that is not the shell: page content carries no data-slot of its own, and
+  // the frame around it would otherwise answer for every element on every screen.
+  const SHELL = new Set(["sidebar", "sidebar-inset", "sidebar-inner", "sidebar-wrapper"])
+  const slotOf = (element) => {
+    for (let node = element; node; node = node.parentElement) {
+      const slot = node.getAttribute("data-slot")
+      if (slot && !SHELL.has(slot)) return slot
+    }
+    return ""
+  }
+  // Where the element sits: the page's own content, or chrome that every screen shares. The rail
+  // repeats on all forty screens, so counting it with the page would hide the page's own drift.
+  const outlet = document.querySelector("[data-route-view]")
+  const areaOf = (element) => {
+    if (element.closest("[data-slot='sidebar']")) return "sidebar"
+    if (element.closest("[data-app-bar]")) return "header"
+    if (outlet && !outlet.contains(element) && element.closest("[data-slot='sidebar-wrapper']")) return "shell"
+    if (element.closest("main:not([data-slot='sidebar-inset'])")) return "main"
+    if (element.closest("header")) return "header"
+    return "page"
+  }
+  // An SVG element has no innerText, and every icon on a screen is one of these.
+  const nameOf = (element) =>
+    (element.getAttribute("aria-label") || element.innerText || element.textContent || "")
+      .replace(/\\s+/g, " ")
+      .trim()
+      .slice(0, 24)
+  const styles = { type: [], shape: [], fields: [], focus: [] }
+  const visible = (element) => {
+    const rect = element.getBoundingClientRect()
+    if (rect.width < 4 || rect.height < 4) return false
+    const style = getComputedStyle(element)
+    if (style.visibility === "hidden" || Number(style.opacity) < 0.1) return false
+    if (element.closest("[aria-hidden='true']")) return false
+    return true
+  }
+  const typeOf = (element) => {
+    const style = getComputedStyle(element)
+    return {
+      slot: slotOf(element),
+      area: areaOf(element),
+      tag: element.tagName.toLowerCase(),
+      size: Math.round(parseFloat(style.fontSize) * 10) / 10,
+      weight: Number(style.fontWeight) || 400,
+    }
+  }
+
+  for (const element of document.querySelectorAll("body *")) {
+    if (!visible(element)) continue
+    const own = [...element.childNodes].filter(
+      (node) => node.nodeType === 3 && (node.textContent || "").trim().length > 1,
+    )
+    if (own.length === 0) continue
+    styles.type.push({
+      ...typeOf(element),
+      text: (element.innerText || "").replace(/\\s+/g, " ").trim().slice(0, 28),
+    })
+    if (styles.type.length === 160) break
+  }
+
+  for (const element of document.querySelectorAll("body *")) {
+    if (!visible(element)) continue
+    const rect = element.getBoundingClientRect()
+    const style = getComputedStyle(element)
+    const radius = Math.min(Math.round(parseFloat(style.borderTopLeftRadius) || 0), 9999)
+    const border = parseFloat(style.borderTopWidth) || 0
+    if (radius === 0 && border === 0) continue
+    styles.shape.push({
+      slot: slotOf(element),
+      area: areaOf(element),
+      tag: element.tagName.toLowerCase(),
+      label: nameOf(element),
+      radius: radius,
+      border: Math.round(border * 10) / 10,
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    })
+    if (styles.shape.length === 120) break
+  }
+
+  // A label and its field are one unit, and the space between them is the number that makes two
+  // forms look like one form.
+  for (const control of document.querySelectorAll(
+    "input, textarea, [data-slot='select-trigger'], [data-slot='switch']",
+  )) {
+    if (!visible(control)) continue
+    const id = control.getAttribute("id")
+    const label = control.labels?.[0] ?? (id ? document.querySelector("label[for='" + CSS.escape(id) + "']") : null)
+    if (!label) continue
+    const rect = control.getBoundingClientRect()
+    const labelType = typeOf(label)
+    styles.fields.push({
+      label: (label.innerText || "").replace(/\\s+/g, " ").trim().slice(0, 28),
+      slot: labelType.slot,
+      area: labelType.area,
+      size: labelType.size,
+      weight: labelType.weight,
+      gap: Math.round(rect.top - label.getBoundingClientRect().bottom),
+      controlHeight: Math.round(rect.height),
+      control: slotOf(control),
+    })
+    if (styles.fields.length === 16) break
+  }
+
+  // Sample focus-visible declarations without moving focus and changing the captured page.
+  // A missing declaration can still have a browser ring or a ring drawn by an ancestor.
+  const rings = []
+  const collect = (rules) => {
+    for (const rule of rules) {
+      if (rule instanceof CSSMediaRule && !matchMedia(rule.conditionText).matches) continue
+      if (rule instanceof CSSSupportsRule && !CSS.supports(rule.conditionText)) continue
+      if (rule.cssRules) collect(rule.cssRules)
+      const selector = rule.selectorText
+      if (!selector || !selector.includes(":focus-visible")) continue
+      rings.push(rule)
+    }
+  }
+  for (const sheet of document.styleSheets) {
+    try {
+      collect(sheet.cssRules)
+    } catch {
+      // A sheet that is not same-origin has no rules to read, and no ring to compare.
+    }
+  }
+  const ringOf = (element) => {
+    const declared = new Map()
+    for (const rule of rings) {
+      const selectors = rule.selectorText.replace(/::?focus-visible/g, "").split(",")
+      const matched = selectors.some((one) => {
+        const part = one.trim()
+        if (part === "") return true
+        try {
+          return element.matches(part)
+        } catch {
+          return false
+        }
+      })
+      if (!matched) continue
+      for (let index = 0; index < rule.style.length; index += 1) {
+        const property = rule.style[index]
+        if (!/ring|outline|shadow/.test(property)) continue
+        const value = rule.style.getPropertyValue(property).trim()
+        // A reset rule declares the same properties with no value; an empty one says nothing
+        // about the ring and must not overwrite the rule that does.
+        if (value === "") continue
+        declared.set(property, value)
+      }
+    }
+    if (declared.size === 0) return { ring: null, outline: null }
+    // A ring written as the outline shorthand never answers for its own longhands, so the
+    // shorthand is carried as one value rather than read as three empty ones.
+    const outline = [...declared]
+      .filter(([property]) => property.startsWith("outline"))
+      .map(([property, value]) => (property === "outline" ? value : property + ": " + value))
+      .map((value) => value.replace(/var\\(--ring\\)/g, "ring"))
+      .join(", ")
+    const ring = [...declared]
+      .filter(([property]) => !property.startsWith("outline"))
+      .map(([property, value]) => property.replace(/^--tw-/, "") + "=" + value)
+      .join(", ")
+    return { ring: ring.slice(0, 90) || null, outline: outline.slice(0, 90) || null }
+  }
+
+  const focusCounts = new Map()
+  const focusables = "button, a[href], input, textarea, select, summary, [contenteditable='true'], [tabindex]"
+  for (const element of document.querySelectorAll(focusables)) {
+    if (element.tabIndex < 0 || element.matches(":disabled") || !visible(element)) continue
+    const area = areaOf(element)
+    const count = focusCounts.get(area) ?? 0
+    if (count >= 16) continue
+    styles.focus.push({
+      slot: slotOf(element),
+      area,
+      tag: element.tagName.toLowerCase(),
+      label: nameOf(element),
+      ...ringOf(element),
+    })
+    focusCounts.set(area, count + 1)
+  }
+
   return {
     system: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
     column: box
@@ -257,6 +441,7 @@ export const MEASURE = `(() => {
     // has to be zero and the text has to paint the ink its own colour promises.
     ink: inkBoxes,
     boxes,
+    styles,
     text: document.body.innerText.replace(/\\s+/g, " ").trim().slice(0, 200),
   }
 })()`

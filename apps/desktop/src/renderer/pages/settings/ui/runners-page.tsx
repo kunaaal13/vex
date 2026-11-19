@@ -21,7 +21,7 @@ import {
   DialogTitle,
 } from "@/shared/ui/dialog"
 import { Check, Copy, Laptop, Plus } from "@/shared/ui/icons"
-import { SettingsEmptyState } from "@/shared/ui/settings-panel"
+import { SettingsEmptyState, SettingsList } from "@/shared/ui/settings-panel"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { SettingsHeader } from "./settings-layout"
@@ -114,14 +114,14 @@ export function RunnersPage() {
           <SettingsEmptyState>No computers connected.</SettingsEmptyState>
         ) : null}
         {runners && runners.length > 0 ? (
-          <ul className="divide-y rounded-xl border">
+          <SettingsList>
             {runners.map((runner) => (
               <li key={runner.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
                 <span className="flex min-w-0 items-center gap-3">
                   <Laptop className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <span className="grid min-w-0 gap-0.5">
                     <span className="flex items-center gap-2">
-                      <span className="truncate text-sm font-medium">{runner.name}</span>
+                      <span className="truncate text-md font-medium">{runner.name}</span>
                       {runner.id === thisComputerId ? (
                         <Badge variant="secondary">This computer</Badge>
                       ) : null}
@@ -168,7 +168,7 @@ export function RunnersPage() {
                 </span>
               </li>
             ))}
-          </ul>
+          </SettingsList>
         ) : null}
         {error ? (
           <p className="text-md text-destructive" role="alert">

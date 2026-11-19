@@ -145,7 +145,7 @@ export function MermaidDiagram({
         type="button"
         aria-label="Open diagram full screen"
         onClick={(event) => open(event.currentTarget.querySelector("svg"))}
-        className="block w-full cursor-zoom-in overflow-x-auto rounded-md p-3 focus-visible:outline-2 focus-visible:outline-ring"
+        className="block w-full cursor-zoom-in overflow-x-auto rounded-md p-3 focus-visible:focus-ring"
       >
         <span ref={draw} className="pele flex w-full justify-center" />
       </button>

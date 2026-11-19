@@ -109,7 +109,7 @@ export function RoutinesPage({ userId }: { userId: string }) {
                   <Link
                     to="/bots/$botId/settings/routines"
                     params={{ botId: bot.botId }}
-                    className="inline-flex min-h-9 items-center text-md underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    className="inline-flex min-h-9 items-center text-md underline underline-offset-4 focus-visible:focus-ring"
                   >
                     {bot.name}
                   </Link>

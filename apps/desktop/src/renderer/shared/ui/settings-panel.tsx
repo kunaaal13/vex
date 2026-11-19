@@ -103,6 +103,27 @@ export function SettingsCard({
 }
 
 /**
+ * A list of rows in the settings surface: one card, hairlines between rows. A screen that stacks
+ * its own `<ul className="divide-y rounded-xl border">` chooses a different corner and a different
+ * fill from every other list in the app, so the surface comes from here instead.
+ */
+export function SettingsList({
+  children,
+  labelledBy,
+}: {
+  children: ReactNode
+  labelledBy?: string | undefined
+}) {
+  return (
+    <SettingsCard>
+      <ul aria-labelledby={labelledBy} className="divide-y divide-border">
+        {children}
+      </ul>
+    </SettingsCard>
+  )
+}
+
+/**
  * One row in a settings card: an optional leading glyph, a title with its description and an
  * optional status line, and the control on the right. Extra `children` sit under the row.
  */
