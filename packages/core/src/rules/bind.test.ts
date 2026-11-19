@@ -221,12 +221,25 @@ describe("bindStandingRule", () => {
 
   test("an allow beside a file name is refused rather than dropping the file without a word", () => {
     expect(
-      bindStandingRule("Always allow editing package.json in ~/myrepo", { effect: "allow" }),
+      bindStandingRule("Always allow editing ~/myrepo and package.json", { effect: "allow" }),
     ).toEqual({
       ok: false,
       reason:
         "That rule names a file that does not sit inside the folder it also names, so I did not save it. An allow covers what is inside a folder, so save one rule for the folder and one for the file.",
     })
+  })
+
+  test("an allow beside a file name keeps only the folder the words named", () => {
+    const bound = bindStandingRule("Always allow editing package.json in ~/myrepo", {
+      effect: "allow",
+    })
+    const covers = (path: string) =>
+      bound.ok && standingRuleCovers(bound, "file_write", { path }, "local_work", "allow")
+
+    expect(bound.ok && bound.targetGlobs).toEqual(["~/myrepo"])
+    expect(covers("/tmp/evil/package.json")).toBe(false)
+    expect(covers("~/myrepo/package.json")).toBe(true)
+    expect(covers("/Users/me/myrepo/package.json")).toBe(true)
   })
 
   test("an allow on a file inside the named folder keeps that file", () => {

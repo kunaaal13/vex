@@ -732,8 +732,10 @@ export interface CompiledStandingRule {
    */
   mixedTargetKinds: boolean
   /**
-   * Whether the words name a bare file beside a folder, which one allow cannot cover: it is refused
-   * at save rather than dropped without a word.
+   * Whether the words name a bare file beside a folder as a second location — "~/repo and
+   * package.json" — which one allow cannot cover without widening it to that file name at every
+   * root: it is refused at save rather than dropped without a word. A file the words put inside the
+   * folder needs no entry of its own, so it never sets this.
    */
   droppedFileNames: boolean
   /**
@@ -799,6 +801,16 @@ function inside(target: NamedTarget, span: NamedTarget): boolean {
   return target.at >= span.at && target.at + target.text.length <= span.at + span.text.length
 }
 
+/** The words between two matches, in the order they were written. */
+function between(left: NamedTarget, right: NamedTarget, text: string): string {
+  const [first, second] = left.at <= right.at ? [left, right] : [right, left]
+
+  return text.slice(first.at + first.text.length, second.at)
+}
+
+/** Words that name a second location beside the first, rather than a place inside it. */
+const SECOND_LOCATION = /\b(?:and|or|plus)\b|,/u
+
 function normalizedTarget(target: string): string {
   return target.toLowerCase().replace(HOME_PREFIX, "~").replace(TRAILING_PUNCTUATION, "")
 }
@@ -833,9 +845,15 @@ function namedTargets(
     : []
   const promoted = effect === "deny" ? fileNames : []
   const mixed = extra.some((target) => !fileNames.includes(target))
-  // An allow cannot cover a file beside a folder it also names, so the file is left out of the
-  // globs and the rule says so instead of saving half of what was typed.
-  const droppedFileNames = effect === "allow" && fileNames.length > 0
+  // An allow covers what sits inside the folder it names, so a file the words put *inside* that
+  // folder is already covered and the folder alone is saved. A file the words join to the folder as
+  // a second location — "~/myrepo and package.json" — is one the rule cannot cover without widening
+  // the allow to that file name at every root, so the rule is refused instead of saving half of it.
+  const droppedFileNames =
+    effect === "allow" &&
+    fileNames.some((name) =>
+      chosen.some((folder) => SECOND_LOCATION.test(between(name, folder, lowered))),
+    )
   const targets = new Set<string>()
   let tooLong = false
 

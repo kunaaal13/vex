@@ -83,8 +83,10 @@ kind and a target of another — an address beside a path — are refused with a
 rule covers one kind of target and a row holding half of what was typed would read as a wall and
 not be one. A bare file name beside a folder is one kind: both are paths, and a Never keeps both,
 since blocking the file anywhere only takes permission away. An Always keeps the folder alone, and
-is refused with a sentence rather than silently dropping the file, because it must never gain a
-location the words did not name.
+refuses the rule when the words also name a file beside the folder — `~/myrepo and package.json` —
+rather than silently dropping the file, because it must never gain a location the words did not
+name. A file the words put inside the folder, `package.json in ~/myrepo`, needs no entry of its own:
+the folder already holds it.
 
 A `target_glob` matches one kind of thing. An address is anchored whole, so a rule for
 `alice@example.com` never covers `mallory@example.com`. A rule naming a domain covers the
