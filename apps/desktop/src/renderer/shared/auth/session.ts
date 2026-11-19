@@ -41,10 +41,16 @@ export async function getSessionUser({ fresh = false } = {}): Promise<SessionUse
 
   const user = readSession()
 
-  if (!fresh) recent = { at: Date.now(), user }
+  recent = { at: Date.now(), user }
 
-  // A refused or failed read is not an answer worth reusing.
-  user.catch(() => forgetSession())
+  function forgetThisRead() {
+    if (recent?.user === user) forgetSession()
+  }
+
+  // A signed-out or failed read is not an answer worth reusing.
+  void user.then((value) => {
+    if (value === null) forgetThisRead()
+  }, forgetThisRead)
 
   return user
 }
