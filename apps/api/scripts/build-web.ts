@@ -5,14 +5,35 @@
  * same components, the same routes the Electron window loads, pointed at a second output
  * directory. The page finds its API on its own origin either way, so nothing in the renderer knows
  * which host it is running on.
+ *
+ * The `_headers` file beside the output is what makes those files cacheable: every name under
+ * `assets/` carries a content hash, so it can be held for a year, while the two fixed paths keep
+ * revalidating. Without it every chunk is re-checked on every load.
  */
+import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import { build } from "vite"
 
 const api = join(import.meta.dirname, "..")
+const web = join(api, "web")
 
 await build({
   configFile: join(api, "..", "desktop", "vite.config.ts"),
-  build: { outDir: join(api, "web"), emptyOutDir: true },
+  build: { outDir: web, emptyOutDir: true },
 })
+
+await writeFile(
+  join(web, "_headers"),
+  `# Content-hashed, so a name never means different bytes.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Fixed names: the page's icon and the theme script that runs before its first paint.
+/favicon.svg
+  Cache-Control: public, max-age=86400
+
+/theme-boot.js
+  Cache-Control: public, max-age=0, must-revalidate
+`,
+)

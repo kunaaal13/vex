@@ -23,7 +23,10 @@
     "binding": "ASSETS",
     "directory": "./web",
     "not_found_handling": "single-page-application",
-    "run_worker_first": true,
+    // Concrete files are answered straight from the asset store, with the `_headers` the web build
+    // writes beside them; everything else still reaches the Worker, so the page fallback, the API
+    // and the sockets are unchanged.
+    "run_worker_first": ["/*", "!/assets/*", "!/theme-boot.js", "!/favicon.svg"],
   },
 
   // The product's own host, and the origin above. `tryvex.cc` and `www` stay on the site Worker:
