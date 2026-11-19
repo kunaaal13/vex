@@ -1,9 +1,9 @@
-import { afterAll, expect, test } from "bun:test"
+import { afterAll, expect, setDefaultTimeout, test } from "bun:test"
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import { errorMessage } from "@vex/core/utils/errors"
-import { gitSandbox } from "@vex/test-support/git"
+import { GIT_TEST_TIMEOUT_MS, gitSandbox } from "@vex/test-support/git"
 
 import {
   beginCheckpoint,
@@ -17,6 +17,8 @@ import {
 
 const sandbox = gitSandbox()
 const { exec } = sandbox
+
+setDefaultTimeout(GIT_TEST_TIMEOUT_MS)
 
 afterAll(() => sandbox.close())
 

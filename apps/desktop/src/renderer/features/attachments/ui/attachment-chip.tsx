@@ -135,7 +135,7 @@ export function AttachmentChip({
         <a
           href={href}
           download={name}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-md focus-visible:focus-ring"
           aria-label={`Download ${name}`}
         >
           {body}

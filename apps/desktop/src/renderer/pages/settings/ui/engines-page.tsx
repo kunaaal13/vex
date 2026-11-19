@@ -233,7 +233,7 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
     >
       {keys.error ? (
         <div className="flex items-center gap-3 pt-2">
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-xs text-destructive">
             {errorMessage(keys.error, "Could not load sign-in status.")}
           </p>
           <Button variant="outline" size="sm" onClick={() => void keys.refetch()}>
@@ -260,7 +260,7 @@ function EngineLoginCard({ engine }: { engine: EngineCard }) {
             </p>
           ) : null}
           {login.kind === "failed" ? (
-            <p className="text-sm text-destructive" role="alert">
+            <p className="text-xs text-destructive" role="alert">
               {login.text}
             </p>
           ) : null}

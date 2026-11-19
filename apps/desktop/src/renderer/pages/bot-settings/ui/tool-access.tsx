@@ -114,7 +114,7 @@ function ServerTools({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:focus-ring"
       >
         <ChevronRight
           className={cn("size-3.5 transition-transform", open && "rotate-90")}
@@ -139,7 +139,7 @@ function ServerTools({
                 placeholder={`Filter ${tools.length} actions…`}
                 aria-label="Filter actions"
                 autoComplete="off"
-                className="h-9 w-full bg-transparent pr-3 pl-8 text-xs outline-none placeholder:text-muted-foreground"
+                className="h-9 w-full bg-transparent pr-3 pl-8 text-xs outline-none placeholder:text-muted-foreground focus-visible:focus-ring-field"
               />
             </div>
           ) : null}
@@ -323,7 +323,7 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
 
       <SettingsSection title="Recent permission decisions">
         {audits.error ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-xs text-destructive">
             {errorMessage(audits.error, "Could not load recent activity.")}
           </p>
         ) : recentAudits.length === 0 ? (

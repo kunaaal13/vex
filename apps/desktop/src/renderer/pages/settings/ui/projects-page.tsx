@@ -12,7 +12,7 @@ import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
 import { Folder, Pin, Plus } from "@/shared/ui/icons"
-import { SettingsEmptyState } from "@/shared/ui/settings-panel"
+import { SettingsEmptyState, SettingsList } from "@/shared/ui/settings-panel"
 
 import { SettingsHeader } from "./settings-layout"
 
@@ -24,7 +24,7 @@ function ProjectRow({ project, runnerName }: { project: Project; runnerName: str
         <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="grid min-w-0 gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-sm font-medium">{project.name}</span>
+            <span className="truncate text-md font-medium">{project.name}</span>
             {project.pinned ? (
               <Pin className="size-3 shrink-0 text-muted-foreground" aria-label="Pinned" />
             ) : null}
@@ -79,26 +79,26 @@ export function ProjectsPage() {
           <SettingsEmptyState>Add a folder for Codex or Claude Code bots.</SettingsEmptyState>
         ) : null}
         {active.length > 0 ? (
-          <ul className="divide-y rounded-xl border">
+          <SettingsList>
             {active.map((project) => (
               <ProjectRow key={project.id} project={project} runnerName={runnerName(project)} />
             ))}
-          </ul>
+          </SettingsList>
         ) : null}
         {archived.length > 0 ? (
           <section className="grid gap-2" aria-labelledby="archived-projects">
             <h2 id="archived-projects" className="text-xs font-medium text-muted-foreground">
               Archived
             </h2>
-            <ul className="divide-y rounded-xl border opacity-80">
+            <SettingsList labelledBy="archived-projects">
               {archived.map((project) => (
                 <ProjectRow key={project.id} project={project} runnerName={runnerName(project)} />
               ))}
-            </ul>
+            </SettingsList>
           </section>
         ) : null}
         {projects.error ? (
-          <p className="text-md text-destructive" role="alert">
+          <p className="text-xs text-destructive" role="alert">
             {errorMessage(projects.error, "Could not load projects. Try again.")}
           </p>
         ) : null}

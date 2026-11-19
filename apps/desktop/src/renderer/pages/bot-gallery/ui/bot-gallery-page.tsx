@@ -46,7 +46,7 @@ function TabPill({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "inline-flex h-8 shrink-0 cursor-pointer items-center rounded-full border border-border/70 px-3 text-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "inline-flex h-8 shrink-0 cursor-pointer items-center rounded-full border border-border/70 px-3 text-md transition-colors outline-none focus-visible:focus-ring",
         active
           ? "bg-secondary text-foreground"
           : "text-muted-foreground hover:border-foreground/20 hover:bg-hover hover:text-foreground",

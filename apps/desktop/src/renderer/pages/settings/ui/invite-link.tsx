@@ -81,7 +81,7 @@ export function InviteLink() {
       </form>
       {sentTo ? <output className="px-1 text-xs">Invitation emailed to {sentTo}.</output> : null}
       {error ? (
-        <p role="alert" className="text-md text-destructive">
+        <p role="alert" className="text-xs text-destructive">
           {error}
         </p>
       ) : null}

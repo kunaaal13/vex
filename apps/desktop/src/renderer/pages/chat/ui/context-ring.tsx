@@ -41,7 +41,7 @@ export function ContextRing({
             type="button"
             aria-label={label}
             className={cn(
-              "flex h-8 shrink-0 cursor-default items-center gap-1.5 rounded-full px-2 text-muted-foreground transition-colors outline-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring",
+              "flex h-8 shrink-0 cursor-default items-center gap-1.5 rounded-full px-2 text-muted-foreground transition-colors outline-none hover:bg-secondary focus-visible:focus-ring",
               share >= 0.75 && "text-warning",
               share >= 0.9 && "text-destructive",
             )}

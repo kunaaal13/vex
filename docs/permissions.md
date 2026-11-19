@@ -123,9 +123,11 @@ approves at most one named consent; when several are open the assistant must ask
 does not survive a changed argument, a different tool, expiry (30 minutes), or a matching Never
 rule, because the rule is checked first.
 
-The accepting turn replays the stored arguments through `runTool` before the model starts. The gate
-claims the pending row directly as consumed and writes the audit. A setup failure leaves no approved
-grant for a later turn. `gateSpeech` tells the owner what happened even if the model fails.
+The accepting turn replays the stored arguments through `runTool` before the model starts
+(`runApprovedCalls` in `permission-conversation.ts`). The gate settles the pending row directly and
+writes the audit. A setup failure leaves no approved grant for a later turn. The outcome comes back
+as a gate note that `showPermissionMessages` posts to the chat, so the owner reads what happened even
+when the model's turn fails.
 
 Only Vex tools support this replay. A CLI operation that requires a fresh confirmation stops with
 a reason because the chat cannot answer the runner's original request.
