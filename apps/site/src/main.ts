@@ -51,10 +51,13 @@ if (form && status && button && email) {
         "ok" in body &&
         body.ok === true
       ) {
+        const focusWasInForm = form.contains(document.activeElement)
+
         form.dataset.state = "done"
         status.textContent = "you’re on the list. see you soon."
         form.reset()
-        status.focus()
+
+        if (focusWasInForm) status.focus({ preventScroll: true })
       } else {
         form.dataset.state = "error"
         status.textContent =

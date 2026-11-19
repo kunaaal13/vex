@@ -411,13 +411,28 @@ body {
   min-height: calc(var(--t-small) * 1.5);
 }
 
+.join[data-state="done"] {
+  position: relative;
+  padding-bottom: calc(0.625rem + var(--t-small) * 1.5);
+}
+
 .join[data-state="done"] .join-frame {
-  display: none;
+  visibility: hidden;
 }
 
 .join[data-state="done"] .status {
-  margin-top: 0;
+  position: absolute;
+  inset: 0;
+  width: max-content;
+  max-width: 100%;
+  height: max-content;
+  margin: auto;
   color: var(--ink);
+}
+
+.status:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
 }
 
 .fine {

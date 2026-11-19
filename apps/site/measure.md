@@ -44,10 +44,10 @@ clipped.
 
 ## The mark's box does not move
 
-| width | mark box                       | states                                                                              |
-| ----- | ------------------------------ | ----------------------------------------------------------------------------------- |
-| 390   | 177.2 x 177.2 at (106.4,125.6) | rest, focus, morph, sending, reduced, reducedMetal, reducedSending, fallback, noOrb |
-| 1280  | 168 x 168 at (556,132.6)       | same                                                                                |
+| width | mark box                       | states            |
+| ----- | ------------------------------ | ----------------- |
+| 390   | 177.2 x 177.2 at (106.4,125.6) | all eleven states |
+| 1280  | 168 x 168 at (556,132.6)       | same              |
 
 Identical in both appearances and in every one of those states: the metal canvas and the orb canvas
 are both `inset: 0` in a box sized by CSS, so no state change can resize or move it. `sending` is in
@@ -57,11 +57,9 @@ so the centred column grew by a 29.5 px line when submit wrote "joining…" and 
 (`.status:empty`), so the mark's rest position moved up 14.7 px once, permanently, and nothing moves
 it after that.
 
-Cumulative layout shift is 0.000 in every state above at both widths, reduced motion included. The
-only shift left is the success state, 0.0936 / 0.0875 at 390 and 0.0124 / 0.0118 at 1280: success
-replaces the whole form row with one line, which is a content change rather than a jump, and it moves
-the mark 61 px down at 390 and 31 px at 1280. `done` is the one state whose mark box differs, and it is excluded from the table
-above for that reason.
+Cumulative layout shift is 0.000 outside the success states at both widths. The success states
+keep the mark at the same position by reserving the form's height. The success message moves
+within that space, which Chrome counts in cumulative layout shift.
 
 Tab order, focus rings and the honeypot are unchanged. The focus ring is 2 px at offset 2, 17.95:1
 against the page in dark and 16.16:1 in light.
