@@ -396,27 +396,44 @@ export async function checkPaidBuyer(directory: string) {
 
     cancelled = true
     await checkAccess(200)
-    const closed = Promise.withResolvers<number>()
+    const hubClosed = Promise.withResolvers<number>()
+    const chatClosed = Promise.withResolvers<{ code: number; reason: string }>()
 
-    hub.addEventListener("close", (event) => closed.resolve(event.code), { once: true })
+    hub.addEventListener("close", (event) => hubClosed.resolve(event.code), { once: true })
+    chat.addEventListener(
+      "close",
+      (event) => chatClosed.resolve({ code: event.code, reason: event.reason }),
+      { once: true },
+    )
     refundedAmount = "5.00"
     await db.prepare("UPDATE whop_buyers SET checked_at = 0 WHERE user_id = ?").bind(USER).run()
     const refusalDeadline = Date.now() + ACCESS_CACHE_MS + CLOSE_BUDGET_MS
-    let denied: boolean | null = null
+    let request = 0
 
     // The bot agent reuses an allowed verdict for ACCESS_CACHE_MS, so the refund lands on a later message.
-    while (denied === null && Date.now() < refusalDeadline) {
-      await Bun.sleep(25)
-      denied = await callSocket(chat, "buyer-refunded", "listQueue", [{ threadId }]).then(
-        () => null,
+    while (Date.now() < refusalDeadline) {
+      const answered = await callSocket(chat, `buyer-refunded-${request++}`, "listQueue", [
+        { threadId },
+      ]).then(
         () => true,
+        () => false,
       )
+
+      if (!answered) break
+
+      await Bun.sleep(100)
     }
 
-    assert.equal(denied, true, "A refunded account's bot socket must refuse its next call")
-    const closeCode = await Promise.race([closed.promise, Bun.sleep(CLOSE_BUDGET_MS).then(() => 0)])
+    const closes = await Promise.race([
+      Promise.all([chatClosed.promise, hubClosed.promise]),
+      Bun.sleep(CLOSE_BUDGET_MS).then(() => null),
+    ])
 
-    assert.equal(closeCode, 1008, "Refund detected on one socket must close the others")
+    assert.ok(closes, "A refund must close both the chat and account sockets")
+    const [chatClose, hubClose] = closes
+
+    assert.deepEqual(chatClose, { code: 1008, reason: "Account disabled" })
+    assert.equal(hubClose, 1008, "Refund detected on one socket must close the others")
     await checkAccess(401)
     refundedAmount = "0.00"
     periodEnd = Date.now() - 1000
