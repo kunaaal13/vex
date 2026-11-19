@@ -7,14 +7,19 @@ import { type ReactNode, useState } from "react"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useDebouncedValue } from "@/shared/hooks/use-debounced-value"
-import { LogoTile, ServiceLogo } from "@/shared/ui/brand-logo"
+import { ServiceLogo } from "@/shared/ui/brand-logo"
 import { Loader2, Plus, Search } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
-import { SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
+import {
+  SettingsCard,
+  SettingsEmptyState,
+  SettingsLogo,
+  SettingsSection,
+} from "@/shared/ui/settings-panel"
 
 const SEARCH_DELAY_MS = 400
 
-/** Featured vendor servers, or registry search results while the user searches. */
+/** Featured vendor connectors, or registry search results while the user searches. */
 export function Directory({
   connectedUrls,
   busyId,
@@ -43,7 +48,7 @@ export function Directory({
   const searchError = current && search.error ? errorMessage(search.error, "Search failed") : null
   const needle = trimmed.toLowerCase()
 
-  // Connected servers sit in the list above, so the shelves only offer what is left.
+  // Connected connectors sit in the list above, so the shelves only offer what is left.
   const featured = FEATURED_MCP_SERVERS.filter(
     (entry) =>
       !connectedUrls.has(entry.url) &&
@@ -56,74 +61,65 @@ export function Directory({
     return entries.length > 0 ? [{ id: shelf.id, title: shelf.title, entries }] : []
   })
 
+  const found = results?.filter((entry) => !connectedUrls.has(entry.url)) ?? []
+
   return (
-    <SettingsSection title="Find connectors" className="not-first:mt-10">
-      <div className="grid gap-8 pt-2">
-        <div className="relative w-full">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            type="search"
-            aria-label="Search connectors"
-            placeholder="Search connectors"
-            className="pl-8"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </div>
+    <SettingsSection
+      title="Add a connector"
+      description="A connector gives bots one service's tools. Most ask you to sign in once."
+    >
+      <div className="relative w-full">
+        <Search
+          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <Input
+          type="search"
+          aria-label="Search connectors"
+          placeholder="Search connectors"
+          className="pl-8"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </div>
 
-        {shelves.map((shelf) => (
-          <Shelf key={shelf.id} title={shelf.title}>
-            {shelf.entries.map((entry) => (
-              <DirectoryRow
-                key={entry.id}
-                entry={entry}
-                busy={busyId === entry.id}
-                onPick={onPick}
-              />
-            ))}
-          </Shelf>
-        ))}
-        {trimmed && shelves.length === 0 && trimmed.length < 2 ? (
-          <p className="px-1 text-xs text-muted-foreground">No featured connector matches.</p>
-        ) : null}
+      {shelves.map((shelf) => (
+        <Shelf key={shelf.id} title={shelf.title}>
+          {shelf.entries.map((entry) => (
+            <DirectoryRow key={entry.id} entry={entry} busy={busyId === entry.id} onPick={onPick} />
+          ))}
+        </Shelf>
+      ))}
 
-        {trimmed.length >= 2 ? (
-          <div className="grid gap-3">
-            <div className="flex items-center gap-2">
-              <h4 className="text-xs font-medium text-muted-foreground">MCP Registry</h4>
-              {searching ? (
-                <Loader2 className="size-3 animate-spin text-muted-foreground" aria-hidden="true" />
-              ) : null}
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Anyone can publish to the registry. Connect only what you trust the publisher of.
-            </p>
-            {searchError ? <p className="text-xs text-destructive">{searchError}</p> : null}
-            {results?.length === 0 && !searching ? (
-              <SettingsEmptyState>No results for “{trimmed}”. Try another name.</SettingsEmptyState>
-            ) : null}
-            {results && results.length > 0 ? (
-              <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-2">
-                {results.flatMap((entry) =>
-                  connectedUrls.has(entry.url)
-                    ? []
-                    : [
-                        <DirectoryRow
-                          key={`${entry.publisher}:${entry.url}`}
-                          entry={entry}
-                          busy={busyId === entry.id}
-                          onPick={onPick}
-                        />,
-                      ],
-                )}
-              </div>
+      {trimmed.length >= 2 ? (
+        <div className="grid gap-2">
+          <div className="flex items-center gap-2">
+            <h3 className="text-xs font-medium text-muted-foreground">MCP Registry</h3>
+            {searching ? (
+              <Loader2 className="size-3 animate-spin text-muted-foreground" aria-hidden="true" />
             ) : null}
           </div>
-        ) : null}
-      </div>
+          <p className="text-xs text-muted-foreground">
+            Anyone can publish to the registry, so connect only what you trust the publisher of.
+          </p>
+          {searchError ? <p className="text-xs text-destructive">{searchError}</p> : null}
+          {found.length === 0 && !searching && !searchError ? (
+            <SettingsEmptyState>No registry result matches “{trimmed}”.</SettingsEmptyState>
+          ) : null}
+          {found.length > 0 ? (
+            <SettingsCard>
+              {found.map((entry) => (
+                <DirectoryRow
+                  key={`${entry.publisher}:${entry.url}`}
+                  entry={entry}
+                  busy={busyId === entry.id}
+                  onPick={onPick}
+                />
+              ))}
+            </SettingsCard>
+          ) : null}
+        </div>
+      ) : null}
     </SettingsSection>
   )
 }
@@ -140,17 +136,17 @@ const SHELVES: { id: NonNullable<McpDirectoryEntry["category"]>; title: string }
   { id: "cloudflare", title: "Cloudflare" },
 ]
 
-/** One labelled shelf of directory rows, two columns wide. */
+/** One labelled shelf of directory rows. */
 function Shelf({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="grid gap-1" aria-label={title}>
-      <h3 className="px-3 text-xs text-muted-foreground">{title}</h3>
-      <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-2">{children}</div>
+    <section className="grid gap-1.5" aria-label={title}>
+      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
+      <SettingsCard>{children}</SettingsCard>
     </section>
   )
 }
 
-/** A directory server as a compact row: logo, name, one line on what it does, and a ＋. */
+/** A directory connector: logo, name, one line on what it does, and one way to add it. */
 function DirectoryRow({
   entry,
   busy,
@@ -172,16 +168,14 @@ function DirectoryRow({
       onClick={() => void onPick(entry)}
       aria-label={`Connect ${entry.title}`}
       title={`${entry.description || entry.title} · ${auth}${skillNote}`}
-      className="group flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors outline-none hover:bg-sidebar-accent focus-visible:focus-ring disabled:cursor-wait"
+      className="group flex w-full min-w-0 cursor-pointer items-center gap-3 px-4 py-3 text-left transition-colors outline-none hover:bg-hover focus-visible:focus-ring-inset disabled:cursor-wait"
     >
-      <LogoTile className="size-9 rounded-lg">
+      <SettingsLogo>
         <ServiceLogo name={entry.title} url={entry.url} />
-      </LogoTile>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-md font-medium">{entry.title}</span>
-        <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-          {entry.description || "No description."}
-        </span>
+      </SettingsLogo>
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="truncate text-md font-medium text-foreground">{entry.title}</span>
+        <span className="truncate text-xs text-muted-foreground">{entry.description || auth}</span>
       </span>
       {busy ? (
         <Loader2
@@ -190,7 +184,7 @@ function DirectoryRow({
         />
       ) : (
         <Plus
-          className="size-5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
+          className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
           aria-hidden="true"
         />
       )}
@@ -198,7 +192,7 @@ function DirectoryRow({
   )
 }
 
-/** How a directory server signs in, as its row says on hover. */
+/** How a directory connector signs in, as its row says on hover. */
 const AUTH_LABEL: Record<McpDirectoryEntry["auth"], string> = {
   none: "No sign-in",
   token: "Needs a token",

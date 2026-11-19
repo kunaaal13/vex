@@ -6,10 +6,8 @@ import type { ReactNode } from "react"
 
 import { ExpandableText } from "./expandable-text"
 
-/**
- * A group's heading, the same on every screen: one type size, an optional count, and a warning
- * dot when the group is what waits on the user.
- */
+/** A group's heading, the same on every screen: one type size, an optional count, and a warning
+ * dot when the group is what waits on the user. It aligns with the card edge under it. */
 export function SectionHeading({
   title,
   description,
@@ -21,12 +19,12 @@ export function SectionHeading({
   /** One line under the title, when the heading needs to say what belongs in the group. */
   description?: string | undefined
   /** Rows in the group; shown after the title when given. */
-  count?: number
+  count?: number | undefined
   tone?: "warning"
   action?: ReactNode
 }) {
   return (
-    <div className="flex min-h-7 items-center justify-between gap-2 px-1">
+    <div className="flex min-h-7 items-center justify-between gap-2">
       <div className="min-w-0 space-y-0.5">
         <h2
           className={cn(
@@ -53,12 +51,15 @@ export function SectionHeading({
 export function SettingsSection({
   title,
   description,
+  count,
   action,
   children,
   className,
 }: {
   title: string
   description?: string | undefined
+  /** Rows in the group, shown after the title when knowing how many helps. */
+  count?: number | undefined
   action?: ReactNode
   children: ReactNode
   className?: string
@@ -72,7 +73,7 @@ export function SettingsSection({
         className,
       )}
     >
-      <SectionHeading title={title} description={description} action={action} />
+      <SectionHeading title={title} description={description} count={count} action={action} />
       {children}
     </section>
   )
@@ -124,14 +125,21 @@ export function SettingsList({
 }
 
 /**
- * One row in a settings card: an optional leading glyph, a title with its description and an
- * optional status line, and the control on the right. Extra `children` sit under the row.
+ * One row in a settings card: an optional mark, a title with its description and an optional
+ * status line, and the control on the right. Extra `children` sit under the row.
+ *
+ * A row carries one mark, never both. `logo` is for a brand mark — a provider's or an app's own
+ * picture — and boxes it so unlike marks share one silhouette. `icon` is for a plain glyph and
+ * draws it bare at text size: a box around an outline glyph is a second border in a list that is
+ * already hairlines.
  */
 export function SettingsRow({
   title,
   description,
   status,
-  leading,
+  icon,
+  logo,
+  logoShape,
   control,
   children,
   className,
@@ -139,7 +147,12 @@ export function SettingsRow({
   title: ReactNode
   description?: ReactNode
   status?: ReactNode
-  leading?: ReactNode
+  /** A plain glyph, drawn at 16px in the muted ink beside the title. */
+  icon?: ReactNode
+  /** A brand mark, drawn at 16px inside a 32px tile. */
+  logo?: ReactNode
+  /** `round` when the mark is a person's avatar rather than a picture of a product. */
+  logoShape?: "square" | "round" | undefined
   control?: ReactNode
   children?: ReactNode
   className?: string
@@ -148,11 +161,7 @@ export function SettingsRow({
     <div className={cn("p-4", className)}>
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-1 items-start gap-3">
-          {leading ? (
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-secondary text-foreground ring-1 ring-border [&>img]:size-4.5 [&>svg]:size-4.5">
-              {leading}
-            </span>
-          ) : null}
+          <RowMark icon={icon} logo={logo} logoShape={logoShape} />
           <div className="min-w-0 flex-1 space-y-0.5">
             <h3 className="text-md font-medium break-words text-foreground">{title}</h3>
             {description ? (
@@ -171,6 +180,85 @@ export function SettingsRow({
       </div>
       {children}
     </div>
+  )
+}
+
+/** A row's one mark: a boxed brand logo, or a bare glyph. */
+function RowMark({
+  icon,
+  logo,
+  logoShape,
+}: {
+  icon?: ReactNode
+  logo?: ReactNode
+  logoShape?: "square" | "round" | undefined
+}) {
+  if (logo) return <SettingsLogo shape={logoShape}>{logo}</SettingsLogo>
+
+  if (!icon) return null
+
+  return (
+    <span className="flex h-5 w-4 shrink-0 items-center justify-center text-muted-foreground">
+      {icon}
+    </span>
+  )
+}
+
+/**
+ * The tile a row's brand mark sits in: one size for every logo in every settings list. `round` is
+ * for a person, whose mark is an avatar rather than a picture of a product.
+ */
+export function SettingsLogo({
+  children,
+  shape = "square",
+}: {
+  children: ReactNode
+  shape?: "square" | "round" | undefined
+}) {
+  return (
+    <span
+      className={cn(
+        "flex size-8 shrink-0 items-center justify-center self-start bg-secondary text-2xs font-medium text-foreground uppercase ring-1 ring-border [&>img]:size-4 [&>svg]:size-4",
+        shape === "round" ? "rounded-full" : "rounded-md",
+      )}
+    >
+      {children}
+    </span>
+  )
+}
+
+/**
+ * A connection's state in words, with a dot in the tone's colour: the one vocabulary settings
+ * uses, so "connected" never reads "Not set" on one screen and "Not signed in" on the next.
+ */
+export function SettingsStatus({
+  children,
+  tone = "muted",
+}: {
+  children: ReactNode
+  /** `success` for a connection that works, `warning` for one that needs the user. */
+  tone?: "muted" | "success" | "warning"
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5",
+        tone === "success" && "text-success",
+        tone === "warning" && "text-warning",
+        tone === "muted" && "text-muted-foreground",
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "size-1.5 rounded-full",
+          tone === "success" && "bg-success",
+          tone === "warning" && "bg-warning",
+          tone === "muted" && "bg-muted-foreground/40",
+        )}
+      />
+      {children}
+    </span>
   )
 }
 

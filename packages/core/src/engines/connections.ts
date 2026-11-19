@@ -22,23 +22,23 @@ export interface ConnectionGroupInfo {
 export const CONNECTION_GROUPS: readonly ConnectionGroupInfo[] = [
   {
     id: "subscription",
-    title: "Sign-ins",
-    description: "An account you already have, signed in on the provider's own site.",
+    title: "Plans",
+    description: "A subscription you already pay for, signed in on the provider's own site.",
   },
   {
     id: "coding-plan",
     title: "Coding plans",
-    description: "A plan you already pay for that also hands you an API key.",
+    description: "A plan you already pay for that also gives you an API key.",
   },
   {
     id: "api-key",
     title: "API keys",
-    description: "A key from a provider, a gateway or an app.",
+    description: "A key billed by use. It is sent only to the provider's own address.",
   },
   {
     id: "custom",
-    title: "Custom",
-    description: "Connect a public HTTPS endpoint.",
+    title: "Your own endpoint",
+    description: "Any OpenAI-compatible HTTPS endpoint.",
   },
 ]
 
@@ -79,7 +79,7 @@ const SUBSCRIPTIONS: readonly Connection[] = [
     kind: "credential",
     provider: "claude-auth",
     signIn: "claude-code",
-    hint: "Sign in on Models & Plans, or paste a token from `claude setup-token`.",
+    hint: "Runs Claude Code on your Claude Pro or Max plan.",
   },
   {
     id: "codex-auth",
@@ -89,7 +89,7 @@ const SUBSCRIPTIONS: readonly Connection[] = [
     kind: "credential",
     provider: "codex-auth",
     signIn: "codex",
-    hint: "Sign in on Models & Plans, or paste ~/.codex/auth.json from your own machine.",
+    hint: "Runs Codex on your ChatGPT plan.",
   },
   {
     id: "copilot",

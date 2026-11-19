@@ -6,7 +6,7 @@ A preset pins its base URL. Nothing fetches a provider list from a catalog and t
 
 ## What the screen offers
 
-Settings → Connections groups providers by how people buy them. The web app shows Coding plans, API keys, and Custom. The shared app also lists Sign-ins where provider sign-in is available.
+Settings → Models is the one screen a model source is connected on: what is already connected sits at the top, and the rest is a searchable directory grouped by how people buy it. The web app shows Coding plans, API keys, and the user's own endpoint. The app also lists Plans, which sign in through the provider's own site.
 
 - **Sign-ins**: an account already owned, signed in through the provider's own site.
 - **Coding plans**: a plan already paid for that also hands over an API key.
@@ -15,14 +15,14 @@ Settings → Connections groups providers by how people buy them. The web app sh
 
 Advanced shows the TypeSafe row in API keys.
 
-Settings → Plugins lists the apps Vex reaches through Composio, in the same four sections; [plugins](plugins.md) owns those rows.
+Settings → Plugins lists the apps Vex reaches through Composio, under its own two sections ("Sign-in apps" and "Key apps"); [plugins](plugins.md) owns those rows.
 
 A row offers one of three things, and never a fourth:
 
 | State        | What the row offers                                             | Rows today                                                              |
 | ------------ | --------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `key`        | Paste a key. It is sent to the preset's pinned host and nowhere | every preset below                                                      |
-| `credential` | Add provider credentials, or sign in on Models & Plans          | Claude, Codex, Cloudflare AI Gateway, TypeSafe                          |
+| `credential` | Add provider credentials, or sign in on Models                  | Claude, Codex, Cloudflare AI Gateway, TypeSafe                          |
 | `declared`   | No control. The row says what it would take                     | SuperGrok, GitHub Copilot, Amazon Bedrock, Neon AI Gateway, Ramp Router |
 
 A `declared` row has no `provider` at all, so there is nothing to paste and nothing to store. It renders the sentence in its `hint` and the status "Cannot connect yet". That is the honest shape for a provider whose sign-in Vex does not drive: it is listed, and it does not pretend.
@@ -99,7 +99,7 @@ Both presets exist and both are left out of the engine list and off the Connecti
 
 ## One custom endpoint
 
-Settings → Connections → Custom takes a base URL, a model id and a key, and stores them in one row per user and seals the key.
+Settings → Models → Your own endpoint takes a base URL, a model id and a key, and stores them in one row per user and seals the key.
 
 - The URL must be `https`. A userinfo, query or fragment is refused, because a key sits beside this value.
 - The application rejects private address literals and local hostnames and checks the URL again before it sends a request. The Worker's [strictly public fetch mode](https://developers.cloudflare.com/workers/configuration/compatibility-flags/#global-fetch-strictly-public) routes requests through the public internet, including requests to its own zone.

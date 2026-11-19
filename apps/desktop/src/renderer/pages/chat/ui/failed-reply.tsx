@@ -7,13 +7,10 @@ import { toast } from "@/shared/ui/toast"
 
 /** Where a kind's fix lives in Settings; kinds without one offer Try again. */
 const SETTINGS_FIX: Partial<
-  Record<
-    UserErrorKind,
-    { to: "/settings/engines" | "/settings/api-keys" | "/settings/runners"; label: string }
-  >
+  Record<UserErrorKind, { to: "/settings/models" | "/settings/runners"; label: string }>
 > = {
-  signin: { to: "/settings/engines", label: "Sign in again" },
-  key: { to: "/settings/api-keys", label: "Open connections" },
+  signin: { to: "/settings/models", label: "Sign in again" },
+  key: { to: "/settings/models", label: "Open models" },
   runner: { to: "/settings/runners", label: "Open computers" },
 }
 

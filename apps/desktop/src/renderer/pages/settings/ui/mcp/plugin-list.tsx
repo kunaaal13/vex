@@ -1,13 +1,18 @@
 import { pluginSections } from "@vex/core/plugins/catalog"
 import type { PluginRow } from "@vex/core/plugins/schema"
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { desktopBridge } from "@/shared/lib/desktop"
 import { Button } from "@/shared/ui/button"
 import { Search } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
-import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
+import {
+  SettingsCard,
+  SettingsRow,
+  SettingsSection,
+  SettingsStatus,
+} from "@/shared/ui/settings-panel"
 
 /** How each row state reads beside its name. A connectable row says it all in its hint. */
 const STATE_LABEL = {
@@ -42,6 +47,35 @@ function PluginLogo({ row }: { row: PluginRow }) {
   )
 }
 
+/** One app: its logo, what it is, its state, and the one way to connect it. */
+function AppRow({
+  row,
+  busy,
+  onConnect,
+}: {
+  row: PluginRow
+  busy: boolean
+  onConnect: (id: string) => void
+}) {
+  return (
+    <SettingsRow
+      logo={<PluginLogo row={row} />}
+      title={row.label}
+      description={row.hint}
+      status={
+        STATE_LABEL[row.state] ? <SettingsStatus>{STATE_LABEL[row.state]}</SettingsStatus> : null
+      }
+      control={
+        row.state === "connectable" ? (
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => onConnect(row.id)}>
+            Connect
+          </Button>
+        ) : null
+      }
+    />
+  )
+}
+
 /** Composio's apps as plugin rows: connect, wait for the link, or read why it cannot connect. */
 export function PluginList({
   rows,
@@ -51,6 +85,7 @@ export function PluginList({
   searchFailed,
   onQueryChange,
   onConnect,
+  children,
 }: {
   /** The apps this read returned: the first pageful of Composio's catalog. */
   rows: PluginRow[]
@@ -61,6 +96,7 @@ export function PluginList({
   searchFailed: boolean
   onQueryChange: (query: string) => void
   onConnect: (toolkit: string) => Promise<{ redirectUrl: string }>
+  children: ReactNode
 }) {
   const request = useActionMutation({
     mutationFn: async (toolkit: string) => {
@@ -73,13 +109,17 @@ export function PluginList({
     errorMessage: "Could not start the sign-in",
   })
 
-  if (rows.length === 0) return null
+  const onConnectRow = (id: string) => request.mutate(id)
+
+  if (rows.length === 0 && !query) return children
 
   const needle = query.trim().toLowerCase()
   const matching = needle
     ? (found ?? rows.filter((row) => row.label.toLowerCase().includes(needle)))
     : rows
-  const sections = pluginSections(matching)
+  // What is connected moves to the top, so the list below it is the choice, not the state.
+  const connected = matching.filter((row) => row.state === "connected")
+  const sections = pluginSections(matching.filter((row) => row.state !== "connected"))
 
   return (
     <>
@@ -103,35 +143,27 @@ export function PluginList({
           Could not search plugins. Change your search to try again.
         </p>
       ) : null}
-      {sections.length === 0 && !searchFailed ? (
+      {matching.length === 0 && !searchFailed ? (
         <p className="px-1 text-xs text-muted-foreground">
           {searching ? `Searching all of Composio for “${query.trim()}”…` : null}
           {!searching ? `No plugin matches “${query.trim()}”.` : null}
         </p>
       ) : null}
+      {connected.length > 0 ? (
+        <SettingsSection title="Connected apps" count={connected.length}>
+          <SettingsCard>
+            {connected.map((row) => (
+              <AppRow key={row.id} row={row} busy={request.isPending} onConnect={onConnectRow} />
+            ))}
+          </SettingsCard>
+        </SettingsSection>
+      ) : null}
+      {children}
       {sections.map(({ group, rows: sectionRows }) => (
         <SettingsSection key={group.id} title={group.title} description={group.description}>
           <SettingsCard>
             {sectionRows.map((row) => (
-              <SettingsRow
-                key={row.id}
-                leading={<PluginLogo row={row} />}
-                title={row.label}
-                description={row.hint}
-                status={STATE_LABEL[row.state]}
-                control={
-                  row.state === "connectable" ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={request.isPending}
-                      onClick={() => request.mutate(row.id)}
-                    >
-                      Connect
-                    </Button>
-                  ) : null
-                }
-              />
+              <AppRow key={row.id} row={row} busy={request.isPending} onConnect={onConnectRow} />
             ))}
           </SettingsCard>
         </SettingsSection>

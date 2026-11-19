@@ -73,13 +73,12 @@ export function SkillsPage() {
 
   return (
     <>
-      <SettingsHeader title="Skills" description="Instructions bots load when a task matches." />
-
-      <SettingsSection
-        title="Your skills"
+      <SettingsHeader
+        title="Skills"
+        description="Instructions bots load when a task matches. A skill switched on for every bot is in every chat."
         action={
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+            <DropdownMenuTrigger render={<Button />}>
               <Plus aria-hidden="true" /> Add skill
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
@@ -92,7 +91,9 @@ export function SkillsPage() {
             </DropdownMenuContent>
           </DropdownMenu>
         }
-      >
+      />
+
+      <SettingsSection title="Your skills" count={skills?.length}>
         {failure ? (
           <p role="alert" className="text-md text-destructive">
             {errorMessage(failure, "Could not load skills. Try again.")}

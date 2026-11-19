@@ -12,14 +12,14 @@ import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
 import { Folder, Pin, Plus } from "@/shared/ui/icons"
-import { SettingsEmptyState, SettingsList } from "@/shared/ui/settings-panel"
+import { SettingsEmptyState, SettingsList, SettingsSection } from "@/shared/ui/settings-panel"
 
 import { SettingsHeader } from "./settings-layout"
 
 /** One project: its name and folder, the computer it is on, and its branch. */
 function ProjectRow({ project, runnerName }: { project: Project; runnerName: string }) {
   return (
-    <li className="flex items-center justify-between gap-3 p-3">
+    <li className="flex min-h-14 items-center justify-between gap-3 p-4">
       <span className="flex min-w-0 items-center gap-3">
         <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="grid min-w-0 gap-0.5">
@@ -62,14 +62,14 @@ export function ProjectsPage() {
     <>
       <SettingsHeader
         title="Projects"
-        description="Folders for Codex and Claude Code bots."
+        description="Folders on your computers that Codex and Claude Code bots work in."
         action={
           <Button onClick={() => setAdding(true)}>
             <Plus aria-hidden="true" /> Add project
           </Button>
         }
       />
-      <div className="grid gap-6">
+      <div className="grid gap-3">
         {list === null && !projects.error ? (
           <Delayed>
             <p className="text-sm text-muted-foreground">Loading…</p>
@@ -86,19 +86,16 @@ export function ProjectsPage() {
           </SettingsList>
         ) : null}
         {archived.length > 0 ? (
-          <section className="grid gap-2" aria-labelledby="archived-projects">
-            <h2 id="archived-projects" className="text-xs font-medium text-muted-foreground">
-              Archived
-            </h2>
-            <SettingsList labelledBy="archived-projects">
+          <SettingsSection title="Archived">
+            <SettingsList>
               {archived.map((project) => (
                 <ProjectRow key={project.id} project={project} runnerName={runnerName(project)} />
               ))}
             </SettingsList>
-          </section>
+          </SettingsSection>
         ) : null}
         {projects.error ? (
-          <p className="text-xs text-destructive" role="alert">
+          <p className="text-md text-destructive" role="alert">
             {errorMessage(projects.error, "Could not load projects. Try again.")}
           </p>
         ) : null}

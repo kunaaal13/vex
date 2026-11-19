@@ -2,26 +2,24 @@ import {
   Bell,
   BookOpen,
   Brain,
-  Cpu,
   Folder,
   Globe,
-  KeyRound,
   Laptop,
   type IconComponent,
   Palette,
   Plug,
   Settings,
   ShieldCheck,
+  Sparkles,
   Users,
 } from "@/shared/ui/icons"
 
 /** One settings section: its route, nav label and icon. */
 export interface SettingsSection {
   to:
-    | "/settings/engines"
+    | "/settings/models"
     | "/settings/runners"
     | "/settings/projects"
-    | "/settings/api-keys"
     | "/settings/mcp"
     | "/settings/permissions"
     | "/settings/browser"
@@ -49,31 +47,22 @@ export type SettingsGroup = (typeof SETTINGS_GROUPS)[number]
 /** The settings sections, in nav order. The app sidebar lists them while settings is open. */
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
-    to: "/settings/engines",
-    label: "Models & Plans",
-    icon: Cpu,
+    to: "/settings/models",
+    label: "Models",
+    icon: Sparkles,
     group: "Bots run on",
-  },
-  {
-    to: "/settings/api-keys",
-    label: "Connections",
-    icon: KeyRound,
-    group: "Bots run on",
-    advancedOnly: true,
   },
   {
     to: "/settings/runners",
     label: "Computers",
     icon: Laptop,
     group: "Bots run on",
-    advancedOnly: true,
   },
   {
     to: "/settings/projects",
     label: "Projects",
     icon: Folder,
     group: "Bots run on",
-    advancedOnly: true,
   },
   {
     to: "/settings/mcp",
@@ -85,6 +74,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     to: "/settings/permissions",
     label: "Permissions",
     icon: ShieldCheck,
+    group: "What bots can use",
+  },
+  {
+    to: "/settings/memory",
+    label: "Memory",
+    icon: Brain,
     group: "What bots can use",
   },
   {
@@ -100,12 +95,6 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     icon: Globe,
     group: "What bots can use",
     advancedOnly: true,
-  },
-  {
-    to: "/settings/memory",
-    label: "Memory",
-    icon: Brain,
-    group: "What bots can use",
   },
   { to: "/settings/appearance", label: "Appearance", icon: Palette, group: "App" },
   { to: "/settings/notifications", label: "Notifications", icon: Bell, group: "App" },

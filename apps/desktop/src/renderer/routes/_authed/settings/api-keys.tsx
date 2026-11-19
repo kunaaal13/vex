@@ -1,5 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, redirect } from "@tanstack/react-router"
 
-import { ApiKeysPage } from "@/pages/settings"
-
-export const Route = createFileRoute("/_authed/settings/api-keys")({ component: ApiKeysPage })
+/** Provider keys are connected on the models screen; old links land on it. */
+export const Route = createFileRoute("/_authed/settings/api-keys")({
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/models", replace: true })
+  },
+})
