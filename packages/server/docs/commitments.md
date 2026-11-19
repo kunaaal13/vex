@@ -1,4 +1,4 @@
-# @vex/commitments
+# Commitments
 
 User-owned outcomes tracked independently of chats. UserHub stores each commitment's current snapshot (`commitments`) and a bounded snapshot history (`commitment_events`) in one transaction, plus each bot command's result (`commitment_commands`) for replays. BotAgent tools cross the same approval/rules path for API and CLI engines.
 

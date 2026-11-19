@@ -7,6 +7,7 @@
 - **Permissions, consent or approval:** read [docs/permissions.md](docs/permissions.md) before changing the gate, rules, reviewers or their UI.
 - **UI:** read [docs/interface.md](docs/interface.md) before changing layout, interaction, theme, motion or brand. Its decisions override skill defaults; code owns exact tokens and timings.
 - **Deferred work:** check [docs/cross-cuttings.md](docs/cross-cuttings.md) for the area you touch; remove completed entries. App/package READMEs hold local setup and test gotchas.
+- **Renderer structure:** see the [frontend coherence audit](docs/design/frontend-coherence.md) for proposed ownership and component boundaries.
 - **Skills beyond the required table:** before planning, domain/module design, review, debugging, testing strategy, model integration, research, PRs/specs/tickets, UI polish or agent/workflow changes, read [skill triggers and invocation rules](docs/agents/skills.md). User-invoked skills require the user to run `/name`; ask rather than auto-loading them.
 - **Issue work:** read [issue-tracker operations](docs/agents/issue-tracker.md); for triage/spec/ticket labels, also read [triage labels](docs/agents/triage-labels.md). For vocabulary or decision documentation, read [domain docs](docs/agents/domain.md).
 
