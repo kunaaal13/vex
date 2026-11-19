@@ -1,8 +1,8 @@
 // A route change moves focus and the window title to the new view, so a keyboard or screen-reader
 // user lands on the screen they asked for instead of nowhere.
 
-import { useRouterState } from "@tanstack/react-router"
-import { useEffect, useRef } from "react"
+import { useRouter } from "@tanstack/react-router"
+import { useLayoutEffect } from "react"
 
 /** What the window title ends with, so two screens are these two words apart. */
 const APP_NAME = "Vex"
@@ -11,7 +11,7 @@ const APP_NAME = "Vex"
 const VIEW_ROOT = "[data-route-view]"
 
 const VIEW_HEADING = "h1"
-const VIEW_MAIN = "main, [role='main']"
+const VIEW_FOCUS = "[data-route-focus], main, [role='main']"
 
 /**
  * Where focus stays while a dialog is open. Base UI marks a popup `data-ending-style` for the
@@ -19,7 +19,7 @@ const VIEW_MAIN = "main, [role='main']"
  * closes with the route change is still in the page while the new screen arrives: it is on its way
  * out, and focus belongs on the screen the person asked for.
  */
-const OPEN_DIALOG = "[role='dialog']:not([data-ending-style])"
+const OPEN_DIALOG = ":is([role='dialog'], [role='alertdialog']):not([data-ending-style])"
 
 /** The window title for a view: its heading, then the app. */
 export function viewTitle(heading: string | null | undefined): string {
@@ -45,47 +45,37 @@ function viewHeading(view: Element): HTMLElement | null {
   return first
 }
 
-/**
- * On each route change after the first paint, retitles the window from the view's heading and
- * focuses that heading, or the view's `main` landmark when it has none. Mount once inside the
- * router, beside the app shell's outlet.
- */
+/** Titles the committed view and moves focus there after navigation. */
 export function RouteFocus() {
-  const pathname = useRouterState({ select: (state) => state.location.pathname })
-  const seen = useRef(pathname)
+  const router = useRouter()
 
-  useEffect(() => {
-    let second = 0
+  useLayoutEffect(() => {
+    const updateView = (moveFocus: boolean) => {
+      const view = document.querySelector(VIEW_ROOT)
 
-    const move = () => {
-      const view = document.querySelector(VIEW_ROOT) ?? document.body
+      if (!view) return
+
       const heading = viewHeading(view)
-      const target = heading ?? view.querySelector<HTMLElement>(VIEW_MAIN)
+      const target = heading ?? view.querySelector<HTMLElement>(VIEW_FOCUS)
 
-      document.title = viewTitle(heading?.textContent)
+      document.title = viewTitle(heading?.textContent ?? target?.getAttribute("aria-label"))
 
-      if (!target) return
-
-      // A dialog that stays open outlives the route change; pulling focus out of it would leave the
-      // person outside the modal they are still filling in.
-      if (document.activeElement?.closest(OPEN_DIALOG)) return
+      if (!moveFocus || !target || document.activeElement?.closest(OPEN_DIALOG)) return
 
       target.tabIndex = -1
-      // Scroll restoration already put the view where it belongs; focus must not move it again.
       target.focus({ preventScroll: true })
     }
 
-    // The router reports the new path a commit before the outlet swaps in the new screen, so the
-    // landmark is read two frames on, when it is the one a person sees.
-    if (pathname !== seen.current) {
-      seen.current = pathname
-      second = requestAnimationFrame(() => {
-        second = requestAnimationFrame(move)
-      })
-    }
+    updateView(false)
 
-    return () => cancelAnimationFrame(second)
-  }, [pathname])
+    return router.subscribe("onRendered", ({ fromLocation, toLocation, pathChanged }) => {
+      const previousThread = new URLSearchParams(fromLocation?.searchStr).get("thread")
+      const nextThread = new URLSearchParams(toLocation.searchStr).get("thread")
+      const navigated = Boolean(fromLocation && (pathChanged || previousThread !== nextThread))
+
+      updateView(navigated)
+    })
+  }, [router])
 
   return null
 }

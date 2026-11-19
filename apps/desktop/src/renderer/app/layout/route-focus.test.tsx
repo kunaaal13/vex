@@ -9,6 +9,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router"
 import { act, cleanup, render } from "@testing-library/react"
+import { z } from "zod"
 
 import { RouteFocus, viewTitle } from "./route-focus"
 
@@ -37,7 +38,7 @@ afterEach(() => {
 })
 
 /** A two-screen app laid out as the shell lays it out: `RouteFocus` beside the outlet. */
-async function twoScreens() {
+async function twoScreens(initialPath = "/", loadChat?: () => Promise<void>) {
   const root = createRootRoute({
     component: () => (
       <>
@@ -76,19 +77,28 @@ async function twoScreens() {
   const chat = createRoute({
     getParentRoute: () => root,
     path: "/bots/$botId",
-    component: () => (
-      <main>
-        <header>
-          <nav aria-label="Chat">
-            <h1>Scout</h1>
-          </nav>
-        </header>
-      </main>
-    ),
+    validateSearch: z.object({ thread: z.int().optional(), at: z.int().optional() }),
+    loader: () => loadChat?.(),
+    component: function ChatFixture() {
+      const { thread } = chat.useSearch()
+
+      return (
+        <section data-route-focus aria-label="Scout">
+          {thread !== 1 ? (
+            <header>
+              <nav aria-label="Chat">
+                <h1>Scout</h1>
+              </nav>
+            </header>
+          ) : null}
+          <button type="button">Reply</button>
+        </section>
+      )
+    },
   })
   const router = createRouter({
     routeTree: root.addChildren([home, inbox, bare, chat]),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    history: createMemoryHistory({ initialEntries: [initialPath] }),
   })
 
   await router.load()
@@ -131,13 +141,56 @@ test("a screen without a heading focuses its own main, not the shell's", async (
   expect(document.title).toBe("Vex")
 })
 
-test("a chat with only a crumb heading is named after that bot", async () => {
-  const router = await twoScreens()
+test("slow chat navigation focuses the rendered chat, including thread changes", async () => {
+  document.title = "Vex"
 
-  await act(() => router.navigate({ to: "/bots/$botId", params: { botId: 1 } }))
+  const { promise: ready, resolve: finishLoad } = Promise.withResolvers<void>()
+  const { promise: started, resolve: startLoad } = Promise.withResolvers<void>()
+
+  const router = await twoScreens("/", () => {
+    startLoad()
+
+    return ready
+  })
+  let navigation: Promise<void> | undefined
+
+  await act(async () => {
+    navigation = router.navigate({
+      to: "/bots/$botId",
+      params: { botId: 1 },
+      search: { thread: 1 },
+    })
+    await started
+  })
   await settle()
 
+  expect(document.title).toBe("Home · Vex")
+
+  await act(async () => {
+    finishLoad()
+    await navigation
+  })
+
   expect(document.title).toBe("Scout · Vex")
+  expect(document.activeElement).toBe(document.querySelector("[data-route-focus]"))
+
+  const reply = document.querySelector<HTMLButtonElement>("[data-route-view] button")
+
+  reply?.focus()
+
+  await act(() =>
+    router.navigate({ to: "/bots/$botId", params: { botId: 1 }, search: { thread: 2 } }),
+  )
+
+  expect(document.activeElement).toBe(document.querySelector("[data-route-view] h1"))
+
+  reply?.focus()
+
+  await act(() =>
+    router.navigate({ to: "/bots/$botId", params: { botId: 1 }, search: { thread: 2, at: 3 } }),
+  )
+
+  expect(document.activeElement).toBe(reply)
 })
 
 test("a route change under an open dialog leaves focus in the dialog", async () => {
@@ -181,13 +234,13 @@ test("a dialog closing with the route change gives focus to the new screen", asy
   expect(document.activeElement).toBe(document.querySelector("[data-route-view] h1"))
 })
 
-test("the first paint leaves focus and title alone", async () => {
+test("a direct load titles the destination and leaves focus alone", async () => {
   document.title = "Vex"
 
-  await twoScreens()
+  await twoScreens("/inbox")
 
   expect(document.activeElement).toBe(document.body)
-  expect(document.title).toBe("Vex")
+  expect(document.title).toBe("Inbox · Vex")
 })
 
 test("viewTitle names the screen, then the app", () => {
