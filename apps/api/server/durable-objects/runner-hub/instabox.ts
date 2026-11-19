@@ -13,12 +13,35 @@ export const PILOT_CAPABILITIES = [
   "turn-cleanup",
 ] as const satisfies readonly RunnerCapability[]
 
-const PilotConfig = z.strictObject({
+const PilotMapping = z.strictObject({
   userId: z.string().min(1),
   runnerId: z.string().regex(/^[a-zA-Z0-9_-]+$/),
   machineId: z.string().regex(/^m_[a-zA-Z0-9_-]+$/),
   apiKey: z.string().regex(/^ibk_[a-zA-Z0-9_-]+$/),
 })
+
+const PilotSecret = z.union([
+  PilotMapping.transform((mapping) => [mapping]),
+  z.array(PilotMapping).min(1).max(20),
+])
+
+type PilotMapping = z.infer<typeof PilotMapping>
+
+function parseMappings(secret: string): PilotMapping[] | null {
+  try {
+    const parsed = PilotSecret.safeParse(JSON.parse(secret))
+
+    if (!parsed.success) return null
+
+    const mappings = parsed.data
+    const users = new Set(mappings.map((mapping) => mapping.userId))
+    const machines = new Set(mappings.map((mapping) => mapping.machineId))
+
+    return users.size === mappings.length && machines.size === mappings.length ? mappings : null
+  } catch {
+    return null
+  }
+}
 
 const Machine = z.object({
   id: z.string(),
@@ -57,20 +80,16 @@ export interface PilotMachine {
 
 /** One explicitly mapped computer in a dedicated customer-owned InstaBox workspace. */
 export class InstaBoxPilot implements PilotMachine {
-  /** Only the configured account's RunnerHub can access the machine. */
+  /** Only the configured account's RunnerHub can access its machine. */
   static forUser(secret: string | undefined, userId: string | undefined): InstaBoxPilot | null {
     if (!secret || !userId) return null
 
-    try {
-      const config = PilotConfig.safeParse(JSON.parse(secret))
+    const mapping = parseMappings(secret)?.find((entry) => entry.userId === userId)
 
-      return config.success && config.data.userId === userId ? new InstaBoxPilot(config.data) : null
-    } catch {
-      return null
-    }
+    return mapping ? new InstaBoxPilot(mapping) : null
   }
 
-  private constructor(private readonly config: z.infer<typeof PilotConfig>) {}
+  private constructor(private readonly config: PilotMapping) {}
 
   /** The dedicated Vex runner paired from this machine. */
   get runnerId(): string {
