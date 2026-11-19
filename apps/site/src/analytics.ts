@@ -91,33 +91,33 @@ function onClick(event: MouseEvent): void {
 }
 
 function trackSitePresence(analytics: PostHog): void {
-  let visibleMs = 0
   let visibleSince = document.hidden ? null : performance.now()
 
-  const update = () => {
-    const now = performance.now()
+  const report = () => {
+    if (visibleSince === null) return
 
-    if (visibleSince !== null) visibleMs += now - visibleSince
+    const visibleMs = Math.round(performance.now() - visibleSince)
 
-    visibleSince = document.hidden ? null : now
-  }
-
-  document.addEventListener("visibilitychange", update)
-  window.addEventListener("pagehide", () => {
-    update()
+    // A navigation may fire both visibilitychange and pagehide for the same interval.
+    visibleSince = null
     captureSiteEvent(
       analytics,
       "vex_site_leave",
-      { visible_ms: Math.round(visibleMs) },
+      { visible_ms: visibleMs },
       { send_instantly: true, transport: "sendBeacon" },
     )
-    visibleSince = null
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) report()
+    else visibleSince ??= performance.now()
   })
+  window.addEventListener("pagehide", report)
   window.addEventListener("pageshow", (event) => {
     if (!event.persisted) return
 
-    visibleMs = 0
-    update()
+    if (!document.hidden) visibleSince ??= performance.now()
+
     captureSiteEvent(analytics, "vex_site_view")
   })
 }
