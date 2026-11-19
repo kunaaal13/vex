@@ -197,6 +197,8 @@ import {
   ConnectPluginInput as ConnectPluginInputSchema,
   type ConnectPluginInput,
   COMPOSIO_SERVER_NAME,
+  DisconnectPluginInput as DisconnectPluginInputSchema,
+  type DisconnectPluginInput,
   HubPlugins,
   ListPluginsInput as ListPluginsInputSchema,
   type ListPluginsInput,
@@ -1070,6 +1072,25 @@ export class UserHub extends Agent<Env> {
     const parsed = ConnectPluginInputSchema.parse(input)
 
     return this.plugins.connectLink(parsed)
+  }
+
+  /**
+   * Drops this user's connection to one plugin. The toolkit is the only input: the account is read
+   * from the user's own session and confirmed with Composio before the delete.
+   */
+  @callable()
+  async disconnectPlugin(input: DisconnectPluginInput): Promise<void> {
+    const parsed = DisconnectPluginInputSchema.parse(input)
+
+    return this.plugins.disconnect(parsed)
+  }
+
+  /** Records the completion returned by the authenticated Composio verifier. */
+  async completePluginLink(
+    toolkit: string,
+    connectedAccountId: string,
+  ): Promise<"web" | "desktop"> {
+    return this.plugins.completeLink(toolkit, connectedAccountId)
   }
 
   /** Replaces the set of MCP servers a bot may use. */

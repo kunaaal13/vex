@@ -124,6 +124,33 @@ export const BUILTIN_TOOLS: readonly ToolDef[] = [
     origin: { kind: "builtin" },
   },
   {
+    name: "web_search",
+    description: "Search the web for current sources, titles and snippets.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", minLength: 1, maxLength: 2000 },
+        include_domains: {
+          type: "array",
+          items: { type: "string" },
+          maxItems: 10,
+          description: "Only results from these domains",
+        },
+        exclude_domains: {
+          type: "array",
+          items: { type: "string" },
+          maxItems: 10,
+          description: "Exclude results from these domains",
+        },
+      },
+      required: ["query"],
+      additionalProperties: false,
+    },
+    effect: "read",
+    actionClass: "web",
+    origin: { kind: "builtin" },
+  },
+  {
     name: "web_fetch",
     description: "Fetch a public web page or API (GET) and read it as text.",
     inputSchema: {

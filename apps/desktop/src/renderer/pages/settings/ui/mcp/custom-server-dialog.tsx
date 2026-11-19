@@ -39,8 +39,10 @@ export function CustomServerDialog({
     defaultValues: { name: draft?.name ?? "", url: draft?.url ?? "", token: "" },
     onSubmit: async ({ value: { name, url, token }, formApi }) => {
       const input: z.input<typeof ConnectMcpServerInput> = { name, url }
+      const bearerToken = token.trim()
 
-      if (token) input.bearerToken = token
+      // The schema trims the token, so a whitespace-only one is no token at all.
+      if (bearerToken) input.bearerToken = bearerToken
 
       await connection.submit(ConnectMcpServerInput.parse(input))
       formApi.reset()
@@ -78,6 +80,7 @@ export function CustomServerDialog({
             name="name"
             validators={{
               onBlur: ConnectMcpServerInput.shape.name,
+              onSubmit: ConnectMcpServerInput.shape.name,
             }}
           >
             {(field) => (
@@ -89,7 +92,13 @@ export function CustomServerDialog({
               />
             )}
           </form.AppField>
-          <form.AppField name="url" validators={{ onBlur: ConnectMcpServerInput.shape.url }}>
+          <form.AppField
+            name="url"
+            validators={{
+              onBlur: ConnectMcpServerInput.shape.url,
+              onSubmit: ConnectMcpServerInput.shape.url,
+            }}
+          >
             {(field) => (
               <field.TextField
                 label="URL"
@@ -100,7 +109,17 @@ export function CustomServerDialog({
               />
             )}
           </form.AppField>
-          <form.AppField name="token">
+          <form.AppField
+            name="token"
+            validators={{
+              // Only a server that needs a token demands one; a blank stays valid elsewhere.
+              onSubmit: ({ value }) => {
+                if (!draft?.tokenHint || value.trim()) return undefined
+
+                return "Add the token this server needs"
+              },
+            }}
+          >
             {(field) => (
               <field.TextField
                 label={draft?.tokenHint ? "Bearer token" : "Bearer token (optional)"}

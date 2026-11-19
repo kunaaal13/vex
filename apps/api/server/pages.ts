@@ -5,6 +5,7 @@ import { Hono } from "hono"
 import { getCookie } from "hono/cookie"
 
 import { escape, page } from "./page"
+import { pluginVerifier } from "./plugin-verifier"
 import { runnerDevicePages } from "./runner-device"
 import { welcomeDoorFor, welcomeRoutes } from "./welcome"
 import { type SignInPages, signInRoute, workosRoutes } from "./workos"
@@ -88,6 +89,7 @@ export function pageMissed(response: Response): boolean {
 export const pages = new Hono<{ Bindings: Env }>()
   .route("/", workosRoutes(signInPages))
   .route("/", runnerDevicePages)
+  .route("/", pluginVerifier)
   .get("/auth/landing-session", async (c) => {
     const origin = c.req.header("Origin")
 
@@ -145,7 +147,9 @@ export const pages = new Hono<{ Bindings: Env }>()
       : plugin
         ? "Open Vex: the app turns Connected in Settings → Plugins once Composio reports the account."
         : "You can close this tab. Vex shows the server in Settings → Plugins."
-    const desktop = !getCookie(c, WORKOS_SESSION_COOKIE)
+    const surface = plugin ? c.req.query("surface") : undefined
+    const fallbackToDesktop = !getCookie(c, WORKOS_SESSION_COOKIE)
+    const desktop = surface === "desktop" || (surface !== "web" && fallbackToDesktop)
     const settings = desktop ? MCP_SETTINGS_LINK : "/settings/mcp"
 
     return page(

@@ -8,6 +8,8 @@ declare global {
    * Object it exports see the same environment.
    */
   interface Env extends PosthogEnv {
+    TINYFISH_API_KEY?: string
+    EXA_API_KEY?: string
     /** Optional HTTP endpoint serving `ProCreations/auto-200m-2` (`POST { inputs }`). */
     AUTO_GUARD_URL?: string
     /** Optional bearer token sent when calling `AUTO_GUARD_URL`. */

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 
 import { ThreadReplay } from "@vex/core/chat/history-schema"
+import { TREG_MCP_URL } from "@vex/core/connectors/mcp/directory"
+import { McpServerSummary } from "@vex/core/connectors/mcp/schema"
 import { ModelInfo } from "@vex/core/engines/models-schema"
 import type { JsonValue } from "@vex/core/utils/json"
 import { ApiKeySummary } from "@vex/core/vault/key-schema"
@@ -18,8 +20,46 @@ const GATEWAY_TOKEN = "fixture-cloudflare-gateway-token"
 const ACCOUNT = "0123456789abcdef0123456789abcdef"
 const GATEWAY = "fixture-gateway"
 const GATEWAY_MODEL = "openai/gpt-4.1-mini"
+const WEB_PROMPT = "Run the web allowance fixture."
+const WEB_QUERY = "fixture public source"
+
 const FIXTURE_REPLY = "Reply from the provider fixture"
 const STOP_PROMPT = "Pause this fixture response before sending text."
+
+const McpRequest = z.object({
+  id: z.union([z.string(), z.number()]).optional(),
+  method: z.string(),
+})
+
+function tregResponse(request: z.infer<typeof McpRequest>): Response {
+  const reply = (result: JsonValue) =>
+    Response.json({ jsonrpc: "2.0", id: request.id ?? null, result })
+
+  switch (request.method) {
+    case "server/discover":
+      return Response.json({
+        jsonrpc: "2.0",
+        id: request.id ?? null,
+        error: { code: -32601, message: "Method not found" },
+      })
+    case "initialize":
+      return reply({
+        protocolVersion: "2025-03-26",
+        capabilities: { tools: {} },
+        serverInfo: { name: "fixture-treg", version: "1" },
+      })
+    case "tools/list":
+      return reply({
+        tools: ["catalog_search", "catalog_call_read", "catalog_call_write", "catalog_request"].map(
+          (name) => ({ name, inputSchema: { type: "object" } }),
+        ),
+      })
+    case "notifications/initialized":
+      return new Response(null, { status: 202 })
+    default:
+      throw new Error(`Unexpected Treg fixture request: ${request.method}`)
+  }
+}
 
 const PROVIDERS = [
   {
@@ -91,6 +131,31 @@ function chatReply() {
   )
 }
 
+function webSearchReply() {
+  return streamingReply(
+    {
+      id: "fixture-web-search",
+      choices: [
+        {
+          index: 0,
+          delta: {
+            tool_calls: [
+              {
+                index: 0,
+                id: "fixture-web-tool",
+                type: "function",
+                function: { name: "web_search", arguments: JSON.stringify({ query: WEB_QUERY }) },
+              },
+            ],
+          },
+          finish_reason: null,
+        },
+      ],
+    },
+    { id: "fixture-web-search", choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] },
+  )
+}
+
 function responsesReply() {
   const item = { id: "fixture-message", type: "message", phase: "final_answer" }
 
@@ -123,12 +188,125 @@ export async function checkConnections(directory: string) {
   const started = new Set<string>()
   let oldReads = 0
   let expiryReads = 0
+  let pluginActive = true
+  let pluginOwner = "other-fixture-user"
+  let pluginDisconnects = 0
+  let pluginCallback = ""
+  const verifiedPluginLinks = new Set<string>()
+  let tinyfishRequests = 0
+  let exaRequests = 0
 
   const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory, {
     plan: "connections",
     reply: "Fixture text for title generation",
+    composioKey: "fixture-composio-key",
+    exaKey: "fixture-exa-key",
+    tinyfishKey: "fixture-tinyfish-key",
     async respond(request) {
       const auth = request.headers.get("Authorization")
+      const url = new URL(request.url)
+
+      if (url.origin === "https://backend.composio.dev") {
+        assert.equal(request.headers.get("X-API-Key"), "fixture-composio-key")
+
+        if (url.pathname === "/api/v3.1/tool_router/session") {
+          const body = z.object({ user_id: z.string() }).parse(await request.json())
+
+          assert.equal(body.user_id, USER)
+
+          return Response.json({
+            session_id: "composio_fixture_session",
+            mcp: { type: "http", url: "https://backend.composio.dev/mcp/fixture" },
+          })
+        }
+
+        if (url.pathname === "/api/v3.1/tool_router/session/composio_fixture_session/toolkits") {
+          assert.equal(url.searchParams.get("toolkit_slugs"), "gmail")
+
+          return Response.json({
+            items: [
+              {
+                slug: "gmail",
+                name: "Gmail",
+                connected_account: pluginActive ? { id: "ca_fixture", status: "ACTIVE" } : null,
+              },
+            ],
+          })
+        }
+
+        if (url.pathname === "/api/v3.1/tool_router/session/composio_fixture_session/link") {
+          const body = z
+            .object({ toolkit: z.string(), callback_url: z.url() })
+            .parse(await request.json())
+
+          assert.equal(body.toolkit, "gmail")
+          pluginCallback = body.callback_url
+
+          return Response.json({
+            link_token: "fixture-link-token",
+            redirect_url: "https://auth.composio.dev/fixture",
+            connected_account_id: "ca_fixture",
+          })
+        }
+
+        if (url.pathname === "/api/v3.1/connected_accounts/complete_auth") {
+          const body = z
+            .object({ session_uri: z.string(), user_id: z.string() })
+            .parse(await request.json())
+
+          assert.equal(request.method, "POST")
+          assert.equal(body.user_id, USER)
+
+          if (verifiedPluginLinks.has(body.session_uri)) return new Response(null, { status: 404 })
+
+          verifiedPluginLinks.add(body.session_uri)
+
+          return Response.json({ connected_account_id: "ca_fixture", toolkit_slug: "gmail" })
+        }
+
+        if (url.pathname === "/api/v3.1/connected_accounts/ca_fixture") {
+          if (request.method === "DELETE") {
+            pluginDisconnects++
+            pluginActive = false
+
+            return new Response(null, { status: 204 })
+          }
+
+          return Response.json({
+            id: "ca_fixture",
+            user_id: pluginOwner,
+            toolkit: { slug: "gmail" },
+          })
+        }
+      }
+
+      if (url.origin === "https://api.search.tinyfish.ai") {
+        assert.equal(request.headers.get("X-API-Key"), "fixture-tinyfish-key")
+        assert.equal(url.searchParams.get("query"), WEB_QUERY)
+        tinyfishRequests++
+
+        if (tinyfishRequests === 1) return Response.json({ missingResults: true })
+
+        return new Response(null, { status: 429 })
+      }
+
+      if (request.url === "https://api.exa.ai/search") {
+        assert.equal(request.headers.get("X-API-Key"), "fixture-exa-key")
+        assert.equal(z.object({ query: z.string() }).parse(await request.json()).query, WEB_QUERY)
+        exaRequests++
+
+        return Response.json({
+          results: [{ title: "Fixture web result", url: "https://example.test" }],
+        })
+      }
+
+      if (request.url === TREG_MCP_URL) {
+        if (request.method !== "POST") return new Response(null, { status: 405 })
+
+        assert.equal(auth, "Bearer fixture-treg-token")
+
+        return tregResponse(McpRequest.parse(await request.json()))
+      }
 
       if (request.url === "https://models.dev/api.json") return Response.json({})
 
@@ -175,6 +353,8 @@ export async function checkConnections(directory: string) {
 
         assert.equal(z.object({ model: z.string() }).parse(JSON.parse(body)).model, "new-model")
         started.add("custom")
+
+        if (body.includes(WEB_PROMPT) && !body.includes('"role":"tool"')) return webSearchReply()
 
         if (body.includes(STOP_PROMPT)) {
           replyStarted.resolve()
@@ -290,6 +470,111 @@ export async function checkConnections(directory: string) {
     }
     const hub = await connect(`user-hub/${USER}`)
     const editor = await connect(`user-hub/${USER}`)
+    const retired = await callSocket(hub, crypto.randomUUID(), "connectMcpServer", [
+      { name: "gmail-native", url: "kriya://gmail" },
+    ])
+
+    assert.equal(retired.success, false)
+    assert.match(retired.error ?? "", /from Apps in Settings/)
+
+    const link = await callSocket(hub, crypto.randomUUID(), "connectPlugin", [
+      { toolkit: "gmail", surface: "desktop" },
+    ])
+
+    assert.equal(link.success, true, link.error ?? "Could not start the plugin sign-in")
+    const callback = new URL(pluginCallback)
+
+    assert.equal(callback.searchParams.get("surface"), "desktop")
+
+    const desktopReturn = await worker.fetch(callback.href, {
+      headers: { Cookie: `vex_session=${token}` },
+    })
+
+    assert.match(await desktopReturn.text(), /href="vex:\/\/settings\/mcp"/)
+    callback.searchParams.set("surface", "web")
+    callback.searchParams.set("status", "failed")
+    const webReturn = await worker.fetch(callback.href)
+    const webPage = await webReturn.text()
+
+    assert.match(webPage, /href="\/settings\/mcp"/)
+    assert.match(webPage, /Sign-in didn't finish/)
+    assert.doesNotMatch(webPage, /href="vex:\/\/settings\/mcp"/)
+    console.log("PASS plugin OAuth returns to the app or browser that opened it")
+
+    const verificationUrl = new URL("/plugins/verify", await mf.ready)
+    const sessionUri = "fixture-session-uri"
+
+    verificationUrl.searchParams.set("session_uri", sessionUri)
+
+    const cookie = { Cookie: `vex_session=${token}` }
+    const look = await mf.dispatchFetch(verificationUrl, { headers: cookie })
+
+    assert.equal(look.status, 200)
+    assert.match(await look.text(), /Finish connecting your plugin/)
+    assert.equal(look.headers.get("Referrer-Policy"), "no-referrer")
+    assert.equal(verifiedPluginLinks.size, 0)
+
+    const completePlugin = (uri: string, origin: string, signedIn: boolean) =>
+      mf.dispatchFetch(new URL("/plugins/verify", verificationUrl), {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Origin: origin,
+          Cookie: signedIn ? cookie.Cookie : "",
+        },
+        body: new URLSearchParams({ session_uri: uri }).toString(),
+      })
+
+    assert.equal((await completePlugin(sessionUri, FIXTURE.origin, false)).status, 401)
+    assert.equal((await completePlugin(sessionUri, "https://other.example", true)).status, 403)
+    assert.equal(verifiedPluginLinks.size, 0)
+
+    const verified = await completePlugin(sessionUri, FIXTURE.origin, true)
+
+    assert.equal(verified.status, 200)
+    assert.match(await verified.text(), /href="vex:\/\/settings\/mcp"/)
+    assert.equal(verifiedPluginLinks.size, 1)
+    assert.equal((await completePlugin(sessionUri, FIXTURE.origin, true)).status, 400)
+
+    const inChat = await completePlugin("fixture-chat-session-uri", FIXTURE.origin, true)
+
+    assert.equal(inChat.status, 303)
+    assert.equal(inChat.headers.get("Location"), "/settings/mcp")
+    console.log(
+      "PASS deferred plugin sign-in uses the authenticated owner and the saved app surface",
+    )
+
+    const disconnectPlugin = () =>
+      callSocket(hub, crypto.randomUUID(), "disconnectPlugin", [{ toolkit: "gmail" }])
+
+    assert.equal((await disconnectPlugin()).success, false)
+    assert.equal(pluginDisconnects, 0)
+    pluginOwner = USER
+    assert.equal((await disconnectPlugin()).success, true)
+    assert.equal((await disconnectPlugin()).success, true)
+    assert.equal(pluginDisconnects, 1)
+    console.log("PASS managed plugin disconnect requires account ownership and can be repeated")
+
+    const treg = await callSocket(hub, crypto.randomUUID(), "connectMcpServer", [
+      { name: "treg", url: TREG_MCP_URL, bearerToken: "fixture-treg-token" },
+    ])
+
+    assert.equal(treg.success, true, treg.error ?? "Treg could not connect")
+    const mcpServers = await worker.fetch(`${FIXTURE.origin}/api/v1/mcp-servers`, { headers })
+
+    assert.equal(mcpServers.status, 200)
+    const connected = McpServerSummary.array()
+      .parse(await mcpServers.json())
+      .find((server) => server.url === TREG_MCP_URL)
+
+    assert.equal(connected?.state, "ready")
+    assert.deepEqual(
+      connected.tools.map((tool) => tool.name),
+      ["catalog_search", "catalog_call_read"],
+    )
+    console.log("PASS Treg connects through MCP and exposes catalog search and data reads")
+
     const old = await callSocket(editor, crypto.randomUUID(), "setCustomProvider", [
       { baseUrl: CUSTOM, model: "old-model", key: OLD_KEY },
     ])
@@ -460,6 +745,53 @@ export async function checkConnections(directory: string) {
       assert.ok(Date.now() < deadline, "the stopped turn did not end")
       await Bun.sleep(25)
     }
+
+    const month = new Date().toISOString().slice(0, 7)
+
+    await db
+      .prepare(
+        "INSERT INTO platform_web_usage (pool, period, user_id, units) VALUES ('exa', ?, 'other-fixture', 9993000)",
+      )
+      .bind(month)
+      .run()
+
+    for (const expected of ["Fixture web result", "usage limit"]) {
+      const webThread = await callSocket(chat, crypto.randomUUID(), "createThread")
+      const webThreadId = z.object({ id: z.int().positive() }).parse(webThread.result).id
+      const sent = await callSocket(chat, crypto.randomUUID(), "send", [
+        { threadId: webThreadId, clientId: crypto.randomUUID(), text: WEB_PROMPT },
+      ])
+
+      assert.equal(sent.success, true, sent.error ?? "Could not start web fixture")
+      const webDeadline = Date.now() + 10_000
+
+      while (true) {
+        const replay = await callSocket(chat, crypto.randomUUID(), "subscribe", [
+          { threadId: webThreadId, fromSeq: 0 },
+        ])
+        const events = ThreadReplay.parse(replay.result).events
+
+        if (events.some((record) => record.event.type === "done")) {
+          assert.ok(JSON.stringify(events).includes(expected), `Missing tool result: ${expected}`)
+          break
+        }
+
+        assert.ok(Date.now() < webDeadline, "The web fixture did not finish")
+        await Bun.sleep(25)
+      }
+    }
+
+    assert.equal(tinyfishRequests, 2)
+    assert.equal(exaRequests, 1)
+    const spent = await db
+      .prepare(
+        "SELECT SUM(units) AS total FROM platform_web_usage WHERE pool = 'exa' AND period = ?",
+      )
+      .bind(month)
+      .first<{ total: number }>()
+
+    assert.equal(spent?.total, 10_000_000)
+    console.log("PASS web research falls back once and stops at the shared Exa allowance")
 
     const redirect = await callSocket(hub, crypto.randomUUID(), "setCustomProvider", [
       {

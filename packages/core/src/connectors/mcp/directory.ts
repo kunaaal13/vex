@@ -1,10 +1,11 @@
 import type { McpDirectoryEntry, McpDirectorySkills } from "@vex/core/connectors/mcp/schema"
 import { z } from "zod"
 
-import { type NativeConnectorId, nativeUrl } from "../native/catalog"
-
 /** The public MCP Registry (modelcontextprotocol.io): anyone can publish, so results are unvetted. */
 export const MCP_REGISTRY_URL = "https://registry.modelcontextprotocol.io/v0/servers"
+
+/** Treg’s catalog connector, authorized by the user for their own Treg team. */
+export const TREG_MCP_URL = "https://treg.to/mcp/v2/"
 
 const cloudflare = (id: string, title: string, description: string): McpDirectoryEntry => ({
   id: `cloudflare-${id}`,
@@ -14,17 +15,6 @@ const cloudflare = (id: string, title: string, description: string): McpDirector
   publisher: "Cloudflare",
   auth: "oauth",
   category: "cloudflare",
-})
-
-/** A connector Vex implements itself (`native-connectors`), on the Google shelf. */
-const native = (id: NativeConnectorId, title: string, description: string): McpDirectoryEntry => ({
-  id,
-  title,
-  description,
-  url: nativeUrl(id),
-  publisher: "Google",
-  auth: "oauth",
-  category: "google",
 })
 
 /** Which shelf each vendor server sits on (Cloudflare's servers have their own). */
@@ -66,19 +56,11 @@ function github(
 }
 
 /**
- * Official remote servers from their vendors. On 2026-11-14 each answered `initialize` with an
- * OAuth challenge whose authorization server offers dynamic client registration, PKCE S256 and an
- * issuer matching its metadata URL, or answered openly; GitHub and Jina AI take a token instead.
- * Gmail and Google Calendar are Vex's own connectors on Google's public APIs (`kriya://`).
+ * Official remote servers from their vendors. OAuth entries offer dynamic client registration,
+ * PKCE S256 and an issuer matching their metadata URL. GitHub and Jina AI take a token instead.
  * Vendor skills were read at the pinned commits on the same day.
  */
 export const FEATURED_MCP_SERVERS: readonly McpDirectoryEntry[] = [
-  native("gmail", "Gmail", "Search and read mail, write drafts, send and label."),
-  native(
-    "google-calendar",
-    "Google Calendar",
-    "Your calendars and events; add, change and delete events.",
-  ),
   {
     id: "cloudflare-docs",
     title: "Cloudflare Docs",
@@ -395,6 +377,20 @@ export const FEATURED_MCP_SERVERS: readonly McpDirectoryEntry[] = [
     github("exa-labs/exa-grok-plugin", "879fae0c814765c43f39ea8f56aae1d44e9d9bc8", "skills", [
       "exa-search",
     ]),
+  ),
+  vendor(
+    "treg",
+    "Treg",
+    TREG_MCP_URL,
+    "Look up SEO, social and company data. Calls can use your Treg team’s credits.",
+    "research",
+  ),
+  vendor(
+    "executor",
+    "Executor",
+    "https://mcp.executor.sh/mcp",
+    "Use the tools from your Executor workspace. Add a custom server for your own endpoint.",
+    "developer",
   ),
   {
     id: "parallel",

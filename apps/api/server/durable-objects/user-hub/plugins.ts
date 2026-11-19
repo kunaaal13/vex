@@ -4,6 +4,7 @@ import type { PluginRow } from "@vex/core/plugins/schema"
 import { errorMessage } from "@vex/core/utils/errors"
 import {
   type ComposioClient,
+  ComposioMissing,
   ComposioRefused,
   ComposioUnconfigured,
 } from "@vex/server/plugins/composio"
@@ -32,7 +33,10 @@ export const ListPluginsInput = z.object({ search: z.string().trim().max(64).opt
 export type ListPluginsInput = z.infer<typeof ListPluginsInput>
 
 /** What the Plugins screen asks for when a person presses Connect. */
-export const ConnectPluginInput = z.object({ toolkit: PluginSlug })
+export const ConnectPluginInput = z.object({
+  toolkit: PluginSlug,
+  surface: z.enum(["desktop", "web"]).optional(),
+})
 
 export type ConnectPluginInput = z.infer<typeof ConnectPluginInput>
 
@@ -59,6 +63,11 @@ export interface PluginConnectAnswer {
   connectedAccountId: string
 }
 
+/** What `disconnectPlugin` asks for: the toolkit whose connection should go. */
+export const DisconnectPluginInput = ConnectPluginInput.pick({ toolkit: true })
+
+export type DisconnectPluginInput = z.infer<typeof DisconnectPluginInput>
+
 /** An MCP server as the agents SDK lists it: enough to know one is still there. */
 export type HubMcpServer = { name: string; server_url: string; state?: string }
 
@@ -77,8 +86,10 @@ const SessionServerRow = z.object({ server_id: z.string().min(1).nullable() })
 /** A Connect Link attempt: the toolkit whose sign-in was started, and when. */
 const ComposioLinkRow = z.object({ toolkit: z.string().min(1), created_at: z.number() })
 
+const LinkSurface = z.object({ surface: ConnectPluginInput.shape.surface.unwrap().nullable() })
+
 /** How long a started sign-in keeps a row saying "Waiting for sign-in" before a Connect returns. */
-const LINK_WINDOW_MS = 15 * 60_000
+const LINK_WINDOW_MS = 10 * 60_000
 
 /** How long a row set is served from memory: the rows change only when a sign-in lands. */
 const ROWS_TTL_MS = 30_000
@@ -213,25 +224,40 @@ export class HubPlugins {
 
   /** A Connect Link for one toolkit, kept so the row can show the sign-in as started. */
   async connectLink(input: ConnectPluginInput): Promise<PluginConnectAnswer> {
-    const { toolkit } = ConnectPluginInput.parse(input)
+    const { toolkit, surface } = ConnectPluginInput.parse(input)
     const composio = this.deps.composio
 
     if (!composio) throw new ComposioUnconfigured()
 
     this.reserveLinkStart()
     const session = await this.sessionOf(composio)
-    const link = await composio.connectLink(session.session_id, toolkit, this.callbackUrl(toolkit))
+    const link = await composio.connectLink(
+      session.session_id,
+      toolkit,
+      this.callbackUrl(toolkit, surface),
+    )
 
-    this.deps.sql`INSERT INTO composio_links (toolkit, connected_account_id, created_at)
-      VALUES (${toolkit}, ${link.connected_account_id}, ${Date.now()})
+    this.deps.sql`INSERT INTO composio_links (toolkit, connected_account_id, created_at, surface)
+      VALUES (${toolkit}, ${link.connected_account_id}, ${Date.now()}, ${surface ?? null})
       ON CONFLICT (toolkit) DO UPDATE SET connected_account_id = excluded.connected_account_id,
-        created_at = excluded.created_at`
+        created_at = excluded.created_at, surface = excluded.surface`
 
     // The attempt is a row now: the next read shows it instead of the cached set.
-    this.rowsCache = null
-    this.readingRows = null
+    this.forgetRows()
 
     return { redirectUrl: link.redirect_url, connectedAccountId: link.connected_account_id }
+  }
+
+  /** Returns to the app that started this verified link and refreshes its connection state. */
+  completeLink(toolkit: string, accountId: string): "desktop" | "web" {
+    const [link] = this.deps.sql`DELETE FROM composio_links
+      WHERE toolkit = ${toolkit} AND connected_account_id = ${accountId}
+      RETURNING surface`
+    const parsed = LinkSurface.safeParse(link)
+
+    this.forgetRows()
+
+    return parsed.data?.surface === "desktop" ? "desktop" : "web"
   }
 
   /** Keeps one person to a handful of Connect Links a minute, or refuses without calling Composio. */
@@ -245,6 +271,59 @@ export class HubPlugins {
     }
 
     this.linkStarts.push(now)
+  }
+
+  /**
+   * Drops this person's connection to one toolkit. The account id never comes from the app: it is
+   * read from the session, which is scoped to this user, and then confirmed against Composio's own
+   * record of the account before the delete. A connection that is already gone is a finished
+   * disconnect, not a failure, so a repeated call leaves the same state behind.
+   */
+  async disconnect(input: DisconnectPluginInput): Promise<void> {
+    const { toolkit } = DisconnectPluginInput.parse(input)
+    const composio = this.deps.composio
+
+    if (!composio) throw new ComposioUnconfigured()
+
+    const session = await this.sessionOf(composio)
+    const toolkits = await composio.toolkits(session.session_id, undefined, [toolkit])
+    const matches = toolkits.filter((candidate) => candidate.slug === toolkit)
+
+    if (matches.length > 1) {
+      throw new ComposioRefused(`Composio listed ${toolkit} more than once, so Vex stopped.`)
+    }
+
+    const connected = matches[0]?.connected_account
+
+    if (connected?.status.toUpperCase() === "ACTIVE") {
+      try {
+        const account = await composio.connectedAccount(connected.id)
+
+        // A session can see shared accounts. Only the actual owner can remove one.
+        if (
+          account.id !== connected.id ||
+          account.user_id !== this.deps.userId ||
+          account.toolkit.slug !== toolkit
+        ) {
+          throw new ComposioRefused("Vex could not confirm that this connection belongs to you.")
+        }
+
+        await composio.disconnectAccount(connected.id)
+      } catch (cause) {
+        if (!(cause instanceof ComposioMissing)) throw cause
+      }
+
+      this.deps.sql`DELETE FROM composio_links
+        WHERE toolkit = ${toolkit} AND connected_account_id = ${connected.id}`
+    }
+
+    this.forgetRows()
+  }
+
+  /** The next read goes to Composio: the rows a screen holds no longer match the connection. */
+  private forgetRows(): void {
+    this.rowsCache = null
+    this.readingRows = null
   }
 
   /**
@@ -348,11 +427,13 @@ export class HubPlugins {
     )
   }
 
-  /** Where Composio sends the person back, carrying the toolkit so the page can say what happened. */
-  private callbackUrl(toolkit: string): string {
+  /** Where Composio sends the person back, carrying the starting surface if the client sent it. */
+  private callbackUrl(toolkit: string, surface: ConnectPluginInput["surface"]): string {
     const url = new URL(PLUGIN_CALLBACK_PATH, this.deps.origin)
 
     url.searchParams.set("plugin", toolkit)
+
+    if (surface) url.searchParams.set("surface", surface)
 
     return url.toString()
   }

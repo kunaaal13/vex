@@ -1,8 +1,13 @@
 import {
   type ComposioRequest,
+  completeAuthRequest,
   connectLinkRequest,
+  connectedAccountRequest,
+  disconnectAccountRequest,
   isComposioMcpUrl,
+  parseCompletedAuth,
   parseConnectLink,
+  parseConnectedAccount,
   parseSession,
   parseSessionToolkitsPage,
   sessionRequest,
@@ -27,6 +32,12 @@ export class ComposioUnconfigured extends Error {
 
 /** Composio answered, but not with what the call needs. The message is safe to show a person. */
 export class ComposioRefused extends Error {}
+
+/**
+ * Composio has no such record. For a delete that already confirmed the account's identity, the
+ * thing is gone, so the caller treats it as finished rather than as a failure.
+ */
+export class ComposioMissing extends ComposioRefused {}
 
 /** How many pages of a session's toolkits one read follows before it stops and returns what it has. */
 const MAX_TOOLKIT_PAGES = 4
@@ -87,13 +98,19 @@ export class ComposioClient {
    * read is the screen's first pageful and a `search` is the one that reaches the rest: it filters
    * at the service, where the whole catalog is, rather than in the rows this read happened to get.
    */
-  async toolkits(sessionId: string, search?: string): Promise<ComposioSessionToolkit[]> {
+  async toolkits(
+    sessionId: string,
+    search?: string,
+    toolkitSlugs?: readonly string[],
+  ): Promise<ComposioSessionToolkit[]> {
     const toolkits: ComposioSessionToolkit[] = []
     let cursor: string | undefined
 
     for (let page = 0; page < MAX_TOOLKIT_PAGES; page += 1) {
       const answer = parseSessionToolkitsPage(
-        await this.json(sessionToolkitsRequest(sessionId, { cursor, limit: 50, search })),
+        await this.json(
+          sessionToolkitsRequest(sessionId, { cursor, limit: 50, search, toolkitSlugs }),
+        ),
       )
 
       toolkits.push(...answer.items)
@@ -104,6 +121,28 @@ export class ComposioClient {
     }
 
     return toolkits
+  }
+
+  /** Activates a deferred OAuth connection after Composio verifies its owner. */
+  async completeAuth(userId: string, sessionUri: string) {
+    return parseCompletedAuth(await this.json(completeAuthRequest(userId, sessionUri)))
+  }
+
+  /**
+   * One connected account as Composio files it. The hub reads this to confirm an account is the
+   * person's own before it deletes anything: the id alone is not proof of ownership.
+   */
+  async connectedAccount(accountId: string) {
+    return parseConnectedAccount(await this.json(connectedAccountRequest(accountId)))
+  }
+
+  /**
+   * Drops a connected account, and with it the app's access. Composio answers a delete with no body
+   * to parse, so this only reads the status. A `404` is the caller's to interpret: an account that
+   * is already gone is a finished disconnect, once its identity was confirmed.
+   */
+  async disconnectAccount(accountId: string): Promise<void> {
+    await this.send(disconnectAccountRequest(accountId))
   }
 
   /** Authenticates an MCP transport request without handing it a credential to persist. */
@@ -135,6 +174,20 @@ export class ComposioClient {
 
   /** Sends one request and parses the JSON body, turning a refusal into a message it can show. */
   private async json(request: ComposioRequest): Promise<unknown> {
+    const response = await this.send(request)
+
+    try {
+      return await response.json()
+    } catch {
+      throw new ComposioRefused("Composio answered with something that is not JSON.")
+    }
+  }
+
+  /**
+   * Sends one request and hands back the response once it is a `2xx` on the pinned origin. The
+   * status is all a delete has to offer, so the body is left to the caller to read or ignore.
+   */
+  private async send(request: ComposioRequest): Promise<Response> {
     const response = await this.transport(
       new Request(request.url, {
         method: request.method,
@@ -153,14 +206,12 @@ export class ComposioClient {
     }
 
     if (!response.ok) {
+      if (response.status === 404) throw new ComposioMissing("Composio has no such record.")
+
       throw new ComposioRefused(`Composio answered ${response.status}.`)
     }
 
-    try {
-      return await response.json()
-    } catch {
-      throw new ComposioRefused("Composio answered with something that is not JSON.")
-    }
+    return response
   }
 }
 

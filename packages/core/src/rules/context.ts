@@ -33,6 +33,7 @@ export interface PermissionEvalContext {
 }
 
 const UNTRUSTED_EXACT_TOOLS = new Set([
+  "web_search",
   "web_fetch",
   "url_check",
   "file_read",

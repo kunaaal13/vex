@@ -31,6 +31,10 @@ export function callSocket(
     | "setApiKey"
     | "removeApiKey"
     | "setCustomProvider"
+    | "connectMcpServer"
+    | "connectPlugin"
+    | "disconnectPlugin"
+    | "installTemplate"
     | "updateBot",
   args: JsonValue[] = [],
 ): Promise<z.infer<typeof Reply>> {

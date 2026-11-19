@@ -1,3 +1,5 @@
+import { z } from "zod"
+
 import {
   type ComposioConnectLink,
   ComposioConnectLink as ConnectLinkSchema,
@@ -23,7 +25,7 @@ export const COMPOSIO_API_BASE = `${COMPOSIO_API_ORIGIN}/api/v3.1`
 
 /** One request: a pinned URL, a method, and a JSON body for the calls that take one. */
 export interface ComposioRequest {
-  method: "GET" | "POST"
+  method: "DELETE" | "GET" | "POST"
   url: string
   body: string | null
 }
@@ -56,6 +58,10 @@ function get(path: string, query: Record<string, string> = {}): ComposioRequest 
   }
 }
 
+function remove(path: string): ComposioRequest {
+  return { method: "DELETE", url: `${COMPOSIO_API_BASE}${path}`, body: null }
+}
+
 /**
  * `POST /tool_router/session` for one user. The REST API always returns the MCP endpoint.
  * `user_id` must be the app's own immutable id for that person.
@@ -68,13 +74,18 @@ export function sessionRequest(userId: string): ComposioRequest {
   })
 }
 
-/** `GET /tool_router/session/{id}/toolkits`: one page of a session's toolkits and their accounts. */
+/**
+ * `GET /tool_router/session/{id}/toolkits`: one page of a session's toolkits and their accounts.
+ * `toolkitSlugs` is the service's own filter, which the caller still matches exactly by code: it
+ * narrows the page, it does not promise the slug comes back alone.
+ */
 export function sessionToolkitsRequest(
   sessionId: string,
   options: {
     cursor?: string | undefined
     limit?: number | undefined
     search?: string | undefined
+    toolkitSlugs?: readonly string[] | undefined
     connected?: boolean | undefined
   } = {},
 ): ComposioRequest {
@@ -86,6 +97,8 @@ export function sessionToolkitsRequest(
   if (options.cursor) query.cursor = options.cursor
 
   if (options.search) query.search = options.search
+
+  if (options.toolkitSlugs?.length) query.toolkit_slugs = options.toolkitSlugs.join(",")
 
   if (options.connected) query.is_connected = "true"
 
@@ -107,6 +120,37 @@ export function connectLinkRequest(
   })
 }
 
+/** Redeems a deferred OAuth callback for the user authenticated by Vex. */
+export function completeAuthRequest(userId: string, sessionUri: string): ComposioRequest {
+  return post("/connected_accounts/complete_auth", {
+    user_id: userId,
+    session_uri: sessionUri,
+  })
+}
+
+/** The account and toolkit Composio activated after checking the user's identity. */
+export function parseCompletedAuth(payload: unknown) {
+  return z
+    .object({
+      connected_account_id: z.string().regex(/^ca_[A-Za-z0-9_-]{1,128}$/),
+      toolkit_slug: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    })
+    .parse(payload)
+}
+
+/**
+ * `GET /connected_accounts/{id}`: one account as Composio files it, including the `user_id` it is
+ * held under. The hub reads it to confirm an account is this person's before deleting it.
+ */
+export function connectedAccountRequest(accountId: string): ComposioRequest {
+  return get(`/connected_accounts/${encodeURIComponent(accountId)}`)
+}
+
+/** `DELETE /connected_accounts/{id}`: drops the account, and the app's access with it. */
+export function disconnectAccountRequest(accountId: string): ComposioRequest {
+  return remove(`/connected_accounts/${encodeURIComponent(accountId)}`)
+}
+
 /** A session, or an error naming the field Composio left out. */
 export function parseSession(payload: unknown): ComposioSession {
   return SessionSchema.parse(payload)
@@ -120,4 +164,15 @@ export function parseSessionToolkitsPage(payload: unknown): ComposioSessionToolk
 /** A Connect Link, or an error naming the field Composio left out. */
 export function parseConnectLink(payload: unknown): ComposioConnectLink {
   return ConnectLinkSchema.parse(payload)
+}
+
+/** Reads only the fields needed to confirm ownership before deleting a connection. */
+export function parseConnectedAccount(payload: unknown) {
+  return z
+    .object({
+      id: z.string().min(1),
+      user_id: z.string().min(1),
+      toolkit: z.object({ slug: z.string().min(1) }),
+    })
+    .parse(payload)
 }

@@ -15,6 +15,8 @@ This guide covers the global D1 database and each Durable Object's SQLite tables
 
 ## D1
 
+- `platform_web_usage` stores admitted web provider requests. Exa uses microdollars per UTC month. TinyFish uses request counts per UTC day. Claims check both the account and platform allowance in the same write. Account removal keeps past provider spend in the platform total.
+
 - `runner_device_pairs` holds 10-minute runner approvals. It stores hashes of the device code and browser code, a keyed caller hash for the start limit, the machine name, and the account and sealed grant after approval. A new start prunes expired rows.
 
 - `packages/server/src/database/d1/auth.ts` is hand-written Drizzle now that AuthKit owns credentials: change it with the schema.
