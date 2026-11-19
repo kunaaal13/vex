@@ -141,6 +141,7 @@ import { groupToolRuns, type TimelineEntry, turnReplyTexts } from "../model/chat
 import { useSecondOpinion } from "../model/second-opinion"
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { ChatPlaceRow } from "./chat-place-row"
+import { ConnectionStrip } from "./connection-strip"
 import { FailedReplyNote } from "./failed-reply"
 import { QueuePanel } from "./queue-panel"
 import { QuoteSelection } from "./quote-selection"
@@ -178,9 +179,6 @@ const HtmlViews = lazy(() =>
 )
 const ColdResumeStrip = lazy(() =>
   import("./cold-resume-strip").then((module) => ({ default: module.ColdResumeStrip })),
-)
-const ConnectionStrip = lazy(() =>
-  import("./connection-strip").then((module) => ({ default: module.ConnectionStrip })),
 )
 const UsageLimitStrip = lazy(() =>
   import("./usage-limit-strip").then((module) => ({ default: module.UsageLimitStrip })),
@@ -2135,9 +2133,7 @@ function Conversation({
                 </div>
               ) : null}
               {connection === "open" ? null : (
-                <Suspense fallback={null}>
-                  <ConnectionStrip connection={connection} busy={busy} onRetry={reconnect} />
-                </Suspense>
+                <ConnectionStrip connection={connection} busy={busy} onRetry={reconnect} />
               )}
               {composer.error ? (
                 <p className="text-md text-destructive" role="alert">
