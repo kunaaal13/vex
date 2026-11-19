@@ -22,6 +22,8 @@ GATEWAY_SECRET=
 # "Use this client for an AI-powered agent"; redirect URI: <VEX_ORIGIN>/connectors/oauth/callback.
 # GOOGLE_AGENT_CLIENT_ID=
 # GOOGLE_AGENT_CLIENT_SECRET=
+# Optional: Composio's project key for managed plugins.
+# COMPOSIO_API_KEY=
 # Optional: platform-funded avatar selection and contextual greetings. Never put this in vars.
 # TYPESAFE_API_KEY=
 # Selling Vex: the welcome page checks a buyer's purchase against Whop before it invites them.
