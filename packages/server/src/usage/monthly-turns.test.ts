@@ -17,7 +17,6 @@ import {
   refusalText,
   refundTurn,
   setLimit,
-  TurnAccount,
 } from "./monthly-turns"
 
 const now = Date.UTC(2026, 10, 17)
@@ -351,20 +350,16 @@ test("a turned-off account is refused without asking Whop", async () => {
   expect(asked).toHaveLength(0)
 })
 
-test("one turn's verdict answers every later check without reading again", async () => {
+test("a later account check sees a disablement", async () => {
   const id = "turn-verdict"
 
   await createUser(id)
 
-  const account = new TurnAccount({ DB: db }, id)
+  const env = { DB: db }
 
-  expect(await account.refusal()).toBeNull()
-  expect(await account.blocked()).toBe(false)
+  expect(await accountRefusal(env, id)).toBeNull()
 
-  // The turn's answer is the one read: a check after the owner turned the account off still gets
-  // what the turn was admitted on, because `disconnectAccount` stops a running turn — not a read.
   await setLimit(db, id, { disabled: true })
 
-  expect(await account.blocked()).toBe(false)
-  expect(await account.refusal()).toBeNull()
+  expect(await accountRefusal(env, id)).toEqual({ reason: "disabled" })
 })

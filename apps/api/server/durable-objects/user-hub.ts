@@ -546,25 +546,22 @@ export class UserHub extends Agent<Env> {
     await this.lifecycle.start()
 
     return this.ctx.blockConcurrencyWhile(async () => {
-      if (await isDisabled(this.env, this.name))
-        return new Response("Unauthorized", { status: 401 })
+      const disabled = await isDisabled(this.env, this.name)
+
+      if (disabled) return new Response("Unauthorized", { status: 401 })
 
       const current = await agentUpgradeLive(this.env, this.name, request)
 
       if (!current) return new Response("Unauthorized", { status: 401 })
 
       const response = await super.fetch(request)
+      const blocked = await isDisabled(this.env, this.name)
 
-      // A disablement that lands during startup closes the socket from here instead of holding
-      // the upgrade open for another pair of D1 reads; the per-message check bounds how long a
-      // late-admitted socket can live.
-      this.ctx.waitUntil(
-        isDisabled(this.env, this.name).then((disabled) => {
-          if (disabled) return this.account.disconnectAccount()
-        }),
-      )
+      if (!blocked) return response
 
-      return response
+      for (const connection of this.getConnections()) connection.close(1008, "Account disabled")
+
+      return new Response("Unauthorized", { status: 401 })
     })
   }
 

@@ -178,23 +178,32 @@ export async function accountRefusal(
   now = Date.now(),
   send?: WhopSend,
 ): Promise<TurnRefusal | null> {
-  const [limits, grant] = await Promise.all([
-    drizzle(env.DB)
+  const db = drizzle(env.DB)
+  const [[limits], [grant]] = await db.batch([
+    db
       .select({ disabled: userLimits.disabled })
       .from(userLimits)
-      .where(eq(userLimits.userId, userId))
-      .limit(1),
-    drizzle(env.DB).select().from(whopBuyers).where(eq(whopBuyers.userId, userId)).get(),
+      .where(eq(userLimits.userId, userId)),
+    db.select().from(whopBuyers).where(eq(whopBuyers.userId, userId)),
   ])
 
-  if (limits[0]?.disabled) return { reason: "disabled" }
+  if (limits?.disabled) return { reason: "disabled" }
 
-  const live = grant ? await buyerGrantLive(env, grant, false, send) : true
+  if (!grant) return null
+
+  const live = await buyerGrantLive(env, grant, false, send)
 
   if (live !== false) return null
 
+  const latest = await db
+    .select({ paidUntil: whopBuyers.paidUntil })
+    .from(whopBuyers)
+    .where(eq(whopBuyers.userId, userId))
+    .get()
+
   // `paid_until` of 0 means Whop never recorded a paid period, so there is no end date to name.
-  const endedAt = grant && grant.paidUntil > 0 && grant.paidUntil <= now ? grant.paidUntil : null
+  const paidUntil = latest?.paidUntil ?? 0
+  const endedAt = paidUntil > 0 && paidUntil <= now ? paidUntil : null
 
   return { reason: "billing", endedAt }
 }
@@ -205,31 +214,6 @@ export async function accountRefusal(
  */
 export async function isDisabled(env: BuyerEnv, userId: string, send?: WhopSend): Promise<boolean> {
   return (await accountRefusal(env, userId, Date.now(), send)) !== null
-}
-
-/**
- * One turn's account verdict. The policy is read on the first ask and every later check in the
- * same turn gets that answer back, so a turn pays for one account read however many places ask,
- * and no two checks in one turn can disagree. `disconnectAccount` is what stops a turn whose
- * owner is turned off after the verdict was taken.
- */
-export class TurnAccount {
-  private verdict: Promise<TurnRefusal | null> | undefined
-
-  constructor(
-    private readonly env: BuyerEnv,
-    private readonly userId: string,
-  ) {}
-
-  /** Why this account may not run the turn, or null when it may; read once per turn. */
-  refusal(): Promise<TurnRefusal | null> {
-    return (this.verdict ??= accountRefusal(this.env, this.userId))
-  }
-
-  /** Whether this turn's account is turned off or unpaid, from the turn's single verdict. */
-  async blocked(): Promise<boolean> {
-    return (await this.refusal()) !== null
-  }
 }
 
 /**

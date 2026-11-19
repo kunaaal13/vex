@@ -109,7 +109,13 @@ import {
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { discardStaged } from "@vex/server/memory/stage"
 import { runTurnFacts } from "@vex/server/routines/routine-store"
-import { claimTurn, refundTurn, refusalText, TurnAccount } from "@vex/server/usage/monthly-turns"
+import {
+  accountRefusal,
+  claimTurn,
+  isDisabled,
+  refundTurn,
+  refusalText,
+} from "@vex/server/usage/monthly-turns"
 import { getAgentByName } from "agents"
 
 import type { UserHub } from "../../user-hub"
@@ -139,7 +145,7 @@ import { secretValues } from "../tools/secrets"
 import type { BackgroundTurn, BackgroundTurnInput, GuestEngine, TurnTools } from "../types"
 import { vectorSetup } from "../vector"
 import { chatBot, chatWorkFolder, refreshChatGit } from "../workspace/projects"
-import { apiAttempt, cliAttempt, checkCliDispatch, runAttempts, type Attempt } from "./attempt"
+import { apiAttempt, cliAttempt, checkTurnDispatch, runAttempts, type Attempt } from "./attempt"
 import { CliBridge, isRetryable } from "./cli-bridge"
 import { closeExecutionTurn, recordClosedTurn } from "./close-turn"
 import { cliCommandsOf, saveCliCommands } from "./commands"
@@ -424,7 +430,7 @@ export async function runCliTurn(
   bot: Bot,
   profile: EngineProfile,
 ): Promise<void> {
-  const { host, turn, hub, account, usage } = setup
+  const { host, turn, hub, usage } = setup
 
   const history = threadMessages(host.storage, turn.threadId)
   const asked = history.findLast((m) => m.role === "user")
@@ -598,18 +604,8 @@ export async function runCliTurn(
   }
 
   const send = async () => {
-    // First check before the CLI starts: the sandbox registers its stop key only as it launches,
-    // so a stop or a refused account during setup must be caught here or the process runs
-    // unaborted. The account half is this turn's verdict, which costs no read.
-    if (turn.stop.signal.aborted || (await account.blocked())) {
-      turn.stop.abort()
-
-      throw new Error("Account disabled")
-    }
-
-    // Re-check just before dispatch: read the signal after the await so a stop or disable during
-    // the check still cancels the CLI instead of letting it run unaborted.
-    await checkCliDispatch(turn.stop, () => account.blocked())
+    // The sandbox registers its stop key as it launches. Recheck after setup and on retry.
+    await checkDispatch(host, turn)
 
     // On the user's own machine: its logins and files, Vex's tools over the public URL.
     if (bot.runnerId && runnerEngine.success) {
@@ -683,8 +679,6 @@ interface TurnSetup {
   turn: TurnTools
   /** The user's hub, resolved once here instead of once per engine attempt and per CLI turn. */
   hub: DurableObjectStub<UserHub>
-  /** This turn's one account verdict, which every later check in the turn asks. */
-  account: TurnAccount
   /** The bot as stored, with Vector's role and the background model applied. */
   bot: Bot
   tools: readonly ToolDef[]
@@ -700,6 +694,10 @@ interface TurnSetup {
 
 /** An engine's name for messages: "Claude Code", not "Claude Code (your Claude plan …)". */
 const shortLabel = (profile: EngineProfile) => profile.label.split(" (")[0] ?? profile.label
+
+function checkDispatch(host: BotHost, turn: TurnTools): Promise<void> {
+  return checkTurnDispatch(turn.stop, () => isDisabled(host.env, turn.userId))
+}
 
 /**
  * `background`: nobody is waiting (a routine), so asks become blocks except reads. `hops`: how
@@ -729,12 +727,11 @@ export async function runTurn(
 
     const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
 
-    // The owner's account policy is read once for the whole turn; every later check in it asks
-    // this verdict rather than the database again.
-    const account = new TurnAccount(host.env, owner.userId)
-
     // The bot's record and the account verdict are independent reads, so they leave together.
-    const [found, blockedAtStart] = await Promise.all([hub.getBot(owner.botId), account.refusal()])
+    const [found, blockedAtStart] = await Promise.all([
+      hub.getBot(owner.botId),
+      accountRefusal(host.env, owner.userId),
+    ])
 
     // A chat that picked where it runs (a runner or the cloud) runs there, not where the bot does.
     const stored = found ? chatBot(host, threadId, found) : found
@@ -999,11 +996,10 @@ export async function runTurn(
       readOnly: checkId !== null || guesting,
     }
 
-    // The turn's one verdict (`account.refusal`, then `claimTurn`) found this owner enabled, and
-    // every later check in this turn asks that same verdict instead of the database. A disable that
-    // lands while this turn sets up is caught by `disconnectAccount`, which aborts every turn it
-    // finds in `state.running` — registered here, before anything the turn would spend.
+    // Register first so a concurrent disconnect can abort the turn while its account is rechecked.
     host.state.running.set(turnId, turn)
+
+    await checkDispatch(host, turn)
 
     // An approval the person just gave is run here, in the same turn, through the same gate: the
     // action happens when they say yes, not if the model happens to repeat the call.
@@ -1020,7 +1016,6 @@ export async function runTurn(
       host,
       turn,
       hub,
-      account,
       bot,
       tools,
       skills,
@@ -1286,7 +1281,7 @@ function logSwitch(
 
 /** One engine's go at the turn: `bot` carries that engine and model. */
 async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promise<Attempt> {
-  const { host, turn, hub, account } = setup
+  const { host, turn, hub } = setup
   const { threadId, turnId, background } = turn
 
   turn.skillsRead = profile.protocol === "acp" ? null : new Set()
@@ -1313,13 +1308,7 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
     // Only this engine's reply counts: an engine before it may have said its own limit.
     const startSeq = lastSeqOf(host.storage, threadId)
 
-    // Cheap gate before CLI setup: a stop or a refused account while it runs is caught again just
-    // before the dispatch, since the sandbox only registers its stop key as the CLI launches.
-    if (turn.stop.signal.aborted || (await account.blocked())) {
-      turn.stop.abort()
-
-      throw new Error("Account disabled")
-    }
+    turn.stop.signal.throwIfAborted()
 
     await runCliTurn(setup, bot, profile)
 
@@ -1433,6 +1422,7 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
     host.state.redactions.get(turnId)?.redactor.add([key.apiKey])
   }
 
+  await checkDispatch(host, turn)
   setup.usage.mayHaveRun = true
 
   const stream = runEngine(profile, { ai: host.env.AI, gatewayId: host.env.AI_GATEWAY_ID }, request)

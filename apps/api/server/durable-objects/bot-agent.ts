@@ -234,24 +234,24 @@ export class BotAgent extends Agent<Env> {
     return this.ctx.blockConcurrencyWhile(async () => {
       const owner = parseBotAgentName(this.name)
 
-      if (!owner || (await isDisabled(this.env, owner.userId)))
-        return new Response("Unauthorized", { status: 401 })
+      if (!owner) return new Response("Unauthorized", { status: 401 })
+
+      const disabled = await isDisabled(this.env, owner.userId)
+
+      if (disabled) return new Response("Unauthorized", { status: 401 })
 
       const current = await agentUpgradeLive(this.env, owner.userId, request)
 
       if (!current) return new Response("Unauthorized", { status: 401 })
 
       const response = await super.fetch(request)
+      const blocked = await isDisabled(this.env, owner.userId)
 
-      // Closes a socket admitted just before the account was turned off without holding its
-      // upgrade open; the per-message check bounds how long a late-admitted socket can live.
-      this.ctx.waitUntil(
-        isDisabled(this.env, owner.userId).then((disabled) => {
-          if (disabled) return this.disconnectAccount()
-        }),
-      )
+      if (!blocked) return response
 
-      return response
+      await this.disconnectAccount()
+
+      return new Response("Unauthorized", { status: 401 })
     })
   }
 
