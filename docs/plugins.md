@@ -89,7 +89,7 @@ The seam is a transport: `new ComposioClient({apiKey, transport})` takes any fun
 
 ## Out of scope here
 
-- **Revoking a connection.** Rows stay connected; a person disconnects the app in Composio's own dashboard. A delete path needs Composio's connected-accounts endpoint and a decision on what a bot loses when it lands.
+- **Provider-side revocation.** Disconnect in Vex removes the active connection from Composio after checking the account owner. To revoke the provider's grant, use the provider's account settings.
 - **Triggers and webhooks.** Composio's trigger subscriptions would need their own callback route and a per-user webhook secret.
 - **Custom auth configs.** Managed auth covers every row today; using Vex's own OAuth app would change the consent screen and the provider quotas, not this contract.
 
