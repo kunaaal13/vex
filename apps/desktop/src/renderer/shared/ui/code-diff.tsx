@@ -253,3 +253,18 @@ export function CodeDiff({
     />
   )
 }
+
+/** Parses and displays inline before and after text once its viewer loads. */
+export function TextDiffContent({
+  path,
+  oldText,
+  newText,
+  header = true,
+}: {
+  path: string
+  oldText: string | null
+  newText: string
+  header?: boolean
+}) {
+  return <CodeDiff fileDiff={diffOfTexts(path, oldText, newText)} header={header} />
+}

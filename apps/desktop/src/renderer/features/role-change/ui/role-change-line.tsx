@@ -8,7 +8,6 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { Button } from "@/shared/ui/button"
-import { CodeDiff, diffOfTexts } from "@/shared/ui/code-diff"
 import {
   Dialog,
   DialogContent,
@@ -17,6 +16,7 @@ import {
   DialogTitle,
 } from "@/shared/ui/dialog"
 import { ScrollText } from "@/shared/ui/icons"
+import { TextDiff } from "@/shared/ui/text-diff"
 
 /** Where the bot's instructions stand against a change: still it, undone, or changed again. */
 type RoleState = "current" | "undone" | "moved" | "gone"
@@ -76,8 +76,10 @@ export function RoleChangeLine({ change, chatBotId }: { change: RoleChange; chat
             <DialogDescription>What the change removed and added.</DialogDescription>
           </DialogHeader>
           <div className="overflow-hidden rounded-lg border border-border-light">
-            <CodeDiff
-              fileDiff={diffOfTexts("instructions.md", change.before, change.after)}
+            <TextDiff
+              path="instructions.md"
+              oldText={change.before}
+              newText={change.after}
               header={false}
             />
           </div>

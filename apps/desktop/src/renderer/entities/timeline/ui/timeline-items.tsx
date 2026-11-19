@@ -27,7 +27,6 @@ import { memo, type ReactNode, type SyntheticEvent, useState } from "react"
 import { haptic } from "@/shared/lib/haptics"
 import { occurrenceKeys } from "@/shared/lib/occurrence-keys"
 import { Button } from "@/shared/ui/button"
-import { CodeDiff, diffOfTexts } from "@/shared/ui/code-diff"
 import { CopyButton } from "@/shared/ui/copy-button"
 import {
   BookOpen,
@@ -52,6 +51,7 @@ import {
   Wrench,
 } from "@/shared/ui/icons"
 import { Markdown } from "@/shared/ui/markdown"
+import { TextDiff } from "@/shared/ui/text-diff"
 import { IconTooltip } from "@/shared/ui/tooltip"
 import { WorkingStatus } from "@/shared/ui/working-status"
 
@@ -106,7 +106,7 @@ function CallDetails({ call, loaded }: { call: ToolCallView; loaded: LoadedDetai
       <div className="mt-1.5 mb-1 grid max-w-2xl gap-2">
         {call.diffs.map((diff) => (
           <div key={diff.path} className="overflow-hidden rounded-lg border border-border-light">
-            <CodeDiff fileDiff={diffOfTexts(diff.path, diff.oldText, diff.newText)} />
+            <TextDiff path={diff.path} oldText={diff.oldText} newText={diff.newText} />
           </div>
         ))}
       </div>
