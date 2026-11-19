@@ -31,10 +31,8 @@ const WORDS = {
 } satisfies Record<Exclude<ConnectionState, "open">, StripWords>
 
 /**
- * The chat's socket dropped: while a reconnect is already running, Retry replays the turn now
- * instead of waiting for the next attempt. A session the server ended asks for a sign-in and a
- * turned-off account asks its owner to turn it back on: neither is a connection to wait for, and
- * signing in again cannot reopen an account.
+ * A dropped chat socket can reconnect right away. An ended session needs sign-in, and a
+ * disabled account needs its owner to turn it back on.
  */
 export function ConnectionStrip({
   connection,

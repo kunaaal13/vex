@@ -901,6 +901,7 @@ function Conversation({
     reasoning,
     error,
     retry,
+    reconnect,
     send,
     answer,
     busy,
@@ -1811,7 +1812,7 @@ function Conversation({
                 </div>
               ) : null}
               {connection === "open" ? null : (
-                <ConnectionStrip connection={connection} busy={busy} onRetry={() => void retry()} />
+                <ConnectionStrip connection={connection} busy={busy} onRetry={reconnect} />
               )}
               {composer.error ? (
                 <p className="text-md text-destructive" role="alert">
@@ -1895,7 +1896,12 @@ function Conversation({
                   label={`Message ${bot.name}`}
                   placeholder={composerHint(bot.name, asking, busy)}
                   suggestion={suggestion}
-                  canSend={composer.canSend && !runnerMissing}
+                  canSend={
+                    composer.canSend &&
+                    !runnerMissing &&
+                    connection !== "ended" &&
+                    connection !== "disabled"
+                  }
                   attach={{
                     onClick: files.openPicker,
                     disabled: support.reason !== null,

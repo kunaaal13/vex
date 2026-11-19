@@ -18,8 +18,16 @@ afterEach(() => {
 })
 
 function harness(markSeen = true, includeTrail = false) {
-  const socket = new TestBotSocket()
-  const pool = createBotSocketPool("alice", { connect: () => socket })
+  const sockets: TestBotSocket[] = []
+  const pool = createBotSocketPool("alice", {
+    connect: () => {
+      const socket = new TestBotSocket()
+
+      sockets.push(socket)
+
+      return socket
+    },
+  })
   const value = { userId: "alice", pool }
 
   pools.push(pool)
@@ -32,9 +40,11 @@ function harness(markSeen = true, includeTrail = false) {
     wrapper: Wrapper,
   })
 
+  const socket = sockets[0]!
+
   act(() => socket.open())
 
-  return { socket, ...hook }
+  return { socket, sockets, ...hook }
 }
 
 function text(seq: number, delta: string) {
@@ -313,8 +323,8 @@ test("overlapping replay and live batches append each already-covered delta only
   expect(result.current.messages[0]?.text).toBe("ABCD")
 })
 
-test("a dropped socket is reported while the reply already written stays on screen", async () => {
-  const { socket, result } = harness()
+test("a dropped socket keeps the reply on screen and retries the connection", async () => {
+  const { socket, sockets, result } = harness()
 
   await act(async () => {
     socket.reply("subscribe", {
@@ -334,7 +344,21 @@ test("a dropped socket is reported while the reply already written stays on scre
   expect(result.current.messages[0]?.text).toBe("Here is half a reply and the rest of it")
   expect(result.current.busy).toBe(true)
 
+  act(() => result.current.reconnect())
+
+  const replacement = sockets[1]!
+
+  expect(socket.closes).toBe(2)
+  expect(replacement.calls).toHaveLength(0)
+
   act(() => socket.open())
+  expect(result.current.connection).toBe("lost")
+
+  act(() => replacement.open())
+
+  expect(replacement.calls.find((call) => call.method === "subscribe")?.args).toEqual([
+    { threadId: 1, fromSeq: 2 },
+  ])
 
   expect(result.current.connection).toBe("open")
 })

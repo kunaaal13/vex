@@ -25,6 +25,7 @@ import { describeFailure } from "@vex/core/shared/failure"
 import { isUndefined } from "@vex/core/shared/guards"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
+import { useBotAccount } from "@/shared/api/bot-connection"
 import type { BotClose } from "@/shared/api/bot-socket-pool"
 import { useAbortable } from "@/shared/hooks/use-abortable"
 import { useBotStream } from "@/shared/hooks/use-bot-stream"
@@ -167,6 +168,8 @@ export function useBotThread(
   threadId: number,
   { markSeen = true, includeTrail = false }: { markSeen?: boolean; includeTrail?: boolean } = {},
 ) {
+  const { pool } = useBotAccount()
+
   const [view, setView] = useState<ThreadView>(EMPTY)
   const [error, setError] = useState<string | null>(null)
   const [queue, setQueue] = useState<ThreadQueue>(EMPTY_QUEUE)
@@ -626,6 +629,7 @@ export function useBotThread(
     liveTurnTimes: view.turnTimes,
     error,
     retry: replayThread,
+    reconnect: () => pool.reconnect(botId),
     send,
     answer,
     busy: view.running,

@@ -147,10 +147,9 @@ export function createBotSocketPool(
 
     created.socket = socket
     created.active = true
-    created.opened = false
 
     socket.addEventListener("open", () => {
-      if (!created.active) return
+      if (!created.active || created.socket !== socket) return
 
       const first = !created.opened
 
@@ -160,6 +159,8 @@ export function createBotSocketPool(
       for (const listener of created.listeners) listener.onOpen?.()
     })
     socket.addEventListener("close", (event) => {
+      if (!created.active || created.socket !== socket) return
+
       const close = closeKind(event)
 
       // A terminal close never reopens itself. The entry stays while its listeners do, so the next
@@ -178,7 +179,7 @@ export function createBotSocketPool(
       for (const listener of created.listeners) listener.onClose?.(close)
     })
     socket.addEventListener("message", (event) => {
-      if (!created.active) return
+      if (!created.active || created.socket !== socket) return
 
       const message = parseFrame(event.data)
 
@@ -260,17 +261,29 @@ export function createBotSocketPool(
     /** One RPC on the bot's shared socket; rejects with `SessionChangedError` after `close()`. */
     async call<T>(botId: number, method: string, args: unknown[] = []): Promise<T> {
       const entry = acquire(botId)
+      const { socket } = entry
 
       try {
         // AgentClient queues pre-open calls and gives them the SDK's timeout/reconnect handling.
-        const result = await entry.socket.call<T>(method, args)
+        const result = await socket.call<T>(method, args)
 
-        if (!entry.active) throw new SessionChangedError()
+        if (!entry.active || entry.socket !== socket) throw new SessionChangedError()
 
         return result
       } finally {
         release(botId, entry)
       }
+    },
+    /** Starts a new handshake on request and keeps the bot's existing subscribers. */
+    reconnect(botId: number) {
+      const entry = connections.get(botId)
+
+      if (!entry?.active || entry.socket.readyState === SOCKET_OPEN) return
+
+      const previous = entry.socket
+
+      open(botId, entry)
+      previous.close()
     },
     /** Account teardown: closes every socket, cancels idle timers and refuses later use. */
     close() {
