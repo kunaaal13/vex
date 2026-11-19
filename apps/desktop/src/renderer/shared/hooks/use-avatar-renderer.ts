@@ -12,6 +12,7 @@ import { paintFrame } from "thinking-orbs/engine"
 
 import { createAvatarClock } from "@/shared/lib/avatar-clock"
 import { avatarPixels, avatarProfile, avatarUsesMetal } from "@/shared/lib/avatar-frame"
+import { joinAvatarFrame, resizeAvatarCanvas } from "@/shared/lib/avatar-frame-share"
 import { avatarMotionActive } from "@/shared/lib/avatar-motion"
 import { createAvatarScheduler } from "@/shared/lib/avatar-scheduler"
 import { TINT_COLORS } from "@/shared/lib/orb-visual"
@@ -58,7 +59,6 @@ export function useAvatarRenderer(
     let stopClock: ((now: number) => void) | undefined
     let unsubscribe: (() => void) | undefined
     let instance: ReturnType<typeof createInstance> | undefined
-    let active = false
     let disposed = false
     let focusTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -90,20 +90,14 @@ export function useAvatarRenderer(
     const maskOpacity = gold ? 0.72 : 0.35
     const maskColor = color ? `rgb(${color.r} ${color.g} ${color.b})` : null
 
-    const paint = () => {
-      const pixels = avatarPixels(size, window.devicePixelRatio || 1)
-
-      if (stock.width !== pixels || stock.height !== pixels) {
-        stock.width = pixels
-        stock.height = pixels
-      }
-
-      ctx.setTransform(pixels / 64, 0, 0, pixels / 64, 0, 0)
-      ctx.clearRect(0, 0, 64, 64)
+    const pixelsForDisplay = () => avatarPixels(size, window.devicePixelRatio || 1)
+    const draw = (target: CanvasRenderingContext2D, pixels: number) => {
+      target.setTransform(pixels / 64, 0, 0, pixels / 64, 0, 0)
+      target.clearRect(0, 0, 64, 64)
       const stillTime = profile.sculpture ? 0 : 0.6
 
       paintFrame(
-        ctx,
+        target,
         profile.frame(
           reduced ? stillTime : stillTime + clock.read(Number(frameTime())) * profile.speed,
         ),
@@ -111,6 +105,22 @@ export function useAvatarRenderer(
         color,
       )
     }
+    const paint = () => {
+      const pixels = pixelsForDisplay()
+
+      resizeAvatarCanvas(stock, pixels)
+      draw(ctx, pixels)
+    }
+    const look = JSON.stringify([
+      size,
+      profile.state,
+      profile.variant,
+      profile.detail,
+      profile.sculpture,
+      profile.finish,
+      theme,
+      color,
+    ])
 
     paint()
 
@@ -151,8 +161,13 @@ export function useAvatarRenderer(
       }
     }
 
-    function sync() {
-      active = avatarMotionActive(visible, focused, document.visibilityState === "visible", reduced)
+    const sync = () => {
+      const active = avatarMotionActive(
+        visible,
+        focused,
+        document.visibilityState === "visible",
+        reduced,
+      )
 
       if (active && !stopClock) stopClock = clock.start(Number(frameTime()))
       else if (!active && stopClock) {
@@ -160,11 +175,30 @@ export function useAvatarRenderer(
         stopClock = undefined
       }
 
-      unsubscribe?.()
-      unsubscribe = undefined
+      if (instance) {
+        updateInstance(instance, { paused: !active })
 
-      if (instance) updateInstance(instance, { paused: !active })
-      else if (active) unsubscribe = scheduler.subscribe(paint)
+        return
+      }
+
+      if (!active) {
+        unsubscribe?.()
+        unsubscribe = undefined
+
+        return
+      }
+
+      if (unsubscribe) return
+
+      const frame = joinAvatarFrame(look)
+      const detach = scheduler.subscribe((tick) =>
+        frame.paint(stock, ctx, pixelsForDisplay(), tick, draw),
+      )
+
+      unsubscribe = () => {
+        detach()
+        frame.leave()
+      }
     }
 
     const observer = new IntersectionObserver(([entry]) => {

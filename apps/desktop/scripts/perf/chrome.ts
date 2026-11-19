@@ -178,7 +178,7 @@ export async function withChrome<T>(run: (page: ChromePage) => Promise<T>): Prom
       await finished
     } finally {
       clearTimeout(force)
-      await rm(profile, { recursive: true })
+      await rm(profile, { recursive: true, force: true })
     }
   }
 }
