@@ -219,29 +219,34 @@ try {
 
   assert.equal(gallery.status, 200)
   const templates = TemplateListing.array().parse(await gallery.json())
-  const marketBrief = templates.find((template) => template.id === "market-brief")
+  for (const [templateId, name, time] of [
+    ["market-brief", "Market Brief", "09:00"],
+    ["trend-to-draft", "Trend to Draft", "08:30"],
+  ]) {
+    const template = templates.find((entry) => entry.id === templateId)
 
-  assert.equal(marketBrief?.source, "builtin")
-  const install = await callSocket(reopenedSocket, "install-market-brief", "installTemplate", [
-    { templateId: marketBrief.id, timezone: "Asia/Kolkata" },
-  ])
+    assert.equal(template?.source, "builtin")
+    const install = await callSocket(reopenedSocket, `install-${templateId}`, "installTemplate", [
+      { templateId, timezone: "Asia/Kolkata" },
+    ])
 
-  assert.equal(install.success, true, install.error ?? "Could not install Market Brief")
-  const installed = InstallTemplateResult.parse(install.result)
-  const routineResponse = await worker.fetch(
-    `${FIXTURE.origin}/api/v1/bots/${installed.bot.id}/routines`,
-    { headers },
-  )
+    assert.equal(install.success, true, install.error ?? `Could not install ${name}`)
+    const installed = InstallTemplateResult.parse(install.result)
+    const routineResponse = await worker.fetch(
+      `${FIXTURE.origin}/api/v1/bots/${installed.bot.id}/routines`,
+      { headers },
+    )
 
-  assert.equal(installed.bot.name, "Market Brief")
-  assert.equal(routineResponse.status, 200)
-  const routines = Routine.array().parse(await routineResponse.json())
+    assert.equal(installed.bot.name, name)
+    assert.equal(routineResponse.status, 200)
+    const routines = Routine.array().parse(await routineResponse.json())
 
-  assert.equal(routines.length, 1)
-  assert.equal(routines[0]?.paused, true)
-  assert.equal(routines[0]?.timezone, "Asia/Kolkata")
-  assert.deepEqual(routines[0]?.schedule, { kind: "weekly", day: 1, time: "09:00" })
-  console.log("PASS Market Brief installs from the gallery with its weekly routine paused")
+    assert.equal(routines.length, 1)
+    assert.equal(routines[0]?.paused, true)
+    assert.equal(routines[0]?.timezone, "Asia/Kolkata")
+    assert.deepEqual(routines[0]?.schedule, { kind: "weekly", day: 1, time })
+    console.log(`PASS ${name} installs from the gallery with its weekly routine paused`)
+  }
 
   const vector = before.find((bot) => bot.kind === "vector")
 

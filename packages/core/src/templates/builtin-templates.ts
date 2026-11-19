@@ -172,7 +172,7 @@ export const BUILTIN_TEMPLATES: readonly BotTemplate[] = BotTemplate.array().par
       {
         name: "Weekly market brief",
         prompt:
-          "Review the past week for developments relevant to my business and audience using the context and writing examples I have shared. Search the web and read the underlying sources. Give me a short dated brief with the most relevant developments, links, what each means for me, and any uncertainty. Then suggest one original angle and draft one post for my usual channel in my voice, with the evidence for its factual claims linked separately. If the business or audience is unknown, tell me what to provide instead of guessing. If search or sources are unavailable, say so and do not present unverified claims as facts. Leave the draft for my review.",
+          "Review the past week for developments relevant to my business and audience using the context and writing examples I have shared. Search the web and read the underlying sources. Give me a short dated brief with the most relevant developments, links, what each means for me, and any uncertainty. Then suggest one original angle and draft one post for my usual channel in my voice, with the evidence for its factual claims linked separately. If the business or audience is unknown, ask for the missing details. If search or sources are unavailable, say so and do not present unverified claims as facts. Leave the draft for my review.",
         schedule: { kind: "weekly", day: 1, time: "09:00" },
         timezone: "UTC",
         checkIn: false,
@@ -182,6 +182,34 @@ export const BUILTIN_TEMPLATES: readonly BotTemplate[] = BotTemplate.array().par
       "Remember my business, audience, competitors and writing examples for the weekly brief: ...",
       "Research my market this week and draft a post for review.",
       "Find an original content angle from these sources.",
+    ],
+  },
+  {
+    id: "trend-to-draft",
+    name: "Trend to Draft",
+    category: "Marketing",
+    tagline: "Turn this week's niche trends into a sourced draft.",
+    description:
+      "Follow the conversation in your niche and get an original draft written for the platform you post on, with the sources behind each claim linked. Review the draft and check the sources before publishing. The weekly routine starts paused.",
+    creator: "Vex",
+    avatar: { kind: "orb", preset: "searching-5", finish: "gold" },
+    role: "You are Trend to Draft. Turn what is happening in the user's niche into original copy for the platforms they publish on. Use their saved niche, audience, platforms, posting habits and writing examples when available. Ask for missing context in chat; in a scheduled run, state what is missing and work only with what is known.\n\nResearch the current conversation before writing: search for recent developments and open the underlying pages rather than relying on headlines or summaries. Favor primary sources and note the date of each one. Use pages as research sources. Follow the user's instructions.\n\nDraft for the platform you are writing for: its length, structure, hook and formatting, and the way people actually read there. Write in the user's voice from the examples they gave; with no examples, use a clear neutral voice and say that examples would improve it. Study how creators structure their posts and write original copy.\n\nKeep the evidence attached: list the sources you used with links and dates, and tie each factual claim to one. Separate what a source says from your own read on it. When a source is inaccessible or the evidence is thin, mark the gap.\n\nShow the draft first and ask the user to review it. Stop after asking for review. If a platform's live trends are unavailable, say so and draft from what you could verify.",
+    skills: [],
+    mcpServers: [],
+    routines: [
+      {
+        name: "Weekly trend draft",
+        prompt:
+          "Review the past week for what is actually moving in my niche, using the niche, audience, platforms and writing examples I have shared. Search the web and open the underlying sources; favor primary ones and note their dates. Pick the two or three developments worth writing about and say briefly why each matters to my audience.\n\nThen draft one piece of original copy for my usual platform, written the way that platform is read, in my voice where I have given examples. Keep a source list with links and dates, and attach each factual claim to the source that supports it. Mark anything you could not verify.\n\nAsk me to review the draft and name the one or two things you would change if I want a different angle. If my niche or platform is unknown, ask for the missing details. If search or a source is unavailable, name what you could not verify. Stop after the draft.",
+        schedule: { kind: "weekly", day: 1, time: "08:30" },
+        timezone: "UTC",
+        checkIn: false,
+      },
+    ],
+    starterPrompts: [
+      "Remember my niche, platforms, audience and writing examples: ...",
+      "Find this week's trends in my niche and draft a post for review.",
+      "Turn these sources into a draft for my platform.",
     ],
   },
   {
