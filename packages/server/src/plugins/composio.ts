@@ -8,11 +8,10 @@ import {
   sessionRequest,
   sessionToolkitsRequest,
 } from "@vex/core/plugins/composio"
-import {
-  type ComposioConnectLink,
-  type ComposioSession,
-  type ComposioSessionToolkit,
-  ComposioErrorBody,
+import type {
+  ComposioConnectLink,
+  ComposioSession,
+  ComposioSessionToolkit,
 } from "@vex/core/plugins/schema"
 import { hasKey, isNonEmptyString } from "@vex/core/utils/guards"
 
@@ -144,11 +143,7 @@ export class ComposioClient {
     }
 
     if (!response.ok) {
-      const reason = await refusalOf(response)
-
-      throw new ComposioRefused(
-        `Composio answered ${response.status}${reason ? `: ${reason}` : ""}`,
-      )
+      throw new ComposioRefused(`Composio answered ${response.status}.`)
     }
 
     try {
@@ -162,23 +157,4 @@ export class ComposioClient {
 /** True for a `3xx`, the one status family that would move a request somewhere else. */
 function isRedirect(status: number): boolean {
   return status >= 300 && status < 400
-}
-
-/** The reason inside Composio's error body, when it sent one; a status alone otherwise. */
-async function refusalOf(response: Response): Promise<string | null> {
-  const text = await response.text().catch(() => "")
-  const body = ComposioErrorBody.safeParse(parseJson(text))
-
-  if (!body.success) return null
-
-  return body.data.error.message ?? body.data.error.slug ?? null
-}
-
-/** JSON text → a value, or null for a body that is not JSON. */
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text)
-  } catch {
-    return null
-  }
 }

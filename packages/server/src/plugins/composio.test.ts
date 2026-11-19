@@ -101,7 +101,7 @@ test("a connect link asks for one toolkit and the app's own return page", async 
   )
 })
 
-test("a refusal shows Composio's own words and its status, never the key", async () => {
+test("a refusal shows only the HTTP status", async () => {
   const { composio } = client([
     {
       status: 401,
@@ -115,8 +115,7 @@ test("a refusal shows Composio's own words and its status, never the key", async
   )
 
   expect(cause).toBeInstanceOf(ComposioRefused)
-  expect(String(cause)).toContain("Composio answered 401: Invalid API key")
-  expect(String(cause)).not.toContain(KEY)
+  expect(String(cause)).toBe("Error: Composio answered 401.")
 })
 
 test("a body that is not JSON is refused instead of parsed", async () => {

@@ -70,15 +70,6 @@ export const ComposioConnectLink = z.object({
 
 export type ComposioConnectLink = z.infer<typeof ComposioConnectLink>
 
-/** Composio's error body. The fields the hub shows are optional; the status is the request's. */
-export const ComposioErrorBody = z.object({
-  error: z.object({
-    message: z.string().optional(),
-    slug: z.string().optional(),
-    suggested_fix: z.string().optional(),
-  }),
-})
-
 /** What a plugin row offers, in the words it then shows. */
 export const PluginState = z.enum([
   /** A connected account is active: the app's tools run. */
