@@ -15,8 +15,9 @@ Staging's default application is still named "gmail.com's Application" and also 
 
 Dashboard settings the code depends on:
 
-- Authentication methods: Email + Password and Magic Auth are on in Staging. Google sign-in needs its own OAuth client registered as a WorkOS OAuth provider; until it exists, sign-in is email and password, and magic codes.
-- Buyer MFA: In the target AuthKit environment, set **Authentication → Features → Multi-factor auth** to **Required**. Verify authenticator enrollment on a new buyer invitation and a code challenge on the next sign-in. This setting applies to new and existing non-SSO users in that environment. [WorkOS AuthKit MFA](https://workos.com/docs/authkit/mfa)
+- Authentication methods: Production offers Google sign-in, Magic Auth email codes, and passkeys. Keep the passkey enrollment prompt off so existing users can choose when to add one. Passkeys belong to the AuthKit domain used at enrollment. [WorkOS passkeys](https://workos.com/docs/authkit/passkeys)
+- Production MFA: Set **Authentication → Features → Multi-factor auth** to **Optional**. Verify that a user without an enrolled factor can sign in without an enrollment prompt, and that existing enrolled factors remain in place. [WorkOS AuthKit MFA](https://workos.com/docs/authkit/mfa)
+- Account security: **Settings → Security** uses the WorkOS User Security widget on the web. In the default application's **Sessions → CORS** settings, allow the Vex web origin for that environment. Verify authenticator enrollment and removal with a test account. [WorkOS widget setup](https://workos.com/docs/widgets/quick-start#cors-configuration)
 - Invitations: application-wide (no organization), sent by WorkOS. Vex creates an account only for an accepted invitation or the first owner.
 - Sign-up: leave it on in Staging so the first owner can be created; in production either pre-create the owner address or keep public sign-up on and rely on Vex's invite policy, which refuses an uninvited identity. Vex checks the invitation's accepted user id against the signing-in identity, so an invitation accepted by someone else does not open the door.
 - Invitations in the app: WorkOS sends the email. If its link reaches `/sign-in` with an invitation token, Vex forwards the token to AuthKit and keeps its normal PKCE state check.
