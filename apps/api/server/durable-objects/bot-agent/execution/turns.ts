@@ -925,8 +925,9 @@ export async function runTurn(
 
     stop.signal.throwIfAborted()
 
+    const webSearchAvailable = Boolean(host.env.TINYFISH_API_KEY || host.env.EXA_API_KEY)
     const offered = [
-      ...BUILTIN_TOOLS,
+      ...BUILTIN_TOOLS.filter((tool) => webSearchAvailable || tool.name !== "web_search"),
       HISTORY_SEARCH,
       HISTORY_READ,
       ...(checkId ? [COMMITMENT_REPORT] : COMMITMENT_TOOLS),

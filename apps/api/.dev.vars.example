@@ -24,6 +24,9 @@ GATEWAY_SECRET=
 # GOOGLE_AGENT_CLIENT_SECRET=
 # Optional: Composio's project key for managed plugins.
 # COMPOSIO_API_KEY=
+# Optional: TinyFish search and page fetch, with Exa as a fallback provider.
+# TINYFISH_API_KEY=
+# EXA_API_KEY=
 # Optional: platform-funded avatar selection and contextual greetings. Never put this in vars.
 # TYPESAFE_API_KEY=
 # Selling Vex: the welcome page checks a buyer's purchase against Whop before it invites them.

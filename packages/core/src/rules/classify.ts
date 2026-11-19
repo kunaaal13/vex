@@ -69,6 +69,7 @@ const INTERNAL_SAFE_TOOLS = new Set([
 ])
 
 const READ_SAFE_TOOLS = new Set([
+  "web_search",
   "web_fetch",
   "url_check",
   "browser_open",

@@ -315,6 +315,7 @@ const ACTIVITY_OF_KIND: Readonly<Record<ToolKind, Activity>> = {
 
 /** Built-in tools that read as one of the activities (the rest are "other"). */
 const BUILTIN_ACTIVITY: Readonly<Record<string, Activity>> = {
+  web_search: "search",
   web_fetch: "fetch",
   url_check: "fetch",
   memory_read: "read",

@@ -10,7 +10,7 @@ import { formatMemoryHits, searchMemory } from "../memory/search"
 import { stagedPaths, stageMemory, turnMemory } from "../memory/stage"
 import { isMemoryPath, listMemory, MEMORY_FILE_LIMIT } from "../memory/store"
 import { findReported, markReported } from "./reported-store"
-import { checkUrls, formatUrlChecks, webFetch } from "./web-fetch"
+import { checkUrls, formatUrlChecks, webFetch, webSearch, type WebKeys } from "./web-fetch"
 
 export interface BuiltinOutcome {
   ok: boolean
@@ -58,6 +58,7 @@ export async function runBuiltin(
   now: number,
   author: MemoryAuthor,
   stageTurn: number | null = null,
+  webKeys: WebKeys = {},
 ): Promise<BuiltinOutcome> {
   switch (name) {
     case "memory_read": {
@@ -134,13 +135,37 @@ export async function runBuiltin(
       return { ok: true, output: `Struck through: ${struck.hit}` }
     }
 
+    case "web_search": {
+      const query = stringArg(input, "query")?.trim()
+
+      if (!query) return { ok: false, output: "query is required" }
+
+      try {
+        const includeDomains =
+          hasKey(input, "include_domains") && isArray(input.include_domains)
+            ? input.include_domains.filter(isString).slice(0, 10)
+            : []
+        const excludeDomains =
+          hasKey(input, "exclude_domains") && isArray(input.exclude_domains)
+            ? input.exclude_domains.filter(isString).slice(0, 10)
+            : []
+
+        return {
+          ok: true,
+          output: await webSearch(query, webKeys, { includeDomains, excludeDomains }),
+        }
+      } catch (error) {
+        return { ok: false, output: errorMessage(error, "The search failed") }
+      }
+    }
+
     case "web_fetch": {
       const url = stringArg(input, "url")
 
       if (!isNonEmptyString(url)) return { ok: false, output: "url is required" }
 
       try {
-        return { ok: true, output: await webFetch(url) }
+        return { ok: true, output: await webFetch(url, webKeys) }
       } catch (error) {
         return { ok: false, output: errorMessage(error, "The fetch failed") }
       }

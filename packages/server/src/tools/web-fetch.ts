@@ -1,4 +1,7 @@
 import { RESULT_CHAR_LIMIT } from "@vex/core/connectors/mcp/results"
+import { z } from "zod"
+
+import { checkUrl } from "../browser/page-url"
 
 /** HTML → readable text: drops scripts, styles and tags, keeps line structure. Crude but dependency-free. Pure. */
 export function htmlToText(html: string): string {
@@ -16,21 +19,244 @@ export function htmlToText(html: string): string {
     .trim()
 }
 
-/** GETs a public http(s) URL and returns its text, capped. Throws with a readable message. */
-export async function webFetch(rawUrl: string): Promise<string> {
-  const url = new URL(rawUrl)
+/** Optional server-side web provider keys. */
+export interface WebKeys {
+  tinyfish?: string | undefined
+  exa?: string | undefined
+  signal?: AbortSignal | undefined
+}
 
-  if (url.protocol !== "https:" && url.protocol !== "http:")
-    throw new Error("Only http and https URLs")
+const SearchResponse = z.object({
+  results: z.array(
+    z.object({
+      title: z.string().nullish(),
+      url: z.string(),
+      snippet: z.string().nullish(),
+      highlights: z.array(z.string()).optional(),
+    }),
+  ),
+})
+const FetchResponse = z.object({
+  results: z.array(
+    z.object({
+      text: z.string().nullish(),
+      url: z.string().optional(),
+      final_url: z.string().optional(),
+    }),
+  ),
+  errors: z.array(z.object({ error: z.string() })).optional(),
+})
 
-  const response = await fetch(url, {
-    headers: {
-      Accept: "text/html, text/plain, application/json;q=0.9, */*;q=0.5",
-      "User-Agent": "Vex",
+class RecoverableProviderError extends Error {}
+
+function cap(text: string): string {
+  return text.length > RESULT_CHAR_LIMIT
+    ? `${text.slice(0, RESULT_CHAR_LIMIT)}\n… [${text.length - RESULT_CHAR_LIMIT} more characters cut]`
+    : text
+}
+
+async function provider(
+  url: string,
+  key: string,
+  signal: AbortSignal,
+  body?: string,
+): Promise<Response> {
+  let response: Response
+
+  try {
+    response = await fetch(url, {
+      method: body ? "POST" : "GET",
+      headers: { "X-API-Key": key, "Content-Type": "application/json" },
+      body: body ?? null,
+      redirect: "manual",
+      signal,
+    })
+  } catch {
+    throw new Error("Web provider request failed")
+  }
+
+  if (response.status === 429 || response.status >= 500)
+    throw new RecoverableProviderError(`Web provider answered ${response.status}`)
+
+  if (!response.ok) throw new Error(`Web provider answered ${response.status}`)
+
+  return response
+}
+
+function formatSearch(results: z.infer<typeof SearchResponse>["results"]): string {
+  if (results.length === 0) return "No results matched the query."
+
+  return cap(
+    results
+      .map((result) =>
+        [result.title ?? "", result.url, result.snippet ?? result.highlights?.join(" ") ?? ""].join(
+          "\n",
+        ),
+      )
+      .join("\n\n"),
+  )
+}
+
+async function parseProvider<T>(response: Response, schema: z.ZodType<T>): Promise<T> {
+  try {
+    const parsed = schema.safeParse(await response.json())
+
+    if (parsed.success) return parsed.data
+  } catch {
+    // The provider did not return readable JSON.
+  }
+
+  throw new Error("Web provider returned an invalid response")
+}
+
+function deadline(keys: WebKeys): AbortSignal {
+  const timeout = AbortSignal.timeout(20_000)
+
+  return keys.signal ? AbortSignal.any([timeout, keys.signal]) : timeout
+}
+
+/** Search domain restrictions shared by both providers. */
+export interface WebSearchFilters {
+  includeDomains: string[]
+  excludeDomains: string[]
+}
+
+/** Searches the web with TinyFish first and Exa if it fails. */
+export async function webSearch(
+  query: string,
+  keys: WebKeys,
+  filters: WebSearchFilters,
+): Promise<string> {
+  const signal = deadline(keys)
+
+  if (keys.tinyfish) {
+    try {
+      const url = new URL("https://api.search.tinyfish.ai")
+
+      url.searchParams.set("query", query)
+
+      if (filters.includeDomains.length)
+        url.searchParams.set("include_domains", filters.includeDomains.join(","))
+
+      if (filters.excludeDomains.length)
+        url.searchParams.set("exclude_domains", filters.excludeDomains.join(","))
+
+      const response = await provider(url.href, keys.tinyfish, signal)
+      const result = await parseProvider(response, SearchResponse)
+
+      return formatSearch(result.results)
+    } catch (cause) {
+      if (!(cause instanceof RecoverableProviderError)) throw cause
+    }
+  }
+
+  if (keys.exa) {
+    const response = await provider(
+      "https://api.exa.ai/search",
+      keys.exa,
+      signal,
+      JSON.stringify({
+        query,
+        type: "auto",
+        numResults: 10,
+        contents: { highlights: true },
+        includeDomains: filters.includeDomains,
+        excludeDomains: filters.excludeDomains,
+      }),
+    )
+    const result = await parseProvider(response, SearchResponse)
+
+    return formatSearch(result.results)
+  }
+
+  throw new Error("Web search is unavailable")
+}
+
+async function checkedUrl(rawUrl: string, signal: AbortSignal): Promise<string> {
+  signal.throwIfAborted()
+  const checked = await Promise.race([
+    checkUrl(rawUrl),
+    new Promise<never>((_, reject) =>
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+    ),
+  ])
+
+  if ("error" in checked) throw new Error(checked.error)
+
+  const url = new URL(checked.url)
+
+  if (url.username || url.password) throw new Error("URLs with credentials cannot be opened")
+
+  return checked.url
+}
+
+/** Fetches a public page through configured providers, then directly if needed. */
+export async function webFetch(rawUrl: string, keys: WebKeys = {}): Promise<string> {
+  const signal = deadline(keys)
+  const url = await checkedUrl(rawUrl, signal)
+
+  for (const entry of [
+    {
+      key: keys.tinyfish,
+      endpoint: "https://api.fetch.tinyfish.ai",
+      body: { urls: [url], format: "markdown" },
     },
-    redirect: "follow",
-    signal: AbortSignal.timeout(20_000),
-  })
+    {
+      key: keys.exa,
+      endpoint: "https://api.exa.ai/contents",
+      body: { urls: [url], text: { maxCharacters: RESULT_CHAR_LIMIT } },
+    },
+  ]) {
+    if (!entry.key) continue
+
+    try {
+      const response = await provider(entry.endpoint, entry.key, signal, JSON.stringify(entry.body))
+      const parsed = await parseProvider(response, FetchResponse)
+      const text = parsed.results[0]?.text
+
+      if (text)
+        return cap(`${parsed.results[0]?.final_url ?? parsed.results[0]?.url ?? url}\n\n${text}`)
+
+      if (parsed.errors?.length) continue
+
+      throw new Error("Web provider returned no page text")
+    } catch (cause) {
+      if (!(cause instanceof RecoverableProviderError)) throw cause
+    }
+  }
+
+  return directFetch(url, signal)
+}
+
+async function directFetch(rawUrl: string, signal: AbortSignal): Promise<string> {
+  let url = rawUrl
+  let response: Response | null = null
+
+  for (let redirects = 0; redirects <= 5; redirects++) {
+    if (redirects > 0) {
+      url = await checkedUrl(url, signal)
+    }
+
+    response = await fetch(url, {
+      headers: {
+        Accept: "text/html, text/plain, application/json;q=0.9, */*;q=0.5",
+        "User-Agent": "Vex",
+      },
+      redirect: "manual",
+      signal,
+    })
+
+    if (response.status < 300 || response.status >= 400) break
+
+    const location = response.headers.get("location")
+
+    if (!location) throw new Error("The page returned an invalid redirect")
+
+    url = new URL(location, url).href
+    response = null
+  }
+
+  if (!response) throw new Error("Too many redirects")
 
   if (!response.ok) throw new Error(`The page answered ${response.status}`)
 
@@ -42,9 +268,7 @@ export async function webFetch(rawUrl: string): Promise<string> {
   const body = await response.text()
   const text = type.includes("html") ? htmlToText(body) : body
 
-  return text.length > RESULT_CHAR_LIMIT
-    ? `${text.slice(0, RESULT_CHAR_LIMIT)}\n… [${text.length - RESULT_CHAR_LIMIT} more characters cut]`
-    : text
+  return cap(text)
 }
 
 /** URLs one `url_check` call reads at most. */
