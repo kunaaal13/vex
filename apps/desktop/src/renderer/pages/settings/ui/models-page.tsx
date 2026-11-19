@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { CONNECTIONS, CONNECTION_GROUPS, type Connection } from "@vex/core/engines/connections"
 import { errorMessage } from "@vex/core/shared/errors"
+import { isUndefined } from "@vex/core/shared/guards"
 import type { ApiKeyProvider, ApiKeySummary } from "@vex/core/vault/key-schema"
 import { type FormEvent, useState } from "react"
 
@@ -150,23 +151,33 @@ export function ModelsPage() {
   }
 
   const available = offered.filter(
-    (row) => row.kind !== "declared" && !stored.has(row.provider as ApiKeyProvider),
+    (row) => !isUndefined(keys.data) && row.kind !== "declared" && !stored.has(row.provider),
   )
 
-  const groups = CONNECTION_GROUPS.map((group) => ({
-    group,
-    rows: available.filter(
+  const groups = CONNECTION_GROUPS.flatMap((group) => {
+    const rows = available.filter(
       (row) =>
         row.group === group.id &&
         matches(needle, `${row.label} ${row.vendor} ${group.title} ${row.hint}`),
-    ),
-  })).filter(({ rows }) => rows.length > 0)
+    )
 
-  const unavailable = offered.filter((row) => row.kind === "declared" && matches(needle, row.hint))
+    return rows.length > 0 ? [{ group, rows }] : []
+  })
+
+  const unavailable = offered.filter(
+    (row) => row.kind === "declared" && matches(needle, `${row.label} ${row.vendor} ${row.hint}`),
+  )
 
   const shownConnected = connected.filter((item) => matches(needle, `${item.label} ${item.detail}`))
+  const customAvailable =
+    custom.data === null && matches(needle, "Your own endpoint Custom OpenAI-compatible HTTPS")
   const nothingFound =
-    groups.length === 0 && shownConnected.length === 0 && unavailable.length === 0
+    !isUndefined(keys.data) &&
+    !isUndefined(custom.data) &&
+    !customAvailable &&
+    groups.length === 0 &&
+    shownConnected.length === 0 &&
+    unavailable.length === 0
 
   async function onRemove(row: Connection) {
     if (row.kind === "declared") return
@@ -222,6 +233,19 @@ export function ModelsPage() {
             Retry
           </Button>
         </div>
+      ) : null}
+      {custom.error ? (
+        <div className="mb-4 flex items-center gap-3">
+          <p role="alert" className="text-md text-destructive">
+            {errorMessage(custom.error, "Could not load your own endpoint.")}
+          </p>
+          <Button variant="outline" size="sm" onClick={() => void custom.refetch()}>
+            Retry
+          </Button>
+        </div>
+      ) : null}
+      {keys.isPending || custom.isPending ? (
+        <output className="mb-4 block text-md text-muted-foreground">Loading connections…</output>
       ) : null}
 
       <div className="relative mb-6 w-full">
@@ -283,7 +307,7 @@ export function ModelsPage() {
         </SettingsSection>
       ))}
 
-      {needle.length === 0 && !custom.data ? (
+      {customAvailable ? (
         <SettingsSection
           title="Your own endpoint"
           description={CONNECTION_GROUPS.find((group) => group.id === "custom")?.description}
