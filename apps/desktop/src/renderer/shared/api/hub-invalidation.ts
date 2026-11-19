@@ -49,6 +49,7 @@ export type HubMethod =
   | "testPush"
   | "createRunnerPairing"
   | "deleteRunner"
+  | "uninstallRunner"
   | "startEngineLogin"
   | "engineLoginStatus"
   | "submitEngineLogin"
@@ -130,6 +131,7 @@ export const hubInvalidations = {
   testPush: ["notificationHistory"],
   createRunnerPairing: [],
   deleteRunner: ["runners", "bots", "models"],
+  uninstallRunner: ["runners", "bots", "models"],
   startEngineLogin: [],
   engineLoginStatus: ENGINE_ACCESS,
   submitEngineLogin: ENGINE_ACCESS,

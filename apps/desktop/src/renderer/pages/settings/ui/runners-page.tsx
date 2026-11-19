@@ -75,6 +75,12 @@ export function RunnersPage() {
     errorMessage: "Could not remove the computer",
   })
 
+  const uninstalling = useActionMutation({
+    mutationFn: (runnerId: string) => actions.uninstallRunner(runnerId),
+    successMessage: "Runner service uninstalled",
+    errorMessage: "Could not uninstall the runner",
+  })
+
   const pairedOnline =
     pairing !== null &&
     !!runners?.some((runner) => runner.online && !pairing.before.includes(runner.id))
@@ -90,6 +96,18 @@ export function RunnersPage() {
     })
 
     if (confirmed) deletion.mutate(runner.id)
+  }
+
+  async function onUninstall(runner: RunnerSummary) {
+    const confirmed = await alert.confirm({
+      title: `Uninstall runner on ${runner.name}?`,
+      description:
+        "Its login service and local pairing are removed. Workspace files are kept on the computer.",
+      destructive: true,
+      confirmLabel: "Uninstall",
+    })
+
+    if (confirmed) uninstalling.mutate(runner.id)
   }
 
   const empty = runners?.length === 0 && !desktop.runner
@@ -143,8 +161,10 @@ export function RunnersPage() {
                 ) : null}
                 <RunnerMenu
                   name={runner.name}
-                  busy={deletion.isPending}
+                  busy={deletion.isPending || uninstalling.isPending}
                   onRemove={() => void onDelete(runner)}
+                  canUninstall={runner.online && runner.capabilities.includes("uninstall-service")}
+                  onUninstall={() => void onUninstall(runner)}
                 />
               </li>
             ))}
@@ -176,10 +196,14 @@ function RunnerMenu({
   name,
   busy,
   onRemove,
+  canUninstall,
+  onUninstall,
 }: {
   name: string
   busy: boolean
   onRemove: () => void
+  canUninstall: boolean
+  onUninstall: () => void
 }) {
   return (
     <DropdownMenu>
@@ -202,6 +226,11 @@ function RunnerMenu({
         <DropdownMenuItem variant="destructive" onClick={onRemove}>
           Remove
         </DropdownMenuItem>
+        {canUninstall ? (
+          <DropdownMenuItem variant="destructive" onClick={onUninstall}>
+            Uninstall runner service
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   )
