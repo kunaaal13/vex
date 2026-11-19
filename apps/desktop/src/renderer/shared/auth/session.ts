@@ -25,8 +25,31 @@ export function canUseCloudCli(user: SessionUser): boolean {
   return desktopBridge() !== null || user.cloudCliAvailable === true
 }
 
+/** Every navigation asks, so one answer serves them all until the next recheck. */
+const RECENT_MS = 60_000
+
+let recent: { at: number; user: Promise<SessionUser | null> } | null = null
+
+/** A sign-out or a lost session must be visible to the next navigation, not a minute later. */
+export function forgetSession() {
+  recent = null
+}
+
 /** The signed-in user for route guards, or null (signed out, or turned off by the owner). */
-export async function getSessionUser(): Promise<SessionUser | null> {
+export async function getSessionUser({ fresh = false } = {}): Promise<SessionUser | null> {
+  if (!fresh && recent && Date.now() - recent.at < RECENT_MS) return recent.user
+
+  const user = readSession()
+
+  if (!fresh) recent = { at: Date.now(), user }
+
+  // A refused or failed read is not an answer worth reusing.
+  user.catch(() => forgetSession())
+
+  return user
+}
+
+async function readSession(): Promise<SessionUser | null> {
   const response = await api.v1.session.$get()
 
   if (response.status === 401) return null

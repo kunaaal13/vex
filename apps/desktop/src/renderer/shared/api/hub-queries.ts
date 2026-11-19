@@ -30,6 +30,7 @@ export const hubQueries = {
         readJson(api.v1["plugins"].$get({ query: {} }, { init: { signal } })),
       // A sign-in finishes in the browser, so coming back to the window must refetch.
       staleTime: 0,
+      refetchOnWindowFocus: true,
       refetchInterval: (query) =>
         query.state.data?.some((row) => row.state === "sign-in-started") ? 10_000 : false,
     }),
@@ -44,6 +45,7 @@ export const hubQueries = {
         readJson(api.v1["plugins"].$get({ query: { q: query } }, { init: { signal } })),
       enabled: query.length > 0,
       staleTime: 0,
+      refetchOnWindowFocus: true,
       refetchInterval: (query) =>
         query.state.data?.some((row) => row.state === "sign-in-started") ? 10_000 : false,
     }),
@@ -53,6 +55,7 @@ export const hubQueries = {
       queryFn: ({ signal }) => readJson(api.v1["mcp-servers"].$get({}, { init: { signal } })),
       // Sign-in finishes in the browser, so coming back to the window must refetch.
       staleTime: 0,
+      refetchOnWindowFocus: true,
     }),
   rooms: (userId: string) =>
     queryOptions({
@@ -175,7 +178,9 @@ export const hubQueries = {
     queryOptions({
       queryKey: hubKeys.resource(userId, "runners"),
       queryFn: ({ signal }) => readJson(api.v1.runners.$get({}, { init: { signal } })),
-      refetchInterval: 5000,
+      // Pairing and removal invalidate this key, and a socket reconnect re-reads it; the poll only
+      // has to notice a computer that dropped while the window sat open.
+      refetchInterval: 15_000,
     }),
   templates: (userId: string) =>
     queryOptions({

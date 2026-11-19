@@ -22,6 +22,9 @@ export function getRouter() {
       // One retry rides out a dropped request; a lost session is final.
       queries: {
         staleTime: 30_000,
+        // The account's sockets already push every change these reads describe; refetching the
+        // whole screen because the window regained focus only repeats work they already did.
+        refetchOnWindowFocus: false,
         retry: (failures, error) =>
           failures < 1 && !isRedirect(error) && !(error instanceof SessionExpiredError),
       },
