@@ -1,6 +1,12 @@
 import { TanStackDevtools } from "@tanstack/react-devtools"
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { Link, Outlet, createRootRouteWithContext, useRouterState } from "@tanstack/react-router"
+import {
+  Link,
+  Outlet,
+  createRootRouteWithContext,
+  useRouter,
+  useRouterState,
+} from "@tanstack/react-router"
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools"
 import { describeFailure, SessionExpiredError } from "@vex/core/shared/failure"
 
@@ -27,7 +33,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
  * for why, and two ways on — render the page again, or reload the app.
  */
 export function RootError({ error, reset }: { error: unknown; reset: () => void }) {
-  const failure = describeFailure(error, "This page could not load. Try again.")
+  const router = useRouter()
+
+  const failure = describeFailure(error, "Try again or reload the app.")
+  const message =
+    failure.kind === "network" || failure.kind === "timeout"
+      ? "Vex did not answer. Check your connection and try again."
+      : failure.message
 
   return (
     <main data-error-page className="grid min-h-svh place-items-center px-4 py-12 sm:px-6">
@@ -36,7 +48,7 @@ export function RootError({ error, reset }: { error: unknown; reset: () => void 
           align="center"
           spaceAfter="none"
           title={failure.signIn ? "Your session ended" : "This page could not load"}
-          description={<span className="break-words">{failure.message}</span>}
+          description={<span className="break-words">{message}</span>}
         />
         <div className="flex flex-wrap justify-center gap-2">
           {failure.signIn ? (
@@ -52,7 +64,7 @@ export function RootError({ error, reset }: { error: unknown; reset: () => void 
               Sign in
             </Button>
           ) : (
-            <Button onClick={reset}>Try again</Button>
+            <Button onClick={() => void router.invalidate().then(reset)}>Try again</Button>
           )}
           <Button variant="outline" onClick={() => window.location.reload()}>
             Reload the app

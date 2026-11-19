@@ -1,6 +1,14 @@
 import { afterEach, expect, test } from "bun:test"
 
-import { cleanup, screen } from "@testing-library/react"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { act, cleanup, render, screen } from "@testing-library/react"
 import { SessionExpiredError } from "@vex/core/shared/failure"
 
 import { renderPage } from "@/tests/app-harness"
@@ -9,19 +17,37 @@ import { RootError } from "./__root"
 
 afterEach(cleanup)
 
-test("a page that cannot load says so without the driver's words", async () => {
-  await renderPage(() => (
-    <RootError
-      error={new Error("D1_ERROR: no such table: user -- at /Users/user/vex/x.ts:1")}
-      reset={() => undefined}
-    />
-  ))
+test("a page that cannot load shows a safe error and can run its loader again", async () => {
+  let failed = false
+  const root = createRootRoute({ component: Outlet, errorComponent: RootError })
+  const page = createRoute({
+    getParentRoute: () => root,
+    path: "/",
+    loader: () => {
+      if (failed) return
 
-  expect(screen.getByText("This page could not load")).toBeDefined()
-  expect(screen.getByText("This page could not load. Try again.")).toBeDefined()
+      failed = true
+
+      throw new Error("D1_ERROR: no such table: user")
+    },
+    component: () => <p>Page loaded</p>,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([page]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  })
+
+  await router.load()
+  render(<RouterProvider router={router} />)
+
+  expect(await screen.findByText("This page could not load")).toBeDefined()
+  expect(screen.getByText("Try again or reload the app.")).toBeDefined()
   expect(screen.queryByText(/D1_ERROR/)).toBeNull()
-  expect(screen.getByText("Try again")).toBeDefined()
   expect(screen.getByText("Reload the app")).toBeDefined()
+
+  await act(async () => screen.getByRole("button", { name: "Try again" }).click())
+
+  expect(await screen.findByText("Page loaded")).toBeDefined()
 })
 
 test("a page that lost its session points at signing in", async () => {
@@ -36,12 +62,10 @@ test("a page that lost its session points at signing in", async () => {
   expect(screen.queryByText("Try again")).toBeNull()
 })
 
-test("a dropped connection names Vex as unreachable", async () => {
+test("a page that loses its connection can try the read again", async () => {
   await renderPage(() => (
     <RootError error={new Error("TypeError: fetch failed")} reset={() => undefined} />
   ))
 
-  expect(
-    screen.getByText("Could not reach Vex. Check your connection, then try again."),
-  ).toBeDefined()
+  expect(screen.getByText("Vex did not answer. Check your connection and try again.")).toBeDefined()
 })
