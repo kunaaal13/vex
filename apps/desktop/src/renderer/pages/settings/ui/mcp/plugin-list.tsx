@@ -1,7 +1,9 @@
 import { pluginSections } from "@vex/core/plugins/catalog"
 import type { PluginRow } from "@vex/core/plugins/schema"
+import { useState } from "react"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { desktopBridge } from "@/shared/lib/desktop"
 import { Button } from "@/shared/ui/button"
 import { Search } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
@@ -18,7 +20,20 @@ const STATE_LABEL = {
 
 /** The app's logo, or its first letter when Composio publishes none. */
 function PluginLogo({ row }: { row: PluginRow }) {
-  if (row.logo) return <img src={row.logo} alt="" loading="lazy" />
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  const logo = row.logo
+
+  if (logo && logo !== failedUrl && desktopBridge()) {
+    return (
+      <img
+        src={logo}
+        alt=""
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        onError={() => setFailedUrl(logo)}
+      />
+    )
+  }
 
   return (
     <span aria-hidden="true" className="text-xs font-medium text-muted-foreground">
@@ -33,15 +48,17 @@ export function PluginList({
   found,
   query,
   searching,
+  searchFailed,
   onQueryChange,
   onConnect,
 }: {
   /** The apps this read returned: the first pageful of Composio's catalog. */
   rows: PluginRow[]
   /** What Composio matched to `query`, which is where apps past that page are found. */
-  found: PluginRow[]
+  found: PluginRow[] | undefined
   query: string
   searching: boolean
+  searchFailed: boolean
   onQueryChange: (query: string) => void
   onConnect: (toolkit: string) => Promise<{ redirectUrl: string }>
 }) {
@@ -59,16 +76,9 @@ export function PluginList({
   if (rows.length === 0) return null
 
   const needle = query.trim().toLowerCase()
-  const seen = new Set<string>()
-  const matching = [...rows, ...found].filter((row) => {
-    const matches = needle.length === 0 || row.label.toLowerCase().includes(needle)
-
-    if (!matches || seen.has(row.id)) return false
-
-    seen.add(row.id)
-
-    return true
-  })
+  const matching = needle
+    ? (found ?? rows.filter((row) => row.label.toLowerCase().includes(needle)))
+    : rows
   const sections = pluginSections(matching)
 
   return (
@@ -84,10 +94,16 @@ export function PluginList({
           placeholder="Search plugins"
           className="pl-8"
           value={query}
+          maxLength={64}
           onChange={(event) => onQueryChange(event.target.value)}
         />
       </div>
-      {sections.length === 0 ? (
+      {searchFailed ? (
+        <p role="alert" className="px-1 text-xs text-destructive">
+          Could not search plugins. Change your search to try again.
+        </p>
+      ) : null}
+      {sections.length === 0 && !searchFailed ? (
         <p className="px-1 text-xs text-muted-foreground">
           {searching ? `Searching all of Composio for “${query.trim()}”…` : null}
           {!searching ? `No plugin matches “${query.trim()}”.` : null}
@@ -109,7 +125,7 @@ export function PluginList({
                       variant="outline"
                       size="sm"
                       disabled={request.isPending}
-                      onClick={() => void request.mutateAsync(row.id)}
+                      onClick={() => request.mutate(row.id)}
                     >
                       Connect
                     </Button>

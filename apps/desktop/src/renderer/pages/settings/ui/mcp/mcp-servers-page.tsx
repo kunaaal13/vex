@@ -89,9 +89,10 @@ export function McpServersPage() {
         ) : null}
         <PluginList
           rows={plugins.data ?? []}
-          found={pluginMatches.data ?? []}
+          found={settledQuery === pluginQuery.trim() ? pluginMatches.data : undefined}
           query={pluginQuery}
-          searching={pluginMatches.isFetching}
+          searching={settledQuery !== pluginQuery.trim() || pluginMatches.isFetching}
+          searchFailed={settledQuery === pluginQuery.trim() && pluginMatches.isError}
           onQueryChange={setPluginQuery}
           onConnect={actions.connectPlugin}
         />

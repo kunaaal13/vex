@@ -30,6 +30,8 @@ export const hubQueries = {
         readJson(api.v1["plugins"].$get({ query: {} }, { init: { signal } })),
       // A sign-in finishes in the browser, so coming back to the window must refetch.
       staleTime: 0,
+      refetchInterval: (query) =>
+        query.state.data?.some((row) => row.state === "sign-in-started") ? 10_000 : false,
     }),
   /**
    * The apps Composio matches to `query`. Asked of the service rather than filtered from the rows
@@ -42,6 +44,8 @@ export const hubQueries = {
         readJson(api.v1["plugins"].$get({ query: { q: query } }, { init: { signal } })),
       enabled: query.length > 0,
       staleTime: 0,
+      refetchInterval: (query) =>
+        query.state.data?.some((row) => row.state === "sign-in-started") ? 10_000 : false,
     }),
   mcpServers: (userId: string) =>
     queryOptions({
