@@ -6,7 +6,7 @@ import { Command, CommandGroup, CommandItem, CommandList } from "@/shared/ui/com
 import { Cloud, Laptop, Plus } from "@/shared/ui/icons"
 import { PopoverContent } from "@/shared/ui/popover"
 
-import { type RunnerChoice, runnerNote } from "../model/runner-choices"
+import { type RunnerChoice, runnerEngineNote, runnerNote } from "../model/runner-choices"
 
 /** The value cmdk keys the cloud's row by; runners use their ids. */
 const CLOUD_VALUE = "cloud"
@@ -80,7 +80,7 @@ export function RunnerChoices({
   )
 }
 
-/** One computer in the list: its name, and whether it is this one and online. */
+/** One computer in the list: its name, whether it is this one and online, and the engines it runs. */
 function RunnerItem({
   choice,
   checked,
@@ -113,6 +113,7 @@ function RunnerItem({
           />
           {runnerNote(choice)}
         </span>
+        <span className="truncate text-2xs text-muted-foreground">{runnerEngineNote(choice)}</span>
       </span>
     </CommandItem>
   )

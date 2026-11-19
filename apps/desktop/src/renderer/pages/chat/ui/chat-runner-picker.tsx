@@ -14,11 +14,29 @@ import { Button } from "@/shared/ui/button"
 import { ChevronDown, Cloud, Laptop } from "@/shared/ui/icons"
 import { Popover, PopoverTrigger } from "@/shared/ui/popover"
 
-import { runnerChoices } from "../model/runner-choices"
+import { type RunnerChoice, runnerChoices } from "../model/runner-choices"
 import { useChatRunner } from "../model/use-chat-runner"
 
 /** The look of the row over the composer: quiet text that lights up on hover. */
 const PILL = "h-7 max-w-56 min-w-0 shrink-0 gap-1.5 rounded-lg px-2 text-xs font-normal"
+
+/** The trigger's words, telling an unread computer list and a real removal apart. */
+function pickerLabel(
+  current: string | null,
+  cloud: boolean,
+  choice: RunnerChoice | undefined,
+  status: "pending" | "error" | "success",
+): string {
+  if (current === null) return cloud ? "Cloud" : "Choose a computer"
+
+  if (choice) return choice.name
+
+  if (status === "pending") return "Loading computers…"
+
+  if (status === "error") return "Couldn't load computers"
+
+  return "A removed computer"
+}
 
 const RunnerChoices = lazy(() =>
   import("./chat-runner-choices").then((module) => ({ default: module.RunnerChoices })),
@@ -52,9 +70,9 @@ export function ChatRunnerPicker({
   const choices = runnerChoices(runners.data ?? [], desktop.status?.runnerId ?? null)
   const here = choices.find((choice) => choice.id === current)
   const onCloud = cloud && current === null
-  const unassigned = !cloud && current === null
-  const computerLabel = unassigned ? "Choose a computer" : (here?.name ?? "A removed computer")
-  const label = onCloud ? "Cloud" : computerLabel
+  const label = pickerLabel(current, cloud, here, runners.status)
+  const accessibleLabel = here ? `${label}, ${here.online ? "online" : "offline"}` : label
+
   const project = projects.data?.find((item) => item.id === thread.project?.projectId)
 
   function pick(target: string | null) {
@@ -80,7 +98,7 @@ export function ChatRunnerPicker({
           <Button
             variant="ghost"
             size="sm"
-            aria-label={unassigned ? label : `Runs on ${label}; change`}
+            aria-label={accessibleLabel}
             title="Where this chat runs; fixed once you send the first message"
             disabled={chatRunner.pending}
             className={cn(PILL, "text-muted-foreground hover:text-foreground")}
@@ -92,7 +110,18 @@ export function ChatRunnerPicker({
         ) : (
           <Laptop aria-hidden="true" className="size-3.5 shrink-0" />
         )}
-        <span className={cn("min-w-0 truncate", !unassigned && "max-sm:sr-only")}>{label}</span>
+        <span className={cn("min-w-0 truncate", (onCloud || here) && "max-sm:sr-only")}>
+          {label}
+        </span>
+        {here ? (
+          <span
+            aria-hidden="true"
+            className={cn(
+              "size-1.5 shrink-0 rounded-full",
+              here.online ? "bg-emerald-500" : "bg-muted-foreground/50",
+            )}
+          />
+        ) : null}
         <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 opacity-60" />
       </PopoverTrigger>
       {open ? (
