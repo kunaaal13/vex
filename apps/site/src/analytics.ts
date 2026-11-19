@@ -1,4 +1,4 @@
-import type { PostHog } from "posthog-js/dist/module.full.no-external"
+import type { CaptureOptions, PostHog, Properties } from "posthog-js/dist/module.full.no-external"
 
 import {
   clearAnalyticsSession,
@@ -49,12 +49,23 @@ function sitePage(path: string): "/" | "/about" | "/privacy" {
   return "/"
 }
 
+function captureSiteEvent(
+  analytics: PostHog,
+  event: "vex_site_action" | "vex_site_leave" | "vex_site_view",
+  properties?: Properties,
+  options?: Pick<CaptureOptions, "send_instantly" | "timestamp" | "transport">,
+): void {
+  // Keep site events on the capture endpoint that works after remote config loads.
+  analytics.capture(event, properties, { ...options, _url: `${analytics.config.api_host}/e/` })
+}
+
 /** Tracks a known site action before it can change the page. */
 export function trackSiteAction(action: SiteAction, timestamp = new Date()): void {
   if (siteAnalytics) {
     const transport = NAVIGATION_ACTIONS.has(action) ? "sendBeacon" : undefined
 
-    siteAnalytics.capture(
+    captureSiteEvent(
+      siteAnalytics,
       "vex_site_action",
       { action },
       { send_instantly: true, timestamp, transport },
@@ -94,7 +105,8 @@ function trackSitePresence(analytics: PostHog): void {
   document.addEventListener("visibilitychange", update)
   window.addEventListener("pagehide", () => {
     update()
-    analytics.capture(
+    captureSiteEvent(
+      analytics,
       "vex_site_leave",
       { visible_ms: Math.round(visibleMs) },
       { send_instantly: true, transport: "sendBeacon" },
@@ -106,7 +118,7 @@ function trackSitePresence(analytics: PostHog): void {
 
     visibleMs = 0
     update()
-    analytics.capture("vex_site_view")
+    captureSiteEvent(analytics, "vex_site_view")
   })
 }
 
@@ -258,7 +270,10 @@ async function initializeSiteAnalytics(
   if (!siteAnalytics) return
 
   siteAnalytics.onSessionId(rememberAnalyticsSession)
-  siteAnalytics.capture("vex_site_view", undefined, { send_instantly: true, timestamp: landedAt })
+  captureSiteEvent(siteAnalytics, "vex_site_view", undefined, {
+    send_instantly: true,
+    timestamp: landedAt,
+  })
 
   for (const { action, timestamp } of actions) trackSiteAction(action, timestamp)
 

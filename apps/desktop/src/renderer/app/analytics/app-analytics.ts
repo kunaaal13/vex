@@ -45,16 +45,21 @@ export function useAppAnalytics(config: SessionUser["analytics"]): void {
     let lastPath: string | undefined
     const pending: AppEvent[] = []
 
+    const send = (client: PostHogClient, { name, properties, timestamp }: AppEvent) => {
+      // Keep app events on the capture endpoint that works after remote config loads.
+      client.capture(name, properties, { _url: `${host}/e/`, send_instantly: true, timestamp })
+    }
+
     const capture = (name: AppEvent["name"], properties: AppEvent["properties"]) => {
-      const timestamp = new Date()
+      const event = { name, properties, timestamp: new Date() }
 
       if (analytics) {
-        analytics.capture(name, properties, { send_instantly: true, timestamp })
+        send(analytics, event)
 
         return
       }
 
-      if (pending.length < MAX_PENDING_EVENTS) pending.push({ name, properties, timestamp })
+      if (pending.length < MAX_PENDING_EVENTS) pending.push(event)
     }
 
     const screenViewed = (pathname: string) => {
@@ -175,9 +180,7 @@ export function useAppAnalytics(config: SessionUser["analytics"]): void {
 
       analytics = client
 
-      for (const { name, properties, timestamp } of pending) {
-        client.capture(name, properties, { send_instantly: true, timestamp })
-      }
+      for (const event of pending) send(client, event)
 
       pending.length = 0
     }
