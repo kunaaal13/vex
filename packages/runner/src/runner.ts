@@ -68,6 +68,8 @@ const ENDED_TURN_TTL_MS = 15 * 60_000
 
 /** A turn this runner is running, or has ended but not yet heard the hub acknowledge. */
 interface LiveTurn {
+  /** What the turn is, for the app's quit question: its opening line and when it started. */
+  summary: RunnerTurnSummary
   /** The folder it works in (absolute): the bot's, or a project's; null until it is checked. */
   cwd: string | null
   log: TurnLog
@@ -82,12 +84,29 @@ interface LiveTurn {
   steering: TurnSteer
 }
 
+/** A turn's message on one line and clipped, to name the turn in a list. */
+function summaryText(text: string): string {
+  const line = text.replaceAll(/\s+/g, " ").trim()
+
+  return line.length > 120 ? `${line.slice(0, 119).trimEnd()}…` : line
+}
+
+/** A turn the CLIs are working on, as the app names it when asking about quitting. */
+export interface RunnerTurnSummary {
+  /** The turn's message on one line, clipped; empty when it was started without one. */
+  text: string
+  /** When the CLI picked the turn up, in epoch milliseconds. */
+  startedAt: number
+}
+
 /** What a running runner reports to the program around it. */
 export interface RunnerStatus {
   /** Whether the hub has welcomed the current socket. */
   online: boolean
   /** Turns the CLIs are working on now. */
   activeTurns: number
+  /** Those turns, so the app can say what quitting would interrupt. */
+  turns: readonly RunnerTurnSummary[]
 }
 
 /** What `startRunner` needs: the pairing, where bots work, and how to start adapters. */
@@ -141,10 +160,11 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
 
   mkdirSync(root, { recursive: true })
 
-  const status = (): RunnerStatus => ({
-    online,
-    activeTurns: [...turns.values()].filter((turn) => turn.running).length,
-  })
+  const status = (): RunnerStatus => {
+    const running = [...turns.values()].filter((turn) => turn.running)
+
+    return { online, activeTurns: running.length, turns: running.map((turn) => turn.summary) }
+  }
 
   const report = () => options.onStatus?.(status())
   let offline: ReturnType<typeof setTimeout> | undefined
@@ -528,6 +548,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       for (const answer of live.asks.values()) answer(false)
     }
     const live: LiveTurn = {
+      summary: { text: summaryText(turn.text), startedAt: Date.now() },
       cwd: null,
       log: new TurnLog(turnId),
       stop,
