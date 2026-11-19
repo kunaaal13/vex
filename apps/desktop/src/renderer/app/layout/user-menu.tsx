@@ -1,10 +1,13 @@
 import { Link, useNavigate } from "@tanstack/react-router"
+import { useState } from "react"
 import { toast } from "sonner"
 
+import { AccountNameForm, greetingName } from "@/features/account-name"
 import { signOut } from "@/shared/auth/auth-client"
 import type { SessionUser } from "@/shared/auth/session"
 import { useTheme } from "@/shared/hooks/use-theme"
 import { type Theme, THEME_NAMES, THEMES } from "@/shared/lib/theme"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/shared/ui/dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,6 +23,7 @@ import {
   Settings,
   ShieldCheck,
   Sun,
+  Pencil,
   UserPlus,
 } from "@/shared/ui/icons"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
@@ -34,8 +38,10 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
   const navigate = useNavigate()
   const { isMobile } = useSidebar()
   const { theme, setTheme } = useTheme()
+  const [nameOpen, setNameOpen] = useState(false)
 
-  const name = user.name.trim() || user.email
+  const profileName = greetingName(user.name)
+  const name = profileName || user.email
 
   async function onSignOut() {
     const result = await signOut()
@@ -114,6 +120,10 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
             </SegmentedControl>
           </div>
           <DropdownMenuSeparator className="my-1.5" />
+          <DropdownMenuItem className="h-8 gap-2.5" onSelect={() => setNameOpen(true)}>
+            <Pencil aria-hidden="true" className="text-muted-foreground" />
+            Edit name
+          </DropdownMenuItem>
           <DropdownMenuItem className="h-8 gap-2.5" render={<Link to="/settings" />}>
             <Settings aria-hidden="true" className="text-muted-foreground" />
             Settings
@@ -138,6 +148,14 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <Dialog open={nameOpen} onOpenChange={setNameOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit name</DialogTitle>
+          </DialogHeader>
+          <AccountNameForm initialName={profileName} onSaved={() => setNameOpen(false)} />
+        </DialogContent>
+      </Dialog>
     </SidebarMenuItem>
   )
 }

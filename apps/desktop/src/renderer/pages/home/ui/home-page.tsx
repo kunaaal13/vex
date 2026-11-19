@@ -6,16 +6,18 @@ import type { Bot } from "@vex/core/bots/schema"
 import { cardNeedsUser } from "@vex/core/desk/desk"
 import { botStatus, needsYouCount } from "@vex/core/inbox/inbox"
 import type { InboxItem } from "@vex/core/inbox/schema"
-import { type ReactNode, lazy, Suspense, useEffect, useRef, useState } from "react"
+import { type ReactNode, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { z } from "zod"
 
 import { rosterFace, StatusDot } from "@/entities/bot"
+import { AccountNameForm, greetingName } from "@/features/account-name"
 import { readGreetingContext } from "@/features/contextual-greetings"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import type { SessionUser } from "@/shared/auth/session"
 import { useNow } from "@/shared/hooks/use-now"
 import { useStoredState } from "@/shared/hooks/use-stored-state"
+import { readDraft, saveDraft } from "@/shared/lib/drafts"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { AmbientBackground } from "@/shared/ui/effects/ambient-background"
@@ -31,12 +33,13 @@ import {
 import type { GreetingPeriod } from "../model/greeting"
 import { homeBots } from "../model/home-bots"
 import { homeStart } from "../model/home-start"
-import { ComposerSkeleton } from "./home-composer-skeleton"
+import { HomeComposerDraft, type HomeDraft, VECTOR_PENDING_DRAFT } from "./home-composer-draft"
 
-/** The rich-text composer and its attachment plumbing, fetched only once the page can show it. */
-const VectorComposer = lazy(() =>
-  import("./vector-composer").then((module) => ({ default: module.VectorComposer })),
-)
+function loadVectorComposer() {
+  return import("./vector-composer").then((module) => ({ default: module.VectorComposer }))
+}
+
+const VectorComposer = lazy(loadVectorComposer)
 
 const greetingHistorySchema = z.array(z.string()).max(12)
 
@@ -177,6 +180,41 @@ export function HomePage({ user }: { user: SessionUser }) {
   const desk = useQuery(hubQueries.desk(userId))
 
   const now = useNow(60_000)
+  const [pendingText, setPendingText] = useState(
+    () => readDraft(userId, VECTOR_PENDING_DRAFT) || null,
+  )
+  const pendingFocus = useRef(false)
+  const setPendingFocus = useCallback((focused: boolean) => {
+    pendingFocus.current = focused
+  }, [])
+  const takePendingFocus = useCallback(() => {
+    const focused = pendingFocus.current
+
+    pendingFocus.current = false
+
+    return focused
+  }, [])
+  const [composerReady, setComposerReady] = useState(false)
+  const writePending = useCallback(
+    (text: string | null) => {
+      setPendingText(text)
+      saveDraft(userId, VECTOR_PENDING_DRAFT, text ?? "")
+    },
+    [userId],
+  )
+
+  useEffect(() => {
+    // Start loading the editor in parallel with the bot list.
+    void loadVectorComposer().catch(() => undefined)
+  }, [])
+
+  const pendingDraft: HomeDraft = {
+    text: pendingText,
+    write: writePending,
+    setFocused: setPendingFocus,
+    takeFocus: takePendingFocus,
+    setReady: setComposerReady,
+  }
 
   const inboxItems = inbox.data ?? []
   const asks = (desk.data ?? []).filter((card) => cardNeedsUser(card, now)).length
@@ -184,6 +222,9 @@ export function HomePage({ user }: { user: SessionUser }) {
   const yours = bots.data ? homeBots(bots.data, inboxItems) : null
   const start = homeStart(bots.data, bots.isError)
   const vector = start.kind === "composer" ? start.vector : null
+  const showDraft =
+    !composerReady && (vector !== null || start.kind === "loading" || start.kind === "failed")
+  const name = greetingName(user.name)
   const hour = new Date(now).getHours()
   const period = greetingPeriod(hour)
 
@@ -200,12 +241,23 @@ export function HomePage({ user }: { user: SessionUser }) {
           <div className="min-w-0 text-center">
             <HomeGreeting
               key={`${userId}:${period}`}
-              name={user.name}
+              name={name}
               userId={userId}
               hour={hour}
               period={period}
             />
           </div>
+          {showDraft ? <HomeComposerDraft draft={pendingDraft} /> : null}
+          {vector ? (
+            <Suspense fallback={null}>
+              <VectorComposer userId={userId} vector={vector} pendingDraft={pendingDraft} />
+            </Suspense>
+          ) : null}
+          {!name ? (
+            <div className="mx-auto w-full max-w-xs">
+              <AccountNameForm initialName="" />
+            </div>
+          ) : null}
           {start.kind === "failed" ? (
             <div role="alert" className="grid justify-items-center gap-2 text-md text-destructive">
               <p>Could not load Vector.</p>
@@ -214,7 +266,6 @@ export function HomePage({ user }: { user: SessionUser }) {
               </Button>
             </div>
           ) : null}
-          {start.kind === "loading" ? <ComposerSkeleton /> : null}
           {start.kind === "first-bot" ? (
             <StartBlock
               title="No bot yet"
@@ -229,11 +280,6 @@ export function HomePage({ user }: { user: SessionUser }) {
                 Try again
               </Button>
             </StartBlock>
-          ) : null}
-          {vector ? (
-            <Suspense fallback={<ComposerSkeleton />}>
-              <VectorComposer userId={userId} vector={vector} />
-            </Suspense>
           ) : null}
           {yours ? <BotShortcuts bots={yours} inbox={inboxItems} /> : null}
         </section>

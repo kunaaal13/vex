@@ -95,6 +95,50 @@ try {
   assert.equal(identity.role, "owner")
   console.log("PASS seeded WorkOS session, bearer identity and owner role in local D1")
 
+  const displayName = "Synthetic Display Name"
+  const namePath = `${FIXTURE.origin}/api/v1/account/name`
+  const anonymousRename = await worker.fetch(namePath, {
+    method: "PATCH",
+    redirect: "manual",
+    headers: { Origin: FIXTURE.origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ name: displayName }),
+  })
+
+  assert.equal(anonymousRename.status, 401)
+  await anonymousRename.text()
+
+  const emailRename = await worker.fetch(namePath, {
+    method: "PATCH",
+    redirect: "manual",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ name: FIXTURE.email }),
+  })
+
+  assert.equal(emailRename.status, 400)
+  await emailRename.text()
+
+  const rename = await worker.fetch(namePath, {
+    method: "PATCH",
+    redirect: "manual",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ name: `  ${displayName}  ` }),
+  })
+
+  assert.equal(rename.status, 200)
+  assert.deepEqual(await rename.json(), { name: displayName })
+
+  const renamed = await worker.fetch(`${FIXTURE.origin}/api/v1/session`, {
+    headers,
+    redirect: "manual",
+  })
+
+  assert.equal(renamed.status, 200)
+
+  const renamedIdentity = z.object({ name: z.string() }).parse(await renamed.json())
+
+  assert.equal(renamedIdentity.name, displayName)
+  console.log("PASS account name gate rejects anonymous and email-like names and persists a trim")
+
   const memoryResponse = await worker.fetch(`${FIXTURE.origin}/api/v1/user-memory`, {
     headers,
     redirect: "manual",

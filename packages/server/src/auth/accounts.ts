@@ -27,6 +27,22 @@ export async function nameOf(db: D1Database, userId: string): Promise<string | n
   return row?.name ?? null
 }
 
+/** Set a local account's display name; false when no account has this id. */
+export async function setAccountName(
+  db: D1Database,
+  userId: string,
+  name: string,
+): Promise<boolean> {
+  const updated = await drizzle(db)
+    .update(user)
+    .set({ name })
+    .where(eq(user.id, userId))
+    .returning({ id: user.id })
+    .get()
+
+  return Boolean(updated)
+}
+
 export async function roleOf(db: D1Database, userId: string): Promise<Role | null> {
   const [row] = await drizzle(db)
     .select({ role: userRoles.role })
