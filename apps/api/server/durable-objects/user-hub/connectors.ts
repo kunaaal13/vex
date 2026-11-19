@@ -128,8 +128,11 @@ export class HubConnectors {
       throw new Error(`A server named ${name} is already connected`)
     }
 
-    const native = nativeConnectorOf(url)
-    const id = native ? await this.addNativeConnector(name, native) : await this.addRemote(parsed)
+    if (nativeConnectorOf(url)) {
+      throw new Error("Connect Gmail or Google Calendar from Apps in Settings → Plugins.")
+    }
+
+    const id = await this.addRemote(parsed)
 
     const summary = this.listMcpServers().find((server) => server.id === id)
 
@@ -147,27 +150,6 @@ export class HubConnectors {
     }
 
     const { id } = await this.deps.addMcpServer(input.name, input.url, options)
-
-    return id
-  }
-
-  /**
-   * Adds a native connector (Gmail, Google Calendar) and starts its sign-in, which returns to the
-   * shared callback path where the Worker finds this hub again from the id in `state`.
-   */
-  private async addNativeConnector(name: string, connector: NativeConnectorId): Promise<string> {
-    const { issuer } = NATIVE_CONNECTORS[connector]
-
-    if (!this.oauthClients()[issuer]) throw new Error(ISSUER_SETUP[issuer])
-
-    const id = `${connector}-${randomToken(12)
-      .toLowerCase()
-      .replaceAll(/[^a-z0-9]/g, "")}`
-
-    this.deps.sql`INSERT INTO native_connectors (id, name, connector, created_at)
-      VALUES (${id}, ${name}, ${connector}, ${Date.now()})`
-    await this.deps.env.OAUTH_KV.put(callbackOwnerKey(id), this.deps.name)
-    await this.startGrant(id)
 
     return id
   }

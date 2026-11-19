@@ -1,8 +1,6 @@
 import type { McpDirectoryEntry, McpDirectorySkills } from "@vex/core/connectors/mcp/schema"
 import { z } from "zod"
 
-import { type NativeConnectorId, nativeUrl } from "../native/catalog"
-
 /** The public MCP Registry (modelcontextprotocol.io): anyone can publish, so results are unvetted. */
 export const MCP_REGISTRY_URL = "https://registry.modelcontextprotocol.io/v0/servers"
 
@@ -17,17 +15,6 @@ const cloudflare = (id: string, title: string, description: string): McpDirector
   publisher: "Cloudflare",
   auth: "oauth",
   category: "cloudflare",
-})
-
-/** A connector Vex implements itself (`native-connectors`), on the Google shelf. */
-const native = (id: NativeConnectorId, title: string, description: string): McpDirectoryEntry => ({
-  id,
-  title,
-  description,
-  url: nativeUrl(id),
-  publisher: "Google",
-  auth: "oauth",
-  category: "google",
 })
 
 /** Which shelf each vendor server sits on (Cloudflare's servers have their own). */
@@ -71,16 +58,9 @@ function github(
 /**
  * Official remote servers from their vendors. OAuth entries offer dynamic client registration,
  * PKCE S256 and an issuer matching their metadata URL. GitHub and Jina AI take a token instead.
- * Gmail and Google Calendar are Vex's own connectors on Google's public APIs (`kriya://`).
  * Vendor skills were read at the pinned commits on the same day.
  */
 export const FEATURED_MCP_SERVERS: readonly McpDirectoryEntry[] = [
-  native("gmail", "Gmail", "Search and read mail, write drafts, send and label."),
-  native(
-    "google-calendar",
-    "Google Calendar",
-    "Your calendars and events; add, change and delete events.",
-  ),
   {
     id: "cloudflare-docs",
     title: "Cloudflare Docs",

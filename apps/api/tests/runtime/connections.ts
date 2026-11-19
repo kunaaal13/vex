@@ -416,6 +416,13 @@ export async function checkConnections(directory: string) {
     }
     const hub = await connect(`user-hub/${USER}`)
     const editor = await connect(`user-hub/${USER}`)
+    const retired = await callSocket(hub, crypto.randomUUID(), "connectMcpServer", [
+      { name: "gmail-native", url: "kriya://gmail" },
+    ])
+
+    assert.equal(retired.success, false)
+    assert.match(retired.error ?? "", /from Apps in Settings/)
+
     const link = await callSocket(hub, crypto.randomUUID(), "connectPlugin", [
       { toolkit: "gmail", surface: "desktop" },
     ])
