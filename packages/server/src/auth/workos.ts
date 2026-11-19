@@ -459,6 +459,7 @@ async function sessionFor(env: WorkosEnv, tokenHash: string) {
   return drizzle(env.DB)
     .select({
       session: workosSessions,
+      grant: whopBuyers,
       id: user.id,
       email: user.email,
       name: user.name,
@@ -467,6 +468,7 @@ async function sessionFor(env: WorkosEnv, tokenHash: string) {
     .from(workosSessions)
     .innerJoin(user, eq(user.id, workosSessions.userId))
     .leftJoin(userLimits, eq(user.id, userLimits.userId))
+    .leftJoin(whopBuyers, eq(whopBuyers.userId, user.id))
     .where(
       and(
         eq(workosSessions.tokenHash, tokenHash),
@@ -577,7 +579,7 @@ export async function identifySession(request: Request, env: WorkosEnv) {
 
   if (!active || active.session.accessExpiresAt <= Date.now()) return null
 
-  const billingLive = await buyerAccessLive(env, active.id)
+  const billingLive = active.grant ? await buyerGrantLive(env, active.grant, false) : true
 
   if (!checkedBuyerAccess(billingLive)) {
     // This is a Worker ingress, so it can close already open Durable Object sockets safely.
