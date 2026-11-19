@@ -134,8 +134,7 @@ export const v1 = new Hono<ApiEnv>()
         now: Date.now(),
       })
 
-      // The report is identical for a minute, and one refocus-click is a 1.5 s aggregate at size.
-      return c.json(report, 200, { "Cache-Control": "private, max-age=60" })
+      return c.json(report)
     },
   )
   .get("/api-keys", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listApiKeys()))

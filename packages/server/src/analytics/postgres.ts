@@ -18,7 +18,8 @@ export function postgresLedger(url: string): AnalyticsStore {
   // PlanetScale serves Postgres queries from `/sql` on the branch host, not Neon's default path.
   neonConfig.fetchEndpoint = (host) => `https://${host}/sql`
 
-  const sql = neon(url)
+  // The driver sends the credentials in a custom header. Stop redirects at the branch origin.
+  const sql = neon(url, { fetchOptions: { redirect: "manual" } })
 
   return {
     async appendTurn(turn: TurnUsage) {

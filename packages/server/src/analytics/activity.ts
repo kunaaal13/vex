@@ -1,5 +1,3 @@
-import { errorMessage } from "@vex/core/shared/errors"
-
 import {
   type AnalyticsEnv,
   type AnalyticsStore,
@@ -62,35 +60,33 @@ export async function instanceActivity(
   const days = Math.min(Math.max(Math.round(options.days), 1), ACTIVITY_MAX_DAYS)
   const until = options.now
   const since = until - days * 86_400_000
-  const store = options.store === undefined ? analyticsStore(env) : options.store
   const dropped = ledgerWriteFailures()
-
-  if (!store) {
-    return {
-      available: false,
-      reason: "This instance has no activity ledger configured (ANALYTICS_DATABASE_URL).",
-      since,
-      until,
-      dropped,
-      days: [],
-      people: [],
-    }
-  }
+  const unavailable = (reason: string): InstanceActivity => ({
+    available: false,
+    reason,
+    since,
+    until,
+    dropped,
+    days: [],
+    people: [],
+  })
 
   let rows: Awaited<ReturnType<AnalyticsStore["activity"]>>
 
   try {
+    const store = options.store === undefined ? analyticsStore(env) : options.store
+
+    if (!store)
+      return unavailable(
+        "This instance has no activity ledger configured (ANALYTICS_DATABASE_URL).",
+      )
+
     rows = await store.activity({ since, until })
-  } catch (cause) {
-    return {
-      available: false,
-      reason: errorMessage(cause, "The activity ledger could not be read."),
-      since,
-      until,
-      dropped,
-      days: [],
-      people: [],
-    }
+  } catch {
+    // The driver may include the full connection string in an error.
+    console.error("Activity ledger read failed")
+
+    return unavailable("The activity ledger could not be read.")
   }
 
   const byDay = new Map<string, ActivityDay>()
