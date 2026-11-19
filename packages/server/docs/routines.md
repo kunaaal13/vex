@@ -1,4 +1,4 @@
-# @vex/routines
+# Routines
 
 Prompts a bot runs on a schedule. Each routine has its own chat; a run is a background turn there.
 

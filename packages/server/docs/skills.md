@@ -1,4 +1,4 @@
-# @vex/skills
+# Skills
 
 Skills: reusable written instructions (Agent Skills `SKILL.md` format) a user keeps in their library and gives to bots.
 
