@@ -66,11 +66,9 @@ export function listThreads(storage: DurableObjectStorage): ThreadSummary[] {
     .exec(
       `SELECT t.id, t.title, t.created_at, s.parent_thread_id AS side_of, s.forked_seq,
           t.project_id, t.environment, t.worktree_path, t.branch, t.runs_on,
-          COALESCE(MAX(e.at), t.created_at) AS last_at
-        FROM threads t LEFT JOIN events e ON e.thread_id = t.id
-          LEFT JOIN side_chats s ON s.thread_id = t.id
+          COALESCE(t.last_at, t.created_at) AS last_at
+        FROM threads t LEFT JOIN side_chats s ON s.thread_id = t.id
         WHERE t.archived = 0
-        GROUP BY t.id
         ORDER BY last_at DESC, t.id DESC`,
     )
     .toArray()
