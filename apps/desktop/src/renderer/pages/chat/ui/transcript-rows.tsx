@@ -1,4 +1,6 @@
+import { isUndefined } from "@vex/core/shared/guards"
 import {
+  createContext,
   type ReactNode,
   type RefObject,
   useEffect,
@@ -12,8 +14,14 @@ import { flushSync } from "react-dom"
 import { useLatest } from "@/shared/hooks/use-latest"
 
 const OVERSCAN = 1000
+const RAPID_OVERSCAN = 250
 const GAP = 20
 const ROW = "data-transcript-row"
+const RAPID_VIEWPORT_MS = 40
+const SCROLL_SETTLE_MS = 100
+
+/** Rapid movement can defer decorative work in rows the reader is passing. */
+export const RapidTranscriptScroll = createContext(false)
 
 /** Stable timeline identity plus the height to reserve before its first measurement. */
 export interface TranscriptRow {
@@ -101,6 +109,7 @@ export function TranscriptRows({
   const [keyboard, setKeyboard] = useState(false)
   const [selecting, setSelecting] = useState(false)
   const [focused, setFocused] = useState(false)
+  const [rapid, setRapid] = useState(false)
   const selectionDrag = useRef(false)
   const restoredAnchor = useRef<{ key: string; offset: number } | null>(null)
   const virtual = !expanded && !keyboard && !selecting && !focused && rows.length >= 60
@@ -111,10 +120,12 @@ export function TranscriptRows({
   const lastLayout = useRef({ layout, firstKey, virtual })
 
   const anchor = view.anchor === undefined ? undefined : layout.indices.get(view.anchor)
-  const projected = anchor === undefined ? view.top : (layout.offsets[anchor] ?? 0) + view.within
+  const projected =
+    rapid || anchor === undefined ? view.top : (layout.offsets[anchor] ?? 0) + view.within
   const top = Number.isFinite(projected) ? projected : Math.max(0, layout.total - view.height)
-  const start = virtual ? rowAt(layout.offsets, Math.max(0, top - OVERSCAN)) : 0
-  const end = virtual ? rowAt(layout.offsets, top + view.height + OVERSCAN) + 1 : rows.length
+  const overscan = rapid ? RAPID_OVERSCAN : OVERSCAN
+  const start = virtual ? rowAt(layout.offsets, Math.max(0, top - overscan)) : 0
+  const end = virtual ? rowAt(layout.offsets, top + view.height + overscan) + 1 : rows.length
   // The outline still tracks the user turn while reading a reply taller than the window.
   const mark = layout.marks[rowAt(layout.markOffsets, top)]
 
@@ -163,6 +174,9 @@ export function TranscriptRows({
       return
     }
 
+    // A fast drag follows the scrollbar. Estimates for previously mounted rows must not pull it back.
+    if (rapid) return
+
     const held = restoredAnchor.current
 
     if (held) {
@@ -181,7 +195,7 @@ export function TranscriptRows({
 
     const key = view.anchor
 
-    if (previous.layout === layout || key === undefined) return
+    if (previous.layout === layout || key === undefined || element.scrollTop <= 1) return
 
     const oldIndex = previous.layout.indices.get(key)
     const newIndex = layout.indices.get(key)
@@ -192,7 +206,18 @@ export function TranscriptRows({
 
     if (Math.abs(shift) >= 1)
       element.scrollTo({ top: element.scrollTop + shift, behavior: "instant" })
-  }, [end, firstKey, layout, scroller, start, view.anchor, view.anchorOffset, view.top, virtual])
+  }, [
+    end,
+    firstKey,
+    layout,
+    rapid,
+    scroller,
+    start,
+    view.anchor,
+    view.anchorOffset,
+    view.top,
+    virtual,
+  ])
 
   useEffect(() => {
     const element = scroller.current
@@ -201,15 +226,37 @@ export function TranscriptRows({
     if (!element || !grid) return undefined
 
     let frame = 0
-    const read = () => {
+    let previousTop: number | undefined
+    let previousTime = 0
+    let resume: ReturnType<typeof setTimeout> | undefined
+    const read = (now: number) => {
       frame = 0
       const current = geometry.current
       const origin = originOf(element, grid)
-      const scrollTop = element.scrollTop - origin
+      const position = element.scrollTop
+      const scrollTop = position - origin
       const index = rowAt(current.layout.offsets, scrollTop)
       const anchorKey = current.rows[index]?.key
       const within = scrollTop - (current.layout.offsets[index] ?? 0)
       const height = element.clientHeight
+      const distance = isUndefined(previousTop) ? 0 : Math.abs(position - previousTop)
+      const elapsed = Math.max(now - previousTime, 16)
+
+      previousTop = position
+      previousTime = now
+
+      const moving = !isUndefined(resume)
+
+      if (distance > 0 && (moving || distance * RAPID_VIEWPORT_MS > height * elapsed)) {
+        if (!moving) setRapid(true)
+
+        clearTimeout(resume)
+        resume = setTimeout(() => {
+          resume = undefined
+          setRapid(false)
+        }, SCROLL_SETTLE_MS)
+      }
+
       const node =
         anchorKey === undefined ? null : grid.querySelector(`[${ROW}="${CSS.escape(anchorKey)}"]`)
       const anchorOffset = node
@@ -252,6 +299,7 @@ export function TranscriptRows({
 
     return () => {
       cancelAnimationFrame(frame)
+      clearTimeout(resume)
       scheduleView.current = null
       observer.disconnect()
       element.removeEventListener("scroll", schedule)
@@ -415,7 +463,7 @@ export function TranscriptRows({
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)
       }}
     >
-      {children}
+      <RapidTranscriptScroll value={virtual && rapid}>{children}</RapidTranscriptScroll>
     </div>
   )
 }

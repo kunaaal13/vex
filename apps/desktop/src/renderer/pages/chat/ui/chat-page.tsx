@@ -48,6 +48,7 @@ import {
   memo,
   type ReactNode,
   Suspense,
+  use,
   useCallback,
   useEffect,
   useMemo,
@@ -153,7 +154,7 @@ import { ConclusionsMessage, GuestMessage } from "./second-opinion-messages"
 import { SecondOpinionStrip } from "./second-opinion-strip"
 import { SideChatPanel, type SideTimeline } from "./side-chat-panel"
 import { ChatSwitcher, NewChatButton } from "./thread-list"
-import { TranscriptRows, type TranscriptRow } from "./transcript-rows"
+import { RapidTranscriptScroll, TranscriptRows, type TranscriptRow } from "./transcript-rows"
 import { UsageLimitStrip } from "./usage-limit-strip"
 
 /** Marks a message's row with its seq, so a pin can scroll to it. */
@@ -270,6 +271,8 @@ const BotMessage = memo(function BotMessage({
   pinned: boolean
   onTogglePin: (seq: number) => void
 }) {
+  const rapid = use(RapidTranscriptScroll)
+
   // A check-in that found nothing worth saying: a quiet line, not a reply.
   if (message.status === "done" && isQuietReply(message.text)) {
     return (
@@ -288,7 +291,11 @@ const BotMessage = memo(function BotMessage({
       {...messageAnchor(message.firstSeq)}
       className={cn("group/message flex gap-3", message.status !== "streaming" && SETTLED)}
     >
-      <BotAvatar avatar={bot.avatar} size={28} />
+      {rapid ? (
+        <span aria-hidden="true" className="size-[28px] shrink-0" />
+      ) : (
+        <BotAvatar avatar={bot.avatar} size={28} />
+      )}
       <div className="min-w-0 flex-1 pt-1">
         {failure ? (
           <>
