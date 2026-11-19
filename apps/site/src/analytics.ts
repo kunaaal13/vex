@@ -24,15 +24,6 @@ type SiteAction = (typeof ACTIONS)[number]
 
 type PendingAction = { action: SiteAction; timestamp: Date }
 
-const NAVIGATION_ACTIONS = new Set<SiteAction>([
-  "home",
-  "about",
-  "privacy",
-  "sign_in",
-  "checkout",
-  "get_access",
-])
-
 let siteAnalytics: PostHog | undefined
 let pendingActions: PendingAction[] | undefined
 let journeySessionId: string | undefined
@@ -62,13 +53,11 @@ function captureSiteEvent(
 /** Tracks a known site action before it can change the page. */
 export function trackSiteAction(action: SiteAction, timestamp = new Date()): void {
   if (siteAnalytics) {
-    const transport = NAVIGATION_ACTIONS.has(action) ? "sendBeacon" : undefined
-
     captureSiteEvent(
       siteAnalytics,
       "vex_site_action",
       { action },
-      { send_instantly: true, timestamp, transport },
+      { send_instantly: true, timestamp },
     )
     const sessionId = siteAnalytics.get_session_id()
 
@@ -199,6 +188,12 @@ async function initializeSiteAnalytics(
   siteAnalytics = posthog.init(config.token, {
     api_host: config.host,
     bootstrap: { sessionID: sessionId },
+    // Some browsers discard queued beacons. The SDK falls back to keepalive fetch.
+    disable_beacon: true,
+    // The recorder already batches and compresses its frames. Send them without
+    // another queue or compression pass so the request can start during unload.
+    request_batching: false,
+    disable_compression: true,
     autocapture: false,
     capture_pageview: false,
     capture_pageleave: false,
