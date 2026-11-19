@@ -1,96 +1,77 @@
 import { expect, test } from "bun:test"
 
-import type { MessageBoxOptions } from "electron"
+import type { DesktopQuitAnswer, DesktopQuitRequest } from "@vex/core/protocol/desktop"
 
 import { confirmQuit } from "./quit-confirmation"
 
-test("an update restart warns about active turns and lets the user keep running", async () => {
-  const prompts: MessageBoxOptions[] = []
+/** One running turn, as the runner reports it. */
+const turn = { text: "Tidy the settings page", startedAt: 1 }
+
+test("running turns are put to the person, who can keep the app running", async () => {
+  const asked: DesktopQuitRequest[] = []
   const quit = await confirmQuit({
     withoutAsking: false,
     restarting: true,
-    activeTurns: 1,
-    displayName: "Vex",
+    turns: [turn],
     asksOnQuit: () => false,
-    stopAskingOnQuit: () => {},
-    showMessageBox: async (options) => {
-      prompts.push(options)
+    ask: async (request) => {
+      asked.push(request)
 
-      return { response: 1, checkboxChecked: false }
+      return { quit: false }
     },
   })
 
   expect(quit).toBe(false)
-  expect(prompts).toEqual([
-    {
-      type: "warning",
-      buttons: ["Quit", "Keep running"],
-      defaultId: 1,
-      cancelId: 1,
-      message: "A bot is working on this computer.",
-      detail: "Quitting stops their turns. Keep Vex running to let them finish.",
-    },
-  ])
+  expect(asked).toEqual([{ turns: [turn] }])
 })
 
 for (const restarting of [false, true]) {
-  test(`active turns require confirmation even with idle prompts disabled (restart=${restarting})`, async () => {
-    const prompts: MessageBoxOptions[] = []
+  test(`running turns are asked about even with idle prompts disabled (restart=${restarting})`, async () => {
+    const asked: DesktopQuitRequest[] = []
     const options = {
       withoutAsking: false,
       restarting,
-      activeTurns: 2,
-      displayName: "Vex",
+      turns: [turn, { text: "Review the diff", startedAt: 2 }],
       asksOnQuit: () => false,
-      stopAskingOnQuit: () => {
-        throw new Error("Active-turn warnings must not change the idle quit preference")
-      },
-      showMessageBox: async (prompt: MessageBoxOptions) => {
-        prompts.push(prompt)
+      ask: async (request: DesktopQuitRequest): Promise<DesktopQuitAnswer> => {
+        asked.push(request)
 
-        return { response: prompts.length === 1 ? 1 : 0, checkboxChecked: true }
+        return { quit: asked.length > 1 }
       },
     }
 
     expect(await confirmQuit(options)).toBe(false)
     expect(await confirmQuit(options)).toBe(true)
-    expect(prompts).toHaveLength(2)
-    expect(prompts[1]?.message).toBe("2 bots are working on this computer.")
-    expect(prompts[1]?.type).toBe("warning")
+    expect(asked).toHaveLength(2)
+    expect(asked[1]?.turns).toHaveLength(2)
   })
 }
 
 for (const scenario of [
-  {
-    name: "idle update restart",
-    restarting: true,
-    withoutAsking: false,
-    activeTurns: 0,
-    ask: true,
-  },
+  { name: "idle update restart", restarting: true, withoutAsking: false, turns: [], asks: true },
   {
     name: "idle quit with prompts disabled",
     restarting: false,
     withoutAsking: false,
-    activeTurns: 0,
-    ask: false,
+    turns: [],
+    asks: false,
   },
   {
-    name: "system shutdown during active turns",
+    name: "system shutdown during running turns",
     restarting: false,
     withoutAsking: true,
-    activeTurns: 2,
-    ask: true,
+    turns: [turn],
+    asks: true,
   },
 ]) {
-  test(`${scenario.name} does not prompt`, async () => {
+  test(`${scenario.name} does not ask`, async () => {
     const quit = await confirmQuit({
-      ...scenario,
-      displayName: "Vex",
-      asksOnQuit: () => scenario.ask,
-      stopAskingOnQuit: () => {},
-      showMessageBox: () => {
-        throw new Error("This quit must not prompt")
+      withoutAsking: scenario.withoutAsking,
+      restarting: scenario.restarting,
+      turns: scenario.turns,
+      asksOnQuit: () => scenario.asks,
+      ask: () => {
+        throw new Error("This quit must not ask")
       },
     })
 
@@ -98,30 +79,28 @@ for (const scenario of [
   })
 }
 
-for (const response of [0, 1]) {
-  test(`ordinary idle quit preserves confirmation and preference behavior (response=${response})`, async () => {
-    const prompts: MessageBoxOptions[] = []
-    let asking = true
-    const quit = await confirmQuit({
+for (const quit of [false, true]) {
+  test(`an idle quit follows the answer (quit=${quit})`, async () => {
+    const answer = await confirmQuit({
       withoutAsking: false,
       restarting: false,
-      activeTurns: 0,
-      displayName: "Vex",
-      asksOnQuit: () => asking,
-      stopAskingOnQuit: () => {
-        asking = false
-      },
-      showMessageBox: async (options) => {
-        prompts.push(options)
-
-        return { response, checkboxChecked: true }
-      },
+      turns: [],
+      asksOnQuit: () => true,
+      ask: async () => ({ quit }),
     })
 
-    expect(quit).toBe(response === 0)
-    expect(asking).toBe(response !== 0)
-    expect(prompts).toHaveLength(1)
-    expect(prompts[0]?.message).toBe("Quit Vex?")
-    expect(prompts[0]?.checkboxLabel).toBe("Don't ask again")
+    expect(answer).toBe(quit)
   })
 }
+
+test("a quit with no page to ask goes ahead instead of leaving the app stuck", async () => {
+  const quit = await confirmQuit({
+    withoutAsking: false,
+    restarting: false,
+    turns: [turn],
+    asksOnQuit: () => true,
+    ask: async () => null,
+  })
+
+  expect(quit).toBe(true)
+})

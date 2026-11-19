@@ -4,6 +4,7 @@ import {
   DesktopBadgeInput,
   DesktopFindInput,
   DesktopNotice,
+  DesktopQuitAnswer,
   DesktopTheme,
   DesktopWindowBlur,
   PairDesktopRunnerInput,
@@ -22,6 +23,8 @@ import {
 import { z } from "zod"
 
 import type { RunnerHost } from "./local-execution/runner-host"
+import { answerQuit, pendingQuit } from "./quit-dialog"
+import { asksOnQuit, setAsksOnQuit } from "./quit-prompt"
 import type { AppUpdater } from "./updater"
 import { isPageUrl, isSafeExternalUrl } from "./window/urls"
 
@@ -120,6 +123,10 @@ export function registerIpc(options: {
   handle(DESKTOP_CHANNELS.runnerUnpair, () => runner.unpair())
   handle(DESKTOP_CHANNELS.updateStatus, () => updater.ready())
   handle(DESKTOP_CHANNELS.updateRestart, () => updater.restart())
+  handle(DESKTOP_CHANNELS.quitPending, () => pendingQuit())
+  handleInput(DESKTOP_CHANNELS.quitAnswer, DesktopQuitAnswer, (answer) => answerQuit(answer))
+  handle(DESKTOP_CHANNELS.quitAsks, () => asksOnQuit())
+  handleInput(DESKTOP_CHANNELS.quitSetAsks, z.boolean(), (asks) => setAsksOnQuit(asks))
 
   handle(
     DESKTOP_CHANNELS.accessibility,
