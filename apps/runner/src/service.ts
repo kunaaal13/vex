@@ -105,11 +105,11 @@ function systemdQuote(text: string): string {
 }
 
 /**
- * A launchd agent that starts the runner at login and restarts it if it exits. PATH is the
+ * A launchd agent that starts the runner at login and restarts it after a failure. PATH is the
  * installing shell's, since launchd's own lacks the folders `node` and the CLIs live in.
  */
 function launchdPlist(root: string): string {
-  const args = runnerCommand(root)
+  const args = [...runnerCommand(root), "--launchd"]
     .map((arg) => `    <string>${xml(arg)}</string>`)
     .join("\n")
 
@@ -133,7 +133,10 @@ ${args}
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
-  <true/>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
   <key>ThrottleInterval</key>
   <integer>10</integer>
   <key>StandardOutPath</key>
@@ -293,33 +296,41 @@ export function installService(root: string): void {
 /** `bun run runner uninstall`: stops the login service and removes its file. */
 export function uninstallService(): void {
   if (process.platform === "darwin") {
-    run(["launchctl", "bootout", `${launchdDomain()}/${LAUNCHD_LABEL}`])
-    rmSync(PLIST_FILE, { force: true })
-    // An install made before the rename is removed too, so nothing starts at login.
-    run(["launchctl", "bootout", `${launchdDomain()}/${LEGACY_LAUNCHD_LABEL}`])
-    rmSync(LEGACY_PLIST_FILE, { force: true })
-    console.log("Uninstalled. The runner no longer starts at login.")
+    uninstallLaunchAgent(LAUNCHD_LABEL, PLIST_FILE)
+    uninstallLaunchAgent(LEGACY_LAUNCHD_LABEL, LEGACY_PLIST_FILE)
 
     return
   }
 
   if (process.platform === "linux") {
+    const configured = existsSync(UNIT_FILE) || existsSync(LEGACY_UNIT_FILE)
+    const running = runningUnit(SYSTEMD_UNIT) || runningUnit(LEGACY_SYSTEMD_UNIT)
+
+    if (!configured && !running) return
+
     const stopped = uninstallLinuxUnit(SYSTEMD_UNIT, UNIT_FILE)
     const legacyStopped = uninstallLinuxUnit(LEGACY_SYSTEMD_UNIT, LEGACY_UNIT_FILE)
     const reloaded = run(["systemctl", "--user", "daemon-reload"])
 
     if (!stopped || !legacyStopped || !reloaded) {
-      console.error("Could not remove the runner service. Check systemctl --user and try again.")
-      process.exit(1)
+      throw new Error("Could not remove the runner service. Check systemctl --user and try again.")
     }
-
-    console.log("Uninstalled. The runner no longer starts at login.")
 
     return
   }
 
-  console.error(`No service support on ${process.platform}.`)
-  process.exit(1)
+  throw new Error(`No service support on ${process.platform}.`)
+}
+
+function uninstallLaunchAgent(label: string, file: string): void {
+  const job = `${launchdDomain()}/${label}`
+  const loaded = Bun.spawnSync(["launchctl", "print", job]).exitCode === 0
+
+  if (loaded && !run(["launchctl", "bootout", job])) {
+    throw new Error(`Could not stop ${label}. Check launchctl and try again.`)
+  }
+
+  rmSync(file, { force: true })
 }
 
 function uninstallLinuxUnit(unit: string, file: string): boolean {
