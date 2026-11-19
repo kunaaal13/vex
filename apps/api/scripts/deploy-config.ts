@@ -1,26 +1,27 @@
 /**
- * Points the Worker's generated deploy config at the renderer build.
- *
- * `vite build` writes `dist/ssr/wrangler.json`, and `.wrangler/deploy/config.json` redirects a
- * plain `wrangler deploy` to it. The Cloudflare plugin only records an assets directory for a page
- * it builds itself, so this app's page, built by `scripts/build-web.ts` from the renderer's own
- * Vite config, is not in that config. Without this step a deploy ships the API with no page and
- * `env.ASSETS` is undefined. Keep these values in step with the `assets` block in
- * `wrangler.jsonc`, which is what local dev reads.
+ * Vite omits the separately built renderer from its deploy config. Copy the source asset settings
+ * and rebase the directory from apps/api to the generated config in dist/ssr.
  */
 import { readFileSync, writeFileSync } from "node:fs"
-import { dirname, join, relative } from "node:path"
+import { dirname, join, relative, resolve } from "node:path"
+
+import { unstable_readConfig } from "wrangler"
+import { z } from "zod"
 
 const api = join(import.meta.dirname, "..")
 const configPath = join(api, "dist", "ssr", "wrangler.json")
 
-const config: Record<string, unknown> = JSON.parse(readFileSync(configPath, "utf8"))
+const config = z.looseObject({}).parse(JSON.parse(readFileSync(configPath, "utf8")))
+const { assets } = unstable_readConfig(
+  { config: join(api, "wrangler.jsonc") },
+  { useRedirectIfAvailable: false },
+)
+
+if (!assets?.directory) throw new Error("The source Wrangler config needs an assets directory")
 
 config.assets = {
-  binding: "ASSETS",
-  directory: relative(dirname(configPath), join(api, "web")),
-  not_found_handling: "single-page-application",
-  run_worker_first: true,
+  ...assets,
+  directory: relative(dirname(configPath), resolve(api, assets.directory)),
 }
 
 writeFileSync(configPath, `${JSON.stringify(config)}\n`)
