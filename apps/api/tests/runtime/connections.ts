@@ -285,7 +285,9 @@ export async function checkConnections(directory: string) {
         assert.equal(url.searchParams.get("query"), WEB_QUERY)
         tinyfishRequests++
 
-        return new Response(null, { status: 402 })
+        if (tinyfishRequests === 1) return Response.json({ missingResults: true })
+
+        return new Response(null, { status: 429 })
       }
 
       if (request.url === "https://api.exa.ai/search") {

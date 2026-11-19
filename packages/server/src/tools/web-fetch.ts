@@ -49,8 +49,6 @@ const FetchResponse = z.object({
   errors: z.array(z.object({ error: z.string() })).optional(),
 })
 
-class RecoverableProviderError extends Error {}
-
 function cap(text: string): string {
   return text.length > RESULT_CHAR_LIMIT
     ? `${text.slice(0, RESULT_CHAR_LIMIT)}\n… [${text.length - RESULT_CHAR_LIMIT} more characters cut]`
@@ -76,9 +74,6 @@ async function provider(
   } catch {
     throw new Error("Web provider request failed")
   }
-
-  if (response.status === 402 || response.status === 429 || response.status >= 500)
-    throw new RecoverableProviderError(`Web provider answered ${response.status}`)
 
   if (!response.ok) throw new Error(`Web provider answered ${response.status}`)
 
@@ -123,6 +118,10 @@ function deadline(keys: WebKeys): AbortSignal {
   return keys.signal ? AbortSignal.any([timeout, keys.signal]) : timeout
 }
 
+function primaryDeadline(signal: AbortSignal): AbortSignal {
+  return AbortSignal.any([signal, AbortSignal.timeout(8_000)])
+}
+
 /** Search domain restrictions shared by both providers. */
 export interface WebSearchFilters {
   includeDomains: string[]
@@ -136,11 +135,8 @@ export async function webSearch(
   filters: WebSearchFilters,
 ): Promise<string> {
   const signal = deadline(keys)
-  let capped = false
 
-  if (keys.tinyfish && !(await allowed(keys, "tinyfish-search", signal))) capped = true
-
-  if (keys.tinyfish && !capped) {
+  if (keys.tinyfish && (await allowed(keys, "tinyfish-search", signal))) {
     try {
       const url = new URL("https://api.search.tinyfish.ai")
 
@@ -152,18 +148,18 @@ export async function webSearch(
       if (filters.excludeDomains.length)
         url.searchParams.set("exclude_domains", filters.excludeDomains.join(","))
 
-      const response = await provider(url.href, keys.tinyfish, signal)
+      const response = await provider(url.href, keys.tinyfish, primaryDeadline(signal))
       const result = await parseProvider(response, SearchResponse)
 
       return formatSearch(result.results)
     } catch (cause) {
-      if (!(cause instanceof RecoverableProviderError)) throw cause
+      signal.throwIfAborted()
+
+      if (!keys.exa) throw cause
     }
   }
 
-  if (keys.exa && !(await allowed(keys, "exa-search", signal))) {
-    capped = true
-  } else if (keys.exa) {
+  if (keys.exa && (await allowed(keys, "exa-search", signal))) {
     const response = await provider(
       "https://api.exa.ai/search",
       keys.exa,
@@ -183,7 +179,7 @@ export async function webSearch(
   }
 
   throw new Error(
-    capped
+    keys.tinyfish || keys.exa
       ? "Web search has reached its usage limit. Try again later."
       : "Web search is unavailable",
   )
@@ -229,7 +225,13 @@ export async function webFetch(rawUrl: string, keys: WebKeys = {}): Promise<stri
     if (!entry.key || !(await allowed(keys, entry.request, signal))) continue
 
     try {
-      const response = await provider(entry.endpoint, entry.key, signal, JSON.stringify(entry.body))
+      const timeout = entry.request === "tinyfish-fetch" ? primaryDeadline(signal) : signal
+      const response = await provider(
+        entry.endpoint,
+        entry.key,
+        timeout,
+        JSON.stringify(entry.body),
+      )
       const parsed = await parseProvider(response, FetchResponse)
       const text = parsed.results[0]?.text
 
@@ -239,8 +241,8 @@ export async function webFetch(rawUrl: string, keys: WebKeys = {}): Promise<stri
       if (parsed.errors?.length) continue
 
       throw new Error("Web provider returned no page text")
-    } catch (cause) {
-      if (!(cause instanceof RecoverableProviderError)) throw cause
+    } catch {
+      signal.throwIfAborted()
     }
   }
 
