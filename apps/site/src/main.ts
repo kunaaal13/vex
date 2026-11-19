@@ -1,5 +1,5 @@
 import "./style.css"
-import { siteAnalyticsSession, startSiteAnalytics } from "./analytics"
+import { siteAnalyticsSession, startSiteAnalytics, trackSiteAction } from "./analytics"
 import { startHero } from "./hero"
 
 const root = document.documentElement
@@ -31,6 +31,8 @@ if (form && status && button && email) {
     if (button.getAttribute("aria-disabled") === "true") return
 
     const data = new FormData(form)
+
+    trackSiteAction("waitlist_submitted")
 
     button.setAttribute("aria-disabled", "true")
     email.readOnly = true
@@ -66,6 +68,7 @@ if (form && status && button && email) {
 
         if (focusWasInForm) status.focus({ preventScroll: true })
       } else {
+        trackSiteAction("waitlist_failed")
         form.dataset.state = "error"
         status.textContent =
           typeof body === "object" &&
@@ -76,6 +79,7 @@ if (form && status && button && email) {
             : "that didn’t work. please try again."
       }
     } catch {
+      trackSiteAction("waitlist_failed")
       form.dataset.state = "error"
       status.textContent = "that didn’t work. please try again."
     } finally {
@@ -87,6 +91,7 @@ if (form && status && button && email) {
   }
 
   email.addEventListener("focus", syncMark)
+  email.addEventListener("focus", () => trackSiteAction("waitlist_started"), { once: true })
   email.addEventListener("blur", syncMark)
   form.addEventListener("submit", (event) => {
     void submit(event)

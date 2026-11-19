@@ -24,7 +24,7 @@
   </head>
   <body>
     <main>
-      <a href="/">← vex</a>
+      <a href="/" data-analytics-action="home">← vex</a>
       <h1>privacy.</h1>
       <p>
         When you join the waitlist, we store your email address and the time you signed up so we can
@@ -32,16 +32,21 @@
         waitlist records may include an IP address.
       </p>
       <p>
-        We use PostHog to count page visits, waitlist signups, sign-ins, screen views, turn outcomes
-        and return visits. We use a coded identifier to link account events across devices. Session
-        replay records page layout and interactions. It masks text and inputs and hides images,
-        media and embedded content. The recorder honors browser privacy signals.
+        We use PostHog to measure visit sources, device categories, time on a page, selected clicks,
+        waitlist signups and app use. A coded identifier links invitations, sign-ins and app
+        activity across devices. Session replay records page layout and interactions. It masks text
+        and inputs and hides images, media and embedded content. The recorder honors browser privacy
+        signals.
       </p>
       <p>
         For paid access, Whop handles card payments on its own site. Whop shares the checkout email
         with Vex so we can send an invitation.
       </p>
-      <p>Return to the <a href="/">homepage</a> or read <a href="/about">about Vex</a>.</p>
+      <p>
+        Return to the <a href="/" data-analytics-action="home">homepage</a> or read
+        <a href="/about" data-analytics-action="about">about Vex</a>.
+      </p>
     </main>
+    <script type="module" src="/src/analytics-entry.ts"></script>
   </body>
 </html>

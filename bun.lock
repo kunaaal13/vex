@@ -120,6 +120,7 @@
       "name": "@vex/site",
       "version": "0.0.0",
       "dependencies": {
+        "@vex/core": "workspace:*",
         "@vex/server": "workspace:*",
         "posthog-js": "^1",
         "thinking-orbs": "0.3.2",

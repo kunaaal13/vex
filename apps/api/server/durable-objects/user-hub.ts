@@ -149,6 +149,11 @@ import {
 import type { AcpModel } from "@vex/engines/acp-client"
 import { checkCustomKey, checkKey } from "@vex/engines/model-lists"
 import {
+  posthogEnabled,
+  type ProductFeature,
+  trackProductFeature,
+} from "@vex/server/analytics/posthog"
+import {
   deleteStandingPermission,
   revokeMatchingStandingAllow,
   saveStandingPermission,
@@ -700,6 +705,12 @@ export class UserHub extends Agent<Env> {
     return this.account.deleteRunner(parsed)
   }
 
+  private recordProductFeature(feature: ProductFeature): void {
+    if (!posthogEnabled(this.env)) return
+
+    this.ctx.waitUntil(trackProductFeature(this.env, this.name, feature))
+  }
+
   /** The user's projects, pinned first; archived ones too (the page hides them). */
   @callable()
   listProjects(): Project[] {
@@ -715,7 +726,11 @@ export class UserHub extends Agent<Env> {
   async createProject(input: CreateProjectInput): Promise<Project> {
     const parsed = CreateProjectInput.parse(input)
 
-    return this.projects.createProject(parsed)
+    const project = await this.projects.createProject(parsed)
+
+    this.recordProductFeature("project_created")
+
+    return project
   }
 
   /** Renames, pins or archives a project. */
@@ -1312,7 +1327,11 @@ export class UserHub extends Agent<Env> {
   async createBot(input: CreateBotInput): Promise<Bot> {
     const parsed = CreateBotInput.parse(input)
 
-    return this.bots.createBot(parsed)
+    const bot = await this.bots.createBot(parsed)
+
+    this.recordProductFeature("bot_created")
+
+    return bot
   }
 
   /** Drafts a bot's role from the user's rough notes ("Write with AI"), on Workers AI. */
@@ -1358,7 +1377,11 @@ export class UserHub extends Agent<Env> {
   async installTemplate(input: InstallTemplateInput): Promise<InstallTemplateResult> {
     const parsed = InstallTemplateInput.parse(input)
 
-    return this.templates.installTemplate(parsed)
+    const installation = await this.templates.installTemplate(parsed)
+
+    this.recordProductFeature("template_installed")
+
+    return installation
   }
 
   /**
@@ -1568,7 +1591,11 @@ export class UserHub extends Agent<Env> {
   createRoom(input: CreateRoomInput): Room {
     const parsed = CreateRoomInput.parse(input)
 
-    return this.rooms.createRoom(parsed)
+    const room = this.rooms.createRoom(parsed)
+
+    this.recordProductFeature("room_created")
+
+    return room
   }
 
   @callable()

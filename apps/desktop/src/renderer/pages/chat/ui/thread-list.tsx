@@ -161,6 +161,7 @@ export function NewChatButton({ bot, chats }: { bot: Bot; chats: BotThreads }) {
       size="sm"
       className="h-7 gap-1 rounded-full px-2.5 max-sm:w-7 max-sm:px-0"
       aria-label="New chat"
+      data-analytics-action="new_chat"
       onClick={() => void newChat()}
     >
       <Plus aria-hidden="true" />
