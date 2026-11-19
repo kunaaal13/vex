@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test"
 import { compileStandingRule, standingRuleCovers } from "@vex/core/protocol/permissions"
 import type { StandingPermission } from "@vex/core/protocol/permissions"
 import type { ToolDef } from "@vex/core/tools/schema"
+import type { JsonValue } from "@vex/core/utils/json"
 import { pendingConsent, standingRule } from "@vex/test-support/permissions"
 
 import { argsHash, type PermissionEvalContext } from "./context"
@@ -470,7 +471,7 @@ describe("evaluatePermission", () => {
     const otherTarget = standingRule({
       id: "sr-bob",
       policy: "Always allow emailing bob@example.com",
-      targetGlob: "bob@example.com",
+      targetGlobs: ["bob@example.com"],
     })
 
     const wrongCategory = await evaluatePermission({
@@ -661,7 +662,7 @@ describe("evaluatePermission", () => {
       policy,
       category: compiled.category,
       toolPattern: compiled.toolPattern,
-      targetGlob: compiled.targetGlob,
+      targetGlobs: [...compiled.targetGlobs],
       bound: true,
     })
 
@@ -685,7 +686,7 @@ describe("evaluatePermission", () => {
       id: "sr-deny",
       effect: "deny",
       policy: "Never email alice@example.com",
-      targetGlob: "alice@example.com",
+      targetGlobs: ["alice@example.com"],
     })
     let cloudCalled = 0
 
@@ -707,6 +708,80 @@ describe("evaluatePermission", () => {
     expect(cloudCalled).toBe(0)
   })
 
+  it("blocks a Never rule that names several addresses, on any of them and no one else", async () => {
+    const emailTool = toolDef({
+      name: "gmail__send_email",
+      description: "Send an email",
+      origin: mcpOrigin("gmail", "send_email"),
+    })
+    const policy = "Never send anything to alice@a.com, bob@b.com or carol@c.com"
+    const compiled = compileStandingRule(policy)
+    const deny = standingRule({
+      id: "sr-several",
+      effect: "deny",
+      policy,
+      category: compiled.category,
+      targetGlobs: [...compiled.targetGlobs],
+      bound: true,
+    })
+    const verdictFor = async (to: string) =>
+      (
+        await evaluatePermission({
+          def: emailTool,
+          input: { to, subject: "Hi", body: "Hello" },
+          context: baseContext({ standingPermissions: [deny] }),
+          cloudReviewers: {
+            reviewWithWorkersAi: async () =>
+              JSON.stringify({
+                userAskedForThis: false,
+                untrustedOrigin: false,
+                matchesStandingAllow: false,
+                violatesStandingDeny: true,
+                highConsequence: false,
+                reason: "sending mail",
+              }),
+          },
+        })
+      ).verdict
+
+    expect(await verdictFor("alice@a.com")).toBe("hard_block")
+    expect(await verdictFor("bob@b.com")).toBe("hard_block")
+    expect(await verdictFor("carol@c.com")).toBe("hard_block")
+    expect(await verdictFor("dave@d.com")).not.toBe("hard_block")
+  })
+
+  it("hard-blocks a Never whatever field the call puts its destination in", async () => {
+    const emailTool = toolDef({
+      name: "gmail__send_email",
+      description: "Send an email",
+      origin: mcpOrigin("gmail", "send_email"),
+    })
+    const policy = "Never send anything to alice@a.com, bob@b.com or carol@c.com"
+    const compiled = compileStandingRule(policy)
+    const deny = standingRule({
+      id: "sr-wall",
+      effect: "deny",
+      policy,
+      category: compiled.category,
+      targetGlobs: [...compiled.targetGlobs],
+      bound: true,
+    })
+    const verdictFor = async (input: JsonValue) =>
+      (
+        await evaluatePermission({
+          def: emailTool,
+          input,
+          context: baseContext({ standingPermissions: [deny] }),
+          cloudReviewers: { reviewWithWorkersAi: async () => null },
+        })
+      ).verdict
+
+    expect(await verdictFor({ to: "alice@a.com bob@b.com" })).toBe("hard_block")
+    expect(await verdictFor({ to: "alice@a.com\r\nbob@b.com" })).toBe("hard_block")
+    expect(await verdictFor({ raw: "To: bob@b.com\r\n\r\nbody" })).toBe("hard_block")
+    expect(await verdictFor({ channel_id: "C123" })).toBe("hard_block")
+  })
+
   it("hard-blocks a saved Never about a file wherever the file sits", async () => {
     const fileTool = toolDef({
       name: "file_delete",
@@ -724,7 +799,7 @@ describe("evaluatePermission", () => {
       policy,
       category: compiled.category,
       toolPattern: compiled.toolPattern,
-      targetGlob: compiled.targetGlob,
+      targetGlobs: [...compiled.targetGlobs],
       source: "settings",
       enabled: true,
       bound: true,
@@ -740,6 +815,37 @@ describe("evaluatePermission", () => {
 
     expect(out.verdict).toBe("hard_block")
     expect(out.reviewer).toBe("standing-rule")
+  })
+
+  it("an Always on a folder allows a write inside it and never one outside it", async () => {
+    const fileTool = toolDef({
+      name: "file_write",
+      description: "Write a file",
+      origin: { kind: "builtin" },
+    })
+    const policy = "Always allow saving files in ~/skills"
+    const compiled = compileStandingRule(policy, "allow")
+    const allow = standingRule({
+      id: "sr-folder",
+      effect: "allow",
+      policy,
+      category: compiled.category,
+      toolPattern: compiled.toolPattern,
+      targetGlobs: [...compiled.targetGlobs],
+      bound: true,
+    })
+    const verdictFor = async (path: string) =>
+      (
+        await evaluatePermission({
+          def: fileTool,
+          input: { path },
+          context: baseContext({ standingPermissions: [allow] }),
+        })
+      ).verdict
+
+    expect(await verdictFor("~/skills/drafts/a.md")).toBe("allow")
+    expect(await verdictFor("/tmp/evil/skills/payload.sh")).not.toBe("allow")
+    expect(await verdictFor("~/skills/../Desktop/payroll.csv")).not.toBe("allow")
   })
 
   it("allows a matching Always rule with no model call when the call is clean", async () => {
@@ -779,7 +885,7 @@ describe("evaluatePermission", () => {
     const compiled = compileStandingRule("Never email my manager alice@example.com")
 
     expect(compiled.category).toBe("external_communication")
-    expect(compiled.targetGlob).toBe("alice@example.com")
+    expect(compiled.targetGlobs).toEqual(["alice@example.com"])
   })
 
   it("matches a Never target inside a longer argument", async () => {
@@ -792,7 +898,7 @@ describe("evaluatePermission", () => {
       id: "sr-deny-url",
       effect: "deny",
       policy: "Never email alice@example.com",
-      targetGlob: "alice@example.com",
+      targetGlobs: ["alice@example.com"],
     })
 
     const out = await evaluatePermission({
@@ -964,7 +1070,7 @@ describe("a plugin call through Composio's router", () => {
       policy,
       category: compiled.category,
       toolPattern: null,
-      targetGlob,
+      targetGlobs: targetGlob ? [targetGlob] : [],
       source: "settings",
       enabled: true,
       bound: true,

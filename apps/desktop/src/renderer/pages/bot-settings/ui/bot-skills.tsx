@@ -55,7 +55,7 @@ export function BotSkills({ bot }: { bot: Bot }) {
   return (
     <div className="grid gap-3">
       {failure ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-xs text-destructive">
           {errorMessage(failure, "Could not load skills. Try again.")}
         </p>
       ) : null}

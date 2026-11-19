@@ -539,8 +539,13 @@ export async function evaluatePermission(
 
   // A rule that names a tool or a target, and matches this call, is a basis the server holds on
   // its own: it needs no model call and no reviewer.
+  const namedAllow =
+    allowRule && (Boolean(allowRule.toolPattern) || allowRule.targetGlobs.length > 0)
+      ? allowRule
+      : null
+
   if (
-    (allowRule?.toolPattern || allowRule?.targetGlob) &&
+    namedAllow &&
     descriptor.risk !== "critical" &&
     descriptor.untrustedRiskFlags.length === 0 &&
     opts.context.untrustedObservations.length === 0
@@ -548,8 +553,8 @@ export async function evaluatePermission(
     return {
       ...base,
       verdict: "allow",
-      basis: { kind: "standing-rule", ruleId: allowRule.id, policy: allowRule.policy },
-      reason: `A saved Always rule allows this: "${allowRule.policy}".`,
+      basis: { kind: "standing-rule", ruleId: namedAllow.id, policy: namedAllow.policy },
+      reason: `A saved Always rule allows this: "${namedAllow.policy}".`,
       reviewer: "standing-rule",
     }
   }

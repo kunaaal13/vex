@@ -33,9 +33,12 @@ function fixture() {
   }
   let drained = false
   const host = {
+    name: "user:1",
+    env: {},
     storage,
     state,
     sql,
+    waitUntil: () => {},
     broadcast: (message: string) => {
       broadcasts.push(message)
     },

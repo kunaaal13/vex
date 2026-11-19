@@ -1,4 +1,4 @@
-# @vex/attachments
+# Attachments
 
 Files users attach to chat messages, files bots share back, and the HTML views bots render: which types are allowed, how files are stored in R2, how each becomes something a model or CLI agent can read, and how a view is framed. `kinds`, `content`, `workspace`, `support`, `bot-files`, `handover`, `html-view`, `view-frame` and `sweep` are pure (`view-frame` is browser-safe; `html-view` parses scripts with acorn); `store`, `transcribe`, `load` and `cleanup` do I/O.
 

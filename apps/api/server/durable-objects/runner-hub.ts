@@ -22,20 +22,16 @@ import {
   type ToRunner,
 } from "@vex/core/protocol/runner"
 import { hasKey, isNumber, isString } from "@vex/core/utils/guards"
-import type { AcpBridge, AcpModel, AcpTurnResult } from "@vex/engines/acp-client"
+import type { AcpBridge, AcpModel } from "@vex/engines/acp-client"
 import { disconnectBlockedAccount } from "@vex/server/auth/workos"
 import { AccountAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import { DurableObject } from "cloudflare:workers"
 
-import { InstaBoxPilot } from "./runner-hub/instabox"
+import { InstaBoxPilot, type PilotMachine } from "./runner-hub/instabox"
+import { PilotTurns, type PilotTurnResult } from "./runner-hub/pilot"
 import { RunnerRegistry } from "./runner-hub/registry"
 import { RunnerRequests } from "./runner-hub/requests"
 import { RunnerTurns } from "./runner-hub/turns"
-
-interface PilotTurn {
-  stopKey: string
-  stop: AbortController
-}
 
 /**
  * One per user (instance name = userId): the user's paired local runners, their live WebSockets,
@@ -46,21 +42,22 @@ export class RunnerHub extends DurableObject<Env> {
   private readonly registry: RunnerRegistry
   private readonly requests: RunnerRequests
   private readonly turns: RunnerTurns
-  private readonly pilot: InstaBoxPilot | null
+  private readonly pilotTurns: PilotTurns | null
   private readonly access: AccountAccess
-  private pilotTurn: PilotTurn | null = null
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     this.registry = new RunnerRegistry(ctx.storage.sql, ctx)
     const secret = hasKey(env, "VEX_INSTABOX_PILOT") ? env.VEX_INSTABOX_PILOT : null
 
-    this.pilot = isString(secret) ? InstaBoxPilot.forUser(secret, ctx.id.name) : null
-    const online = (runnerId: string) => ctx.getWebSockets(runnerId).length > 0
+    const pilot = isString(secret) ? InstaBoxPilot.forUser(secret, ctx.id.name) : null
+    const online = (runnerId: string) =>
+      ctx.getWebSockets(runnerId).some((socket) => socket.readyState === WebSocket.OPEN)
     const send = (runnerId: string, message: ToRunner) => this.send(runnerId, message)
 
     this.requests = new RunnerRequests(this.registry, online, send)
     this.turns = new RunnerTurns(this.registry, online, send)
+    this.pilotTurns = pilot ? this.pilotTurnsFor(pilot) : null
     this.access = new AccountAccess(env, ctx.id.name)
     // Keepalive pings are answered without waking the hub from hibernation.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(RUNNER_PING, RUNNER_PONG))
@@ -81,11 +78,23 @@ export class RunnerHub extends DurableObject<Env> {
     return this.registry.listRunners()
   }
 
-  /** Forgets a runner: its token stops working and its connection closes. */
-  deleteRunner(runnerId: string): void {
-    if (this.pilot?.runnerId === runnerId) this.cancelPilotStart()
+  /**
+   * Forgets a runner: its token stops working and its connection closes. A removed pilot computer
+   * loses its turn claim with it, so pairing it again starts clean.
+   */
+  async deleteRunner(runnerId: string): Promise<void> {
+    const pilot = this.pilotTurns?.runnerId === runnerId ? this.pilotTurns : null
 
+    pilot?.cancel()
+
+    // The removal lands first: its claim expires on its own, so clearing it cannot gate it.
     this.registry.deleteRunner(runnerId)
+
+    if (pilot) {
+      await pilot.forget().catch(() => {
+        console.warn("Could not clear the removed InstaBox runner's claim. It will expire.")
+      })
+    }
   }
 
   /** Whether a runner's id and secret match a paired runner: for its plain HTTPS calls. */
@@ -95,7 +104,7 @@ export class RunnerHub extends DurableObject<Env> {
 
   /** Disconnects paired runners when their account is disabled. */
   disconnectAccount(): void {
-    this.cancelPilotStart()
+    this.pilotTurns?.cancel()
 
     this.turns.cancelAll()
 
@@ -171,7 +180,7 @@ export class RunnerHub extends DurableObject<Env> {
       this.registry.recordHello(runnerId, message)
       this.turns.hello(runnerId, message)
 
-      if (this.pilot?.runnerId === runnerId && message.protocol >= MIN_RUNNER_PROTOCOL) {
+      if (this.pilotTurns?.runnerId === runnerId && message.protocol >= MIN_RUNNER_PROTOCOL) {
         socket.serializeAttachment(Date.now())
       }
 
@@ -205,99 +214,33 @@ export class RunnerHub extends DurableObject<Env> {
     turn: RunnerTurn,
     bridge: AcpBridge,
     stopKey: string,
-  ): Promise<AcpTurnResult> {
-    if (this.pilot?.runnerId === runnerId) {
-      return this.runPilotTurn(this.pilot, RunnerTurn.parse(turn), bridge, stopKey)
+  ): Promise<PilotTurnResult> {
+    const parsed = RunnerTurn.parse(turn)
+
+    if (this.pilotTurns?.runnerId === runnerId) {
+      return this.pilotTurns.run(parsed, bridge, stopKey)
     }
 
-    return this.turns.runTurn(runnerId, turn, bridge, stopKey)
+    return this.turns.runTurn(runnerId, parsed, bridge, stopKey)
   }
 
-  private async runPilotTurn(
-    pilot: InstaBoxPilot,
-    turn: RunnerTurn,
-    bridge: AcpBridge,
-    stopKey: string,
-  ): Promise<AcpTurnResult> {
-    if (this.pilotTurn) throw new Error("This InstaBox computer already has a turn.")
+  /** Wires a pilot turn to this hub: the registry, the sockets, the turns relay and the account. */
+  private pilotTurnsFor(pilot: PilotMachine): PilotTurns {
+    return new PilotTurns(pilot, {
+      storage: this.ctx.storage,
+      run: (runnerId, turn, bridge, stopKey, lease) =>
+        this.turns.runTurn(runnerId, turn, bridge, stopKey, lease),
+      disabled: () => {
+        const userId = this.ctx.id.name
 
-    const { runnerId } = pilot
-    const userId = this.ctx.id.name
-    const paired = this.registry.rows().some((row) => row.id === runnerId)
-
-    if (!userId || !paired) throw new Error("Pair this InstaBox computer before using it.")
-
-    if (!this.registry.capable(runnerId, "turn-deadline"))
-      throw new Error("Update the InstaBox runner and connect it before using automatic wake.")
-
-    const stop = new AbortController()
-    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(90_000)])
-    const reservation = `instabox-turn:${runnerId}`
-    const leaseId = crypto.randomUUID()
-    let reserved = false
-    let leaseAttempted = false
-    let settled = true
-
-    this.pilotTurn = { stopKey, stop }
-
-    try {
-      const held = await this.ctx.storage.get(reservation)
-
-      if (held) throw new Error("The previous InstaBox turn is unconfirmed. Contact Vex support.")
-
-      await this.ctx.storage.put(reservation, leaseId)
-      reserved = true
-      signal.throwIfAborted()
-      await pilot.checkLimits(signal)
-      signal.throwIfAborted()
-
-      const since = Date.now()
-
-      leaseAttempted = true
-      const expiresAt = await pilot.wake(leaseId, signal)
-
-      await this.waitForPilotRunner(runnerId, since, signal)
-
-      const disabled = await isDisabled(this.env, userId)
-
-      signal.throwIfAborted()
-
-      if (disabled) throw new Error("Account disabled")
-
-      if (!this.pilotRunnerReady(runnerId, since)) {
-        throw new Error("The InstaBox runner disconnected before the turn started. Try again.")
-      }
-
-      return await this.turns.runTurn(runnerId, turn, bridge, stopKey, {
-        expiresAt,
-        deliveryChanged: (confirmed) => {
-          settled = confirmed
-        },
-      })
-    } finally {
-      try {
-        if (leaseAttempted) {
-          await pilot.release(leaseId).catch(() => {
-            console.warn("Could not release the InstaBox task lease. It will expire.")
-          })
-        }
-
-        // After an interrupted delivery a fresh job must not join the possibly live job.
-        if (reserved && settled) await this.ctx.storage.delete(reservation)
-      } finally {
-        this.pilotTurn = null
-      }
-    }
-  }
-
-  private async waitForPilotRunner(runnerId: string, since: number, signal: AbortSignal) {
-    while (!signal.aborted) {
-      if (this.pilotRunnerReady(runnerId, since)) return
-
-      await scheduler.wait(250, { signal })
-    }
-
-    signal.throwIfAborted()
+        return userId ? isDisabled(this.env, userId) : Promise.resolve(true)
+      },
+      paired: (runnerId) => this.registry.rows().some((row) => row.id === runnerId),
+      capable: (runnerId, capability) => this.registry.capable(runnerId, capability),
+      ready: (runnerId, since) => this.pilotRunnerReady(runnerId, since),
+      wait: (ms, signal) => scheduler.wait(ms, { signal }),
+      now: () => Date.now(),
+    })
   }
 
   private pilotRunnerReady(runnerId: string, since: number): boolean {
@@ -311,16 +254,9 @@ export class RunnerHub extends DurableObject<Env> {
     })
   }
 
-  private cancelPilotStart(): void {
-    this.pilotTurn?.stop.abort(
-      new Error("The InstaBox turn was stopped before the runner was ready."),
-    )
-  }
-
   /** Stops a turn started with this `stopKey`: the runner cancels its prompt. */
   stopTurn(stopKey: string): void {
-    if (this.pilotTurn?.stopKey === stopKey) this.cancelPilotStart()
-
+    this.pilotTurns?.stop(stopKey)
     this.turns.stopTurn(stopKey)
   }
 

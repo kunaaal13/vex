@@ -103,10 +103,10 @@ export function WorkingStatus({
   className?: string
 }) {
   return (
-    <output className={cn("flex h-6 w-fit items-center gap-2.5", className)} aria-live="polite">
+    <div className={cn("flex h-6 w-fit items-center gap-2.5", className)}>
       <PixelLoader />
       <ShimmerWord />
       {since === undefined ? null : <Elapsed since={since} />}
-    </output>
+    </div>
   )
 }

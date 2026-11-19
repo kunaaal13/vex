@@ -51,7 +51,7 @@ function Suggestions({ onPick }: { onPick: (prompt: string) => void }) {
             type="button"
             title={idea.prompt}
             onClick={() => onPick(idea.prompt)}
-            className="inline-flex h-8 cursor-pointer items-center rounded-full border border-border/50 px-3 text-md text-muted-foreground transition-colors outline-none hover:border-border hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex h-8 cursor-pointer items-center rounded-full border border-border/50 px-3 text-md text-muted-foreground transition-colors outline-none hover:border-border hover:bg-hover hover:text-foreground focus-visible:focus-ring"
           >
             {idea.label}
           </button>

@@ -236,6 +236,15 @@ export interface FieldAttempt {
   canvas: HTMLCanvasElement
 }
 
+/**
+ * Hands a context back to the browser now instead of when it collects the canvas. A browser keeps
+ * only a handful of live WebGL contexts (16 in Chrome) and kills the oldest for each new one, so a
+ * context still held by a canvas nobody paints is one a later surface loses.
+ */
+function releaseContext(gl: WebGL2RenderingContext): void {
+  gl.getExtension("WEBGL_lose_context")?.loseContext()
+}
+
 /** GPU renderer: one full-canvas triangle per frame, nothing per dot on the CPU. */
 export function createFieldGl(canvas: HTMLCanvasElement): FieldRenderer | null {
   const gl = canvas.getContext("webgl2", {
@@ -259,14 +268,24 @@ export function createFieldGl(canvas: HTMLCanvasElement): FieldRenderer | null {
       gl.shaderSource(shader, source)
       gl.compileShader(shader)
 
-      return gl.getShaderParameter(shader, gl.COMPILE_STATUS) ? shader : null
+      if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return shader
+
+      gl.deleteShader(shader)
+
+      return null
     }
 
     const vs = compile(gl.VERTEX_SHADER, VERT)
     const fs = compile(gl.FRAGMENT_SHADER, FRAG)
-    const next = gl.createProgram()
+    const next = vs && fs ? gl.createProgram() : null
 
-    if (!vs || !fs || !next) return false
+    if (!vs || !fs || !next) {
+      if (vs) gl.deleteShader(vs)
+
+      if (fs) gl.deleteShader(fs)
+
+      return false
+    }
 
     gl.attachShader(next, vs)
     gl.attachShader(next, fs)
@@ -274,12 +293,18 @@ export function createFieldGl(canvas: HTMLCanvasElement): FieldRenderer | null {
     gl.deleteShader(vs)
     gl.deleteShader(fs)
 
-    if (!gl.getProgramParameter(next, gl.LINK_STATUS)) return false
+    const linked = gl.getProgramParameter(next, gl.LINK_STATUS)
+    const nextBuffer = linked ? gl.createBuffer() : null
+
+    if (!nextBuffer) {
+      gl.deleteProgram(next)
+
+      return false
+    }
 
     program = next
+    buffer = nextBuffer
     gl.useProgram(next)
-
-    buffer = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
 
@@ -304,7 +329,13 @@ export function createFieldGl(canvas: HTMLCanvasElement): FieldRenderer | null {
     return true
   }
 
-  if (!build()) return null
+  if (!build()) {
+    // The element keeps this context for the rest of its life, and `createField` moves on to a
+    // copy. Nothing else can reach the context on this one, so releasing it is the only way back.
+    releaseContext(gl)
+
+    return null
+  }
 
   const cornerRule = probeMinCover() ? 1 : 0
 
@@ -346,6 +377,8 @@ export function createFieldGl(canvas: HTMLCanvasElement): FieldRenderer | null {
       if (buffer) gl.deleteBuffer(buffer)
 
       if (program) gl.deleteProgram(program)
+
+      releaseContext(gl)
     },
   }
 }

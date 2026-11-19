@@ -33,10 +33,26 @@ export class TestBotSocket implements BotSocket {
     })
   }
 
-  emit(type: string, data?: WireJson) {
-    const event = new MessageEvent(type, { data: JSON.stringify(data) })
+  private dispatch(event: MessageEvent) {
+    for (const listener of this.listeners.get(event.type) ?? []) listener(event)
+  }
 
-    for (const listener of this.listeners.get(type) ?? []) listener(event)
+  emit(type: string, data?: WireJson) {
+    this.dispatch(new MessageEvent(type, { data: JSON.stringify(data) }))
+  }
+
+  /** The server closed for good with `code` and `reason`: the SDK never reconnects a policy close. */
+  endSession(code = 1008, reason = "Session ended") {
+    this.readyState = 3
+
+    for (const call of this.calls.splice(0))
+      call.reject(new Error(`Agent connection closed: ${reason}`))
+
+    const event = new MessageEvent("close")
+
+    Object.defineProperty(event, "code", { value: code })
+    Object.defineProperty(event, "reason", { value: reason })
+    this.dispatch(event)
   }
 
   open() {

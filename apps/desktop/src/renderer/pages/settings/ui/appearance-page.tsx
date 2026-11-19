@@ -120,7 +120,7 @@ function ThemeSection({ theme, setTheme }: { theme: Theme; setTheme: (theme: The
               />
               <span
                 className={cn(
-                  "relative block aspect-[16/10] overflow-hidden rounded-xl border transition-[border-color,box-shadow] peer-focus-visible:ring-2 peer-focus-visible:ring-ring",
+                  "relative block aspect-[16/10] overflow-hidden rounded-xl border transition-[border-color,box-shadow] peer-focus-visible:focus-ring",
                   selected
                     ? "border-primary ring-2 ring-primary/30"
                     : "border-border hover:border-foreground/25",
@@ -195,7 +195,7 @@ function StyleSection() {
               />
               <span
                 className={cn(
-                  "relative block aspect-[16/10] overflow-hidden rounded-xl border transition-[border-color,box-shadow] peer-focus-visible:ring-2 peer-focus-visible:ring-ring",
+                  "relative block aspect-[16/10] overflow-hidden rounded-xl border transition-[border-color,box-shadow] peer-focus-visible:focus-ring",
                   selected
                     ? "border-primary ring-2 ring-primary/30"
                     : "border-border hover:border-foreground/25",
@@ -445,7 +445,7 @@ export function AppearancePage() {
       <ThemeSection theme={theme} setTheme={setTheme} />
       <StyleSection />
       <details className="group mt-8">
-        <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between rounded-md px-1 text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between rounded-md px-1 text-sm font-medium text-foreground outline-none focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
           Colour and device options
           <ChevronDown
             className="size-4 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"

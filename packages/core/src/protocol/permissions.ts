@@ -50,28 +50,37 @@ export const PermissionVerdict = z.enum(["allow", "ask", "deny_with_alternative"
 export type PermissionVerdict = z.infer<typeof PermissionVerdict>
 
 /** One saved standing permission in plain English, owned by the user's UserHub. */
-export const StandingPermission = z.object({
-  id: z.string(),
-  scope: PermissionScope,
-  botId: BotId.nullable(),
-  effect: PermissionEffect,
-  policy: z.string().trim().min(2).max(400),
-  category: ActionCategory,
-  /** Optional tool-name glob (`*` wildcard) the rule is limited to. */
-  toolPattern: z.string().trim().max(120).nullable().optional(),
-  /** Optional glob matched against string arguments (recipient, domain, path, URL). */
-  targetGlob: z.string().trim().max(200).nullable().optional(),
-  source: StandingPermissionSource,
-  enabled: z.boolean(),
-  /**
-   * Whether the words were bound to a tool, a target or a category when the rule was saved. A row
-   * without it was written before binding existed: the reviewers read its prose, and the matcher
-   * stages ignore it, so it neither allows nor blocks on its own.
-   */
-  bound: z.boolean().optional(),
-  createdAt: z.int().nonnegative(),
-  updatedAt: z.int().nonnegative(),
-})
+export const StandingPermission = z
+  .object({
+    id: z.string(),
+    scope: PermissionScope,
+    botId: BotId.nullable(),
+    effect: PermissionEffect,
+    policy: z.string().trim().min(2).max(400),
+    category: ActionCategory,
+    /** Optional tool-name glob (`*` wildcard) the rule is limited to. */
+    toolPattern: z.string().trim().max(120).nullable().optional(),
+    /**
+     * Every target the rule names, of the one kind it names (recipient, domain, link or path), each
+     * a glob matched against the call's own arguments. A rule naming three addresses carries three.
+     */
+    targetGlobs: z.array(z.string().trim().min(1)).optional(),
+    targetGlob: z.string().trim().nullable().optional(),
+    source: StandingPermissionSource,
+    enabled: z.boolean(),
+    /**
+     * Whether the words were bound to a tool, a target or a category when the rule was saved. A row
+     * without it was written before binding existed: the reviewers read its prose, and the matcher
+     * stages ignore it, so it neither allows nor blocks on its own.
+     */
+    bound: z.boolean().optional(),
+    createdAt: z.int().nonnegative(),
+    updatedAt: z.int().nonnegative(),
+  })
+  .transform(({ targetGlobs, targetGlob, ...rule }) => ({
+    ...rule,
+    targetGlobs: targetGlobs ?? legacyStandingTargets(rule.policy, rule.effect, targetGlob),
+  }))
 
 export type StandingPermission = z.infer<typeof StandingPermission>
 
@@ -87,8 +96,12 @@ const MATCHER_IS_REFUSED =
 function noSuppliedMatcher(input: {
   toolPattern?: string | null | undefined
   targetGlob?: string | null | undefined
+  targetGlobs?: readonly string[] | null | undefined
 }) {
-  return !input.toolPattern && !input.targetGlob ? null : MATCHER_IS_REFUSED
+  const supplied =
+    Boolean(input.toolPattern) || Boolean(input.targetGlob) || (input.targetGlobs?.length ?? 0) > 0
+
+  return supplied ? MATCHER_IS_REFUSED : null
 }
 
 /**
@@ -103,6 +116,7 @@ export const AddStandingPermissionInput = z
     policy: z.string().trim().min(2).max(400),
     toolPattern: z.string().trim().max(120).nullable().optional(),
     targetGlob: z.string().trim().max(200).nullable().optional(),
+    targetGlobs: z.array(z.string().trim().max(200)).nullable().optional(),
     source: StandingPermissionSource.default("settings"),
   })
   .refine((input) => noSuppliedMatcher(input) === null, { message: MATCHER_IS_REFUSED })
@@ -125,6 +139,7 @@ export const UpdateStandingPermissionInput = z
     effect: PermissionEffect.optional(),
     toolPattern: z.string().trim().max(120).nullable().optional(),
     targetGlob: z.string().trim().max(200).nullable().optional(),
+    targetGlobs: z.array(z.string().trim().max(200)).nullable().optional(),
   })
   .refine((input) => noSuppliedMatcher(input) === null, { message: MATCHER_IS_REFUSED })
 
@@ -327,7 +342,11 @@ export function inferActionCategory(text: string): ActionCategory {
     return "destructive_or_irreversible"
   }
 
-  if (/\b(email|mail|slack|whatsapp|telegram|imessage|message|reply|send|dm)\b/.test(lower)) {
+  if (
+    /\b(email|emailing|mail|slack|whatsapp|telegram|imessage|message|messaging|reply|send|sending|dm)\b/.test(
+      lower,
+    )
+  ) {
     return "external_communication"
   }
 
@@ -357,12 +376,22 @@ export function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${escaped.replaceAll("*", ".*").replaceAll("?", ".")}$`, "iu")
 }
 
-/** Targets a rule may name: every string argument, clipped, at most 40. Pure. */
 /**
  * The fields a rule may be about, per kind of action. A rule naming a recipient or a repo is
  * matched against the recipient or the repo, never against any string that happens to appear in
  * the call: a body that mentions alice is not a call to alice.
  */
+const PATH_FIELDS = [
+  "path",
+  "paths",
+  "file",
+  "files",
+  "file_path",
+  "filePath",
+  "source_path",
+  "destination_path",
+] as const
+
 const TARGET_FIELDS: Partial<Record<ActionCategory, readonly string[]>> = {
   external_communication: [
     "to",
@@ -379,40 +408,110 @@ const TARGET_FIELDS: Partial<Record<ActionCategory, readonly string[]>> = {
     "extra_recipients",
     "chat_id",
   ],
-  publishing_or_sharing: [
-    "url",
-    "urls",
-    "channel",
-    "repo",
-    "repository",
-    "path",
-    "paths",
-    "file",
-    "files",
-  ],
-  local_work: ["path", "paths", "file", "files", "repo", "repository", "url", "urls"],
+  publishing_or_sharing: ["url", "urls", "channel", "repo", "repository", ...PATH_FIELDS],
+  local_work: [...PATH_FIELDS, "repo", "repository", "url", "urls"],
   financial_or_commitment: ["to", "recipient", "recipients", "url", "account", "payee"],
-  destructive_or_irreversible: ["path", "paths", "file", "files", "repo", "repository", "command"],
+  destructive_or_irreversible: [...PATH_FIELDS, "repo", "repository", "command"],
   browser_interaction: ["url", "urls", "origin", "site"],
-  system_or_credentials: ["path", "paths", "file", "files", "key", "name", "url", "urls"],
-  read_only: ["path", "paths", "file", "files", "repo", "repository", "url", "urls", "query"],
+  system_or_credentials: [...PATH_FIELDS, "key", "name", "url", "urls"],
+  read_only: [...PATH_FIELDS, "repo", "repository", "url", "urls", "query"],
 }
 
 const ALL_TARGET_FIELDS = [...new Set(Object.values(TARGET_FIELDS).flat())]
 
-/** One destination per entry, so a comma list is covered for every address it names. */
-function destinations(value: string): string[] {
-  return value
-    .split(/[,;]+/u)
-    .map((entry) => entry.trim())
-    .filter(Boolean)
+const RAW_MESSAGE_FIELDS = ["raw", "raw_message", "rawmessage", "mime"] as const
+const EXTRA_RECIPIENT_FIELDS = [
+  "channel_id",
+  "channelid",
+  "chat_id",
+  "chatid",
+  "destination",
+  "destinations",
+] as const
+
+interface Recipients {
+  addresses: string[]
+  complete: boolean
 }
 
-function authoritativeTargets(category: ActionCategory, input: unknown): string[] {
-  const fields = TARGET_FIELDS[category] ?? ALL_TARGET_FIELDS
-  const values = isObject(input) ? fields.flatMap((field) => stringTargets(input[field])) : []
+const MAILBOX = /^[\w.!#$%&'*+/=?^`{|}~-]+@[\w.-]+\.[a-z]{2,}$/iu
+const DISPLAY_NAME = /(?:"(?:[^"\\]|\\.)*"|[^,;<>\r\n@"]*)<([^<>]+)>/gu
 
-  return values.flatMap(destinations)
+function addAddresses(value: string, recipients: Recipients) {
+  const plain = value.replace(DISPLAY_NAME, (_name, address: string) => {
+    const mailbox = address.trim()
+
+    if (!MAILBOX.test(mailbox)) return mailbox
+
+    recipients.addresses.push(mailbox)
+
+    return " "
+  })
+
+  for (const mailbox of plain.split(/[\s,;]+/u).filter(Boolean)) {
+    if (MAILBOX.test(mailbox)) recipients.addresses.push(mailbox)
+    else recipients.complete = false
+  }
+}
+
+function readRecipientHeaders(value: string, recipients: Recipients) {
+  const headers = (value.split(/\r?\n\r?\n/u, 1)[0] ?? "").replaceAll(/\r?\n[ \t]+/gu, " ")
+  const addresses = headers.matchAll(/^(?:to|cc|bcc|resent-to|resent-cc|resent-bcc):([^\r\n]+)/gimu)
+  const previousCount = recipients.addresses.length
+
+  for (const match of addresses) addAddresses(match[1] ?? "", recipients)
+
+  if (recipients.addresses.length === previousCount) recipients.complete = false
+}
+
+function readRecipients(
+  category: ActionCategory,
+  input: unknown,
+  mode: PermissionEffect,
+): Recipients {
+  const recipients: Recipients = { addresses: [], complete: isObject(input) }
+
+  if (!isObject(input)) return recipients
+
+  const fields = new Set([
+    ...(TARGET_FIELDS[category] ?? ALL_TARGET_FIELDS),
+    ...EXTRA_RECIPIENT_FIELDS,
+  ])
+
+  for (const field of fields) {
+    const value = input[field]
+
+    if (value === undefined || value === null) continue
+
+    for (const entry of isArray(value) ? value : [value]) {
+      if (isString(entry)) addAddresses(entry, recipients)
+      else recipients.complete = false
+    }
+  }
+
+  for (const field of RAW_MESSAGE_FIELDS) {
+    const raw = input[field]
+
+    if (raw === undefined || raw === null) continue
+
+    if (mode === "deny" && isString(raw)) readRecipientHeaders(raw, recipients)
+    else recipients.complete = false
+  }
+
+  return recipients
+}
+
+function locationTargets(category: ActionCategory, input: unknown): string[] {
+  if (!isObject(input)) return []
+
+  const fields = TARGET_FIELDS[category] ?? ALL_TARGET_FIELDS
+
+  return fields.flatMap((field) => stringTargets(input[field]))
+}
+
+/** Keep paths with spaces whole and read command arguments as additional possible locations. */
+function denyLocations(targets: readonly string[]): string[] {
+  return targets.flatMap((value) => [value, ...value.split(/[\s,;]+/u).filter(Boolean)])
 }
 
 /** The segments of a path or URL, with a home prefix dropped so both spellings of home agree. */
@@ -432,12 +531,118 @@ function alignsAt(glob: readonly string[], value: readonly string[], start: numb
   return glob.every((segment, offset) => segment === value[start + offset])
 }
 
+/** Where a path is read from: the home folder, the filesystem root, or the folder the call runs in. */
+type PathRoot = "home" | "absolute" | "relative"
+
+/** A path as the matcher reads it: the root it starts from, and its segments with `.` and `..` gone. */
+interface NamedPath {
+  root: PathRoot
+  segments: string[]
+  /** Whether `..` stepped above the root, so the path does not say where it lands. */
+  steppedOut: boolean
+}
+
+const ABSOLUTE_PATH = /^(?:[\\/]|[a-z]:[\\/])/iu
+const WINDOWS_PATH = /^(?:[a-z]:[\\/]|\\\\)/iu
+
+/** Segments with `.` dropped and `..` applied, and whether `..` stepped above the root. */
+function resolveSegments(parts: readonly string[]): { segments: string[]; steppedOut: boolean } {
+  const segments: string[] = []
+  let steppedOut = false
+
+  for (const part of parts) {
+    if (part === ".") continue
+
+    if (part === "..") {
+      if (segments.length === 0) steppedOut = true
+      else segments.pop()
+
+      continue
+    }
+
+    segments.push(part)
+  }
+
+  return { segments, steppedOut }
+}
+
+function namedPath(value: string): NamedPath {
+  const marked = HOME_PREFIX.test(value)
+  const path = marked ? value.replace(HOME_PREFIX, "") : value
+  const separators = WINDOWS_PATH.test(path) ? /[\\/]+/u : /\/+/u
+  const parts = path.split(separators).filter(Boolean)
+  const resolved = resolveSegments(parts)
+
+  if (marked) return { root: "home", ...resolved }
+
+  return { root: ABSOLUTE_PATH.test(value) ? "absolute" : "relative", ...resolved }
+}
+
 /**
- * Whether a rule that names a path or a URL also names this value: the same location, or a folder
- * the value sits in. A path lines up under any root, so `~/skills/drafts` covers the same drafts
- * folder whatever its absolute path is; a URL keeps its scheme and host, so only one origin counts.
+ * One URL segment as a browser reads it. An escape a URL may not carry is left as written, so a
+ * malformed address still matches itself.
  */
-function locationMatches(glob: string, value: string): boolean {
+function decodedSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return segment
+  }
+}
+
+function parseTargetUrl(value: string): URL | null {
+  try {
+    return new URL(value)
+  } catch {
+    return null
+  }
+}
+
+/** Match URLs using the origin and pathname that the browser resolves. */
+function urlCovers(glob: string, value: string, mode: PermissionEffect): boolean {
+  const named = parseTargetUrl(glob)
+  const actual = parseTargetUrl(value)
+
+  if (!named || !actual || named.origin !== actual.origin) return false
+
+  if (named.username !== actual.username || named.password !== actual.password) return false
+
+  if (named.search && named.search !== actual.search) return false
+
+  if (named.hash && named.hash !== actual.hash) return false
+
+  if (named.pathname === "/") return true
+
+  const namedSegments = named.pathname.replace(/\/$/u, "").slice(1).split("/").map(decodedSegment)
+  const actualSegments = actual.pathname.slice(1).split("/").map(decodedSegment)
+
+  return mode === "allow"
+    ? alignsAt(namedSegments, actualSegments, 0)
+    : alignsAt(namedSegments.map(lowerSegment), actualSegments.map(lowerSegment), 0)
+}
+
+function lowerSegment(segment: string): string {
+  return segment.toLowerCase()
+}
+
+/** An allow covers only a path in the same explicit root, with no unresolved parent segments. */
+function pathCovers(glob: string, value: string): boolean {
+  const named = namedPath(glob)
+  const actual = namedPath(value)
+
+  if (named.steppedOut || actual.steppedOut || named.root !== actual.root) return false
+
+  return alignsAt(named.segments, actual.segments, 0)
+}
+
+/**
+ * Whether a rule that names a path or a URL also names this value. An allow needs the value inside
+ * the named root, so it is resolved and lined up from the start. A deny may line up anywhere in the
+ * path: a wall that is slightly too wide is the safe direction, and taking permission away is the
+ * only thing it can do. Both sides are resolved first, so a wall written with `..` names the same
+ * folder the allow direction would.
+ */
+function locationMatches(glob: string, value: string, mode: "allow" | "deny"): boolean {
   if (!glob.includes("/")) return false
 
   const globIsUrl = glob.includes("://")
@@ -445,50 +650,84 @@ function locationMatches(glob: string, value: string): boolean {
   // A path never answers for an address, and a URL never answers for a file on disk.
   if (globIsUrl !== value.includes("://")) return false
 
-  const globSegments = targetSegments(glob)
-  const valueSegments = targetSegments(value)
+  if (globIsUrl) return urlCovers(glob, value, mode)
 
-  if (globIsUrl) return alignsAt(globSegments, valueSegments, 0)
+  if (mode === "allow") return pathCovers(glob, value)
 
-  for (let start = 0; start <= valueSegments.length - globSegments.length; start += 1) {
-    if (alignsAt(globSegments, valueSegments, start)) return true
+  const walls = wallReadings(glob)
+  const paths = wallReadings(value)
+
+  return walls.some((wall) => paths.some((path) => linesUpAnywhere(wall, path)))
+}
+
+/**
+ * The readings of a path a wall may line up against: the segments as written, and with `.` and `..`
+ * applied. A wall written with `..` needs the second to name anything real, and the first keeps a
+ * wall that is only slightly too wide, which is the safe direction. A wall with no root of its own
+ * also reads from each later head, because the folder the call runs in is not known here: a Never
+ * about `src/components/Button.tsx` blocks `components/Button.tsx` at any root. Its last segment
+ * alone is left out, so a rule about a path never turns into a rule about a file name.
+ */
+function wallReadings(value: string): string[][] {
+  const written = targetSegments(value)
+  const resolved = resolveSegments(written).segments
+  const whole = resolved.join("/") === written.join("/") ? [written] : [written, resolved]
+
+  if (namedPath(value).root !== "relative") return whole
+
+  return whole.flatMap((segments) =>
+    segments.flatMap((_, head) => {
+      if (head === 0) return [segments]
+
+      if (segments.length - head < 2) return []
+
+      return [segments.slice(head)]
+    }),
+  )
+}
+
+/** Whether a wall's segments appear anywhere in a path's, so a folder at another root still counts. */
+function linesUpAnywhere(wall: readonly string[], path: readonly string[]): boolean {
+  for (let start = 0; start <= path.length - wall.length; start += 1) {
+    if (alignsAt(wall, path, start)) return true
   }
 
   return false
 }
 
 /** Whether a rule naming a file name covers a path that ends in it, at any root. */
-function basenameMatches(glob: string, value: string): boolean {
+function basenameMatches(glob: string, value: string, mode: PermissionEffect): boolean {
   if (!glob.includes(".") || glob.includes("/") || glob.includes("@")) return false
 
   if (!value.includes("/") || value.includes("://") || value.includes("@")) return false
 
-  return targetSegments(value).at(-1) === glob
+  const basename = namedPath(value).segments.at(-1)
+
+  return mode === "allow" ? basename === glob : basename?.toLowerCase() === glob.toLowerCase()
 }
 
-/**
- * One target value against the rule's glob. An address is anchored, so "alice@example.com" never
- * matches "mallory@example.com" by substring; a path or a URL is a location, so it covers what is
- * inside it. A comma or space list is split, and a rule naming a domain also covers the addresses
- * on it.
- */
-function targetMatches(glob: string, value: string): boolean {
-  const pattern = globToRegExp(glob)
-  const address = /<([^>]+)>/u.exec(value)?.[1]?.trim()
+function targetMatches(glob: string, value: string, mode: PermissionEffect): boolean {
+  if (glob.includes("/")) return locationMatches(glob, value, mode)
 
-  if (pattern.test(value)) return true
+  if (value.includes("/")) return basenameMatches(glob, value, mode)
 
-  if (address && pattern.test(address)) return true
+  return mode === "allow" ? glob === value : glob.toLowerCase() === value.toLowerCase()
+}
 
-  if (!glob.includes("@") && pattern.test((address ?? value).split("@").at(-1) ?? "")) return true
+function addressMatches(glob: string, value: string, mode: PermissionEffect): boolean {
+  const address = value.toLowerCase()
+  const pattern = glob.toLowerCase()
+  const domain = address.split("@").at(-1) ?? ""
 
-  return locationMatches(glob, address ?? value) || basenameMatches(glob, address ?? value)
+  if (pattern.includes("@")) return address === pattern
+
+  return domain === pattern || (mode === "deny" && domain.endsWith(`.${pattern}`))
 }
 
 function stringTargets(value: unknown, depth = 0): string[] {
   if (depth > 3 || isNull(value)) return []
 
-  if (isString(value)) return [value.toLowerCase()]
+  if (isString(value)) return [value]
 
   if (isArray(value)) return value.flatMap((entry) => stringTargets(entry, depth + 1))
 
@@ -506,60 +745,199 @@ function stringTargets(value: unknown, depth = 0): string[] {
 export interface CompiledStandingRule {
   category: ActionCategory
   toolPattern: string | null
-  /** The first target the words name, and the one a saved rule carries. */
-  targetGlob: string | null
   /**
-   * Every target the words name. A rule is saved with one target, so a rule naming several is
-   * refused rather than silently narrowed to whichever one comes first.
+   * Every target the words name, of the one kind they name. All of them are compiled: a rule that
+   * names three addresses guards all three, rather than the first one and nothing else.
    */
-  targets: readonly string[]
+  targetGlobs: readonly string[]
+  /**
+   * Whether the words also name a target of another kind — an address beside a path — which one
+   * rule cannot mean. Such a rule is refused rather than saved guarding half of what was typed.
+   */
+  mixedTargetKinds: boolean
+  /**
+   * Whether the words name a bare file beside a folder as a second location — "~/repo and
+   * package.json" — which one allow cannot cover without widening it to that file name at every
+   * root: it is refused at save rather than dropped without a word. A file the words put inside the
+   * folder needs no entry of its own, so it never sets this.
+   */
+  droppedFileNames: boolean
+  /**
+   * Whether a target is longer than a stored rule may carry, which would make the whole list of
+   * rules unreadable. Such a rule is refused at save.
+   */
+  tooLongTarget: boolean
 }
 
 const EMAIL_IN_TEXT = /[\w.+-]+@[\w.-]+\.[a-z]{2,}/giu
-const URL_IN_TEXT = /https?:\/\/[^\s]+/giu
-const PATH_IN_TEXT = /~(?:\/[\w.-]+)+|\/[\w.-]+(?:\/[\w.-]+)+/gu
+const URL_IN_TEXT = /https?:\/\/[^\s"'`<>]+/giu
+const QUOTED_TARGET = /(?<!\w)(["'`])([^\r\n]+?)\1/gu
+const PATH_IN_TEXT =
+  /(?<![\w/.~$])(?:(?:~|\$home)(?:\/[\w.-]+)+|(?:\.{1,2}\/|(?:[a-z]:)?\/)[\w.-]+(?:\/[\w.-]+)*|[\w.-]+(?:\/[\w.-]+){2,}|[\w.-]+\/[\w.-]*\.[a-z0-9]+)/giu
 const DOMAIN_IN_TEXT = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b/giu
-const HOME_PREFIX = /^(?:~|\$home)(?=\/)/u
+const HOME_PREFIX = /^(?:~|\$home)(?=\/)/iu
 const TRAILING_PUNCTUATION = /[.,;:!?]+$/u
 
-function matchesOf(text: string, pattern: RegExp): string[] {
-  return [...text.matchAll(pattern)].map((match) => match[0])
+/** A bare file name such as `package.json`, which is a path even though it reads like a domain. */
+const FILE_NAME = /^[\w-]+\.[\w-]+$/u
+
+/** The longest target a stored rule may carry, whatever length of sentence produced it. */
+const MAX_TARGET_LENGTH = 200
+
+interface NamedTarget {
+  text: string
+  at: number
+  quoted?: true
 }
 
+function namedOf(text: string, pattern: RegExp): NamedTarget[] {
+  return [...text.matchAll(pattern)].map((match) => ({ text: match[0], at: match.index }))
+}
+
+/** A quoted path can contain spaces and punctuation. Match it before unquoted paths. */
+function quotedTargets(text: string): NamedTarget[] {
+  return [...text.matchAll(QUOTED_TARGET)].flatMap((match) => {
+    const target = match[2]
+
+    if (!target?.includes("/")) return []
+
+    return [{ text: target, at: match.index + 1, quoted: true }]
+  })
+}
+
+function outside(targets: readonly NamedTarget[], spans: readonly NamedTarget[]): NamedTarget[] {
+  return targets.filter((target) => !spans.some((span) => inside(target, span)))
+}
+
+/** Whether one match sits inside another, so it names the same thing more narrowly. */
+function inside(target: NamedTarget, span: NamedTarget): boolean {
+  return target.at >= span.at && target.at + target.text.length <= span.at + span.text.length
+}
+
+/** The words between two matches, in the order they were written. */
+function between(left: NamedTarget, right: NamedTarget, text: string): string {
+  const [first, second] = left.at <= right.at ? [left, right] : [right, left]
+
+  return text.slice(first.at + first.text.length, second.at)
+}
+
+/** Words that name a second location beside the first, rather than a place inside it. */
+const SECOND_LOCATION = /\b(?:and|or|plus)\b|,/u
+/** A possessive that puts the file inside the folder before it: "and its package.json". */
+const POSSESSED_FILE = /\b(?:and|plus)\s+(?:its|their)\b/u
+
 /**
- * Every target the words name, read from the first kind of target they mention: a rule that names
- * addresses is about those addresses, not also about the domain inside them. Each is lowered, has
- * its home prefix dropped so both spellings of a path agree, and loses the sentence's punctuation.
+ * Whether the words between a folder and a file join the file as a second location. A possessive
+ * reads as containment — "~/myrepo and its package.json" names a file inside the folder — so the
+ * folder alone covers what was typed.
  */
-function namedTargets(policy: string): string[] {
-  const named =
-    [EMAIL_IN_TEXT, URL_IN_TEXT, PATH_IN_TEXT, DOMAIN_IN_TEXT]
-      .map((pattern) => matchesOf(policy, pattern))
-      .find((targets) => targets.length > 0) ?? []
-  const unique = new Set<string>()
+function besideTheFolder(words: string): boolean {
+  return SECOND_LOCATION.test(words) && !POSSESSED_FILE.test(words)
+}
 
-  for (const target of named) {
-    const normalized = target
-      .toLowerCase()
-      .replace(HOME_PREFIX, "")
-      .replace(TRAILING_PUNCTUATION, "")
+function normalizedTarget(target: NamedTarget, preserveCase: boolean): string {
+  const spelling = preserveCase ? target.text : target.text.toLowerCase()
+  const normalized = spelling.replace(HOME_PREFIX, "~")
 
-    if (normalized) unique.add(normalized)
+  return target.quoted ? normalized : normalized.replace(TRAILING_PUNCTUATION, "")
+}
+
+function namedTargets(
+  policy: string,
+  effect: PermissionEffect,
+): {
+  targets: string[]
+  mixed: boolean
+  droppedFileNames: boolean
+  tooLong: boolean
+  action: string
+} {
+  const quoted = quotedTargets(policy)
+  const urls = outside(namedOf(policy, URL_IN_TEXT), quoted)
+  const knownLocations = [...quoted, ...urls]
+  const addresses = outside(namedOf(policy, EMAIL_IN_TEXT), knownLocations)
+  const paths = outside(namedOf(policy, PATH_IN_TEXT), knownLocations)
+  const domains = namedOf(policy, DOMAIN_IN_TEXT)
+  const quotedUrls = quoted.filter((target) => /^https?:\/\//iu.test(target.text))
+  const quotedPaths = quoted.filter((target) => !/^https?:\/\//iu.test(target.text))
+  const kinds = [addresses, [...urls, ...quotedUrls], [...paths, ...quotedPaths], domains]
+  const first = kinds.findIndex((named) => named.length > 0)
+  const chosen = (kinds[first] ?? []).toSorted((left, right) => left.at - right.at)
+  const extra = first < 0 ? [] : outside(kinds.slice(first + 1).flat(), chosen)
+  const lowered = policy.toLowerCase()
+
+  // A rule may name a file beside a folder, so a bare file name matched as a domain is read as the
+  // path it is. A Never gains a wall for it; an Always must never gain a target the words did not
+  // name as a location, so there the file name is only what the folder already holds.
+  const fileNames = first === 2 ? extra.filter((target) => FILE_NAME.test(target.text)) : []
+  const promoted = effect === "deny" ? fileNames : []
+  const mixed = extra.some((target) => !fileNames.includes(target))
+  // An allow covers what sits inside the folder it names, so a file the words put *inside* that
+  // folder is already covered and the folder alone is saved. A file the words join to the folder as
+  // a second location — "~/myrepo and package.json" — is one the rule cannot cover without widening
+  // the allow to that file name at every root, so the rule is refused instead of saving half of it.
+  const droppedFileNames =
+    effect === "allow" &&
+    fileNames.some((name) =>
+      chosen.some((folder) => besideTheFolder(between(name, folder, lowered))),
+    )
+  const targets = new Set<string>()
+  let tooLong = false
+
+  for (const target of [...chosen, ...promoted]) {
+    const normalized = normalizedTarget(target, first === 1 || first === 2)
+
+    if (!normalized) continue
+
+    if (normalized.length > MAX_TARGET_LENGTH) tooLong = true
+
+    targets.add(normalized)
   }
 
-  return [...unique]
+  const action = [...chosen, ...extra]
+    .toSorted((left, right) => right.at - left.at)
+    .reduce(
+      (text, target) => `${text.slice(0, target.at)} ${text.slice(target.at + target.text.length)}`,
+      policy,
+    )
+
+  return { targets: [...targets], mixed, droppedFileNames, tooLong, action }
 }
 
 /** Compiles a plain-English policy into matchable structure. Conservative: no structure, no match. */
-export function compileStandingRule(policy: string): CompiledStandingRule {
-  const targets = namedTargets(policy)
+export function compileStandingRule(
+  policy: string,
+  effect: PermissionEffect = "deny",
+): CompiledStandingRule {
+  const named = namedTargets(policy, effect)
 
   return {
-    category: inferActionCategory(policy),
+    category: inferActionCategory(named.action),
     toolPattern: null,
-    targetGlob: targets[0] ?? null,
-    targets,
+    targetGlobs: named.targets,
+    mixedTargetKinds: named.mixed,
+    droppedFileNames: named.droppedFileNames,
+    tooLongTarget: named.tooLong,
   }
+}
+
+/** Recover the spelling of a pre-list target whose compiler dropped its case and home prefix. */
+export function legacyStandingTargets(
+  policy: string,
+  effect: PermissionEffect,
+  legacyTarget: string | null | undefined,
+): string[] {
+  if (!legacyTarget) return []
+
+  const compiled = compileStandingRule(policy, effect)
+  const [target] = compiled.targetGlobs
+
+  if (compiled.targetGlobs.length !== 1 || !target || compiled.mixedTargetKinds)
+    return [legacyTarget]
+
+  const legacySpelling = target.replace(HOME_PREFIX, "").toLowerCase()
+
+  return [legacySpelling === legacyTarget.toLowerCase() ? target : legacyTarget]
 }
 
 /** Whether a text fragment occurs in a target, with `*` wildcards, ignoring case. Pure. */
@@ -578,7 +956,7 @@ export function standingRuleCovers(
   rule: {
     category: ActionCategory
     toolPattern?: string | null | undefined
-    targetGlob?: string | null | undefined
+    targetGlobs?: readonly string[] | undefined
     bound?: boolean | undefined
   },
   toolName: string,
@@ -592,21 +970,75 @@ export function standingRuleCovers(
     return false
   }
 
-  if (rule.targetGlob) {
-    const targets = authoritativeTargets(rule.category, input)
-    const covers = (target: string) => targetMatches(rule.targetGlob ?? "", target)
+  const globs = rule.targetGlobs ?? []
 
-    // An allow has to cover every destination the call reaches, so a rule saved for one recipient
-    // never carries a call that also addresses someone else. A deny fires on any of them.
-    if (targets.length === 0) return false
+  if (globs.length > 0) {
+    const covers =
+      mode === "deny" ? denyCovers(globs, category, input) : allowCovers(globs, category, input)
 
-    if (mode === "allow" ? !targets.every(covers) : !targets.some(covers)) return false
+    if (!covers) return false
   }
 
-  if (rule.toolPattern || rule.targetGlob) return true
+  if (rule.toolPattern || globs.length > 0) return true
 
   // A rule with no matcher is a Never bound to its category at save time, and the worst case is
   // that it blocks more than the person meant, which only takes permission away. A row written
   // before binding existed matches nothing here: it is prose the reviewers read.
   return mode === "deny" && rule.category !== "general" && rule.bound === true
 }
+
+/**
+ * Whether an allow covers the call: it has to name every destination the call reaches, so a rule
+ * saved for a set of recipients never carries a call that also addresses someone else. A call that
+ * names no destination is not covered.
+ */
+function allowCovers(globs: readonly string[], category: ActionCategory, input: unknown): boolean {
+  if (isAddressRule(globs, category)) {
+    const { addresses, complete } = readRecipients(category, input, "allow")
+
+    return (
+      complete &&
+      addresses.length > 0 &&
+      addresses.every((address) => globs.some((glob) => addressMatches(glob, address, "allow")))
+    )
+  }
+
+  const targets = locationTargets(category, input)
+
+  return (
+    targets.length > 0 &&
+    targets.every((target) => globs.some((glob) => targetMatches(glob, target, "allow")))
+  )
+}
+
+/** A Never applies when any destination matches or an address destination is unreadable. */
+function denyCovers(globs: readonly string[], category: ActionCategory, input: unknown): boolean {
+  if (isAddressRule(globs, category)) {
+    const { addresses, complete } = readRecipients(category, input, "deny")
+
+    return (
+      !complete ||
+      addresses.length === 0 ||
+      addresses.some((address) => globs.some((glob) => addressMatches(glob, address, "deny")))
+    )
+  }
+
+  const targets = denyLocations(locationTargets(category, input))
+
+  return (
+    targets.length === 0 ||
+    targets.some((target) => globs.some((glob) => targetMatches(glob, target, "deny")))
+  )
+}
+
+function isAddressRule(globs: readonly string[], category: ActionCategory): boolean {
+  return globs.every(
+    (glob) => !glob.includes("/") && (glob.includes("@") || ADDRESS_CATEGORIES.has(category)),
+  )
+}
+
+/** Categories whose destinations are addresses, where an unreadable destination fails the wall. */
+const ADDRESS_CATEGORIES = new Set<ActionCategory>([
+  "external_communication",
+  "financial_or_commitment",
+])

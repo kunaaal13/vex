@@ -20,11 +20,18 @@ const SETTINGS_FIX: Partial<
 /** Kinds where sending the same message again is the fix. */
 const RETRY_KINDS = new Set<UserErrorKind>(["blocked", "network", "rate", "unknown"])
 
+/** The failure said what it was, but only a fresh page shows what was kept. */
+const RELOAD_KINDS = new Set<UserErrorKind>(["storage"])
+
+/** What a failure with no words of its own says: true of every reply that stopped short. */
+const STOPPED_EARLY = "This reply stopped early."
+
 /**
- * Why a reply failed and the one thing to do: a Settings link or Try again (the last message back
- * in the composer), plus the reference to copy. Older failures without a reference show a badge.
- * A reply that already used tools offers Continue instead: resending could repeat what they did,
- * so the composer gets a message asking the bot to check first and finish the rest.
+ * Why a reply failed and the one thing to do: a Settings link, Try again (the last message back in
+ * the composer), a reload for a reply that could not be saved, plus the reference to copy. Older
+ * failures written without a reference say only that the reply stopped early, and still offer the
+ * way on. A reply that already used tools offers Continue instead of Try again: resending could
+ * repeat what they did, so the composer gets a message asking the bot to check first and finish.
  */
 export function FailedReplyNote({
   failure,
@@ -35,16 +42,9 @@ export function FailedReplyNote({
   ranTools: boolean
   onRetry: () => void
 }) {
-  if (!failure.message) {
-    return (
-      <p className="mt-2 flex items-center gap-1.5 text-xs text-destructive">
-        <CircleAlert className="size-3.5" aria-hidden="true" /> Reply failed
-      </p>
-    )
-  }
-
   const fix = SETTINGS_FIX[failure.kind]
-  const retryable = RETRY_KINDS.has(failure.kind)
+  const retryable = RETRY_KINDS.has(failure.kind) && failure.ref !== "rate/limit"
+  const reloadable = RELOAD_KINDS.has(failure.kind)
 
   return (
     <div
@@ -53,7 +53,7 @@ export function FailedReplyNote({
     >
       <p className="flex gap-2 text-sm">
         <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
-        {failure.message}
+        {failure.message || STOPPED_EARLY}
       </p>
       {retryable && ranTools ? (
         <p className="text-xs text-muted-foreground">
@@ -65,6 +65,11 @@ export function FailedReplyNote({
         {fix ? (
           <Button size="sm" variant="outline" render={<Link to={fix.to} />}>
             {fix.label}
+          </Button>
+        ) : null}
+        {reloadable ? (
+          <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
+            <RotateCcw aria-hidden="true" /> Reload
           </Button>
         ) : null}
         {retryable && !ranTools ? (

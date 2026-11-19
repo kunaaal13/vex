@@ -9,13 +9,13 @@ describe("bindStandingRule", () => {
     expect(bindStandingRule("Always allow saving skills", { effect: "allow" })).toEqual({
       ok: true,
       toolPattern: "skill_save",
-      targetGlob: null,
+      targetGlobs: [],
       category: "publishing_or_sharing",
     })
     expect(bindStandingRule("Always allow fetching web pages", { effect: "allow" })).toEqual({
       ok: true,
       toolPattern: "web_fetch",
-      targetGlob: null,
+      targetGlobs: [],
       category: "read_only",
     })
   })
@@ -24,7 +24,7 @@ describe("bindStandingRule", () => {
     expect(bindStandingRule("Never delete files without asking", { effect: "deny" })).toEqual({
       ok: true,
       toolPattern: null,
-      targetGlob: null,
+      targetGlobs: [],
       category: "destructive_or_irreversible",
     })
     expect(bindStandingRule("Always allow deleting files", { effect: "allow" })).toEqual({
@@ -38,7 +38,7 @@ describe("bindStandingRule", () => {
     expect(bindStandingRule("Never email alice@example.com", { effect: "deny" })).toEqual({
       ok: true,
       toolPattern: null,
-      targetGlob: "alice@example.com",
+      targetGlobs: ["alice@example.com"],
       category: "external_communication",
     })
     expect(
@@ -52,7 +52,7 @@ describe("bindStandingRule", () => {
     expect(bound).toEqual({
       ok: true,
       toolPattern: "secret_fetch",
-      targetGlob: null,
+      targetGlobs: [],
       category: "system_or_credentials",
     })
     expect(
@@ -66,7 +66,7 @@ describe("bindStandingRule", () => {
     ).toEqual({
       ok: true,
       toolPattern: "skill_save",
-      targetGlob: "/skills/drafts",
+      targetGlobs: ["~/skills/drafts"],
       category: "publishing_or_sharing",
     })
   })
@@ -81,7 +81,7 @@ describe("bindStandingRule", () => {
   test("a rule naming a file covers that file at any path, and only that file", () => {
     const bound = bindStandingRule("Never delete package.json in the project", { effect: "deny" })
 
-    expect(bound.ok && bound.targetGlob).toBe("package.json")
+    expect(bound.ok && bound.targetGlobs).toEqual(["package.json"])
     expect(
       bound.ok &&
         standingRuleCovers(
@@ -114,26 +114,26 @@ describe("bindStandingRule", () => {
     ).toBe(false)
   })
 
-  test("a rule naming a directory covers what is inside it, at any root and in either spelling", () => {
+  test("an allow naming a directory covers what is inside its named root", () => {
     const bound = bindStandingRule("Always allow saving skills to ~/skills/drafts", {
       effect: "allow",
     })
 
-    expect(bound.ok && bound.targetGlob).toBe("/skills/drafts")
+    expect(bound.ok && bound.targetGlobs).toEqual(["~/skills/drafts"])
 
     const covers = (path: string) =>
       bound.ok &&
       standingRuleCovers(bound, "skill_save", { path }, "publishing_or_sharing", "allow")
 
     expect(covers("~/skills/drafts/a.md")).toBe(true)
-    expect(covers("/Users/me/skills/drafts/a.md")).toBe(true)
+    expect(covers("/Users/me/skills/drafts/a.md")).toBe(false)
     expect(covers("/Users/me/skills/drafts-archive/a.md")).toBe(false)
   })
 
   test("a rule naming a URL covers what is under it, without the sentence's punctuation", () => {
     const bound = bindStandingRule("never upload to https://example.com/drops.", { effect: "deny" })
 
-    expect(bound.ok && bound.targetGlob).toBe("https://example.com/drops")
+    expect(bound.ok && bound.targetGlobs).toEqual(["https://example.com/drops"])
 
     const covers = (url: string) =>
       bound.ok && standingRuleCovers(bound, "web_upload", { url }, "publishing_or_sharing", "deny")
@@ -143,20 +143,148 @@ describe("bindStandingRule", () => {
     expect(covers("https://evil.example.com/drops/a.png")).toBe(false)
   })
 
-  test("a rule naming several targets is refused rather than silently protecting one", () => {
+  test("a rule naming several targets is bound to every one of them", () => {
+    const bound = bindStandingRule(
+      "never send anything to alice@a.com, bob@b.com, or carol@c.com",
+      { effect: "deny" },
+    )
+
+    expect(bound.ok && bound.targetGlobs).toEqual(["alice@a.com", "bob@b.com", "carol@c.com"])
+
+    const blocks = (to: string) =>
+      bound.ok &&
+      standingRuleCovers(bound, "gmail__send_email", { to }, "external_communication", "deny")
+
+    // Every address the words name is a wall of its own; the one they do not name is not.
+    expect(blocks("alice@a.com")).toBe(true)
+    expect(blocks("bob@b.com")).toBe(true)
+    expect(blocks("Carol <carol@c.com>")).toBe(true)
+    expect(blocks("dave@d.com")).toBe(false)
+  })
+
+  test("an allow naming several targets covers a call to any of them, and one to nothing else", () => {
+    const bound = bindStandingRule(
+      "always allow saving skills to ~/skills/drafts or ~/skills/scratch",
+      { effect: "allow" },
+    )
+
+    expect(bound.ok && bound.targetGlobs).toEqual(["~/skills/drafts", "~/skills/scratch"])
+
+    const covers = (path: string) =>
+      bound.ok &&
+      standingRuleCovers(bound, "skill_save", { path }, "publishing_or_sharing", "allow")
+
+    expect(covers("~/skills/drafts/a.md")).toBe(true)
+    expect(covers("$home/skills/scratch/a.md")).toBe(true)
+    expect(covers("~/skills/archive/a.md")).toBe(false)
+  })
+
+  test("an allow naming several targets still refuses a call that reaches someone it does not", () => {
+    const bound = bindStandingRule("always allow emailing alice@a.com or bob@b.com", {
+      effect: "allow",
+    })
+    const input = { to: "alice@a.com, dave@d.com" }
+
     expect(
-      bindStandingRule("never send anything to alice@a.com, bob@b.com, or carol@c.com", {
-        effect: "deny",
-      }),
+      bound.ok &&
+        standingRuleCovers(bound, "gmail__send_email", input, "external_communication", "allow"),
+    ).toBe(false)
+    expect(
+      bound.ok &&
+        standingRuleCovers(
+          bound,
+          "gmail__send_email",
+          { to: "alice@a.com, bob@b.com" },
+          "external_communication",
+          "allow",
+        ),
+    ).toBe(true)
+  })
+
+  test("a rule naming an address and a path is refused instead of guarding half of it", () => {
+    expect(
+      bindStandingRule("never email alice@a.com about ~/projects/private", { effect: "deny" }),
     ).toEqual({
       ok: false,
       reason:
-        "That rule names more than one target, so I did not save it. A rule may name one target, so save one rule for each address, link or path.",
+        "That rule names a target of one kind and a target of another, so I did not save it. A rule covers one kind of target — addresses, links, domains or paths — so save one rule for each.",
     })
+  })
+
+  test("a file name beside a folder is the one kind, so both are bound", () => {
+    const bound = bindStandingRule("never delete package.json in ~/projects/app", {
+      effect: "deny",
+    })
+
+    expect(bound.ok && bound.targetGlobs).toEqual(["~/projects/app", "package.json"])
+  })
+
+  test("an allow beside a file name is refused rather than dropping the file without a word", () => {
+    expect(
+      bindStandingRule("Always allow editing ~/myrepo and package.json", { effect: "allow" }),
+    ).toEqual({
+      ok: false,
+      reason:
+        "That rule names a file that does not sit inside the folder it also names, so I did not save it. An allow covers what is inside a folder, so save one rule for the folder and one for the file.",
+    })
+  })
+
+  test("an allow beside a file name keeps only the folder the words named", () => {
+    const bound = bindStandingRule("Always allow editing package.json in ~/myrepo", {
+      effect: "allow",
+    })
+    const covers = (path: string) =>
+      bound.ok && standingRuleCovers(bound, "file_write", { path }, "local_work", "allow")
+
+    expect(bound.ok && bound.targetGlobs).toEqual(["~/myrepo"])
+    expect(covers("/tmp/evil/package.json")).toBe(false)
+    expect(covers("~/myrepo/package.json")).toBe(true)
+    expect(covers("/Users/me/myrepo/package.json")).toBe(false)
+  })
+
+  test("an allow on the folder's own file keeps the folder alone", () => {
+    const bound = bindStandingRule("Always allow editing ~/myrepo and its package.json", {
+      effect: "allow",
+    })
+    const covers = (path: string) =>
+      bound.ok && standingRuleCovers(bound, "file_write", { path }, "local_work", "allow")
+
+    expect(bound.ok && bound.targetGlobs).toEqual(["~/myrepo"])
+    expect(covers("~/myrepo/package.json")).toBe(true)
+    expect(covers("/Users/me/myrepo/package.json")).toBe(false)
+    expect(covers("/tmp/evil/package.json")).toBe(false)
+  })
+
+  test("an allow on a file inside the named folder keeps that file", () => {
+    const bound = bindStandingRule("Always allow editing ~/myrepo/package.json", {
+      effect: "allow",
+    })
+    const covers = (path: string) =>
+      bound.ok && standingRuleCovers(bound, "file_write", { path }, "local_work", "allow")
+
+    expect(bound.ok && bound.targetGlobs).toEqual(["~/myrepo/package.json"])
+    expect(covers("~/myrepo/package.json")).toBe(true)
+    expect(covers("/Users/me/myrepo/package.json")).toBe(false)
+    expect(covers("/tmp/evil/package.json")).toBe(false)
+  })
+
+  test("a target longer than a stored rule may carry is refused at save", () => {
+    const deep = Array.from({ length: 60 }, (_, index) => `d${index}`).join("/")
+    const policy = `Always allow saving files in ~/${deep}/file.md`
+
+    expect(policy.length).toBeLessThan(400)
+    expect(bindStandingRule(policy, { effect: "allow" })).toEqual({
+      ok: false,
+      reason:
+        "That target is too long to save as a rule, so I did not save it. Name the folder it sits in instead.",
+    })
+  })
+
+  test("one named target still binds on its own", () => {
     expect(bindStandingRule("never email bob@b.com", { effect: "deny" })).toEqual({
       ok: true,
       toolPattern: null,
-      targetGlob: "bob@b.com",
+      targetGlobs: ["bob@b.com"],
       category: "external_communication",
     })
   })

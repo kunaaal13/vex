@@ -138,7 +138,7 @@ export function PeoplePage({ userId }: { userId: string }) {
         <InviteLink />
       </SettingsSection>
       {error ? (
-        <p role="alert" className="mb-3 text-md text-destructive">
+        <p role="alert" className="mb-3 text-xs text-destructive">
           {error}
         </p>
       ) : null}

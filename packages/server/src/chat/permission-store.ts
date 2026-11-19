@@ -21,12 +21,26 @@ import {
   PendingRuleProposalRow,
   PermissionAuditRow,
 } from "@vex/server/database/bot-agent"
-import { StandingPermissionRow, toStandingPermission } from "@vex/server/database/user-hub"
+import {
+  StandingPermissionRow,
+  targetGlobsOf,
+  toStandingPermission,
+} from "@vex/server/database/user-hub"
 
 /** Default window (30 minutes) during which a conversational confirmation remains valid. */
 export const DEFAULT_CONSENT_TTL_MS = 30 * 60 * 1000
 
 const MAX_AUDITS_KEPT_READ = 100
+
+/** The first target a rule names, kept in `target_glob` for readers written before the list. */
+function firstTarget(targets: readonly string[]): string | null {
+  return targets[0] ?? null
+}
+
+/** The JSON array a row carries, or null when the rule names no target. */
+function storedTargets(targets: readonly string[]): string | null {
+  return targets.length === 0 ? null : JSON.stringify(targets)
+}
 
 /** Converts a SQLite `pending_consents` row to the camelCase protocol shape. */
 export function toPendingConsent(row: PendingConsentRow): PendingConsent {
@@ -101,16 +115,16 @@ export function standingPermissionsOf(
     botId === undefined
       ? storage.sql
           .exec(
-            `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source, enabled,
-              bound, created_at, updated_at
+            `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, target_globs,
+              source, enabled, bound, created_at, updated_at
                FROM standing_permissions
                ORDER BY CASE WHEN scope = 'team' THEN 0 ELSE 1 END, updated_at DESC`,
           )
           .toArray()
       : storage.sql
           .exec(
-            `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source, enabled,
-              bound, created_at, updated_at
+            `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, target_globs,
+              source, enabled, bound, created_at, updated_at
                FROM standing_permissions
                WHERE scope = 'team' OR bot_id = ?
                ORDER BY CASE WHEN effect = 'deny' THEN 0 ELSE 1 END, updated_at DESC`,
@@ -138,13 +152,13 @@ export function saveStandingPermission(
   if (!binding.ok) throw new Error(binding.reason)
 
   const id = crypto.randomUUID()
-  const { toolPattern, targetGlob, category } = binding
+  const { toolPattern, targetGlobs, category } = binding
 
   storage.sql.exec(
     `INSERT INTO standing_permissions (
-      id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source, enabled,
-      bound, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`,
+      id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, target_globs, source,
+      enabled, bound, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`,
     id,
     input.scope,
     input.botId,
@@ -152,7 +166,8 @@ export function saveStandingPermission(
     input.policy,
     category,
     toolPattern,
-    targetGlob,
+    firstTarget(targetGlobs),
+    storedTargets(targetGlobs),
     input.source,
     now,
     now,
@@ -166,7 +181,7 @@ export function saveStandingPermission(
     policy: input.policy,
     category,
     toolPattern,
-    targetGlob,
+    targetGlobs: [...targetGlobs],
     source: input.source,
     enabled: true,
     bound: true,
@@ -185,8 +200,8 @@ export function updateStandingPermission(
   const input = UpdateStandingPermissionInput.parse(rawInput)
   const [existingRaw] = storage.sql
     .exec(
-      `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source, enabled,
-              bound, created_at, updated_at
+      `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, target_globs,
+              source, enabled, bound, created_at, updated_at
          FROM standing_permissions WHERE id = ?`,
       input.id,
     )
@@ -200,29 +215,43 @@ export function updateStandingPermission(
   const nextEffect = input.effect ?? current.effect
   // Reworded rules are bound again from their new words, and refused when the new words bind to
   // nothing: a rule the gate cannot match must never exist, however it was edited.
-  const rebound =
-    input.policy === undefined ? null : bindStandingRule(nextPolicy, { effect: nextEffect, tools })
+  const effectChanged = nextEffect !== current.effect
+  const needsBinding = input.policy !== undefined || effectChanged
+  const rebound = needsBinding ? bindStandingRule(nextPolicy, { effect: nextEffect, tools }) : null
 
   if (rebound && !rebound.ok) throw new Error(rebound.reason)
 
-  // Reworded words are bound again; an update that supplies no policy keeps the stored matcher, so
-  // toggling a rule never widens or loses what it was bound to.
+  const currentTargets = targetGlobsOf(current)
+
+  if (
+    effectChanged &&
+    input.policy === undefined &&
+    rebound?.ok &&
+    (rebound.toolPattern !== current.tool_pattern ||
+      rebound.category !== current.category ||
+      rebound.targetGlobs.length !== currentTargets.length ||
+      rebound.targetGlobs.some((target) => !currentTargets.includes(target)))
+  ) {
+    throw new Error("Enter the rule again to change what it allows or blocks.")
+  }
+
   const nextCategory = rebound?.ok ? rebound.category : current.category
   const nextToolPattern = rebound?.ok ? rebound.toolPattern : current.tool_pattern
-  const nextTargetGlob = rebound?.ok ? rebound.targetGlob : current.target_glob
+  const nextTargetGlobs = rebound?.ok ? rebound.targetGlobs : currentTargets
   const nextBound = rebound?.ok ? 1 : current.bound
 
   storage.sql.exec(
     `UPDATE standing_permissions
        SET enabled = ?, policy = ?, effect = ?, category = ?, tool_pattern = ?, target_glob = ?,
-           bound = ?, updated_at = ?
+           target_globs = ?, bound = ?, updated_at = ?
        WHERE id = ?`,
     nextEnabled,
     nextPolicy,
     nextEffect,
     nextCategory,
     nextToolPattern,
-    nextTargetGlob,
+    firstTarget(nextTargetGlobs),
+    storedTargets(nextTargetGlobs),
     nextBound,
     now,
     input.id,
@@ -235,7 +264,8 @@ export function updateStandingPermission(
     effect: nextEffect,
     category: nextCategory,
     tool_pattern: nextToolPattern,
-    target_glob: nextTargetGlob,
+    target_glob: firstTarget(nextTargetGlobs),
+    target_globs: storedTargets(nextTargetGlobs),
     bound: nextBound,
     updated_at: now,
   })
@@ -248,54 +278,96 @@ export function deleteStandingPermission(storage: DurableObjectStorage, id: stri
   return cursor.rowsWritten > 0
 }
 
+/** What a revocation does to one rule: turns all of it off, or takes named targets out of it. */
+type RevokeOutcome = { kind: "off" } | { kind: "narrowed"; globs: string[] }
+
+/** What a revocation names: one tool, some targets, or, naming neither, a category. */
+interface RevokeQuery {
+  category: ActionCategory
+  toolPattern?: string | null | undefined
+  targetGlobs?: readonly string[] | undefined
+}
+
 /**
- * Turns off the enabled allow rules a revocation names: the rule about one tool, the one about one
- * target, or, when the words name neither, the rules about that category.
+ * Turns off the enabled allow rules a revocation names: the rules about one tool, the targets it
+ * names inside the rules about them, or, when the words name neither, the rules about that category.
+ * A rule that guarded several targets keeps the ones the person did not mention.
  */
 export function revokeMatchingStandingAllow(
   storage: DurableObjectStorage,
-  opts: {
-    botId: number
-    category: ActionCategory
-    toolPattern?: string | null | undefined
-    targetGlob?: string | null | undefined
-    now?: number | undefined
-  },
+  opts: RevokeQuery & { botId: number; now?: number | undefined },
 ): StandingPermission[] {
   const now = opts.now ?? Date.now()
   const rows = storage.sql
     .exec(
-      `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, source,
-              enabled, bound, created_at, updated_at
+      `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, target_globs,
+              source, enabled, bound, created_at, updated_at
          FROM standing_permissions
          WHERE enabled = 1 AND effect = 'allow' AND (scope = 'team' OR bot_id = ?)`,
       opts.botId,
     )
     .toArray()
 
-  const named = opts.toolPattern
-    ? (row: StandingPermissionRow) =>
-        Boolean(row.tool_pattern) && globMatchesText(row.tool_pattern ?? "", opts.toolPattern ?? "")
-    : opts.targetGlob
-      ? (row: StandingPermissionRow) => row.target_glob === opts.targetGlob
-      : (row: StandingPermissionRow) => row.category === opts.category
-
-  const disabled: StandingPermission[] = []
+  const revoked: StandingPermission[] = []
 
   for (const raw of rows) {
     const row = StandingPermissionRow.parse(raw)
 
-    if (!named(row)) continue
+    const outcome = revokeOutcome(row, opts)
+
+    if (outcome === null) continue
+
+    const kept = outcome.kind === "narrowed" ? outcome.globs : targetGlobsOf(row)
+    const enabled = outcome.kind === "narrowed" ? 1 : 0
 
     storage.sql.exec(
-      "UPDATE standing_permissions SET enabled = 0, updated_at = ? WHERE id = ?",
+      `UPDATE standing_permissions
+         SET enabled = ?, target_glob = ?, target_globs = ?, updated_at = ?
+       WHERE id = ?`,
+      enabled,
+      firstTarget(kept),
+      storedTargets(kept),
       now,
       row.id,
     )
-    disabled.push(toStandingPermission({ ...row, enabled: 0, updated_at: now }))
+    revoked.push(
+      toStandingPermission({
+        ...row,
+        enabled,
+        target_glob: firstTarget(kept),
+        target_globs: storedTargets(kept),
+        updated_at: now,
+      }),
+    )
   }
 
-  return disabled
+  return revoked
+}
+
+/** What the revocation's words name in this rule, or null when the rule is not what was revoked. */
+function revokeOutcome(row: StandingPermissionRow, opts: RevokeQuery): RevokeOutcome | null {
+  const globs = opts.targetGlobs ?? []
+
+  if (opts.toolPattern) {
+    const aboutTool =
+      Boolean(row.tool_pattern) && globMatchesText(row.tool_pattern ?? "", opts.toolPattern)
+
+    if (!aboutTool) return null
+
+    if (globs.length === 0) return { kind: "off" }
+  }
+
+  if (globs.length === 0) return row.category === opts.category ? { kind: "off" } : null
+
+  const stored = targetGlobsOf(row)
+
+  if (stored.length === 0 && opts.toolPattern) return { kind: "off" }
+
+  const kept = stored.filter((glob) => !globs.includes(glob))
+
+  if (kept.length === stored.length) return null
+
+  return kept.length === 0 ? { kind: "off" } : { kind: "narrowed", globs: kept }
 }
 
 /** Marks any expired pending or approved consents as `expired` across a BotAgent. */

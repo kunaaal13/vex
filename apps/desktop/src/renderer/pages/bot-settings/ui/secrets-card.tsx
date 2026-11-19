@@ -12,7 +12,6 @@ import { useAppForm } from "@/shared/hooks/use-app-form"
 import { useSecretMutation } from "@/shared/hooks/use-secret-mutation"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card"
 import {
   Dialog,
   DialogContent,
@@ -21,6 +20,7 @@ import {
   DialogTitle,
 } from "@/shared/ui/dialog"
 import { KeyRound } from "@/shared/ui/icons"
+import { SettingsEmptyState, SettingsList, SettingsSection } from "@/shared/ui/settings-panel"
 
 /**
  * The API keys the user gave this bot on its secret cards: names and the one address each is
@@ -64,32 +64,28 @@ export function SecretsCard({ userId, bot }: { userId: string; bot: Bot }) {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Secrets</CardTitle>
-        <CardDescription>
-          API keys you gave this bot when it asked. Each is encrypted and sent only to its own
-          address; the bot never sees the value.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-3">
+    <SettingsSection
+      title="Secrets"
+      description="API keys you gave this bot when it asked. Each is encrypted and sent only to its own address; the bot never sees the value."
+    >
+      <div className="grid gap-3">
         {list.error ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-xs text-destructive">
             {errorMessage(list.error, "Could not load secrets. Try again.")}
           </p>
         ) : null}
         {list.isSuccess && secrets.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
+          <SettingsEmptyState>
             None yet. When the bot needs a key for an API, it asks on a card in the chat.
-          </p>
+          </SettingsEmptyState>
         ) : null}
         {secrets.length > 0 ? (
-          <ul className="divide-y rounded-xl border">
+          <SettingsList>
             {secrets.map((secret) => (
               <li key={secret.name} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
                 <KeyRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <div className="grid min-w-0 flex-1 gap-0.5">
-                  <span className="truncate text-sm font-medium">{secret.name}</span>
+                  <span className="truncate text-md font-medium">{secret.name}</span>
                   <span className="truncate text-xs text-muted-foreground">
                     {secret.origin} · {placementText(secret.placement)}
                   </span>
@@ -115,7 +111,7 @@ export function SecretsCard({ userId, bot }: { userId: string; bot: Bot }) {
                 </span>
               </li>
             ))}
-          </ul>
+          </SettingsList>
         ) : null}
         <ReplaceSecretDialog
           secret={replacing}
@@ -126,8 +122,8 @@ export function SecretsCard({ userId, bot }: { userId: string; bot: Bot }) {
             await reload()
           }}
         />
-      </CardContent>
-    </Card>
+      </div>
+    </SettingsSection>
   )
 }
 

@@ -9,6 +9,7 @@ The Electron app hosts the React renderer and local runner, and the same rendere
 | Owner                           | Authoritative responsibility                                                                                                                                                 |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | D1                              | Identity, membership, limits, monthly usage and published bot templates                                                                                                      |
+| PlanetScale — the turn ledger   | Finished turns only, as derived data for the instance activity report; off unless `ANALYTICS_DATABASE_URL` is set ([data](data.md))                                          |
 | UserHub — per user              | Bot/project/room rosters, shared configuration and memory, standing permissions, credentials, MCP, skills, commitments, Desk, notifications and Jev utility burst allowances |
 | BotAgent — `<userId>:<botId>`   | Threads, turns, events/projections, pending consents, permission audits, bot memory/secrets, routines, webhooks and chat execution bindings                                  |
 | RoomAgent — `<userId>:<roomId>` | Room messages and deduplication; member bots execute in their own BotAgents                                                                                                  |
@@ -32,7 +33,7 @@ Domain-independent primitives live in `packages/core/src/utils`; reusable Worker
 | Request routing, auth, MCP entry or browser handoff | [Worker entry](../apps/api/server/entry.ts), [API registration](../apps/api/server/api/app.ts), [HTTP transports](../apps/api/server/transport), [route domains](../apps/api/server/api/routes), [server pages](../apps/api/server/pages.ts), [auth](../packages/server/docs/auth.md) |
 | The page the Worker serves, or what a deploy ships | [Web build](../apps/api/scripts/build-web.ts), [deploy config](../apps/api/scripts/deploy-config.ts), [Wrangler assets](../apps/api/wrangler.jsonc), [WorkOS host and deploy](../docs/workos.md) |
 | Buying in, purchase checks or the welcome page | [welcome page](../apps/api/server/welcome.ts), [Whop entitlement](../packages/server/src/entitlement/whop.ts), [auth](../packages/server/docs/auth.md) |
-| Schemas, migrations or deployment bindings | [Database](../packages/server/docs/database.md), [Wrangler](../apps/api/wrangler.jsonc) |
+| Schemas, migrations or deployment bindings | [Database](../packages/server/docs/database.md), [data tiering](data.md), [Wrangler](../apps/api/wrangler.jsonc) |
 | Turns, queues, replay, memory or collaboration | [BotAgent orchestration](../apps/api/server/durable-objects/bot-agent), [chat](../packages/server/docs/chat.md) |
 | Provider presets, pinned base URLs or a new provider | [providers](providers.md), [presets](../packages/core/src/engines/presets.ts), [custom endpoint](../packages/core/src/engines/custom-provider.ts) |
 | Apps reached through Composio, plugin rows or Connect Links | [plugins](plugins.md), [plugin catalog](../packages/core/src/plugins/catalog.ts), [Composio requests](../packages/core/src/plugins/composio.ts), [hub workflow](../apps/api/server/durable-objects/user-hub/plugins.ts) |
@@ -43,7 +44,7 @@ Domain-independent primitives live in `packages/core/src/utils`; reusable Worker
 | Background work | [Routines](../packages/server/docs/routines.md), [triggers](../packages/server/docs/triggers.md) |
 | Cloud execution or runner/project behavior | [Sandbox runtime](../apps/api/server/durable-objects/sandbox), [RunnerHub runtime](../apps/api/server/durable-objects/runner-hub), [runner](../packages/runner/README.md), [projects](../packages/server/docs/projects.md) |
 | Pairing and installing a computer | [Runner CLI and Linux installer](../apps/runner/README.md), [Worker runner routes](../apps/api/server/transport/runner.ts) |
-| Private InstaBox pilot | [RunnerHub wake and task lease](../apps/api/server/durable-objects/runner-hub.ts), [pilot setup](../apps/runner/README.md#private-instabox-pilot) |
+| Private InstaBox pilot | [Pilot turn lifecycle](../apps/api/server/durable-objects/runner-hub/pilot.ts), [the machine's turn claim](../apps/api/server/durable-objects/runner-hub/reservation.ts), [InstaBox machine API](../apps/api/server/durable-objects/runner-hub/instabox.ts), [state machine and setup](../apps/runner/README.md#private-instabox-pilot) |
 | Permission model, consent and invariants | [permissions](permissions.md) |
 | Cross-process messages | [Protocol](../packages/core/docs/protocol.md) |
 | Jev decision calls or key policy | [engines](../packages/engines/README.md), [UserHub bot utilities](../apps/api/server/durable-objects/user-hub/bots.ts) |

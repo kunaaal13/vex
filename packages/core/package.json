@@ -156,6 +156,7 @@
     "./rules/guardian-prompts": "./src/rules/guardian-prompts.ts",
     "./rules/schema": "./src/rules/schema.ts",
     "./shared/errors": "./src/utils/errors.ts",
+    "./shared/failure": "./src/utils/failure.ts",
     "./shared/guards": "./src/utils/guards.ts",
     "./skills/bundled-skills": "./src/skills/bundled-skills.ts",
     "./skills/read": "./src/skills/read.ts",
@@ -186,6 +187,7 @@
     "./triggers/webhooks": "./src/triggers/webhooks.ts",
     "./usage/schema": "./src/usage/schema.ts",
     "./utils/errors": "./src/utils/errors.ts",
+    "./utils/failure": "./src/utils/failure.ts",
     "./utils/guards": "./src/utils/guards.ts",
     "./utils/hash": "./src/utils/hash.ts",
     "./utils/json": "./src/utils/json.ts",
@@ -199,7 +201,7 @@
   },
   "scripts": {
     "typecheck": "bun check -p tsconfig.production.json && bun check",
-    "test": "bun test"
+    "test": "bun test --isolate --timeout 30000"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.4.0",

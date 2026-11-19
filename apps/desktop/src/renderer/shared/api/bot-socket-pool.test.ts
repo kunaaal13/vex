@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test"
 
 import { QueryClient, QueryObserver } from "@tanstack/react-query"
+import type { ServerMessage } from "@vex/core/protocol/bot-socket"
 
 import { TestBotSocket } from "@/tests/bot-socket"
 
 import { botLiveKeys, reconcileBotMessage, refreshBotSnapshots } from "./bot-realtime"
-import { createBotSocketPool, SessionChangedError } from "./bot-socket-pool"
+import { type BotClose, createBotSocketPool, SessionChangedError } from "./bot-socket-pool"
 
 test("chat, list, and screen share one transport; it closes only after the last lease", () => {
   const sockets: TestBotSocket[] = []
@@ -93,6 +94,83 @@ test("open reports whether it is the connection's first", () => {
   socket.close()
   socket.open()
   expect(opens).toEqual([true, false])
+  release()
+  pool.close()
+})
+
+test("a session that ends keeps its entry for the readers on it and revives on a fresh socket", async () => {
+  const sockets: TestBotSocket[] = []
+  const pool = createBotSocketPool("alice", {
+    idleMs: 0,
+    connect: () => {
+      const socket = new TestBotSocket()
+
+      sockets.push(socket)
+
+      return socket
+    },
+  })
+  const closes: BotClose[] = []
+  const frames: ServerMessage[] = []
+  const release = pool.subscribe(1, {
+    onClose: (close) => closes.push(close),
+    onMessage: (message) => frames.push(message),
+  })
+
+  sockets[0]!.open()
+  sockets[0]!.endSession()
+  expect(closes).toEqual(["ended"])
+
+  // The chat is still mounted and calls again: the same listener hears the new socket.
+  const call = pool.call<unknown[]>(1, "listThreads")
+
+  expect(sockets).toHaveLength(2)
+  sockets[1]!.open()
+  sockets[1]!.emit("message", { type: "threads", threads: [] })
+  sockets[1]!.reply("listThreads", [])
+  expect(await call).toEqual([])
+  expect(frames).toEqual([{ type: "threads", threads: [] }])
+
+  release()
+  pool.close()
+})
+
+test("a disabled account is its own close, not a session that ended", () => {
+  const socket = new TestBotSocket()
+  const pool = createBotSocketPool("alice", { connect: () => socket })
+  const closes: BotClose[] = []
+  const release = pool.subscribe(1, { onClose: (close) => closes.push(close) })
+
+  socket.open()
+  socket.endSession(1008, "Account disabled")
+  expect(closes).toEqual(["disabled"])
+
+  release()
+  pool.close()
+})
+
+test("a drop the SDK can reconnect keeps the same socket and says so", () => {
+  const sockets: TestBotSocket[] = []
+  const pool = createBotSocketPool("alice", {
+    connect: () => {
+      const socket = new TestBotSocket()
+
+      sockets.push(socket)
+
+      return socket
+    },
+  })
+  const closes: BotClose[] = []
+  const release = pool.subscribe(1, { onClose: (close) => closes.push(close) })
+
+  sockets[0]!.open()
+  sockets[0]!.close()
+  expect(closes).toEqual(["lost"])
+
+  const again = pool.subscribe(1, {})
+
+  expect(sockets).toHaveLength(1)
+  again()
   release()
   pool.close()
 })

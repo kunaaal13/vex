@@ -1,4 +1,4 @@
-# @vex/triggers
+# Triggers
 
 Things outside Vex that start a bot's turn. Each runs as a background turn in its own chat.
 

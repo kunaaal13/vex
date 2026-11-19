@@ -6,6 +6,7 @@ import type { InboxThreadState } from "@vex/core/inbox/schema"
 import type { Project } from "@vex/core/projects/schema"
 import {
   ActionCategory,
+  legacyStandingTargets,
   PermissionEffect,
   PermissionScope,
   type StandingPermission,
@@ -346,8 +347,12 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `ALTER TABLE standing_permissions ADD COLUMN bound INTEGER NOT NULL DEFAULT 0`,
   // Drop results fetched before custom discovery was tied to a credential revision.
   `DELETE FROM model_lists WHERE engine_id = 'custom'`,
+  // Every target a standing rule names, as a JSON array of globs, so a rule naming several
+  // addresses guards all of them. A row written before this column keeps its one target in
+  // `target_glob`, which the reader still takes when this is NULL.
+  `ALTER TABLE standing_permissions ADD COLUMN target_globs TEXT`,
   // Composio plugins: one session per user, kept so a turn reuses it instead of creating another.
-  // `server_id` is the agents SDK's own id for the MCP server that serves the session's tools.
+  // `server_id` is the stable id that bot opt-ins use across MCP reconnects.
   `CREATE TABLE composio_sessions (
     user_id TEXT PRIMARY KEY,
     session_id TEXT NOT NULL,
@@ -684,6 +689,8 @@ export const StandingPermissionRow = z.object({
   category: ActionCategory,
   tool_pattern: z.string().nullable(),
   target_glob: z.string().nullable(),
+  /** JSON array of every target the rule names; NULL on a row written before the column existed. */
+  target_globs: z.string().nullable().default(null),
   source: StandingPermissionSource,
   enabled: z.union([z.literal(0), z.literal(1)]),
   bound: z.int().default(0),
@@ -692,6 +699,21 @@ export const StandingPermissionRow = z.object({
 })
 
 export type StandingPermissionRow = z.infer<typeof StandingPermissionRow>
+
+/** Every target a row names, from the newest column with a row written before it as the fallback. */
+export function targetGlobsOf(row: StandingPermissionRow): string[] {
+  if (row.target_globs !== null) {
+    try {
+      const parsed = z.array(z.string().trim().min(1)).safeParse(JSON.parse(row.target_globs))
+
+      if (parsed.success) return parsed.data
+    } catch {
+      // Older rows still have the original target.
+    }
+  }
+
+  return legacyStandingTargets(row.policy, row.effect, row.target_glob)
+}
 
 /** Converts a SQLite `standing_permissions` row to its camelCase protocol form. */
 export function toStandingPermission(row: StandingPermissionRow): StandingPermission {
@@ -703,7 +725,7 @@ export function toStandingPermission(row: StandingPermissionRow): StandingPermis
     policy: row.policy,
     category: row.category,
     toolPattern: row.tool_pattern,
-    targetGlob: row.target_glob,
+    targetGlobs: targetGlobsOf(row),
     source: row.source,
     enabled: row.enabled === 1,
     bound: row.bound === 1,

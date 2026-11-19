@@ -34,4 +34,4 @@ Import explicit domain subpaths, such as `@vex/core/memory/rules`. [package.json
 
 ## Shared utilities
 
-`utils/guards`, `utils/errors`, `utils/json` and `utils/hash` are domain-independent entry points; text formatting remains an internal utility. Keep product rules in their domains. The existing `shared/guards` and `shared/errors` export names point directly to the same implementations so the deferred frontend pass requires no edits now. There is no forwarding implementation or root barrel.
+`utils/guards`, `utils/errors`, `utils/failure`, `utils/json` and `utils/hash` are domain-independent entry points; text formatting remains an internal utility. Keep product rules in their domains. The existing `shared/guards`, `shared/errors` and `shared/failure` export names point directly to the same implementations so the deferred frontend pass requires no edits now. There is no forwarding implementation or root barrel.

@@ -73,41 +73,78 @@ with a sentence in the person's own words rather than stored:
 - the words name one tool, meaning every word of that tool's name appears in the rule ("always
   allow saving skills" is `skill_save`, and "never delete files" is not `file_create`), so the row
   gets a `tool_pattern`;
-- else the words name a target (email, domain, URL, path), so the row gets a `target_glob`;
+- else the words name a target (email, domain, URL, path), so the row gets a `target_globs` list;
 - else a Never rule binds to the category its words are about. An Always rule never gets this
   shortcut: an allow that cannot be bound is the wildcard this rule exists to prevent.
 
-A rule names one target. Words naming several (`alice@a.com, bob@b.com, or carol@c.com`) are
-refused with a sentence, because a row that guarded only the first address would read as a wall
-and not be one.
+A rule may name one target or several, and every one of them is compiled: `never send anything to
+alice@a.com, bob@b.com, or carol@c.com` guards all three addresses. Words that name a target of one
+kind and a target of another — an address beside a path — are refused with a sentence, because one
+rule covers one kind of target and a row holding half of what was typed would read as a wall and
+not be one. A bare file name beside a folder is one kind: both are paths, and a Never keeps both,
+since blocking the file anywhere only takes permission away. An Always keeps the folder alone, and
+refuses the rule when the words join a file to the folder as a second location — `~/myrepo and
+package.json` — rather than silently dropping the file, because it must never gain a location the
+words did not name. A file the words put inside the folder, `package.json in ~/myrepo` or
+`~/myrepo and its package.json`, needs no entry of its own: the folder already holds it.
 
 A `target_glob` matches one kind of thing. An address is anchored whole, so a rule for
-`alice@example.com` never covers `mallory@example.com`, and a rule naming a domain also covers the
-addresses on it. A path is a location: it covers the file or folder at that path and everything
-under it, at any root and in either home spelling, so `~/skills/drafts` covers
-`/Users/me/skills/drafts/a.md`, and a rule naming `package.json` covers that file wherever it sits.
-A URL is a location too, keeping its own scheme and host, so `https://example.com/drops` covers
-`https://example.com/drops/a.png` and never a nearby host. Trailing sentence punctuation is not
-part of a target.
+`alice@example.com` never covers `mallory@example.com`. A rule naming a domain covers the
+addresses on it and, for a Never, the addresses under its subdomains too — `Never email
+example.com` blocks `alice@mail.example.com` — while an allow keeps to the domain itself. A path
+is a location, kept with the root it was written from. An Always rule for `~/skills/drafts`
+covers `~/skills/drafts/a.md` and `$home/skills/drafts/a.md`. Absolute and project-relative paths
+ask because the gate does not know the runner's home directory. Both sides resolve `.`, `..`,
+and repeated separators before matching from the start. An absolute rule such as `/etc/nginx`
+covers only that path. A path the words give without a leading separator is
+a project path, not a filesystem one: `Always allow editing src/components/Button.tsx` keeps
+`src/components/Button.tsx`, and covers a call that reports that path from the folder it runs in,
+because which folder that is is not known when the rule is matched. It never covers a rooted path:
+`/tmp/evil/src/components/Button.tsx` and `/Users/me/vex/src/components/Button.tsx` both ask, since
+a rooted value names a folder the words never named. A Never rule is deliberately looser, lining
+its segments up anywhere in the path — resolved with `.` and `..` like the allow direction — so
+`~/skills` also blocks `/srv/skills/x`, and a Never about a project path also blocks its trailing
+spelling at any root, because that spelling is all the wall has left once the folder it runs in is
+unknown: `Never edit src/components/Button.tsx` blocks `/components/Button.tsx`. A wall that is
+slightly too wide only takes permission away. A rule naming a bare file, `package.json`, covers
+that file at any root. A URL is a location
+too, keeping its own origin and the case of its path, so `https://example.com/drops` covers
+`https://example.com/drops/a.png`, never a nearby host, and never
+`https://example.com/drops/../admin`. The URL parser resolves dot segments separately from the
+query and fragment. Quote paths that contain spaces. An Always rule keeps the case of its path.
 
-The matcher is not an input. A caller that sends `toolPattern` or `targetGlob` is refused with a
-sentence, and a `null` from a client written before that refusal still saves: the binding comes
-from the words at save time, and a reworded rule is bound again from its new words. No caller can
-hand the gate a `toolPattern` of `*`. A rule
-scoped to one bot binds against that bot's servers, and a team rule binds against every bot's,
-because a team rule applies to all of them. A row stores `bound = 1` once its words were bound;
-rows written before this binding existed carry `0`.
+A target longer than 200 characters is refused at save with a sentence: a stored rule cannot carry
+one, and a row that did would make the whole list of rules unreadable.
 
-Matching uses `standingRuleCovers`. A rule that names a tool is decided by that tool alone, since
-some tools take their category from their arguments and the stored category cannot be trusted as a
-matcher. A rule with no pattern or target matches only when it is a Never bound to a category and
+Several targets are read with the effect in mind. A Never rule hard-blocks as soon as the call
+reaches any target it names: it reads the call's destination fields, a list joined by commas,
+spaces or newlines, and a raw message's own headers or a channel id. A Never about addresses that
+meets a destination it cannot read at all — a channel id, a call that names no destination — stands
+rather than becoming a prompt, because an unattended run must not send to an address its owner
+forbade. An Always rule covers the call only when every destination it reaches is named, so a rule
+for `alice@a.com or bob@b.com` never carries a message that also goes to `dave@d.com`, and a call
+that names no destination is not carried by one. An allow reads structured recipient fields and
+asks when the call uses a raw message or an unreadable destination.
+
+The matcher is not an input. A caller that sends `toolPattern`, `targetGlob` or `targetGlobs` is
+refused with a sentence, and a `null` from a client written before that refusal still saves: the
+binding comes from the words at save time, and a reworded rule is bound again from its new words.
+No caller can hand the gate a `toolPattern` of `*`. A rule scoped to one bot binds against that
+bot's servers, and a team rule binds against every bot's, because a team rule applies to all of
+them. A row stores `bound = 1` once its words were bound; rows written before this binding existed
+carry `0`.
+
+Matching uses `standingRuleCovers`. When a rule names a tool, the tool name takes the place of the
+stored category. Any targets still have to match the call. A rule with no pattern or target
+matches only when it is a Never bound to a category and
 `bound = 1`: a legacy row with a category and no matcher matches nothing, and the reviewers read its
 prose as they did before. A reviewer's reading of the prose is never a grant: `allowBasis` cites a
 rule only when `standingRuleCovers` passes for this exact call, so a rule about saving skills
 cannot authorize creating a bot.
 
-A revocation names the tool, the target or the category the words name, and disables every enabled
-allow rule whose pattern covers that tool.
+A revocation names the tool, the target or the category the words name. Naming a target takes that
+target out of every enabled allow rule that also guards others, and turns a rule off only when
+nothing it guarded is left; naming a tool or a category turns off the rules it covers.
 
 ## When a reply counts as approval
 
@@ -116,6 +153,11 @@ message must contain that question and match the sequence saved on the request. 
 the request or saves the rule. A bare "no" closes it. A rule proposal expires after 30 minutes.
 Revocations and Never rules apply immediately.
 
+A bare answer that ties to nothing approves nothing. While a request is still waiting, the chat
+says so — a "yes" to a reply that never asked, or to a request the chat has moved past, is answered
+with what is still waiting — and with nothing open a bare yes or no is ordinary conversation the
+gate leaves alone. It does not guess, and never resolves the model's reading of the reply.
+
 ## Consent
 
 A pending consent is a row in `pending_consents` bound to `toolName` + `argsHash`. A "yes"
@@ -123,9 +165,11 @@ approves at most one named consent; when several are open the assistant must ask
 does not survive a changed argument, a different tool, expiry (30 minutes), or a matching Never
 rule, because the rule is checked first.
 
-The accepting turn replays the stored arguments through `runTool` before the model starts. The gate
-claims the pending row directly as consumed and writes the audit. A setup failure leaves no approved
-grant for a later turn. `gateSpeech` tells the owner what happened even if the model fails.
+The accepting turn replays the stored arguments through `runTool` before the model starts
+(`runApprovedCalls` in `permission-conversation.ts`). The gate settles the pending row directly and
+writes the audit. A setup failure leaves no approved grant for a later turn. The outcome comes back
+as a gate note that `showPermissionMessages` posts to the chat, so the owner reads what happened even
+when the model's turn fails.
 
 Only Vex tools support this replay. A CLI operation that requires a fresh confirmation stops with
 a reason because the chat cannot answer the runner's original request.
@@ -152,7 +196,7 @@ values, not the model card's 0.36/0.5. Treat them as placeholders until staging 
 
 | Owner    | Table                    | Holds                                                    |
 | -------- | ------------------------ | -------------------------------------------------------- |
-| UserHub  | `standing_permissions`   | team or bot rules, prose + structured matcher            |
+| UserHub  | `standing_permissions`   | team or bot rules, prose + tool pattern + target globs   |
 | BotAgent | `pending_consents`       | proposal-bound confirmations                             |
 | BotAgent | `permission_audits`      | one row per verdict for the user-facing history          |
 | BotAgent | `pending_rule_proposals` | a standing allow a reply proposed, waiting for the owner |

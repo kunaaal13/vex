@@ -39,7 +39,7 @@ export function TemplateCard({
       <button
         type="button"
         onClick={() => onOpen(template)}
-        className="group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-start transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring"
+        className="group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-start transition-colors outline-none hover:bg-sidebar-accent focus-visible:focus-ring"
       >
         <TemplateGlyph template={template} />
         <span className="grid min-w-0 flex-1 gap-0.5">
