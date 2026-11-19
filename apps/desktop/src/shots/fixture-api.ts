@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto"
-import { createServer, type Server } from "node:http"
+import { existsSync, readFileSync, statSync } from "node:fs"
+import { createServer, type Server, type ServerResponse } from "node:http"
 import type { Socket } from "node:net"
+import { extname, join } from "node:path"
+
+import type { EventRecord } from "@vex/core/chat/events"
+import { HistoryInput } from "@vex/core/chat/history-schema"
+import { z } from "zod"
 
 import {
   API_KEYS,
@@ -32,6 +38,17 @@ import {
 /** The `Sec-WebSocket-Accept` suffix from RFC 6455. */
 const WEB_SOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
+/** A recorded chat and the first turn in its initial replay window. */
+export interface FixtureThread {
+  events: readonly EventRecord[]
+  fromTurn: number
+}
+
+interface FixtureOptions {
+  web?: string
+  thread?: FixtureThread
+}
+
 /** A fixture API the harness runs for the page: an origin to read from and to keep sockets on. */
 export interface FixtureApi {
   origin: string
@@ -43,6 +60,8 @@ export interface FixtureApi {
   setLag: (ms: number, prefix?: string) => void
   /** What the page asked for, in order, so a run can show which reads it made. */
   requests: readonly string[]
+  /** Sends new chat events through the open agent sockets. */
+  publish: (records: readonly EventRecord[]) => void
   /** Stops the server and the sockets the page still holds. */
   stop: () => Promise<void>
 }
@@ -156,18 +175,66 @@ function socketReply(agent: string, method: string): unknown {
   return BOT_ANSWERS[method] ?? null
 }
 
-/** One unmasked text frame, as RFC 6455 writes a message of at most 64 KiB. */
+const FixtureRpc = z.object({
+  type: z.literal("rpc"),
+  id: z.string(),
+  method: z.string(),
+  args: z.array(z.json()).optional(),
+})
+
+function parseRpc(text: string) {
+  try {
+    const parsed = FixtureRpc.safeParse(JSON.parse(text))
+
+    return parsed.success ? parsed.data : null
+  } catch {
+    return null
+  }
+}
+
+function threadReply(
+  thread: FixtureThread,
+  method: string,
+  args: z.infer<typeof FixtureRpc>["args"],
+) {
+  if (method === "subscribe") {
+    const { fromTurn, events } = thread
+
+    return {
+      events: events.filter((event) => event.turnId >= fromTurn),
+      cursor: events.at(-1)?.seq ?? 0,
+      window: { fromTurn, hasEarlier: fromTurn > 1 },
+    }
+  }
+
+  if (method !== "history") return socketReply("bot-agent", method)
+
+  const { beforeTurn } = HistoryInput.parse(args?.[0])
+
+  return {
+    events: thread.events.filter((event) => event.turnId < beforeTurn),
+    fromTurn: 1,
+    hasEarlier: false,
+  }
+}
+
+/** One unmasked text frame, including the extended length used by a long transcript. */
 function frame(text: string): Buffer {
   const body = Buffer.from(text)
   const short = body.length < 126
-  const header = short ? Buffer.alloc(2) : Buffer.alloc(4)
+  const medium = body.length <= 0xffff
+  const extended = medium ? 4 : 10
+  const header = Buffer.alloc(short ? 2 : extended)
 
   header[0] = 0x81
 
   if (short) header[1] = body.length
-  else {
+  else if (medium) {
     header[1] = 126
     header.writeUInt16BE(body.length, 2)
+  } else {
+    header[1] = 127
+    header.writeBigUInt64BE(BigInt(body.length), 2)
   }
 
   return Buffer.concat([header, body])
@@ -203,19 +270,47 @@ function readFrame(bytes: Buffer): { text: string; length: number } | null {
   return { text: body.toString("utf8"), length: offset + length }
 }
 
+const WEB_TYPES = new Map([
+  [".html", "text/html; charset=utf-8"],
+  [".js", "text/javascript; charset=utf-8"],
+  [".css", "text/css; charset=utf-8"],
+  [".svg", "image/svg+xml"],
+  [".wasm", "application/wasm"],
+])
+
+/** Serves local build assets and leaves route interpretation to the client. */
+function servePage(root: string, pathname: string, response: ServerResponse): void {
+  const requested = join(root, pathname)
+  const file =
+    existsSync(requested) && statSync(requested).isFile() ? requested : join(root, "index.html")
+
+  response.writeHead(200, {
+    "Content-Type": WEB_TYPES.get(extname(file)) ?? "application/octet-stream",
+  })
+  response.end(readFileSync(file))
+}
+
 /**
  * Answers the page's reads so a screen renders with no API, database or session behind it: one
  * signed-in owner with bots, chats and a filled workspace. The agents sockets the shell opens are
  * real enough to serve an RPC: the page's chat, room and hub sockets each get their own answers.
  */
-export async function startFixtureApi(): Promise<FixtureApi> {
+export async function startFixtureApi({ web, thread }: FixtureOptions = {}): Promise<FixtureApi> {
   const sockets = new Set<Socket>()
+  const botSockets = new Set<Socket>()
   const requests: string[] = []
   let lag = { ms: 0, prefix: "" }
   const server: Server = createServer((request, response) => {
     const pathname = new URL(request.url ?? "/", "http://fixture").pathname
 
     requests.push(pathname)
+
+    if (web && !pathname.startsWith("/api/") && !pathname.startsWith("/agents/")) {
+      servePage(web, pathname, response)
+
+      return
+    }
+
     const body = JSON.stringify(answer(pathname))
     // The session is what a page waits on before it renders at all; a lag capture slows the reads
     // a screen shows a loading state for, not the shell's own.
@@ -242,11 +337,16 @@ export async function startFixtureApi(): Promise<FixtureApi> {
     }
 
     sockets.add(socket)
-    socket.on("close", () => sockets.delete(socket))
+    socket.on("close", () => {
+      sockets.delete(socket)
+      botSockets.delete(socket)
+    })
     socket.on("error", () => sockets.delete(socket))
 
     const path = new URL(request.url ?? "/", "http://fixture").pathname
     const agent = /\/agents\/([^/]+)\//.exec(path)?.[1] ?? "bot-agent"
+
+    if (agent === "bot-agent") botSockets.add(socket)
 
     socket.write(
       [
@@ -282,31 +382,26 @@ export async function startFixtureApi(): Promise<FixtureApi> {
         for (let next = readFrame(buffered); next !== null; next = readFrame(buffered)) {
           buffered = buffered.subarray(next.length)
 
-          let message: unknown
+          const message = parseRpc(next.text)
+
+          if (!message) continue
+
+          const { id, method, args } = message
+
+          let reply: string
 
           try {
-            message = JSON.parse(next.text)
-          } catch {
-            continue
-          }
-
-          if (typeof message !== "object" || message === null) continue
-
-          const { type, id, method } = message as { type?: string; id?: string; method?: string }
-
-          if (type !== "rpc" || typeof id !== "string" || typeof method !== "string") continue
-
-          let answer: string
-
-          try {
-            answer = JSON.stringify({
+            reply = JSON.stringify({
               type: "rpc",
               id,
               success: true,
-              result: socketReply(agent, method),
+              result:
+                agent === "bot-agent" && thread
+                  ? threadReply(thread, method, args)
+                  : socketReply(agent, method),
             })
           } catch (cause) {
-            answer = JSON.stringify({
+            reply = JSON.stringify({
               type: "rpc",
               id,
               success: false,
@@ -314,7 +409,7 @@ export async function startFixtureApi(): Promise<FixtureApi> {
             })
           }
 
-          socket.write(frame(answer))
+          socket.write(frame(reply))
         }
       } catch (cause) {
         // A frame this side cannot read leaves the buffer where it was and the socket open; the
@@ -336,6 +431,11 @@ export async function startFixtureApi(): Promise<FixtureApi> {
     requests,
     setLag: (ms, prefix = "/api/") => {
       lag = { ms, prefix }
+    },
+    publish: (records) => {
+      const packet = frame(JSON.stringify({ type: "events", threadId: 1, events: records }))
+
+      for (const socket of botSockets) socket.write(packet)
     },
     stop: () =>
       new Promise<void>((resolve) => {
