@@ -24,33 +24,6 @@ if (mark) {
     .catch(() => void drawOrb(host))
 }
 
-/**
- * The page icon follows the appearance without a reload. A browser reads `rel="icon"` when it draws
- * the tab and does not re-read it when the appearance changes, so the two files a media-scoped link
- * points at are swapped here and the link is replaced rather than repointed, which is the only change
- * a running browser picks up.
- */
-const paintIcon = () => {
-  const dark = matchMedia("(prefers-color-scheme: dark)").matches
-  const href = dark ? "/favicon-paper.svg" : "/favicon-ink.svg"
-  const current = document.querySelector<HTMLLinkElement>('link[rel="icon"][data-appearance-icon]')
-
-  if (current?.getAttribute("href") === href) return
-
-  const link = document.createElement("link")
-
-  link.rel = "icon"
-  link.type = "image/svg+xml"
-  link.href = href
-  link.dataset.appearanceIcon = ""
-  current?.remove()
-  document.head.append(link)
-}
-
-paintIcon()
-
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paintIcon)
-
 const form = document.querySelector<HTMLFormElement>("[data-waitlist]")
 const status = form?.querySelector<HTMLElement>(".status")
 const button = form?.querySelector<HTMLButtonElement>('button[type="submit"]')
