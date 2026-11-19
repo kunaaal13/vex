@@ -1,10 +1,13 @@
+import { type PosthogEnv, trackWaitlistSignup } from "@vex/server/analytics/posthog"
+
 /** Storage and per-address throttling for the public signup. */
-export interface WaitlistBindings {
+export interface WaitlistBindings extends PosthogEnv {
   DB?: D1Database
   WAITLIST_LIMITER?: RateLimit
 }
 
 const MAX_BODY_BYTES = 2048
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const EMAIL_MAX_LENGTH = 254
 // One @, a local part, and at least two domain labels separated by dots.
 // Each domain label is alphanumeric, may hold inner hyphens, but cannot start
@@ -101,7 +104,11 @@ async function readFields(request: Request): Promise<Record<string, unknown>> {
   return isRecord(parsed) ? parsed : {}
 }
 
-async function joinWaitlist(request: Request, env: WaitlistBindings): Promise<Response> {
+async function joinWaitlist(
+  request: Request,
+  env: WaitlistBindings,
+  ctx?: ExecutionContext,
+): Promise<Response> {
   // Browsers always send Origin on a cross-site POST. Only this site's own
   // pages may post, so other sites cannot sign people up without their say.
   if (!env.DB || !env.WAITLIST_LIMITER) {
@@ -152,9 +159,19 @@ async function joinWaitlist(request: Request, env: WaitlistBindings): Promise<Re
   if (email === "") return result(request, "Enter a valid email address.", 400)
 
   try {
-    await env.DB.prepare("INSERT OR IGNORE INTO waitlist (email, created_at) VALUES (?1, ?2)")
-      .bind(email, Date.now())
+    const createdAt = Date.now()
+    const insert = await env.DB.prepare(
+      "INSERT OR IGNORE INTO waitlist (email, created_at) VALUES (?1, ?2)",
+    )
+      .bind(email, createdAt)
       .run()
+
+    if (insert.meta.changes > 0) {
+      const input = fields.analytics_session
+      const sessionId = typeof input === "string" && SESSION_ID.test(input) ? input : undefined
+
+      ctx?.waitUntil(trackWaitlistSignup(env, email, createdAt, sessionId))
+    }
 
     return result(request, "You are on the list. See you soon.")
   } catch {
@@ -169,10 +186,11 @@ export function waitlistRequest(
   request: Request,
   env: WaitlistBindings,
   checkout: boolean,
+  ctx?: ExecutionContext,
 ): Promise<Response> | Response {
   if (checkout) return result(request, "The waitlist is closed.", 404)
 
-  if (request.method === "POST") return joinWaitlist(request, env)
+  if (request.method === "POST") return joinWaitlist(request, env, ctx)
 
   const response = result(request, "Method not allowed.", 405)
 

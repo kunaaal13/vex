@@ -1,9 +1,12 @@
 import "./style.css"
+import { siteAnalyticsSession, startSiteAnalytics } from "./analytics"
 import { startHero } from "./hero"
 
 const root = document.documentElement
 
 root.classList.add("js")
+
+void startSiteAnalytics().catch(() => console.warn("posthog could not start"))
 
 const mark = document.querySelector<HTMLElement>("[data-mark]")
 const hero = mark ? startHero(mark) : null
@@ -40,7 +43,11 @@ if (form && status && button && email) {
         method: "POST",
         signal: AbortSignal.timeout(15000),
         headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ email: data.get("email"), hp_note: data.get("hp_note") }),
+        body: JSON.stringify({
+          email: data.get("email"),
+          hp_note: data.get("hp_note"),
+          analytics_session: siteAnalyticsSession(),
+        }),
       })
       const body: unknown = await response.json()
 

@@ -22,6 +22,7 @@ run_worker_first = [
   "/welcome",
   "/pricing.md",
   "/api/waitlist",
+  "/api/analytics",
 ]
 
 
