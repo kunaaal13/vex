@@ -35,7 +35,6 @@ type SignIn =
 const CREDENTIAL_FIELDS = new Map([
   ["cloudflare-gateway", { label: "Cloudflare API token", placeholder: "Workers AI Read token" }],
   ["codex-auth", { label: "auth.json", placeholder: '{ "tokens": … }' }],
-  ["claude-auth", { label: "Token", placeholder: "sk-ant-oat01-…" }],
 ])
 
 const POLL_MS = 3000
@@ -283,11 +282,6 @@ export function ConnectProviderDialog({
                       Codex.
                     </p>
                   ) : null}
-                  {engineId === "claude-code" ? (
-                    <p id="connect-key-source" className="text-xs text-muted-foreground">
-                      Run <code>claude setup-token</code> to get a token.
-                    </p>
-                  ) : null}
                   <Input
                     id="connect-key"
                     name="key"
@@ -299,7 +293,7 @@ export function ConnectProviderDialog({
                     readOnly={save.isPending}
                     aria-describedby={[
                       "connect-hint",
-                      engineId ? "connect-key-source" : null,
+                      engineId === "codex" ? "connect-key-source" : null,
                       keyError ? "connect-key-error" : null,
                     ]
                       .filter(Boolean)

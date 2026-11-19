@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { ThreadReplay } from "@vex/core/chat/history-schema"
 import { TREG_MCP_URL } from "@vex/core/connectors/mcp/directory"
 import { McpServerSummary } from "@vex/core/connectors/mcp/schema"
+import { EngineLoginStatus } from "@vex/core/engines/login-schema"
 import { ModelInfo } from "@vex/core/engines/models-schema"
 import type { JsonValue } from "@vex/core/utils/json"
 import { ApiKeySummary } from "@vex/core/vault/key-schema"
@@ -16,6 +17,7 @@ const USER = "user_connections"
 const CUSTOM = "https://api.example.com/v1"
 const OLD_KEY = "fixture-custom-old"
 const NEW_KEY = "fixture-custom-new"
+const ANTHROPIC_FIXTURE_KEY = "fixture-anthropic-api-key"
 const GATEWAY_TOKEN = "fixture-cloudflare-gateway-token"
 const ACCOUNT = "0123456789abcdef0123456789abcdef"
 const GATEWAY = "fixture-gateway"
@@ -308,6 +310,15 @@ export async function checkConnections(directory: string) {
         return tregResponse(McpRequest.parse(await request.json()))
       }
 
+      if (request.url === "https://api.anthropic.com/v1/models?limit=100") {
+        assert.equal(request.headers.get("X-API-Key"), ANTHROPIC_FIXTURE_KEY)
+
+        return Response.json({
+          data: [{ id: "claude-sonnet-4-6", display_name: "Claude Sonnet", type: "model" }],
+          has_more: false,
+        })
+      }
+
       if (request.url === "https://models.dev/api.json") return Response.json({})
 
       if (request.url === `${CUSTOM}/redirect/models`) {
@@ -470,6 +481,41 @@ export async function checkConnections(directory: string) {
     }
     const hub = await connect(`user-hub/${USER}`)
     const editor = await connect(`user-hub/${USER}`)
+    const claudeLogin = { engineId: "claude-code" }
+    const startedLogin = await callSocket(hub, crypto.randomUUID(), "startEngineLogin", [
+      claudeLogin,
+    ])
+
+    assert.equal(startedLogin.success, false)
+    assert.match(startedLogin.error ?? "", /Hosted Claude plan sign-in is paused/)
+
+    const submitted = await callSocket(hub, crypto.randomUUID(), "submitEngineLogin", [
+      { ...claudeLogin, code: "fixture-login-code" },
+    ])
+    const status = await callSocket(hub, crypto.randomUUID(), "engineLoginStatus", [claudeLogin])
+
+    for (const reply of [submitted, status]) {
+      assert.equal(reply.success, true, reply.error ?? "RPC failed")
+      const result = EngineLoginStatus.parse(reply.result)
+
+      assert.equal(result.state, "failed")
+      assert.match(result.error, /Hosted Claude plan sign-in is paused/)
+    }
+
+    const pasted = await callSocket(hub, crypto.randomUUID(), "setApiKey", [
+      { provider: "claude-auth", key: "fixture-plan-token" },
+    ])
+
+    assert.equal(pasted.success, false)
+    assert.match(pasted.error ?? "", /Hosted Claude plan sign-in is paused/)
+
+    const apiKey = await callSocket(hub, crypto.randomUUID(), "setApiKey", [
+      { provider: "anthropic", key: ANTHROPIC_FIXTURE_KEY },
+    ])
+
+    assert.equal(apiKey.success, true, apiKey.error ?? "Could not save the API key")
+    console.log("PASS hosted Claude plan enrollment is paused and Anthropic API keys can be saved")
+
     const retired = await callSocket(hub, crypto.randomUUID(), "connectMcpServer", [
       { name: "gmail-native", url: "kriya://gmail" },
     ])
