@@ -121,6 +121,18 @@ export function registerIpc(options: {
   handle(DESKTOP_CHANNELS.updateStatus, () => updater.ready())
   handle(DESKTOP_CHANNELS.updateRestart, () => updater.restart())
 
+  handle(
+    DESKTOP_CHANNELS.accessibility,
+    () => process.platform !== "darwin" || app.accessibilitySupportEnabled !== false,
+  )
+  app.on("accessibility-support-changed", (_event, enabled) => {
+    const contents = window()?.webContents
+
+    if (!contents || contents.isDestroyed() || !isPageUrl(contents.getURL())) return
+
+    contents.send(DESKTOP_CHANNELS.accessibilityChanged, enabled)
+  })
+
   // The window can be recreated, so each new webContents gets its result listener on first find.
   const findWatched = new WeakSet<WebContents>()
 
