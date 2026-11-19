@@ -33,6 +33,7 @@ import { adoptPreviousOriginStorage } from "./window/origin-storage"
 import {
   deepLinkPath,
   isAppLink,
+  isPageUrl,
   LINK_SCHEMES,
   PAGE_ORIGIN,
   resolveAppUrl,
@@ -250,7 +251,7 @@ let quitWithoutAsking = false
 
 /**
  * How long quitting waits for the runner to end the CLIs it started: a turn's CLI can hold its
- * shutdown open, and an app that hangs on quit is worse than one that leaves a stopped one behind.
+ * shutdown open, and an app that hangs on quit is worse than one leaving it to finish alone.
  */
 const QUIT_RUNNER_STOP_BUDGET_MS = 900
 
@@ -263,26 +264,36 @@ function quitPage(): QuitPage | null {
   const window = mainWindow
   const contents = window?.webContents
 
-  if (
-    !window ||
-    window.isDestroyed() ||
-    !contents ||
-    contents.isDestroyed() ||
-    contents.isLoading() ||
-    // A crashed page already answered by going away; asking it would only wait out the timeout.
-    contents.isCrashed()
-  )
-    return null
+  if (!window || window.isDestroyed() || !contents || contents.isDestroyed()) return null
 
   return {
     reveal: () => {
       if (window.isMinimized()) window.restore()
 
+      if (process.platform === "darwin") {
+        app.show()
+        app.focus({ steal: true })
+      }
+
       window.show()
       window.focus()
     },
     send: (request) => {
-      if (!contents.isDestroyed()) contents.send(DESKTOP_CHANNELS.quitRequest, request)
+      // A page that is loading or has crashed cannot hear the question yet; it is asked once it
+      // has loaded, rather than skipping a question the running turns make unavoidable.
+      if (contents.isCrashed()) contents.reload()
+
+      if (contents.isLoading() || contents.isCrashed()) {
+        contents.once("did-finish-load", () => {
+          if (!contents.isDestroyed() && isPageUrl(contents.getURL())) {
+            contents.send(DESKTOP_CHANNELS.quitRequest, request)
+          }
+        })
+
+        return
+      }
+
+      contents.send(DESKTOP_CHANNELS.quitRequest, request)
     },
     onGone: (listener) => {
       const gone = () => listener()
@@ -300,8 +311,8 @@ function quitPage(): QuitPage | null {
 
 /** Ends the runner and its CLIs, giving up after the quit budget so the app always exits. */
 async function stopRunnerForQuit(): Promise<void> {
-  const expired = new Promise<void>((resolve) => {
-    setTimeout(resolve, QUIT_RUNNER_STOP_BUDGET_MS).unref()
+  const expired = new Promise<void>((expire) => {
+    setTimeout(expire, QUIT_RUNNER_STOP_BUDGET_MS).unref()
   })
 
   const stopped = runner.stop().catch((cause: unknown) => {
@@ -367,27 +378,37 @@ if (!primary) {
     quitPhase = "stopping"
 
     void (async () => {
-      const quit = await confirmQuit({
-        withoutAsking: quitWithoutAsking,
-        restarting: updater.restarting(),
-        turns: runner.runningTurns(),
-        asksOnQuit,
-        ask: async (request) => askQuit(quitPage(), request),
-      })
+      try {
+        const quit = await confirmQuit({
+          withoutAsking: quitWithoutAsking,
+          restarting: updater.restarting(),
+          turns: runner.runningTurns().map((turn) => ({
+            id: turn.turnId,
+            text: turn.text,
+            startedAt: turn.startedAt,
+          })),
+          asksOnQuit,
+          ask: async (request) => askQuit(quitPage(), request),
+        })
 
-      if (!quit) {
+        if (!quit) {
+          quitPhase = "running"
+          updater.cancelRestart()
+
+          return
+        }
+
+        // Nothing intercepts the quit that follows: `finishQuit` quits again, and this time the
+        // app goes through, installing the update first when this quit was a restart into one.
+        quitPhase = "done"
+
+        await stopRunnerForQuit()
+        updater.finishQuit()
+      } catch (cause) {
+        // A failed question must not leave the app unable to quit again.
+        log.error(`Quit did not finish: ${errorMessage(cause, "unknown error")}`)
         quitPhase = "running"
-        updater.cancelRestart()
-
-        return
       }
-
-      // Nothing intercepts the quit that follows: `finishQuit` quits again, and this time the app
-      // goes through, installing the update first when this quit was a restart into one.
-      quitPhase = "done"
-
-      await stopRunnerForQuit()
-      updater.finishQuit()
     })()
   })
 
@@ -434,7 +455,8 @@ async function start(): Promise<void> {
     preload: join(import.meta.dirname, "preload.cjs"),
     log,
     hidden,
-    quitting: () => quitPhase !== "running",
+    quitting: () => quitPhase === "done",
+    cancelQuitQuestion: () => answerQuit({ quit: false }),
   })
 
   startAppIcon(mainWindow, log)

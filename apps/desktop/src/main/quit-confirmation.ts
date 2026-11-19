@@ -1,8 +1,13 @@
-import type {
-  DesktopQuitAnswer,
+import { randomUUID } from "node:crypto"
+
+import {
   DesktopQuitRequest,
-  DesktopQuitTurn,
+  type DesktopQuitAnswer,
+  type DesktopQuitTurn,
 } from "@vex/core/protocol/desktop"
+
+/** The most turns one question lists; the runner sets no limit on how many can run at once. */
+const MAX_LISTED_TURNS = 50
 
 interface QuitConfirmation {
   /** A terminal's Ctrl-C or a system shutdown: never asks. */
@@ -28,7 +33,13 @@ export async function confirmQuit(options: QuitConfirmation): Promise<boolean> {
 
   if (quiet) return true
 
-  const answer = await options.ask({ turns: [...options.turns] })
+  const request = DesktopQuitRequest.parse({
+    id: randomUUID(),
+    count: options.turns.length,
+    turns: options.turns.slice(0, MAX_LISTED_TURNS),
+  })
+
+  const answer = await options.ask(request)
 
   if (!answer) return true
 

@@ -1,9 +1,9 @@
 import type { DesktopQuitAnswer, DesktopQuitRequest } from "@vex/core/protocol/desktop"
 
 /**
- * How long the app waits on the page for an answer before quitting on its own. A page still silent
- * after a minute is not going to answer, and leaving the app running with a dialog nobody can see
- * would be worse than the quit it was asked about.
+ * How long the app waits on the page for an answer before it stops asking. A page still silent
+ * after a minute is not going to answer, and the app then stays running: the question was never
+ * answered, and ⌘Q again quits without one.
  */
 const QUIT_ANSWER_TIMEOUT_MS = 60_000
 
@@ -29,9 +29,18 @@ export function pendingQuit(): DesktopQuitRequest | null {
   return pendingRequest
 }
 
-/** The page's answer to the open quit question; ignored when no question is open. */
-export function answerQuit(answer: DesktopQuitAnswer): void {
-  awaitingAnswer?.(answer)
+/**
+ * The page's answer to the open quit question, or a no from elsewhere (the window being closed);
+ * false when no question was open to answer.
+ */
+export function answerQuit(answer: DesktopQuitAnswer): boolean {
+  const settle = awaitingAnswer
+
+  if (!settle) return false
+
+  settle(answer)
+
+  return true
 }
 
 /**
@@ -56,9 +65,10 @@ export function askQuit(
       resolve(answer)
     }
 
-    // A page that goes away mid-question cannot answer it, and the quit it began has to finish.
+    // A page destroyed mid-question cannot answer it, and the quit it began has to finish.
     const onGone = () => settle({ quit: true })
-    const timeout = setTimeout(onGone, QUIT_ANSWER_TIMEOUT_MS)
+    // A page that stays silent was never answered, and nobody agreed to interrupt their turns.
+    const timeout = setTimeout(() => settle({ quit: false }), QUIT_ANSWER_TIMEOUT_MS)
     const stopWatching = page.onGone(onGone)
 
     pendingRequest = request

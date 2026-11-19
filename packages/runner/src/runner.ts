@@ -93,9 +93,11 @@ function summaryText(text: string): string {
 
 /** A turn the CLIs are working on, as the app names it when asking about quitting. */
 export interface RunnerTurnSummary {
+  /** The turn's id in its chat, so the app can keep a row's identity across updates. */
+  turnId: string
   /** The turn's message on one line, clipped; empty when it was started without one. */
   text: string
-  /** When the CLI picked the turn up, in epoch milliseconds. */
+  /** When the runner admitted the turn, in epoch milliseconds. */
   startedAt: number
 }
 
@@ -161,9 +163,13 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
   mkdirSync(root, { recursive: true })
 
   const status = (): RunnerStatus => {
-    const running = [...turns.values()].filter((turn) => turn.running)
+    const running: RunnerTurnSummary[] = []
 
-    return { online, activeTurns: running.length, turns: running.map((turn) => turn.summary) }
+    for (const turn of turns.values()) {
+      if (turn.running) running.push(turn.summary)
+    }
+
+    return { online, activeTurns: running.length, turns: running }
   }
 
   const report = () => options.onStatus?.(status())
@@ -548,7 +554,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       for (const answer of live.asks.values()) answer(false)
     }
     const live: LiveTurn = {
-      summary: { text: summaryText(turn.text), startedAt: Date.now() },
+      summary: { turnId, text: summaryText(turn.text), startedAt: Date.now() },
       cwd: null,
       log: new TurnLog(turnId),
       stop,

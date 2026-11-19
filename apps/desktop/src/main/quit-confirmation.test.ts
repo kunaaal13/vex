@@ -5,7 +5,7 @@ import type { DesktopQuitAnswer, DesktopQuitRequest } from "@vex/core/protocol/d
 import { confirmQuit } from "./quit-confirmation"
 
 /** One running turn, as the runner reports it. */
-const turn = { text: "Tidy the settings page", startedAt: 1 }
+const turn = { id: "turn-1", text: "Tidy the settings page", startedAt: 1 }
 
 test("running turns are put to the person, who can keep the app running", async () => {
   const asked: DesktopQuitRequest[] = []
@@ -22,7 +22,9 @@ test("running turns are put to the person, who can keep the app running", async 
   })
 
   expect(quit).toBe(false)
-  expect(asked).toEqual([{ turns: [turn] }])
+  expect(asked).toHaveLength(1)
+  expect(asked[0]?.turns).toEqual([turn])
+  expect(asked[0]?.id).toMatch(/\S/)
 })
 
 for (const restarting of [false, true]) {
@@ -31,7 +33,7 @@ for (const restarting of [false, true]) {
     const options = {
       withoutAsking: false,
       restarting,
-      turns: [turn, { text: "Review the diff", startedAt: 2 }],
+      turns: [turn, { id: "turn-2", text: "Review the diff", startedAt: 2 }],
       asksOnQuit: () => false,
       ask: async (request: DesktopQuitRequest): Promise<DesktopQuitAnswer> => {
         asked.push(request)
@@ -44,6 +46,7 @@ for (const restarting of [false, true]) {
     expect(await confirmQuit(options)).toBe(true)
     expect(asked).toHaveLength(2)
     expect(asked[1]?.turns).toHaveLength(2)
+    expect(asked[0]?.id).not.toBe(asked[1]?.id)
   })
 }
 

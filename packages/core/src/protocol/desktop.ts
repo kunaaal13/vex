@@ -68,6 +68,8 @@ export type DesktopUpdate = z.infer<typeof DesktopUpdate>
 
 /** One turn a quit would cut off, as the page lists it in the quit question. */
 export const DesktopQuitTurn = z.object({
+  /** The runner's id for the turn, so a row keeps its identity as the list changes. */
+  id: z.string().max(200),
   /** What it is working on, on one line and already clipped by the runner. */
   text: z.string().max(200),
   /** When it started, in epoch milliseconds, for the elapsed time beside it. */
@@ -78,6 +80,10 @@ export type DesktopQuitTurn = z.infer<typeof DesktopQuitTurn>
 
 /** A quit the app is waiting on the page to confirm. */
 export const DesktopQuitRequest = z.object({
+  /** Names this question, so the page cannot show the same one twice or answer it twice. */
+  id: z.string().min(1).max(100),
+  /** How many turns are running, even when `turns` lists only the first of them. */
+  count: z.number().int().nonnegative(),
   /** The turns the quit would cut off, in the order the runner reports them. */
   turns: z.array(DesktopQuitTurn).max(50),
 })
