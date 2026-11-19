@@ -58,7 +58,9 @@ AuthKit is free up to one million monthly active users; production needs billing
 
 `bun run deploy` from the repository root builds the renderer into `apps/api/web`, builds the Worker to `apps/api/dist/ssr`, points that config at the renderer build, and runs `wrangler deploy`. The page adds no secret of its own. The Worker's secrets are `OWNER_EMAIL`, `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `WORKOS_COOKIE_PASSWORD`, `WORKOS_WEBHOOK_SECRET`, `MASTER_KEY` and `GATEWAY_SECRET`, set with `wrangler secret put <name> -c dist/ssr/wrangler.json` from `apps/api`. A deploy runs from a machine with `CLOUDFLARE_ACCOUNT_ID=9f9caeb268766deda99bc580c775d50c` in the environment, because the login sees more than one account.
 
-The deploy uses D1 `vex-core` with migrations 0000 through 0007, R2 `vex-blobs`, and the `OAUTH_KV` namespace pinned in `wrangler.jsonc`. Workers AI and paired runners are available. Hosted CLI execution needs a sandbox backend.
+Production uses D1 `vex-core`, R2 `vex-blobs`, and the `OAUTH_KV` namespace in `wrangler.jsonc`. Deploy does not apply D1 migrations. From `apps/api`, run `bunx wrangler d1 migrations list vex-core --remote` before deploy. Apply pending migrations after checking the target database and the WorkOS cutover state below.
+
+Keep provider credentials in Worker secrets, including `COMPOSIO_API_KEY` for managed apps and `TINYFISH_API_KEY` and `EXA_API_KEY` for web tools. [Local development variables](../apps/api/.dev.vars.example) lists the available bindings. The browser does not need these keys. Hosted CLI execution needs a sandbox backend.
 
 ## Moving existing accounts
 
