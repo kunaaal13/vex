@@ -367,6 +367,22 @@ describe("standingRuleCovers path roots", () => {
     }
   })
 
+  test("a Never written about a repo-relative path blocks it at either spelling", () => {
+    const probes = ["src/components/Button.tsx", "packages/core/src/permissions.ts"]
+
+    for (const policy of probes) {
+      const compiled = compileStandingRule(`Never edit ${policy}`, "deny")
+      const blocks = (path: string) =>
+        standingRuleCovers(compiled, "file_write", { path }, "local_work", "deny")
+
+      // The rule keeps the path whole, and the wall lines up wherever the project sits.
+      expect(compiled.targetGlobs).toEqual([policy.toLowerCase()])
+      expect(blocks(policy)).toBe(true)
+      expect(blocks(`/Users/me/vex/${policy}`)).toBe(true)
+      expect(blocks(`${policy}.bak`)).toBe(false)
+    }
+  })
+
   test("a relative allow reads the folder it names, under home or a project", () => {
     const policy = "Always allow editing src/components/ui"
 
