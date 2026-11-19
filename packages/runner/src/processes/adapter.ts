@@ -1,9 +1,12 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process"
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -71,6 +74,12 @@ interface LiveAdapter {
   owner: number
   /** The program that was started, so a pid the system reused is not mistaken for it. */
   command: string
+  /**
+   * The interpreter a `#!` line hands a script to, so the system reports `node <script>` instead of
+   * the script: the program `ps` must show beside the command for the record to still be the one
+   * started. Absent when the command is a program in its own right.
+   */
+  interpreter?: string
 }
 
 /**
@@ -89,7 +98,9 @@ function recordOf(pid: number): string {
 /** Writes an adapter's record, so a runner killed outright can be cleaned up by the next one. */
 function recordLive(adapter: LiveAdapter, log: RunnerLog): void {
   try {
-    mkdirSync(stateDir(), { recursive: true })
+    // The records hold pids and paths a runner reads back, and nothing else: owner-only, like the
+    // files in it.
+    mkdirSync(stateDir(), { recursive: true, mode: 0o700 })
     writeFileSync(recordOf(adapter.pid), JSON.stringify(adapter), { mode: 0o600 })
   } catch (cause) {
     // A runner that cannot write the record still runs turns; it only loses that cleanup.
@@ -314,15 +325,62 @@ function commandLineOf(pid: number): string | null {
   }
 }
 
-/** Whether the pid still runs the program the record names, rather than one the system reused. */
+/**
+ * The interpreter a script's `#!` line hands it to (`node` for `#!/usr/bin/env node`), or null when
+ * `program` is not a script with one. Reads a few bytes, so a large binary costs nothing.
+ */
+function shebangInterpreter(program: string): string | null {
+  let opening: string
+
+  try {
+    const fd = openSync(program, "r")
+
+    try {
+      const buffer = Buffer.alloc(256)
+
+      opening = buffer.toString("utf8", 0, readSync(fd, buffer, 0, buffer.length, 0))
+    } finally {
+      closeSync(fd)
+    }
+  } catch {
+    return null
+  }
+
+  if (!opening.startsWith("#!")) return null
+
+  const line = opening.slice(2).split("\n", 1)[0] ?? ""
+  const words = line.trim().split(/\s+/u)
+  const [head = ""] = words
+  // `env` and its flags (`-S`) only name the interpreter that really runs: the first word after
+  // them is the program the system reports.
+  const named =
+    basename(head) === "env"
+      ? (words.find((word, at) => at > 0 && !word.startsWith("-")) ?? "")
+      : head
+
+  return named === "" ? null : basename(named)
+}
+
+/**
+ * Whether the pid still runs the program the record names, rather than one the system reused. A
+ * script started by its `#!` line is reported as its interpreter with the script as the first
+ * argument (`node /path/adapter-cli.js`), so that is matched there, never as the program itself.
+ */
 function stillThatProgram(record: LiveAdapter): boolean {
   const line = commandLineOf(record.pid)
 
   if (line === null) return false
 
-  const program = line.split(/\s+/u)[0] ?? ""
+  const argv = line.split(/\s+/u)
+  const program = argv[0] ?? ""
 
-  return program === record.command || basename(program) === basename(record.command)
+  if (program === record.command || basename(program) === basename(record.command)) return true
+
+  if (record.interpreter === undefined) return false
+
+  // The script must be what the interpreter runs, not a path in some later argument of a process
+  // that merely mentions it: only a reused pid looks like that.
+  return basename(program) === record.interpreter && argv[1] === record.command
 }
 
 /** Ends a group nobody owns any more, the way a stop does: SIGTERM, a wait, then SIGKILL. */
@@ -361,7 +419,11 @@ function recordsOnDisk(log: RunnerLog): { adapter: LiveAdapter; file: string }[]
         continue
       }
 
-      records.push({ adapter: { pid, owner: record["owner"], command: record["command"] }, file })
+      const adapter: LiveAdapter = { pid, owner: record["owner"], command: record["command"] }
+
+      if (isString(record["interpreter"])) adapter.interpreter = record["interpreter"]
+
+      records.push({ adapter, file })
     } catch (cause) {
       log.error(`Could not read ${file}: ${errorMessage(cause, "unknown error")}`)
       rmSync(file, { force: true })
@@ -428,8 +490,13 @@ export function spawnAdapter(
     return stopping
   }
 
+  const record: LiveAdapter = { pid, owner: process.pid, command: launch.command }
+  const interpreter = shebangInterpreter(launch.command)
+
+  if (interpreter !== null) record.interpreter = interpreter
+
   groups.set(pid, stop)
-  recordLive({ pid, owner: process.pid, command: launch.command }, log)
+  recordLive(record, log)
 
   // The adapter's own logs, into the runner's log.
   child.stderr.setEncoding("utf8")
