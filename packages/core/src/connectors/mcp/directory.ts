@@ -405,6 +405,13 @@ export const FEATURED_MCP_SERVERS: readonly McpDirectoryEntry[] = [
     "Look up SEO, social and company data. Calls can use your Treg team’s credits.",
     "research",
   ),
+  vendor(
+    "executor",
+    "Executor",
+    "https://mcp.executor.sh/mcp",
+    "Use the tools from your Executor workspace. Add a custom server for your own endpoint.",
+    "developer",
+  ),
   {
     id: "parallel",
     title: "Parallel",
