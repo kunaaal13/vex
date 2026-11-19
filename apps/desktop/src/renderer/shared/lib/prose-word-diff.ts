@@ -5,6 +5,15 @@
 // 0.5 ms, while a 2,500-character translation of its neighbour renders in 400 ms and one at 4,000
 // characters in 1.3 s. So a pair earns a raised mark length by staying within an edit budget, and
 // only the lengths the raise adds can be taken back.
+//
+// The budget is counted over the tokens jsdiff actually diffs, whitespace runs included: a pair whose
+// words are identical but whose spacing is rewritten every other gap is a full rewrite to
+// `diffWordsWithSpace` and costs what a rewrite costs, so counting words alone would admit it.
+//
+// Pierre compares each pair's two line lengths against one `maxLineDiffLength` per render and offers
+// no per-pair hook, so the raise is one number for the file. A cheap pair longer than an expensive
+// one loses its marks with it; that is the price of keeping the expensive pair off the main thread,
+// and the number is the largest one that still excludes every pair that failed its budget.
 
 import type { FileDiffMetadata } from "@pierre/diffs"
 
@@ -16,10 +25,10 @@ export const PROSE_LINE_DIFF_LENGTH = 4000
 
 /**
  * Tokens a pair must share for every token it changed. Myers costs about one unit of work per token
- * per changed token, so at one in twelve a 4,000-character paragraph measures well under a
- * millisecond.
+ * per changed token, and a prose line carries about two tokens per word once whitespace runs count,
+ * so at one in twenty-four a 4,000-character paragraph measures well under a millisecond.
  */
-const TOKENS_PER_CHANGED_TOKEN = 12
+const TOKENS_PER_CHANGED_TOKEN = 24
 
 /** Changed tokens even a short pair may carry, so a small edit on a short line still marks. */
 const MIN_CHANGED_TOKENS = 4
@@ -30,8 +39,9 @@ const MIN_CHANGED_TOKENS = 4
  */
 const MAX_CHANGED_TOKENS = 32
 
+/** jsdiff's `wordsWithSpace` tokens: a word, a whitespace run, or one other character. */
 const TOKEN =
-  /[A-Za-z0-9_\u00AD\u00C0-\u02FF\u1E00-\u1EFF]+|[^\sA-Za-z0-9_\u00AD\u00C0-\u02FF\u1E00-\u1EFF]/gu
+  /[A-Za-z0-9_\u00AD\u00C0-\u02FF\u1E00-\u1EFF]+|\s+|[^\sA-Za-z0-9_\u00AD\u00C0-\u02FF\u1E00-\u1EFF]/gu
 
 /**
  * Whether a line holds prose rather than a markdown table row. A row is a table's cells, not a
@@ -47,8 +57,25 @@ export function isProseLine(line: string): boolean {
  * every changed pair over the plain one earns it, else one character under the shortest pair that
  * does not, so that pair (and only pairs at least as long) keep the plain line diff. Never under
  * `PLAIN_LINE_DIFF_LENGTH`, which is what a prose file had before the raise.
+ *
+ * Memoized on the diff object: a `FileDiffMetadata` is immutable, and every re-render of the same
+ * file asks for the same answer.
  */
 export function proseMarkLength(fileDiff: FileDiffMetadata): number {
+  const known = markLengths.get(fileDiff)
+
+  if (known !== undefined) return known
+
+  const length = computeMarkLength(fileDiff)
+
+  markLengths.set(fileDiff, length)
+
+  return length
+}
+
+const markLengths = new WeakMap<FileDiffMetadata, number>()
+
+function computeMarkLength(fileDiff: FileDiffMetadata): number {
   let length = PROSE_LINE_DIFF_LENGTH
 
   for (const pair of changedPairs(fileDiff)) {
@@ -136,7 +163,11 @@ function markedLength(line: string): number {
   return line.endsWith("\r\n") ? line.length - 2 : line.length - 1
 }
 
-/** A line's words and single punctuation marks; whitespace is the same on both sides of an edit. */
+/**
+ * A line's words, whitespace runs and single punctuation marks. jsdiff folds each whitespace run into
+ * the token beside it rather than diffing it alone; a separate token costs one edit wherever the two
+ * sides space a line differently, so the budget counts it as the edit it nearly always is.
+ */
 function tokensOf(line: string): string[] {
   return line.match(TOKEN) ?? []
 }

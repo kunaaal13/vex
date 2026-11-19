@@ -49,6 +49,24 @@ function hostile(length: number): string {
   return text.slice(0, length)
 }
 
+/** The same paragraph with a space doubled at every other gap, and nothing else changed. */
+function respaced(text: string): string {
+  let out = ""
+  let flip = true
+
+  for (const character of text) {
+    out += character
+
+    if (character === " ") {
+      if (flip) out += " "
+
+      flip = !flip
+    }
+  }
+
+  return out.slice(0, text.length)
+}
+
 /** The same paragraph with every `every`-th word replaced by a word neither line otherwise holds. */
 function rewritten(text: string, every: number): string {
   return text
@@ -64,14 +82,17 @@ function fileDiffOf(from: string, to: string): FileDiffMetadata {
   )
 }
 
-async function render(fileDiff: FileDiffMetadata): Promise<number> {
+async function render(
+  fileDiff: FileDiffMetadata,
+  maxLineDiffLength = proseMarkLength(fileDiff),
+): Promise<number> {
   const started = performance.now()
 
   await preloadFileDiff({
     fileDiff,
     options: {
       lineDiffType: "word-alt",
-      maxLineDiffLength: proseMarkLength(fileDiff),
+      maxLineDiffLength,
       diffStyle: "unified",
       disableFileHeader: true,
     },
@@ -120,19 +141,31 @@ test("a rewritten paragraph takes the raised mark length back", () => {
   expect(markLength).toBeLessThan(PROSE_LINE_DIFF_LENGTH)
 })
 
-test("a hostile pair cannot exceed the render budget", async () => {
-  const fileDiff = fileDiffOf(paragraph(2500), hostile(2500))
+test("a whitespace-only rewrite is refused the raised mark length", () => {
+  const from = paragraph(2000)
+  const to = respaced(from)
+  const markLength = proseMarkLength(fileDiffOf(from, to))
 
-  expect(proseMarkLength(fileDiff)).toBeLessThan(PROSE_LINE_DIFF_LENGTH)
-  await render(fileDiffOf("Short prose.", "Other prose."))
-  expect(await render(fileDiff)).toBeLessThan(150)
+  expect(to.length).toBeGreaterThan(PLAIN_LINE_DIFF_LENGTH)
+  expect(markLength).toBeLessThan(Math.min(from.length, to.length))
 })
 
-test("a marked paragraph renders inside the same budget", async () => {
+test("a hostile pair keeps the plain line diff", () => {
+  const from = paragraph(2500)
+  const fileDiff = fileDiffOf(from, hostile(2500))
+
+  expect(proseMarkLength(fileDiff)).toBeLessThan(Math.min(from.length, hostile(2500).length))
+})
+
+test("an admitted pair pays a few milliseconds for its word marks", async () => {
   const from = paragraph(4000)
   const fileDiff = fileDiffOf(from, from.replace(" the ", " that "))
 
   expect(proseMarkLength(fileDiff)).toBe(PROSE_LINE_DIFF_LENGTH)
+
   await render(fileDiffOf("Short prose.", "Other prose."))
-  expect(await render(fileDiff)).toBeLessThan(150)
+  const plain = await render(fileDiff, PLAIN_LINE_DIFF_LENGTH)
+  const marked = await render(fileDiff)
+
+  expect(marked - plain).toBeLessThan(50)
 })
