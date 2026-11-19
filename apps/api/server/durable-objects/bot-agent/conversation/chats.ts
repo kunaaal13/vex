@@ -369,8 +369,6 @@ export function toolCall(host: BotHost, input: ToolCallInput): ToolCallDetail {
   return {
     input: toolDetailText(start.event.input),
     output: end?.event.type === "tool_end" ? toolDetailText(end.event.output) : null,
-    diffs:
-      (end?.event.type === "tool_end" ? end.event.diffs : undefined) ?? start.event.diffs ?? [],
   }
 }
 

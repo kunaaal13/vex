@@ -1,5 +1,4 @@
 import type { EventRecord } from "@vex/core/chat/events"
-import type { FileDiff } from "@vex/core/engines/events"
 import { checkpointWireRef } from "@vex/core/engines/events"
 import { isUndefined } from "@vex/core/utils/guards"
 import type { JsonValue } from "@vex/core/utils/json"
@@ -17,37 +16,11 @@ export const WINDOW_MESSAGES = 200
 /** How much of a tool call's input or output rides on its event; the rest loads when its chip opens. */
 export const TOOL_PREVIEW_CHARS = 600
 
-/**
- * How much of each side of a file diff rides on its event. A CLI's edit can carry both versions of
- * a whole file, which is the densest thing a coding day streams into the transcript; the chip's
- * diff view asks for the whole call when it opens.
- */
-export const DIFF_PREVIEW_CHARS = 2_000
-
 /** A tool body as a capped text preview, or null when it is short enough to send whole. */
 function previewOf(value: JsonValue): string | null {
   const text = toolText(value)
 
   return text.length > TOOL_PREVIEW_CHARS ? capText(text, TOOL_PREVIEW_CHARS) : null
-}
-
-/** Each side of a diff cut to its preview, or null when every diff is already that small. */
-function previewDiffs(diffs: readonly FileDiff[] | undefined): FileDiff[] | null {
-  if (!diffs) return null
-
-  let changed = false
-  const previewed = diffs.map((diff) => {
-    const oldText = diff.oldText === null ? null : capText(diff.oldText, DIFF_PREVIEW_CHARS)
-    const newText = capText(diff.newText, DIFF_PREVIEW_CHARS)
-
-    if (oldText === diff.oldText && newText === diff.newText) return diff
-
-    changed = true
-
-    return { ...diff, oldText, newText }
-  })
-
-  return changed ? previewed : null
 }
 
 /**
@@ -59,28 +32,18 @@ export function forBrowser(record: EventRecord): EventRecord {
 
   if (event.type === "tool_start") {
     const preview = previewOf(event.input)
-    const diffs = previewDiffs(event.diffs)
 
-    if (preview === null) return diffs === null ? record : { ...record, event: { ...event, diffs } }
-
-    return {
-      ...record,
-      clipped: true,
-      event: { ...event, input: preview, ...(diffs === null ? {} : { diffs }) },
-    }
+    return preview === null
+      ? record
+      : { ...record, clipped: true, event: { ...event, input: preview } }
   }
 
   if (event.type === "tool_end") {
     const preview = previewOf(event.output)
-    const diffs = previewDiffs(event.diffs)
 
-    if (preview === null) return diffs === null ? record : { ...record, event: { ...event, diffs } }
-
-    return {
-      ...record,
-      clipped: true,
-      event: { ...event, output: preview, ...(diffs === null ? {} : { diffs }) },
-    }
+    return preview === null
+      ? record
+      : { ...record, clipped: true, event: { ...event, output: preview } }
   }
 
   // Patches load when the Changes panel opens (`changesPatch`); the files and counts ride along.
