@@ -90,7 +90,7 @@ function QuietHoursForm({ settings }: { settings: NotificationSettings }) {
         <form.Subscribe selector={(state) => state.values.on}>
           {(on) =>
             on ? (
-              <div className="grid gap-4 px-3 py-3 sm:grid-cols-3">
+              <div className="grid gap-4 p-4 sm:grid-cols-3">
                 <form.Field name="start">
                   {(field) => (
                     <div className="grid gap-2">
@@ -150,7 +150,7 @@ function QuietHoursForm({ settings }: { settings: NotificationSettings }) {
                   values.timezone.trim() !== settings.timezone))
 
             return changed ? (
-              <div className="flex justify-end px-3 py-2.5">
+              <div className="flex justify-end px-4 py-3">
                 <Button type="submit" disabled={busy}>
                   Save
                 </Button>

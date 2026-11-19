@@ -6,7 +6,7 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
-import { RefreshCw } from "@/shared/ui/icons"
+import { ChevronRight, RefreshCw } from "@/shared/ui/icons"
 import { SettingsCard, SettingsEmptyState } from "@/shared/ui/settings-panel"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
@@ -35,9 +35,13 @@ export function NotificationHistoryCard() {
   const records = history.data ?? []
 
   return (
-    <details className="mt-6">
-      <summary className="flex min-h-10 cursor-pointer list-none items-center rounded-md px-1 text-sm font-medium text-foreground outline-none hover:text-foreground focus-visible:focus-ring">
+    <details className="group not-first:mt-6">
+      <summary className="flex min-h-7 cursor-pointer list-none items-center gap-1 text-sm font-medium text-foreground outline-none hover:text-foreground focus-visible:focus-ring">
         Recent notifications
+        <ChevronRight
+          aria-hidden="true"
+          className="size-3.5 text-muted-foreground transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none"
+        />
       </summary>
       <div className="grid gap-2 pt-2">
         <div className="flex justify-end">

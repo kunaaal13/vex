@@ -25,7 +25,7 @@ export function MemoryPage() {
     <>
       <SettingsHeader
         title="Memory"
-        description="What every bot knows about you, and adds to after asking."
+        description="What every bot knows about you. Bots add to it when you tell them to."
       />
       {memory.error ? (
         <p role="alert" className="text-xs text-destructive">

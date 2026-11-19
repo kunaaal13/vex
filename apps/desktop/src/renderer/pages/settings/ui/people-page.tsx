@@ -12,6 +12,7 @@ import {
   SettingsEmptyState,
   SettingsRow,
   SettingsSection,
+  SettingsStatus,
 } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
@@ -46,17 +47,14 @@ function PersonRow({
     ? CAPS
     : [...CAPS, { value: cap, label: `${cap} turns a month` }]
 
-  const usage = `${person.turns} turns · ${compact.format(person.inputTokens + person.outputTokens)} tokens this month`
+  const usage = `${person.turns} turns · ${compact.format(person.inputTokens + person.outputTokens)} tokens`
 
   const over = person.turnsPerMonth !== null && person.turns >= person.turnsPerMonth
 
   return (
     <SettingsRow
-      leading={
-        <span className="grid size-6 place-items-center rounded-full bg-secondary text-2xs font-medium uppercase">
-          {(person.name || person.email).slice(0, 1)}
-        </span>
-      }
+      logo={<>{(person.name || person.email).slice(0, 1)}</>}
+      logoShape="round"
       title={
         <span className="flex items-center gap-2">
           {person.name || person.email}
@@ -68,7 +66,13 @@ function PersonRow({
           {self ? <span className="text-2xs text-muted-foreground">(you)</span> : null}
         </span>
       }
-      description={`${person.email} · ${usage}${over ? " · at the limit" : ""}`}
+      description={person.email}
+      status={
+        <SettingsStatus tone={person.disabled ? "muted" : "success"}>
+          {person.disabled ? "Paused" : "Active"} · {usage}
+          {over ? " · at the limit" : ""}
+        </SettingsStatus>
+      }
       control={
         <>
           <Select
@@ -93,18 +97,12 @@ function PersonRow({
               ))}
             </SelectContent>
           </Select>
-          <span className="flex items-center gap-2">
-            <label htmlFor={`person-${person.id}-active`} className="text-xs text-muted-foreground">
-              Active
-            </label>
-            <Switch
-              id={`person-${person.id}-active`}
-              aria-label={`Active: ${person.email} can use Vex`}
-              checked={!person.disabled}
-              disabled={self}
-              onCheckedChange={(on) => onChange({ disabled: !on })}
-            />
-          </span>
+          <Switch
+            aria-label={`Let ${person.email} use Vex`}
+            checked={!person.disabled}
+            disabled={self}
+            onCheckedChange={(on) => onChange({ disabled: !on })}
+          />
         </>
       }
     />
@@ -132,10 +130,12 @@ export function PeoplePage({ userId }: { userId: string }) {
     <>
       <SettingsHeader
         title="People"
-        description="Everyone on this Vex, what they used this month, and their monthly limits."
+        description="Everyone in this workspace, what they used this month, and their monthly limits."
       />
-      <SettingsSection title="Invite someone" className="mb-6">
-        <InviteLink />
+      <SettingsSection title="Invite someone">
+        <SettingsCard>
+          <InviteLink />
+        </SettingsCard>
       </SettingsSection>
       {error ? (
         <p role="alert" className="mb-3 text-xs text-destructive">
@@ -151,16 +151,18 @@ export function PeoplePage({ userId }: { userId: string }) {
         <SettingsEmptyState>No one has signed up yet.</SettingsEmptyState>
       ) : null}
       {people && people.length > 0 ? (
-        <SettingsCard>
-          {people.map((person) => (
-            <PersonRow
-              key={person.id}
-              person={person}
-              self={person.id === userId}
-              onChange={(patch) => update.mutate({ userId: person.id, ...patch })}
-            />
-          ))}
-        </SettingsCard>
+        <SettingsSection title="Members" count={people.length}>
+          <SettingsCard>
+            {people.map((person) => (
+              <PersonRow
+                key={person.id}
+                person={person}
+                self={person.id === userId}
+                onChange={(patch) => update.mutate({ userId: person.id, ...patch })}
+              />
+            ))}
+          </SettingsCard>
+        </SettingsSection>
       ) : null}
     </>
   )
