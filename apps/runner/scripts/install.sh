@@ -53,6 +53,7 @@ main() {
   local manual=false
   local mode=''
   local foreground=false
+  local uninstall=false
   local service_available=true
   local digest='VEX_RUNNER_ARCHIVE_SHA256'
   local runner_home="$HOME/.vex/runner"
@@ -73,9 +74,11 @@ main() {
       --pair) manual=true ;;
       --repair) repair=true ;;
       --foreground) foreground=true ;;
+      --uninstall) uninstall=true ;;
       --help|-h)
         printf '%s\n' 'Usage: install.sh [Vex origin] [--browser|--headless] [--repair] [--foreground]' \
-          'Use --pair to enter a legacy pairing token.'
+          'Use --pair to enter a legacy pairing token.' \
+          'Use --uninstall to stop the login service and clear its local pairing.'
         return
         ;;
       *) fail "Unknown option: $arg (see --help)." ;;
@@ -84,6 +87,9 @@ main() {
 
   [[ $manual != true || ( -z $mode && $repair != true ) ]] ||
     fail 'Choose legacy --pair or device pairing options.'
+  if [[ $uninstall == true && ( $manual == true || $repair == true || -n $mode || $foreground == true ) ]]; then
+    fail 'Use --uninstall on its own.'
+  fi
   [[ $origin =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ || $origin =~ ^http://(127\.0\.0\.1|localhost)(:[0-9]+)?$ ]] ||
     fail 'Pass the HTTPS address of Vex.'
   case "$(uname -s)" in
@@ -129,7 +135,16 @@ main() {
     mkdir -- "$staging/release"
     tar -xzf "$staging/runner.tar.gz" -C "$staging/release"
     (cd "$staging/release" && bun --no-env-file install --frozen-lockfile --ignore-scripts)
-    mv -- "$staging/release" "$release"
+    if [[ $uninstall == true ]]; then
+      release="$staging/release"
+    else
+      mv -- "$staging/release" "$release"
+    fi
+  fi
+
+  if [[ $uninstall == true ]]; then
+    bun --no-env-file "$release/main.js" uninstall
+    return
   fi
 
   local config="$HOME/.vex/runner.json"

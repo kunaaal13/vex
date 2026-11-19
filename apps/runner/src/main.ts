@@ -20,7 +20,14 @@ import type { RunnerConfig } from "@vex/runner/config"
 import { pairRunner } from "@vex/runner/pair"
 import { startRunner } from "@vex/runner/runner"
 
-import { CONFIG_FILE, DEFAULT_ROOT, LEGACY_DEFAULT_ROOT, flag, readConfig } from "./config"
+import {
+  CONFIG_FILE,
+  DEFAULT_ROOT,
+  LEGACY_CONFIG_FILE,
+  LEGACY_DEFAULT_ROOT,
+  flag,
+  readConfig,
+} from "./config"
 import { choosePairingMode, pairWithDevice } from "./device-pair"
 import {
   installService,
@@ -160,7 +167,15 @@ if (command === "pair") {
     process.exit(1)
   }
 } else if (command === "uninstall") {
-  uninstallService()
+  try {
+    uninstallService()
+    rmSync(CONFIG_FILE, { force: true })
+    rmSync(LEGACY_CONFIG_FILE, { force: true })
+    console.log("Uninstalled the runner service and cleared its local pairing.")
+  } catch (cause) {
+    console.error(errorMessage(cause, "Could not uninstall the runner"))
+    process.exit(1)
+  }
 } else {
   try {
     checkPairedOrigin(flag(args, "url"))

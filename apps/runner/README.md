@@ -60,6 +60,16 @@ The installer checks the archive and installs pinned adapters. It starts a login
 
 Run the same command to upgrade. This keeps the current pairing. Use `bash -s -- --repair` after removing the old computer from Vex. Existing automation can still pass a legacy pairing token to a downloaded installer on stdin with `--pair`.
 
+### Uninstall the login service
+
+On the paired machine, use the installer with `--uninstall` to stop the login service and clear its local pairing. If the runner is in the foreground, stop it with Ctrl+C first.
+
+```sh
+curl -fsSL https://app.tryvex.cc/runner/install.sh | bash -s -- --uninstall
+```
+
+This keeps the workspace, logs and downloaded runner packages. In **Settings → Computers**, remove the computer to revoke its server-side pairing.
+
 ## Private InstaBox pilot
 
 Use a dedicated Linux machine in the customer's own InstaBox workspace. Install and pair the Linux runner above, enable lingering, and verify a normal CLI turn on that computer before testing auto-pause. Keep the machine's ports and remote desktop private.
