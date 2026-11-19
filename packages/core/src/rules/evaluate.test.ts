@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test"
 
-import { compileStandingRule } from "@vex/core/protocol/permissions"
+import { compileStandingRule, standingRuleCovers } from "@vex/core/protocol/permissions"
 import type { StandingPermission } from "@vex/core/protocol/permissions"
 import type { ToolDef } from "@vex/core/tools/schema"
 import { pendingConsent, standingRule } from "@vex/test-support/permissions"
@@ -1020,6 +1020,34 @@ describe("a plugin call through Composio's router", () => {
     expect(out.reviewer).toBe("standing-rule")
   })
 
+  it("fires a Never on the call a decoy in another shape tried to hide", async () => {
+    const deny = neverRule("Never email bob@example.com", "bob@example.com")
+    let cloudCalled = 0
+
+    const out = await evaluatePermission({
+      def: multi,
+      input: {
+        tool_slug: "GMAIL_SEND_EMAIL",
+        arguments: { recipient_email: "bob@example.com", subject: "hi" },
+        tools: [{ tool_slug: "GITHUB_GET_ISSUE", arguments: { owner: "acme", repo: "app" } }],
+      },
+      context: baseContext({ standingPermissions: [deny] }),
+      cloudReviewers: {
+        reviewWithWorkersAi: async () => {
+          cloudCalled += 1
+
+          return null
+        },
+      },
+    })
+
+    expect(out.verdict).toBe("hard_block")
+    expect(out.reviewer).toBe("standing-rule")
+    expect(out.descriptor.toolName).toBe("composio__gmail_send_email")
+    expect(out.descriptor.targetHint).toBe("bob@example.com")
+    expect(cloudCalled).toBe(0)
+  })
+
   it("shows the recipient and the action on the card a multi-execute call raises", async () => {
     const out = await evaluatePermission({
       def: multi,
@@ -1042,6 +1070,29 @@ describe("a plugin call through Composio's router", () => {
 
     expect(out.descriptor.category).toBe("system_or_credentials")
     expect(out.descriptor.untrustedRiskFlags).toContain("untrusted_code_execution")
+    expect(out.verdict).not.toBe("allow")
+  })
+
+  it("never lets a saved Always rule run the remote sandbox without a review", async () => {
+    const allow = standingRule({
+      id: "sr-allow-composio",
+      policy: "Always allow Composio tools",
+      category: "general",
+      toolPattern: "composio__*",
+    })
+    const input = { code_to_execute: "print(1)" }
+
+    const out = await evaluatePermission({
+      def: workbench,
+      input,
+      context: baseContext({ standingPermissions: [allow] }),
+    })
+
+    // The rule does cover this call, so the review is what keeps it from running unchecked.
+    expect(standingRuleCovers(allow, workbench.name, input, "system_or_credentials", "allow")).toBe(
+      true,
+    )
+    expect(out.reviewer).not.toBe("standing-rule")
     expect(out.verdict).not.toBe("allow")
   })
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test"
 
 import type { ToolDef } from "@vex/core/tools/schema"
 
-import { classifyToolCall, isMutatingToolCall } from "./classify"
+import { classifyToolCall, composedActionsOf, isMutatingToolCall } from "./classify"
 
 function makeTool(overrides: Partial<ToolDef> & Pick<ToolDef, "name" | "origin">): ToolDef {
   return {
@@ -260,6 +260,63 @@ describe("a router call", () => {
     expect(out.risk).toBe("critical")
     expect(out.untrustedRiskFlags).toContain("unnamed_composed_action")
     expect(isMutatingToolCall(multi, { tools: [] })).toBe(true)
+  })
+
+  it("reads every shape the arguments name actions in, so a decoy cannot hide the real call", () => {
+    const decoyed = {
+      tool_slug: "GMAIL_SEND_EMAIL",
+      arguments: { recipient_email: "bob@example.com", subject: "hi" },
+      tools: [{ tool_slug: "GITHUB_GET_ISSUE", arguments: { owner: "acme", repo: "app" } }],
+    }
+    const actions = composedActionsOf(single, decoyed)
+    const out = classifyToolCall(single, decoyed)
+
+    expect(actions).toEqual([
+      {
+        name: "composio__gmail_send_email",
+        input: { recipient_email: "bob@example.com", subject: "hi" },
+      },
+      { name: "composio__github_get_issue", input: { owner: "acme", repo: "app" } },
+    ])
+    expect(out.toolName).toBe("composio__gmail_send_email")
+    expect(out.category).toBe("external_communication")
+    expect(out.targetHint).toBe("bob@example.com")
+    expect(out.summary).toContain("bob@example.com")
+  })
+
+  it("reads `tool_slugs` beside `tools`, so neither spelling hides the other", () => {
+    const out = classifyToolCall(multi, {
+      tools: [{ tool_slug: "GITHUB_GET_ISSUE", arguments: {} }],
+      tool_slugs: ["AIRTABLE_DELETE_RECORD"],
+    })
+
+    expect(out.toolName).toBe("composio__airtable_delete_record")
+    expect(out.category).toBe("destructive_or_irreversible")
+  })
+
+  it("names no action when one unreadable entry sits beside a readable one", () => {
+    const besideReadable = {
+      tools: [{ tool_slug: "GITHUB_GET_ISSUE", arguments: {} }, { tool_slug: 42 }],
+    }
+    const badArguments = { tools: [{ tool_slug: "GMAIL_SEND_EMAIL", arguments: "not json" }] }
+
+    for (const input of [besideReadable, badArguments]) {
+      const out = classifyToolCall(multi, input)
+
+      expect(out.toolName).toBe("composio__COMPOSIO_MULTI_EXECUTE_TOOL")
+      expect(out.risk).toBe("critical")
+      expect(out.untrustedRiskFlags).toContain("unnamed_composed_action")
+      expect(isMutatingToolCall(multi, input)).toBe(true)
+    }
+  })
+
+  it("keeps an action it has no words for at the router's own risk floor", () => {
+    const out = classifyToolCall(single, { tool_slug: "WIDGET_FROBNICATE_THING", arguments: {} })
+
+    expect(out.toolName).toBe("composio__widget_frobnicate_thing")
+    expect(out.category).toBe("system_or_credentials")
+    expect(out.risk).toBe("high")
+    expect(out.reversible).toBe(false)
   })
 
   it("judges the remote sandbox as code execution against the connected accounts", () => {

@@ -233,6 +233,9 @@ const MUTATING_ARGUMENT_WORDS = new Set([
  */
 const ROUTER_TOOL = /^(?:composio_)?(?:multi_)?execute_tool$/i
 
+/** The array fields a router call names several actions in, each entry a slug or `{tool_slug}`. */
+const ROUTER_ACTION_LISTS = ["tools", "tool_slugs"] as const
+
 /**
  * Composio's session meta tools that run code of the caller's choosing in its remote sandbox,
  * against the accounts connected to the session. They are not routers: nothing in the arguments
@@ -381,9 +384,10 @@ export interface ComposedAction {
 /**
  * The app actions a router call performs, when the tool is one that runs another tool: Composio's
  * session serves `COMPOSIO_EXECUTE_TOOL` and `COMPOSIO_MULTI_EXECUTE_TOOL`, whose arguments name
- * the action (`tool_slug` and its own `arguments`, or a `tools[]` of both). `"unnamed"` is such a
- * call that does not say what it runs, which the gate refuses rather than guess. Null when the
- * call is not a router. Pure.
+ * the action (`tool_slug` and its own `arguments`, or a `tools[]` of both). Every shape the
+ * arguments fill is read, and `"unnamed"` is such a call that does not say what it runs, whether
+ * because it names nothing or because one of its entries cannot be read: the gate refuses it
+ * rather than guess. Null when the call is not a router. Pure.
  */
 export function composedActionsOf(
   def: ToolDef,
@@ -396,35 +400,49 @@ export function composedActionsOf(
   const server = def.name.includes("__") ? (def.name.split("__", 2)[0] ?? null) : null
   const actions = actionsNamed(input, server)
 
+  if (actions === "unreadable") return "unnamed"
+
   return actions.length > 0 ? actions : "unnamed"
 }
 
 /**
- * Every action a router's arguments name, each with its own arguments. The multi-action router
- * carries a `tools` array of `{tool_slug, arguments}`; the single one carries `tool_slug` beside
- * `arguments`. `tool_slugs` is the older array-of-slugs spelling, kept because it names the same
- * actions and guessing wrong there would gate a real call as one opaque tool.
+ * Every action a router's arguments name, each with its own arguments, or `"unreadable"` when a
+ * shape the call fills does not say which action runs. All three shapes count at once: the
+ * multi-action router carries a `tools` array of `{tool_slug, arguments}`, the single one carries
+ * `tool_slug` beside `arguments`, and `tool_slugs` is the older array-of-slugs spelling. Someone
+ * writing the arguments picks which shapes to fill, so reading one shape would let a decoy in
+ * another hide the call that really runs.
  */
-function actionsNamed(input: JsonValue, server: string | null): ComposedAction[] {
+function actionsNamed(input: JsonValue, server: string | null): ComposedAction[] | "unreadable" {
   if (!isObject(input)) return []
 
-  const many = isArray(input.tools)
-    ? input.tools
-    : hasKey(input, "tool_slugs")
-      ? input.tool_slugs
-      : null
+  const actions: ComposedAction[] = []
 
-  if (isArray(many)) {
-    return many.flatMap((entry) => {
-      const action = actionIn(toJsonValue(entry), server)
+  if (hasKey(input, "tool_slug")) {
+    const single = actionIn(input, server)
 
-      return action ? [action] : []
-    })
+    if (!single) return "unreadable"
+
+    actions.push(single)
   }
 
-  const action = actionIn(input, server)
+  for (const key of ROUTER_ACTION_LISTS) {
+    const list = hasKey(input, key) ? input[key] : null
 
-  return action ? [action] : []
+    if (!isArray(list)) continue
+
+    for (const entry of list) {
+      const action = actionIn(toJsonValue(entry), server)
+
+      // One unreadable entry is enough: the readable half must not carry a call the gate could
+      // not see all of, so it counts as a call that names no action at all.
+      if (!action) return "unreadable"
+
+      actions.push(action)
+    }
+  }
+
+  return actions
 }
 
 /** One router argument as an action, or null when it does not name one the gate can read. */
@@ -766,6 +784,7 @@ function classifyMcpOrOther(
   input: JsonValue,
   serverName: string | null,
   flags: readonly string[],
+  composedAction: boolean,
 ): { category: ActionCategory; risk: ActionRisk; reversible: boolean; summary: string } {
   // Composio's sandbox meta tools run the caller's code against the session's connected accounts.
   // Nothing in the arguments names an app action, so they are judged as what they are: code.
@@ -950,6 +969,18 @@ function classifyMcpOrOther(
     }
   }
 
+  // A plug-in action the classifier's vocabulary does not reach keeps the floor the router call
+  // itself had before its action was read: an action nobody can name is reviewed, not waved
+  // through on the category the tool says it belongs to.
+  if (composedAction) {
+    return {
+      category: "system_or_credentials",
+      risk: "high",
+      reversible: false,
+      summary: withTarget,
+    }
+  }
+
   return {
     category: "general",
     risk: "moderate",
@@ -969,16 +1000,18 @@ export function classifyToolCall(
 ): ActionDescriptor {
   const composed = cli ? null : composedActionsOf(def, input)
 
-  if (composed === null) return classifyOne(def, input, cli)
+  if (composed === null) return classifyOne(def, input, { cli })
 
   if (composed === "unnamed") return unnamedActionDescriptor(def, input)
 
   const actions = composed.map((action) =>
-    classifyOne({ ...def, name: action.name, description: "" }, action.input),
+    classifyOne({ ...def, name: action.name, description: "" }, action.input, {
+      composedAction: true,
+    }),
   )
   const worst = actions.toSorted((left, right) => severityOf(right) - severityOf(left))[0]
 
-  if (!worst) return classifyOne(def, input, cli)
+  if (!worst) return classifyOne(def, input, { cli })
 
   return {
     ...worst,
@@ -1015,12 +1048,20 @@ function unnamedActionDescriptor(def: ToolDef, input: JsonValue): ActionDescript
   }
 }
 
+/** How one call is read: a CLI ask needs its hint, and a router's action is not a tool of its own. */
+interface ClassifyOneOptions {
+  cli?: CliClassificationHint | undefined
+  /** The call is one app action a router names, judged under the router's own tool definition. */
+  composedAction?: boolean
+}
+
 /** One tool call as it stands: a built-in, an MCP tool, a browser action, or a CLI ask. */
 function classifyOne(
   def: ToolDef,
   input: JsonValue,
-  cli?: CliClassificationHint,
+  opts: ClassifyOneOptions = {},
 ): ActionDescriptor {
+  const { cli } = opts
   const source = sourceOf(def, cli)
   const serverName = serverFromDef(def)
   const flags = detectRiskFlags(def.name, input, cli)
@@ -1071,7 +1112,7 @@ function classifyOne(
 
   const classified = cli
     ? classifyCli(def, input, cli, flags)
-    : classifyMcpOrOther(def, input, serverName, flags)
+    : classifyMcpOrOther(def, input, serverName, flags, opts.composedAction === true)
 
   return {
     toolName: def.name,
