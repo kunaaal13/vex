@@ -131,7 +131,7 @@ function SiteRow({
   return (
     <li>
       <details className="group">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg p-3 outline-none hover:bg-hover focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg p-3 outline-none hover:bg-hover focus-visible:focus-ring-inset [&::-webkit-details-marker]:hidden">
           <span className="flex min-w-0 items-center gap-3">
             <SiteFavicon url={`https://${site.site}`} className="size-4 shrink-0" />
             <span className="grid min-w-0 gap-0.5">
