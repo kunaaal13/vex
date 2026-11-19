@@ -1,4 +1,4 @@
-# @vex/mcp
+# MCP
 
 Vex as an MCP server: what Claude Code, Cursor and other MCP clients get once the user connects them. Design: [Permissions and identity](../../../docs/constraints.md#permissions-and-identity).
 

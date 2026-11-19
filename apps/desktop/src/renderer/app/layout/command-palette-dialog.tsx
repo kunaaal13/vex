@@ -226,7 +226,7 @@ function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }
         <button
           ref={vectorAction}
           type="button"
-          className="flex min-w-0 items-center gap-2 border-t border-border-light px-3 py-2 text-left text-md text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+          className="flex min-w-0 items-center gap-2 border-t border-border-light px-3 py-2 text-left text-md text-muted-foreground hover:text-foreground focus-visible:focus-ring-inset"
           onClick={() =>
             void go(() =>
               navigate({

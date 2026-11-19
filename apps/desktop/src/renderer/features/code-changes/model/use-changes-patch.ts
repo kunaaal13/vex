@@ -34,7 +34,11 @@ export function useChangesPatch(
 
   const files = useMemo(
     () =>
-      patch ? parsePatchFiles(patch, `${seq}:${scope}`).flatMap((parsed) => parsed.files) : [],
+      patch
+        ? parsePatchFiles(patch, { cacheKeyPrefix: `${seq}:${scope}` }).flatMap(
+            (parsed) => parsed.files,
+          )
+        : [],
     [patch, seq, scope],
   )
 

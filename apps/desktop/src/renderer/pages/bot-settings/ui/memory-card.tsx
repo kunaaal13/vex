@@ -181,7 +181,7 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
         </SettingsCard>
       ) : null}
       {error ? (
-        <p className="px-1 text-sm text-destructive" role="alert">
+        <p className="px-1 text-xs text-destructive" role="alert">
           {error}
         </p>
       ) : null}

@@ -183,7 +183,7 @@ export function StandingPermissionsPanel({
         </form>
 
         {rulesList.error ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-xs text-destructive">
             {errorMessage(rulesList.error, "Could not load saved rules.")}
           </p>
         ) : null}

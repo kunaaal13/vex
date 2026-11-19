@@ -66,7 +66,7 @@ export function AdvancedPage() {
                 <Link
                   key={to}
                   to={to}
-                  className="flex min-h-14 items-center gap-3 px-4 text-md text-foreground transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+                  className="flex min-h-14 items-center gap-3 px-4 text-md text-foreground transition-colors hover:bg-hover focus-visible:focus-ring-inset"
                 >
                   <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1">{label}</span>

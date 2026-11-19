@@ -768,7 +768,7 @@ function EmptyState({
                 key={prompt}
                 type="button"
                 onClick={() => onPrompt(prompt)}
-                className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left text-md transition-colors hover:border-foreground/20 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left text-md transition-colors hover:border-foreground/20 hover:bg-secondary focus-visible:focus-ring"
               >
                 <MessageSquareText
                   className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground"

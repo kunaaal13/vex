@@ -32,7 +32,7 @@ import { ExpandableText } from "@/shared/ui/expandable-text"
 import { Loader2, Plus, ShieldCheck, Webhook as WebhookIcon } from "@/shared/ui/icons"
 import { Label } from "@/shared/ui/label"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
-import { SettingsEmptyState } from "@/shared/ui/settings-panel"
+import { SettingsEmptyState, SettingsList } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
 import { WebhookFiltersDialog } from "./webhook-filters-dialog"
@@ -157,7 +157,7 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
           </Button>
         </SettingsEmptyState>
       ) : (
-        <ul className="divide-y rounded-xl border">
+        <SettingsList>
           {hooks?.map((hook) => (
             <WebhookRow
               key={hook.id}
@@ -171,10 +171,10 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
               onDelete={() => void onDelete(hook)}
             />
           ))}
-        </ul>
+        </SettingsList>
       )}
       {error ? (
-        <p className="text-sm text-destructive" role="alert">
+        <p className="text-xs text-destructive" role="alert">
           {error}
         </p>
       ) : null}
@@ -260,7 +260,7 @@ function WebhookRow({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <span className="flex min-w-0 items-center gap-2">
           <WebhookIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="truncate text-sm font-medium">{hook.name}</span>
+          <span className="truncate text-md font-medium">{hook.name}</span>
           {hook.preset === "custom" ? null : <Badge variant="outline">{sender.label}</Badge>}
           {hook.signed ? (
             <Badge variant="secondary">
@@ -406,7 +406,7 @@ function CreateWebhookDialog({
         >
           <form.Subscribe selector={(state) => state.values.preset}>
             {(preset) => (
-              <div className="grid gap-1.5">
+              <div className="grid gap-2">
                 <Label>Sender</Label>
                 <SegmentedControl
                   aria-label="Sender"

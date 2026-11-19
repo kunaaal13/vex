@@ -101,7 +101,7 @@ export function Directory({
             <p className="text-xs text-muted-foreground">
               Anyone can publish to the registry. Connect only what you trust the publisher of.
             </p>
-            {searchError ? <p className="text-sm text-destructive">{searchError}</p> : null}
+            {searchError ? <p className="text-xs text-destructive">{searchError}</p> : null}
             {results?.length === 0 && !searching ? (
               <SettingsEmptyState>No results for “{trimmed}”. Try another name.</SettingsEmptyState>
             ) : null}
@@ -172,7 +172,7 @@ function DirectoryRow({
       onClick={() => void onPick(entry)}
       aria-label={`Connect ${entry.title}`}
       title={`${entry.description || entry.title} · ${auth}${skillNote}`}
-      className="group flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait"
+      className="group flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors outline-none hover:bg-sidebar-accent focus-visible:focus-ring disabled:cursor-wait"
     >
       <LogoTile className="size-9 rounded-lg">
         <ServiceLogo name={entry.title} url={entry.url} />
