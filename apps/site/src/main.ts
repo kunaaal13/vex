@@ -47,6 +47,7 @@ const paintIcon = () => {
 }
 
 paintIcon()
+
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paintIcon)
 
 const form = document.querySelector<HTMLFormElement>("[data-waitlist]")
