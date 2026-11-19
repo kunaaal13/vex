@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./analytics/session": "./src/analytics/session.ts",
     "./attachments/bot-files": "./src/attachments/bot-files.ts",
     "./attachments/content": "./src/attachments/content.ts",
     "./attachments/handover": "./src/attachments/handover.ts",
