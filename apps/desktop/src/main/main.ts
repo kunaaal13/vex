@@ -25,7 +25,7 @@ import { RunnerHost } from "./local-execution/runner-host"
 import { loadShellEnvironment } from "./local-execution/shell-env"
 import { showNotice } from "./notifications"
 import { confirmQuit } from "./quit-confirmation"
-import { answerQuit, askQuit, type QuitPage } from "./quit-dialog"
+import { askQuit, cancelQuit, confirmQuitAgain, pendingQuit, type QuitPage } from "./quit-dialog"
 import { asksOnQuit } from "./quit-prompt"
 import { createUpdater } from "./updater"
 import { handlePageProtocol, registerPageScheme, signApiRequests } from "./window/app-protocol"
@@ -256,6 +256,12 @@ let quitWithoutAsking = false
 const QUIT_RUNNER_STOP_BUDGET_MS = 900
 
 /**
+ * The budget while a turn still runs: its CLI closes stdin, waits, then takes SIGTERM and only then
+ * SIGKILL, so a shorter budget would leave it working on disk after the person quit.
+ */
+const QUIT_RUNNER_STOP_WITH_TURNS_BUDGET_MS = 4_000
+
+/**
  * The window's page as the quit question sees it: brought up first so the question is seen, and
  * watched so a page that goes away cannot leave the quit waiting. Null when there is no page to
  * ask — no window, or one still loading — and the quit then goes ahead.
@@ -283,23 +289,26 @@ function quitPage(): QuitPage | null {
       // has loaded, rather than skipping a question the running turns make unavoidable.
       if (contents.isCrashed()) contents.reload()
 
-      if (contents.isLoading() || contents.isCrashed()) {
+      if (contents.isLoadingMainFrame() || contents.isCrashed()) {
         contents.once("did-finish-load", () => {
-          if (!contents.isDestroyed() && isPageUrl(contents.getURL())) {
-            contents.send(DESKTOP_CHANNELS.quitRequest, request)
-          }
+          // A question the app stopped waiting on is not delivered late.
+          if (pendingQuit()?.id !== request.id || contents.isDestroyed()) return
+
+          if (isPageUrl(contents.getURL())) contents.send(DESKTOP_CHANNELS.quitRequest, request)
         })
 
         return
       }
 
-      contents.send(DESKTOP_CHANNELS.quitRequest, request)
+      if (isPageUrl(contents.getURL())) contents.send(DESKTOP_CHANNELS.quitRequest, request)
+    },
+    withdraw: (id) => {
+      if (!contents.isDestroyed()) contents.send(DESKTOP_CHANNELS.quitWithdrawn, id)
     },
     onGone: (listener) => {
       const gone = () => listener()
 
       contents.once("destroyed", gone)
-      contents.once("render-process-gone", gone)
 
       return () => {
         contents.off("destroyed", gone)
@@ -311,8 +320,13 @@ function quitPage(): QuitPage | null {
 
 /** Ends the runner and its CLIs, giving up after the quit budget so the app always exits. */
 async function stopRunnerForQuit(): Promise<void> {
+  const budget =
+    runner.runningTurns().length > 0
+      ? QUIT_RUNNER_STOP_WITH_TURNS_BUDGET_MS
+      : QUIT_RUNNER_STOP_BUDGET_MS
+
   const expired = new Promise<void>((expire) => {
-    setTimeout(expire, QUIT_RUNNER_STOP_BUDGET_MS).unref()
+    setTimeout(expire, budget).unref()
   })
 
   const stopped = runner.stop().catch((cause: unknown) => {
@@ -370,7 +384,7 @@ if (!primary) {
 
     // Quit asked again while its question is open answers it, so ⌘Q twice quits.
     if (quitPhase === "stopping") {
-      answerQuit({ quit: true })
+      confirmQuitAgain()
 
       return
     }
@@ -456,7 +470,7 @@ async function start(): Promise<void> {
     log,
     hidden,
     quitting: () => quitPhase === "done",
-    cancelQuitQuestion: () => answerQuit({ quit: false }),
+    cancelQuitQuestion: cancelQuit,
   })
 
   startAppIcon(mainWindow, log)

@@ -2,7 +2,14 @@ import { expect, jest, test } from "bun:test"
 
 import type { DesktopQuitAnswer, DesktopQuitRequest } from "@vex/core/protocol/desktop"
 
-import { answerQuit, askQuit, pendingQuit, type QuitPage } from "./quit-dialog"
+import {
+  answerQuit,
+  askQuit,
+  cancelQuit,
+  confirmQuitAgain,
+  pendingQuit,
+  type QuitPage,
+} from "./quit-dialog"
 
 /** One running turn, as the runner reports it. */
 const turn = { id: "turn-1", text: "Tidy the settings page", startedAt: 1 }
@@ -16,9 +23,14 @@ function fakePage() {
   let reveal = 0
   let gone: (() => void) | null = null
 
+  const withdrawn: string[] = []
+
   const page: QuitPage = {
     reveal: () => {
       reveal += 1
+    },
+    withdraw: (id) => {
+      withdrawn.push(id)
     },
     send: (request) => {
       sent.push(request)
@@ -35,6 +47,7 @@ function fakePage() {
   return {
     page,
     sent,
+    withdrawn,
     reveals: () => reveal,
     leave: () => gone?.(),
     watching: () => gone !== null,
@@ -54,11 +67,12 @@ test("the question reaches the page, with its window brought up first", async ()
   expect(fake.sent).toEqual([twoTurns])
   expect(pendingQuit()).toEqual(twoTurns)
 
-  answerQuit({ quit: false })
+  answerQuit({ id: twoTurns.id, quit: false })
 
-  expect(await answer).toEqual({ quit: false })
+  expect(await answer).toEqual({ id: twoTurns.id, quit: false })
   expect(pendingQuit()).toBeNull()
   expect(fake.watching()).toBe(false)
+  expect(fake.withdrawn).toEqual([])
 })
 
 test("a page that mounted late still finds the question waiting", async () => {
@@ -68,8 +82,8 @@ test("a page that mounted late still finds the question waiting", async () => {
   // The page asks for the question itself instead of relying on the push it may have missed.
   expect(pendingQuit()).toEqual(question)
 
-  answerQuit({ quit: true })
-  expect(await answer).toEqual({ quit: true })
+  answerQuit({ id: question.id, quit: true })
+  expect(await answer).toEqual({ id: question.id, quit: true })
 })
 
 test("a page that goes away mid-question lets the quit finish", async () => {
@@ -80,7 +94,7 @@ test("a page that goes away mid-question lets the quit finish", async () => {
 
   const decided: DesktopQuitAnswer | null = await answer
 
-  expect(decided).toEqual({ quit: true })
+  expect(decided).toEqual({ id: question.id, quit: true })
   expect(pendingQuit()).toBeNull()
 })
 
@@ -93,12 +107,41 @@ test("a second answer cannot change a question already settled", async () => {
   const fake = fakePage()
   const answer = askQuit(fake.page, question)
 
-  answerQuit({ quit: false })
+  answerQuit({ id: question.id, quit: false })
   await answer
-  answerQuit({ quit: true })
 
-  expect(await answer).toEqual({ quit: false })
+  expect(answerQuit({ id: question.id, quit: true })).toBe(false)
+  expect(await answer).toEqual({ id: question.id, quit: false })
   expect(pendingQuit()).toBeNull()
+})
+
+test("an answer for another question is ignored", async () => {
+  const fake = fakePage()
+  const answer = askQuit(fake.page, question)
+
+  expect(answerQuit({ id: "another-question", quit: true })).toBe(false)
+  expect(pendingQuit()).toEqual(question)
+
+  answerQuit({ id: question.id, quit: false })
+  expect(await answer).toEqual({ id: question.id, quit: false })
+})
+
+test("closing the window answers the question with no and takes it off the page", async () => {
+  const fake = fakePage()
+  const answer = askQuit(fake.page, question)
+
+  expect(cancelQuit()).toBe(true)
+  expect(await answer).toEqual({ id: question.id, quit: false })
+  expect(fake.withdrawn).toEqual([question.id])
+})
+
+test("a repeated quit answers the open question", async () => {
+  const fake = fakePage()
+  const answer = askQuit(fake.page, question)
+
+  expect(confirmQuitAgain()).toBe(true)
+  expect(await answer).toEqual({ id: question.id, quit: true })
+  expect(fake.withdrawn).toEqual([question.id])
 })
 
 test("a page that never answers leaves the app running after the timeout", async () => {
@@ -118,8 +161,9 @@ test("a page that never answers leaves the app running after the timeout", async
     expect(settled).toBe(false)
 
     jest.advanceTimersByTime(1_500)
-    expect(await answer).toEqual({ quit: false })
+    expect(await answer).toEqual({ id: question.id, quit: false })
     expect(pendingQuit()).toBeNull()
+    expect(fake.withdrawn).toEqual([question.id])
   } finally {
     jest.useRealTimers()
   }

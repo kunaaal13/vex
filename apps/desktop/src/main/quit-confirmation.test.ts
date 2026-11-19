@@ -17,7 +17,7 @@ test("running turns are put to the person, who can keep the app running", async 
     ask: async (request) => {
       asked.push(request)
 
-      return { quit: false }
+      return { id: request.id, quit: false }
     },
   })
 
@@ -38,7 +38,7 @@ for (const restarting of [false, true]) {
       ask: async (request: DesktopQuitRequest): Promise<DesktopQuitAnswer> => {
         asked.push(request)
 
-        return { quit: asked.length > 1 }
+        return { id: request.id, quit: asked.length > 1 }
       },
     }
 
@@ -89,7 +89,7 @@ for (const quit of [false, true]) {
       restarting: false,
       turns: [],
       asksOnQuit: () => true,
-      ask: async () => ({ quit }),
+      ask: async (request) => ({ id: request.id, quit }),
     })
 
     expect(answer).toBe(quit)

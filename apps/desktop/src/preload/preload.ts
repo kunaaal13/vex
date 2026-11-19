@@ -76,7 +76,15 @@ const bridge: DesktopBridge = {
       return () => ipcRenderer.removeListener(DESKTOP_CHANNELS.quitRequest, forward)
     },
     pending: () => ipcRenderer.invoke(DESKTOP_CHANNELS.quitPending),
-    answer: (answer) => ipcRenderer.invoke(DESKTOP_CHANNELS.quitAnswer, { quit: answer.quit }),
+    onWithdrawn: (listener) => {
+      const forward = (_event: IpcRendererEvent, id: string) => listener(id)
+
+      ipcRenderer.on(DESKTOP_CHANNELS.quitWithdrawn, forward)
+
+      return () => ipcRenderer.removeListener(DESKTOP_CHANNELS.quitWithdrawn, forward)
+    },
+    answer: (answer) =>
+      ipcRenderer.invoke(DESKTOP_CHANNELS.quitAnswer, { id: answer.id, quit: answer.quit }),
     asks: () => ipcRenderer.invoke(DESKTOP_CHANNELS.quitAsks),
     setAsks: (asks: boolean) => ipcRenderer.invoke(DESKTOP_CHANNELS.quitSetAsks, asks),
   },

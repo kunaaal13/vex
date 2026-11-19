@@ -91,7 +91,11 @@ export const DesktopQuitRequest = z.object({
 export type DesktopQuitRequest = z.infer<typeof DesktopQuitRequest>
 
 /** The page's answer to a quit question. Whether to ask again lives in Settings, not here. */
-export const DesktopQuitAnswer = z.object({ quit: z.boolean() })
+export const DesktopQuitAnswer = z.object({
+  /** The question it answers, so a stale dialog cannot settle a newer one. */
+  id: z.string().min(1).max(100),
+  quit: z.boolean(),
+})
 
 export type DesktopQuitAnswer = z.infer<typeof DesktopQuitAnswer>
 
@@ -140,6 +144,7 @@ export const DESKTOP_CHANNELS = {
   updateRestart: "kriyabot:update-restart",
   quitRequest: "kriyabot:quit-request",
   quitPending: "kriyabot:quit-pending",
+  quitWithdrawn: "kriyabot:quit-withdrawn",
   quitAnswer: "kriyabot:quit-answer",
   quitAsks: "kriyabot:quit-asks",
   quitSetAsks: "kriyabot:quit-set-asks",
@@ -197,8 +202,13 @@ export interface DesktopBridge {
     onRequest: (listener: (request: DesktopQuitRequest) => void) => () => void
     /** The question already waiting when the page mounted, or null; asks once on mount. */
     pending: () => Promise<DesktopQuitRequest | null>
-    /** Answers the app's quit question; the app stops waiting once this lands. */
-    answer: (answer: DesktopQuitAnswer) => Promise<void>
+    /**
+     * Calls `listener` when the app withdrew a question it stopped waiting on (a window close, or
+     * a page that never answered), so the page can take the question down.
+     */
+    onWithdrawn: (listener: (id: string) => void) => () => void
+    /** Answers the app's quit question; false when the app is no longer waiting on that one. */
+    answer: (answer: DesktopQuitAnswer) => Promise<boolean>
     /** Whether quitting asks first (false once "Don't ask again" was ticked). */
     asks: () => Promise<boolean>
     /** Turns the quit question on or off for good, from Settings. */
