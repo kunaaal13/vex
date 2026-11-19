@@ -105,11 +105,11 @@ function systemdQuote(text: string): string {
 }
 
 /**
- * A launchd agent that starts the runner at login and restarts it if it exits. PATH is the
+ * A launchd agent that starts the runner at login and restarts it after a failure. PATH is the
  * installing shell's, since launchd's own lacks the folders `node` and the CLIs live in.
  */
 function launchdPlist(root: string): string {
-  const args = runnerCommand(root)
+  const args = [...runnerCommand(root), "--launchd"]
     .map((arg) => `    <string>${xml(arg)}</string>`)
     .join("\n")
 
@@ -133,7 +133,10 @@ ${args}
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
-  <true/>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
   <key>ThrottleInterval</key>
   <integer>10</integer>
   <key>StandardOutPath</key>

@@ -169,12 +169,16 @@ if (command === "pair") {
     process.exit(1)
   }
 
+  // launchd restarts failed jobs. Revocation ends its job successfully, while the
+  // systemd unit and terminal callers retain the explicit removed exit status.
+  const removedStatus =
+    process.platform === "darwin" && args.includes("--launchd") ? 0 : RUNNER_REMOVED_EXIT_STATUS
   const runner = startRunner({
     config: readConfig(),
     root: resolvePath(root ?? defaultRoot()),
     version: VERSION,
     launch: scriptLauncher(),
-    onRemoved: () => process.exit(RUNNER_REMOVED_EXIT_STATUS),
+    onRemoved: () => process.exit(removedStatus),
   })
 
   const shutdown = () => void runner.stop().then(() => process.exit(0))
