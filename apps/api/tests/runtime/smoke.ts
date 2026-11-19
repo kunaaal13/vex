@@ -219,10 +219,11 @@ try {
 
   assert.equal(gallery.status, 200)
   const templates = TemplateListing.array().parse(await gallery.json())
+
   for (const [templateId, name, time] of [
     ["market-brief", "Market Brief", "09:00"],
     ["trend-to-draft", "Trend to Draft", "08:30"],
-  ]) {
+  ] as const) {
     const template = templates.find((entry) => entry.id === templateId)
 
     assert.equal(template?.source, "builtin")
