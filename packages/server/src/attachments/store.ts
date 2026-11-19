@@ -24,11 +24,6 @@ export function markdownKey(userId: string, id: AttachmentId): string {
 }
 
 /** Stores an upload. `name` must be a `safeFileName` and `mime` an allowed type. */
-/** Whether a conditional read returned the bytes or only the metadata its precondition refused. */
-function carriesBody(object: R2Object | R2ObjectBody): object is R2ObjectBody {
-  return "body" in object
-}
-
 export async function putAttachment(
   bucket: R2Bucket,
   userId: string,
@@ -67,6 +62,11 @@ export async function headAttachment(
   return object ? refOf(id, object) : null
 }
 
+/** Whether R2 returned a body with its metadata. */
+function carriesBody(object: R2Object | R2ObjectBody): object is R2ObjectBody {
+  return "body" in object
+}
+
 /** A stored attachment with its body and `ETag`, or null when it is not there. */
 export async function getAttachment(
   bucket: R2Bucket,
@@ -82,23 +82,22 @@ export async function getAttachment(
   bucket: R2Bucket,
   userId: string,
   id: AttachmentId,
-  revalidate: Headers,
+  noneMatch: string | undefined,
 ): Promise<{ ref: AttachmentRef; etag: string; body: R2ObjectBody | null } | null>
 
 export async function getAttachment(
   bucket: R2Bucket,
   userId: string,
   id: AttachmentId,
-  revalidate?: Headers,
+  noneMatch?: string,
 ): Promise<{ ref: AttachmentRef; etag: string; body: R2ObjectBody | null } | null> {
   const key = attachmentKey(userId, id)
-  const object = revalidate ? await bucket.get(key, { onlyIf: revalidate }) : await bucket.get(key)
+  const object = noneMatch
+    ? await bucket.get(key, { onlyIf: new Headers({ "If-None-Match": noneMatch }) })
+    : await bucket.get(key)
   const ref = object ? refOf(id, object) : null
 
   if (!object || !ref) return null
 
-  // A failed precondition comes back as metadata with no body; the caller's copy is current.
-  if (!carriesBody(object)) return { ref, etag: object.httpEtag, body: null }
-
-  return { ref, etag: object.httpEtag, body: object }
+  return { ref, etag: object.httpEtag, body: carriesBody(object) ? object : null }
 }

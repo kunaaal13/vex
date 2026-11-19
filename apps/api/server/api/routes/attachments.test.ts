@@ -42,11 +42,11 @@ const app = new Hono<ApiEnv>()
 
 const env = { BLOBS: bucket }
 
-test("an attachment keeps its immutable Cache-Control through the no-store middleware", async () => {
+test("an attachment permits private revalidation through the no-store middleware", async () => {
   const res = await app.request(`/attachments/${ID}`, {}, env)
 
   expect(res.status).toBe(200)
-  expect(res.headers.get("cache-control")).toBe("private, max-age=31536000, immutable")
+  expect(res.headers.get("cache-control")).toBe("private, no-cache")
   expect(res.headers.get("etag")).toBe(ETAG)
   expect(Array.from(new Uint8Array(await res.arrayBuffer()))).toEqual(Array.from(BYTES))
 })
@@ -55,7 +55,7 @@ test("a caller that already holds the bytes gets 304 and no body", async () => {
   const res = await app.request(`/attachments/${ID}`, { headers: { "If-None-Match": ETAG } }, env)
 
   expect(res.status).toBe(304)
-  expect(res.headers.get("cache-control")).toBe("private, max-age=31536000, immutable")
+  expect(res.headers.get("cache-control")).toBe("private, no-cache")
   expect(res.headers.get("etag")).toBe(ETAG)
   expect(await res.text()).toBe("")
 })

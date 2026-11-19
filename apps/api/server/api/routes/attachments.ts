@@ -12,6 +12,7 @@ import { Hono } from "hono"
 
 import { readBody } from "../../transport/read-body"
 import type { ApiEnv } from "../context"
+import { PRIVATE_REVALIDATION } from "../no-store"
 
 const TOO_LARGE = "That file is over 25 MB. Attach a smaller one."
 
@@ -74,19 +75,18 @@ export const attachments = new Hono<ApiEnv>()
 
     if (!id.success) return c.text("Not found", 404)
 
-    const stored = await getAttachment(c.env.BLOBS, c.get("user").id, id.data, c.req.raw.headers)
+    const noneMatch = c.req.header("If-None-Match")
+    const stored = await getAttachment(c.env.BLOBS, c.get("user").id, id.data, noneMatch)
 
     if (!stored) return c.text("Not found", 404)
 
     const { ref, etag, body } = stored
     const inline = INLINE_TYPES.has(ref.mime) && c.req.query("download") === undefined
-    // Ids never change content; private keeps shared caches out.
-    const cacheControl = "private, max-age=31536000, immutable"
 
     if (!body) {
       return new Response(null, {
         status: 304,
-        headers: { "Cache-Control": cacheControl, ETag: etag },
+        headers: { "Cache-Control": PRIVATE_REVALIDATION, ETag: etag },
       })
     }
 
@@ -98,7 +98,7 @@ export const attachments = new Hono<ApiEnv>()
         "Content-Disposition": contentDisposition(inline ? "inline" : "attachment", ref.name),
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'; sandbox",
-        "Cache-Control": cacheControl,
+        "Cache-Control": PRIVATE_REVALIDATION,
         ETag: etag,
       },
     })
