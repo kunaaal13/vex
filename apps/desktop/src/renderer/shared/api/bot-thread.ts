@@ -23,7 +23,7 @@ import { type UsageLimit } from "@vex/core/engines/limit-schema"
 import { type AnswerInput } from "@vex/core/rules/schema"
 import { describeFailure } from "@vex/core/shared/failure"
 import { isUndefined } from "@vex/core/shared/guards"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { useBotAccount } from "@/shared/api/bot-connection"
 import type { BotClose } from "@/shared/api/bot-socket-pool"
@@ -42,6 +42,13 @@ import {
 /** Everything the chat shows, folded from the same events the server stores. */
 export interface ThreadView {
   messages: readonly ChatMessage[]
+  /**
+   * `messages` without the reply still streaming. Its identity holds while only that reply's text
+   * grows, so the rows drawn from it are not rebuilt for every delta.
+   */
+  settled: readonly ChatMessage[]
+  /** The assistant reply still streaming in the newest turn: the one thing a delta changes. */
+  streaming: ChatMessage | null
   cards: readonly ApprovalCard[]
   toolCalls: readonly ToolCallView[]
   /** A turn is running: its last event is not `done` or `error`. */
@@ -57,6 +64,8 @@ export interface ThreadView {
   context: { used: number; size: number | null } | null
   /** Each turn's start and end, for "Worked for …". */
   turnTimes: readonly TurnTime[]
+  /** `turnTimes` without the running turn, whose footer keeps ticking: stable across a delta. */
+  finishedTimes: readonly TurnTime[]
   /** What each CLI turn changed in the bot's folder. */
   changes: readonly ChangesView[]
   /** Notes side chats brought back into this chat. */
@@ -67,6 +76,8 @@ export interface ThreadView {
 
 const EMPTY: ThreadView = {
   messages: [],
+  settled: [],
+  streaming: null,
   cards: [],
   toolCalls: [],
   running: false,
@@ -74,6 +85,7 @@ const EMPTY: ThreadView = {
   plans: [],
   context: null,
   turnTimes: [],
+  finishedTimes: [],
   changes: [],
   notes: [],
   switches: [],
@@ -81,6 +93,43 @@ const EMPTY: ThreadView = {
 
 const EMPTY_QUEUE: ThreadQueue = { items: [], paused: false }
 const EMPTY_WINDOW: ThreadWindow = { fromTurn: 0, hasEarlier: false }
+
+/**
+ * The fewest turns a trim may leave: a floor against a degenerate cut, not the retention policy.
+ * What the projection keeps is set by the scroll layer's margin above the reading position.
+ */
+export const TRIM_MIN_TURNS = 10
+
+/** The turn a cut at `beforeSeq` keeps first: the oldest turn that still has an event to show. */
+export function cutTurnOf(messages: readonly ChatMessage[], beforeSeq: number): number | null {
+  const index = messages.findIndex((message) => message.lastSeq >= beforeSeq)
+
+  return index < 0 ? null : (messages[index]?.turnId ?? null)
+}
+
+/**
+ * The projection without the turns before `turnId`. Every array is turn-aligned and in event
+ * order, so dropping a turn's entries from each keeps the same projections for the turns that
+ * stay; the reply still streaming is the newest and never dropped.
+ */
+export function trimView(view: ThreadView, turnId: number): ThreadView {
+  const messages = view.messages.filter((message) => message.turnId >= turnId)
+  const turnTimes = view.turnTimes.filter((time) => time.turnId >= turnId)
+
+  return {
+    ...view,
+    messages,
+    ...splitStreaming(messages, []),
+    cards: view.cards.filter((card) => card.turnId >= turnId),
+    toolCalls: view.toolCalls.filter((call) => call.turnId >= turnId),
+    plans: view.plans.filter((plan) => plan.turnId >= turnId),
+    turnTimes,
+    finishedTimes: settleTimes(turnTimes, []),
+    changes: view.changes.filter((set) => set.turnId >= turnId),
+    notes: view.notes.filter((note) => note.turnId >= turnId),
+    switches: view.switches.filter((change) => change.turnId >= turnId),
+  }
+}
 
 /**
  * The chat's socket: `open` streams, `lost` reconnects on its own, and `ended` and `disabled` are
@@ -101,9 +150,16 @@ interface HistoryView {
  */
 const SIDE_EVENTS = new Set(["plan", "context", "usage", "changes", "note", "engine_switch"])
 
+/** The events that only grow a reply: they can wait for a transition, and nothing depends on them. */
+const STREAM_EVENTS = new Set(["text", "reasoning"])
+
 function fold(view: ThreadView, record: EventRecord): ThreadView {
+  const messages = reduce(view.messages, record)
+  const turnTimes = reduceTurnTimes(view.turnTimes, record)
+
   return {
-    messages: reduce(view.messages, record),
+    messages,
+    ...splitStreaming(messages, view.settled),
     cards: reduceCards(view.cards, record),
     toolCalls: reduceToolCalls(view.toolCalls, record),
     running: SIDE_EVENTS.has(record.event.type)
@@ -111,7 +167,8 @@ function fold(view: ThreadView, record: EventRecord): ThreadView {
       : record.event.type !== "done" && record.event.type !== "error",
     reasoning: nextReasoning(view.reasoning, record),
     plans: reducePlans(view.plans, record),
-    turnTimes: reduceTurnTimes(view.turnTimes, record),
+    turnTimes,
+    finishedTimes: settleTimes(turnTimes, view.finishedTimes),
     context: nextContext(view.context, record),
     changes: reduceChanges(view.changes, record),
     notes: reduceNotes(view.notes, record),
@@ -134,18 +191,51 @@ function nextContext(context: ThreadView["context"], record: EventRecord): Threa
  * never share a message, call, card, plan or turn; the live state comes from the newer view.
  */
 function prepend(older: ThreadView, view: ThreadView): ThreadView {
+  const messages = [...older.messages, ...view.messages]
+  const turnTimes = [...older.turnTimes, ...view.turnTimes]
+
   return {
     ...view,
-    messages: [...older.messages, ...view.messages],
+    messages,
+    ...splitStreaming(messages, []),
     cards: [...older.cards, ...view.cards],
     toolCalls: [...older.toolCalls, ...view.toolCalls],
     plans: [...older.plans, ...view.plans],
-    turnTimes: [...older.turnTimes, ...view.turnTimes],
+    turnTimes,
+    finishedTimes: settleTimes(turnTimes, []),
     changes: [...older.changes, ...view.changes],
     notes: [...older.notes, ...view.notes],
     switches: [...older.switches, ...view.switches],
     context: view.context ?? older.context,
   }
+}
+
+/**
+ * Splits the reply still streaming out of the transcript. Folding a delta either appends a message,
+ * closes the newest one or replaces the whole array (a prepend, a reset), so an unchanged length and
+ * an unchanged newest settled message mean the settled list stands as it is.
+ */
+function splitStreaming(messages: readonly ChatMessage[], previous: readonly ChatMessage[]) {
+  const last = messages.at(-1)
+  const streaming =
+    last !== undefined && last.role === "assistant" && last.status === "streaming" ? last : null
+  const count = streaming === null ? messages.length : messages.length - 1
+
+  if (previous.length === count && (count === 0 || previous[count - 1] === messages[count - 1]))
+    return { settled: previous, streaming }
+
+  return { settled: messages.slice(0, count), streaming }
+}
+
+/** The turns whose footer is final: only the newest turn can still be running. */
+function settleTimes(times: readonly TurnTime[], previous: readonly TurnTime[]) {
+  const newest = times.at(-1)
+  const count = newest !== undefined && newest.endedAt === null ? times.length - 1 : times.length
+
+  if (previous.length === count && (count === 0 || previous[count - 1] === times[count - 1]))
+    return previous
+
+  return times.slice(0, count)
 }
 
 /** The running turn's reasoning: grows with each delta, clears when a message or its text starts. */
@@ -203,16 +293,21 @@ export function useBotThread(
 
     if (fresh.length === 0) return
 
-    setView((current) => fresh.reduce(fold, current))
-    setHistoryView((current) => {
-      if (!current) return current
+    const write = () => {
+      setView((current) => fresh.reduce(fold, current))
+      setHistoryView((current) => {
+        if (!current) return current
 
-      const inWindow = fresh.filter(
-        (record) => record.turnId >= current.fromTurn && record.turnId <= current.throughTurn,
-      )
+        const inWindow = fresh.filter(
+          (record) => record.turnId >= current.fromTurn && record.turnId <= current.throughTurn,
+        )
 
-      return inWindow.length ? { ...current, view: inWindow.reduce(fold, current.view) } : current
-    })
+        return inWindow.length ? { ...current, view: inWindow.reduce(fold, current.view) } : current
+      })
+    }
+
+    if (fresh.every((record) => STREAM_EVENTS.has(record.event.type))) startTransition(write)
+    else write()
   }, [])
 
   /** One replay per connection; a reconnect or unmount retires the one in flight. */
@@ -557,6 +652,31 @@ export function useBotThread(
     }
   }, [bot, threadId, historyView, historyScope])
 
+  /**
+   * Drops every turn older than the row at `beforeSeq` from the projection. The scroll layer asks
+   * only while the reader is screens below that row, so nothing they can see leaves; paging is
+   * moved to the cut, so "Load earlier" reads the dropped turns back from the server.
+   */
+  const trim = useCallback(
+    (beforeSeq: number) => {
+      if (historyView !== null || loadingPages.current || replayState.current.replaying) return
+
+      const cut = cutTurnOf(view.messages, beforeSeq)
+
+      if (cut === null || cut <= floorTurn.current) return
+
+      // Leave a floor to the chat's recent work, and never strand a card the reader can answer.
+      if (view.turnTimes.filter((time) => time.turnId >= cut).length < TRIM_MIN_TURNS) return
+
+      if (view.cards.some((card) => card.state === "open" && card.turnId < cut)) return
+
+      floorTurn.current = cut
+      setView((latest) => trimView(latest, cut))
+      setPaging((window) => (window.fromTurn >= cut ? window : { fromTurn: cut, hasEarlier: true }))
+    },
+    [historyView, view],
+  )
+
   const outlineMessages = useMemo(
     () => mergeChatMessages(trailMessages, view.messages),
     [trailMessages, view.messages],
@@ -640,6 +760,7 @@ export function useBotThread(
     loadEarlier,
     loadThrough,
     loadNewer,
+    trim,
     history: historyView !== null,
     cancelHistory: historyScope.abort,
     showLatest: () => {

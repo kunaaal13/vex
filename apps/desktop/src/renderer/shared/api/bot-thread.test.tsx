@@ -438,3 +438,78 @@ test("a chat retried after the server ended its session hears frames again", asy
   expect(result.current.connection).toBe("open")
   expect(result.current.messages[0]?.text).toBe("Half a reply and the rest")
 })
+
+/** Whole turns as the server pages them: a question, its reply and the turn's end. */
+function turns(count: number, from = 1) {
+  return Array.from({ length: count }, (_, index) => {
+    const turnId = from + index
+    const seq = (turnId - 1) * 3 + 1
+
+    return [
+      {
+        seq,
+        threadId: 1,
+        turnId,
+        at: seq,
+        event: { type: "user_msg", text: `Q${turnId}`, clientId: `c${turnId}` },
+      },
+      {
+        seq: seq + 1,
+        threadId: 1,
+        turnId,
+        at: seq + 1,
+        event: { type: "text", delta: `A${turnId}` },
+      },
+      { seq: seq + 2, threadId: 1, turnId, at: seq + 2, event: { type: "done" } },
+    ]
+  }).flat()
+}
+
+const firstSeqOf = (turnId: number) => (turnId - 1) * 3 + 1
+
+test("a trim drops the turns the reader left behind, and paging still reads them back", async () => {
+  const { socket, result } = harness()
+
+  await act(async () => {
+    socket.reply("subscribe", { events: turns(60), cursor: 180, window })
+    socket.reply("listQueue", { items: [], paused: false })
+    socket.reply("limitState", null)
+  })
+  expect(result.current.messages).toHaveLength(120)
+  expect(result.current.hasEarlier).toBe(false)
+
+  // A cut that would leave a handful of turns: nothing leaves.
+  act(() => result.current.trim(firstSeqOf(55)))
+  expect(result.current.messages).toHaveLength(120)
+
+  act(() => result.current.trim(firstSeqOf(20)))
+  expect(result.current.messages[0]?.turnId).toBe(20)
+  expect(result.current.messages).toHaveLength(82)
+  expect(result.current.turnTimes[0]?.turnId).toBe(20)
+  expect(result.current.hasEarlier).toBe(true)
+
+  // A late event of a dropped turn cannot reopen it.
+  act(() =>
+    socket.emit("message", {
+      type: "events",
+      threadId: 1,
+      events: [
+        { seq: 181, threadId: 1, turnId: 10, at: 1, event: { type: "text", delta: "late" } },
+      ],
+    }),
+  )
+  expect(result.current.messages).toHaveLength(82)
+  expect(result.current.messages.some((message) => message.text.includes("late"))).toBe(false)
+
+  // The paging window moved to the cut, so "Load earlier" asks for exactly the dropped turns.
+  await act(async () => {
+    const earlier = result.current.loadEarlier()
+    const page = socket.calls.findLast((call) => call.method === "history")!
+
+    expect(page.args).toEqual([{ threadId: 1, beforeTurn: 20 }])
+    page.resolve({ events: turns(10, 10), fromTurn: 10, hasEarlier: true })
+    await earlier
+  })
+  expect(result.current.messages[0]?.turnId).toBe(10)
+  expect(result.current.messages).toHaveLength(102)
+})
