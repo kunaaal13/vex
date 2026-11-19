@@ -42,7 +42,7 @@ function TemplateDetails({ template }: { template: TemplateListing }) {
             <SettingsRow
               key={skill.name}
               className="px-1 py-3"
-              leading={<ScrollText aria-hidden="true" className="text-skill" />}
+              icon={<ScrollText aria-hidden="true" className="text-skill" />}
               title={skill.name}
               description={skill.description}
             />
@@ -56,7 +56,7 @@ function TemplateDetails({ template }: { template: TemplateListing }) {
             <SettingsRow
               key={server.id}
               className="px-1 py-3"
-              leading={<ServiceLogo name={server.id} url={server.url} />}
+              logo={<ServiceLogo name={server.id} url={server.url} />}
               title={server.title}
               control={
                 server.connected ? (
@@ -76,7 +76,7 @@ function TemplateDetails({ template }: { template: TemplateListing }) {
             <SettingsRow
               key={routine.name}
               className="px-1 py-3"
-              leading={<CalendarClock aria-hidden="true" />}
+              icon={<CalendarClock aria-hidden="true" />}
               title={routine.name}
               description={`${describeSchedule(routine.schedule)}, your time. Added paused: turn it on in the bot's settings.`}
             />
@@ -128,7 +128,7 @@ function InstalledNotice({
           {missingServers.map((server) => (
             <SettingsRow
               key={server.id}
-              leading={<ServiceLogo name={server.id} url={server.url} />}
+              logo={<ServiceLogo name={server.id} url={server.url} />}
               title={server.title}
               description={
                 server.auth === "token"

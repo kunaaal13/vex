@@ -67,7 +67,7 @@ export function BotSkills({ bot }: { bot: Bot }) {
             return (
               <SettingsRow
                 key={skill.id}
-                leading={<SkillLogo source={skill.source} />}
+                logo={<SkillLogo source={skill.source} />}
                 title={skill.name}
                 description={skill.description}
                 status={skill.global ? "All bots · set in Settings" : skillOrigin(skill.source)}

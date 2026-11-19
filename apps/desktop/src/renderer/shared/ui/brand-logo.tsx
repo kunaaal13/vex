@@ -12,7 +12,7 @@ import googleSheets from "@/shared/assets/brands/google-sheets.svg"
 import googleSlides from "@/shared/assets/brands/google-slides.svg"
 import slack from "@/shared/assets/brands/slack.svg"
 import { vendorSite } from "@/shared/lib/link-chips"
-import { Cpu, Plug } from "@/shared/ui/icons"
+import { Plug } from "@/shared/ui/icons"
 
 import { SiteFavicon } from "./link-chip"
 
@@ -373,12 +373,25 @@ export function EngineLogo({ engine, className }: { engine: string; className?: 
 
   if (mark) return <MarkSvg mark={mark} className={classes} />
 
+  // Two providers with no mark still have to look different, so the fallback letter is the
+  // provider's own, not one shared chip.
+  const letter = (
+    <span
+      aria-hidden="true"
+      className={cn(
+        classes,
+        "grid place-items-center text-2xs leading-none font-medium text-muted-foreground uppercase",
+      )}
+    >
+      {key.slice(0, 1)}
+    </span>
+  )
+
   const site = ENGINE_SITES.get(key)
-  const chip = <Cpu aria-hidden="true" className={cn(classes, "text-muted-foreground")} />
 
-  if (site) return <SiteFavicon url={site} className={classes} fallback={chip} />
+  if (site) return <SiteFavicon url={site} className={classes} fallback={letter} />
 
-  return chip
+  return letter
 }
 
 /**
