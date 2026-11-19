@@ -65,6 +65,20 @@ interface ConnectorServer {
   error: string | null
 }
 
+const PLUGIN_META_TOOLS = new Set([
+  "COMPOSIO_SEARCH_TOOLS",
+  "COMPOSIO_GET_TOOL_SCHEMAS",
+  "COMPOSIO_EXECUTE_TOOL",
+  "COMPOSIO_MULTI_EXECUTE_TOOL",
+])
+
+/** Only expose meta tools whose app actions can be checked by the permission gate. */
+function canUsePluginTool(name: string): boolean {
+  const rawName = name.toUpperCase()
+
+  return !rawName.startsWith("COMPOSIO_") || PLUGIN_META_TOOLS.has(rawName)
+}
+
 /** Capabilities used by the connectors workflows. */
 export interface HubConnectorsDependencies {
   name: string
@@ -84,6 +98,7 @@ export interface HubConnectorsDependencies {
   openingKeys(): Promise<CryptoKey[]>
   /** The agents SDK id of the plugin session's server, or null when the person has no session. */
   pluginServerId(): string | null
+  pluginsConfigured?(): boolean
 }
 
 /** Owns this user's connectors workflows and their local state. */
@@ -167,8 +182,12 @@ export class HubConnectors {
   } {
     const state = this.deps.getMcpServers()
     const servers: Record<string, ConnectorServer> = {}
+    const pluginServerId = this.deps.pluginServerId()
+    const pluginsConfigured = this.deps.pluginsConfigured?.() ?? true
 
     for (const [id, server] of Object.entries(state.servers)) {
+      if (id === pluginServerId && !pluginsConfigured) continue
+
       servers[id] = {
         name: server.name,
         url: server.server_url,
@@ -184,7 +203,10 @@ export class HubConnectors {
         (row) => [row.server_id, row],
       ),
     )
-    const tools: McpToolListing[] = [...state.tools]
+    const tools: McpToolListing[] = state.tools.filter(
+      (tool) =>
+        tool.serverId !== pluginServerId || (pluginsConfigured && canUsePluginTool(tool.name)),
+    )
 
     for (const [id, native] of this.nativeConnectors()) {
       const grant = grants.get(id)
@@ -399,6 +421,13 @@ export class HubConnectors {
 
     if (this.toolsOffOf(botId).includes(mcpToolKey(call.serverId, call.toolName))) {
       throw new Error("That tool is switched off for this bot")
+    }
+
+    if (
+      call.serverId === this.deps.pluginServerId() &&
+      (this.deps.pluginsConfigured?.() === false || !canUsePluginTool(call.toolName))
+    ) {
+      throw new Error("That action is unavailable through Vex plugins.")
     }
 
     await this.deps.mcp.waitForConnections({ timeout: 10_000 })

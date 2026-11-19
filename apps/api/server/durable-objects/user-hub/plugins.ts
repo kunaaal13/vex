@@ -1,4 +1,5 @@
 import { pluginRowOf, pluginSections } from "@vex/core/plugins/catalog"
+import { isComposioMcpUrl } from "@vex/core/plugins/composio"
 import type { PluginRow } from "@vex/core/plugins/schema"
 import { errorMessage } from "@vex/core/utils/errors"
 import {
@@ -6,7 +7,6 @@ import {
   ComposioRefused,
   ComposioUnconfigured,
 } from "@vex/server/plugins/composio"
-import type { AddMcpServerOptions } from "agents"
 import { z } from "zod"
 
 /**
@@ -60,7 +60,7 @@ export interface PluginConnectAnswer {
 }
 
 /** An MCP server as the agents SDK lists it: enough to know one is still there. */
-export type HubMcpServer = { name: string; server_url: string }
+export type HubMcpServer = { name: string; server_url: string; state?: string }
 
 /** A stored session row, parsed before its fields are read. */
 const ComposioSessionRow = z.object({
@@ -94,7 +94,7 @@ export interface HubPluginsDependencies {
   /** Null when this deployment has no `COMPOSIO_API_KEY`; no plugin exists then. */
   composio: ComposioClient | null
   origin: string
-  addMcpServer(name: string, url: string, options: AddMcpServerOptions): Promise<{ id: string }>
+  connectMcpServer(id: string, url: string, fetch: ComposioClient["fetchMcp"]): Promise<void>
   getMcpServers(): { servers: Record<string, HubMcpServer> }
 }
 
@@ -108,8 +108,11 @@ export class HubPlugins {
   /** The session being created or attached now, so concurrent turns share one call. */
   private attaching: Promise<ComposioSessionRow | null> | null = null
 
+  private creating: Promise<ComposioSessionRow> | null = null
+
   /** The row set last read, so a refetching screen does not spend the project key every focus. */
   private rowsCache: { at: number; rows: PluginRow[] } | null = null
+  private readingRows: Promise<PluginRow[]> | null = null
 
   /** When each Connect Link of the last minute started, so one person cannot loop the link endpoint. */
   private linkStarts: number[] = []
@@ -134,6 +137,13 @@ export class HubPlugins {
     return stored?.success ? (stored.data.server_id ?? null) : null
   }
 
+  /** The managed entry used for opt-in even when the runtime connection is asleep. */
+  server(): { id: string; url: string } | null {
+    const session = this.storedSession()
+
+    return session?.server_id ? { id: session.server_id, url: session.mcp_url } : null
+  }
+
   /**
    * The rows the Plugins screen lists, in section order. Empty when there is no Composio key, so
    * the screen shows exactly what it did before plugins existed. A `search` is answered by Composio
@@ -149,16 +159,26 @@ export class HubPlugins {
 
     if (cached && Date.now() - cached.at < ROWS_TTL_MS) return cached.rows
 
-    const rows = await this.readRows()
+    if (this.readingRows) return this.readingRows
 
-    this.rowsCache = { at: Date.now(), rows }
+    const request = this.readRows()
 
-    return rows
+    this.readingRows = request
+
+    try {
+      const rows = await request
+
+      if (this.readingRows === request) this.rowsCache = { at: Date.now(), rows }
+
+      return rows
+    } finally {
+      if (this.readingRows === request) this.readingRows = null
+    }
   }
 
   /** The rows as Composio publishes them now: the session's toolkits and this person's attempts. */
   private async readRows(search?: string): Promise<PluginRow[]> {
-    const session = await this.attached()
+    const session = await this.attachSession()
 
     if (!session || !this.deps.composio) return []
 
@@ -209,6 +229,7 @@ export class HubPlugins {
 
     // The attempt is a row now: the next read shows it instead of the cached set.
     this.rowsCache = null
+    this.readingRows = null
 
     return { redirectUrl: link.redirect_url, connectedAccountId: link.connected_account_id }
   }
@@ -242,6 +263,18 @@ export class HubPlugins {
    * turn, and an outage must not stall one.
    */
   async attached(): Promise<ComposioSessionRow | null> {
+    try {
+      return await this.attachSession()
+    } catch (cause) {
+      console.warn("composio plugins unavailable", {
+        error: errorMessage(cause, "unknown error"),
+      })
+
+      return null
+    }
+  }
+
+  private attachSession(): Promise<ComposioSessionRow | null> {
     this.attaching ??= this.attach().finally(() => {
       this.attaching = null
     })
@@ -254,77 +287,65 @@ export class HubPlugins {
 
     if (!composio) return null
 
-    try {
-      const session = await this.sessionOf(composio)
-      const servers = this.deps.getMcpServers().servers
-      const known = session.server_id ? servers[session.server_id] : undefined
+    const session = await this.sessionOf(composio)
+    const servers = this.deps.getMcpServers().servers
+    const known = session.server_id ? servers[session.server_id] : undefined
 
-      if (known) return session
-
-      // A server already serving this session is the same server, whatever id it was stored
-      // under: the SDK keeps one per URL, and adopting it keeps every bot's opt-in working.
-      const existing = Object.entries(servers).find(
-        ([, server]) => server.server_url === session.mcp_url,
-      )
-
-      if (existing) {
-        const [id] = existing
-
-        this.deps
-          .sql`UPDATE composio_sessions SET server_id = ${id} WHERE user_id = ${this.deps.userId}`
-
-        return { ...session, server_id: id }
-      }
-
-      const { id } = await this.deps.addMcpServer(
-        COMPOSIO_SERVER_NAME,
-        session.mcp_url,
-        this.mcpOptions(composio),
-      )
-
-      this.deps
-        .sql`UPDATE composio_sessions SET server_id = ${id} WHERE user_id = ${this.deps.userId}`
-
-      return { ...session, server_id: id }
-    } catch (cause) {
-      console.warn("composio plugins unavailable", {
-        error: errorMessage(cause, "unknown error"),
-      })
-
-      return null
+    if (!isComposioMcpUrl(session.mcp_url)) {
+      throw new ComposioRefused("Composio's MCP endpoint is on an unexpected host.")
     }
+
+    if (known?.server_url === session.mcp_url && known.state === "ready") return session
+
+    const id = session.server_id ?? COMPOSIO_SERVER_ID
+
+    if (servers[id] && servers[id].server_url !== session.mcp_url) {
+      throw new ComposioRefused("The Composio server ID is already in use.")
+    }
+
+    await this.deps.connectMcpServer(id, session.mcp_url, composio.fetchMcp.bind(composio))
+
+    this.deps
+      .sql`UPDATE composio_sessions SET server_id = ${id} WHERE user_id = ${this.deps.userId}`
+
+    return { ...session, server_id: id }
   }
 
-  /** The session row, created once per user and reused for every later turn. */
-  private async sessionOf(composio: ComposioClient): Promise<ComposioSessionRow> {
+  private storedSession(): ComposioSessionRow | null {
     const [row] = this.deps.sql`
       SELECT session_id, mcp_url, server_id FROM composio_sessions WHERE user_id = ${this.deps.userId}`
     const stored = row === undefined ? null : ComposioSessionRow.safeParse(row)
 
-    if (stored?.success) return stored.data
+    return stored?.success ? stored.data : null
+  }
 
+  /** The session row, created once per user and reused for every later turn. */
+  private async sessionOf(composio: ComposioClient): Promise<ComposioSessionRow> {
+    const session = this.storedSession()
+
+    if (session) return session
+
+    this.creating ??= this.createSession(composio).finally(() => {
+      this.creating = null
+    })
+
+    return this.creating
+  }
+
+  private async createSession(composio: ComposioClient): Promise<ComposioSessionRow> {
     const session = await composio.session(this.deps.userId)
 
     this.deps.sql`INSERT INTO composio_sessions (user_id, session_id, mcp_url, created_at)
       VALUES (${this.deps.userId}, ${session.session_id}, ${session.mcp.url},
         ${Date.now()}) ON CONFLICT (user_id) DO NOTHING`
 
-    const [saved] = this.deps.sql`SELECT session_id, mcp_url, server_id FROM composio_sessions
-      WHERE user_id = ${this.deps.userId}`
-    const reread = saved === undefined ? null : ComposioSessionRow.safeParse(saved)
-
     return (
-      (reread?.success ? reread.data : null) ?? {
+      this.storedSession() ?? {
         session_id: session.session_id,
         mcp_url: session.mcp.url,
         server_id: null,
       }
     )
-  }
-
-  /** How the SDK reaches the session's MCP endpoint: Composio's key, on Composio's own origin. */
-  private mcpOptions(composio: ComposioClient): AddMcpServerOptions {
-    return { id: COMPOSIO_SERVER_ID, transport: { headers: composio.mcpHeaders() } }
   }
 
   /** Where Composio sends the person back, carrying the toolkit so the page can say what happened. */

@@ -2,9 +2,8 @@ import { expect, test } from "bun:test"
 
 import { errorMessage } from "@vex/core/utils/errors"
 import { ComposioClient, type ComposioTransport } from "@vex/server/plugins/composio"
-import type { AddMcpServerOptions } from "agents"
 
-import { type HubPluginsSql, HubPlugins } from "./plugins"
+import { COMPOSIO_SERVER_NAME, type HubMcpServer, type HubPluginsSql, HubPlugins } from "./plugins"
 
 const ORIGIN = "https://app.tryvex.cc"
 const SESSION_ID = "trs_1a2b3c4d5e6f"
@@ -83,19 +82,15 @@ function wire(answers: { status?: number; body: unknown }[]) {
 }
 
 /** The agents SDK seam: the servers it was given, keyed by the id it handed back. */
-function sdk(seed: Record<string, { name: string; server_url: string }> = {}) {
-  const servers: Record<string, { name: string; server_url: string }> = { ...seed }
-  const headers: Record<string, Headers> = {}
+function sdk(seed: Record<string, HubMcpServer> = {}) {
+  const servers = { ...seed }
+  const transports: Record<string, ComposioClient["fetchMcp"]> = {}
 
   return {
-    headers,
-    addMcpServer: async (name: string, url: string, options: AddMcpServerOptions) => {
-      const id = options.id ?? `agents-${name}`
-
-      servers[id] = { name, server_url: url }
-      headers[name] = new Headers(options.transport?.headers)
-
-      return { id }
+    transports,
+    connectMcpServer: async (id: string, url: string, fetch: ComposioClient["fetchMcp"]) => {
+      servers[id] = { name: COMPOSIO_SERVER_NAME, server_url: url, state: "ready" }
+      transports[id] = fetch
     },
     getMcpServers: () => ({ servers }),
   }
@@ -125,7 +120,7 @@ function hub(deps: {
       sql: db.sql,
       composio,
       origin: ORIGIN,
-      addMcpServer: servers.addMcpServer,
+      connectMcpServer: servers.connectMcpServer,
       getMcpServers: servers.getMcpServers,
     }),
   }
@@ -147,6 +142,7 @@ test("one session is created for the user and attached with Composio's key", asy
     answers: [
       { body: { session_id: SESSION_ID, mcp: { type: "http", url: MCP_URL } } },
       { body: { items: [{ name: "Gmail", slug: "gmail" }], next_cursor: null } },
+      { body: {} },
     ],
   })
 
@@ -159,7 +155,8 @@ test("one session is created for the user and attached with Composio's key", asy
   })
   expect(db.statements.some((text) => text.includes("INSERT INTO composio_sessions"))).toBe(true)
   expect(sdk.getMcpServers().servers.composio?.server_url).toBe(MCP_URL)
-  expect(sdk.headers.composio?.get("x-api-key")).toBe("sk_key")
+  await sdk.transports.composio?.(MCP_URL)
+  expect(requests.at(-1)?.headers.get("x-api-key")).toBe("sk_key")
 })
 
 test("a stored session is reused: the next turn makes no session call", async () => {
@@ -239,10 +236,13 @@ test("an active account is a connected row, in the section its auth method belon
 })
 
 test("a Composio refusal leaves the hub without plugins instead of failing the turn", async () => {
-  const { plugins } = hub({ answers: [{ status: 500, body: { error: { message: "boom" } } }] })
+  const refusal = { status: 500, body: { error: { message: "boom" } } }
+  const { plugins } = hub({ answers: [refusal, refusal] })
 
   expect(await plugins.attached()).toBeNull()
-  expect(await plugins.rows()).toEqual([])
+  const failure = await plugins.rows().catch((cause: unknown) => String(cause))
+
+  expect(failure).toContain("Composio answered 500")
 })
 
 test("the session's server is named by its stored id, never by a name", async () => {
@@ -370,7 +370,7 @@ test("a re-attach keeps the id a bot's opt-in stored", async () => {
   ).toBe(1)
 })
 
-test("a server already serving the session is adopted instead of duplicated", async () => {
+test("a user-added server stays separate even if it names the same endpoint", async () => {
   const { plugins, db } = hub({
     seed: { sessions: [{ session_id: SESSION_ID, mcp_url: MCP_URL, server_id: null }] },
     servers: { "agents-old": { name: "composio", server_url: MCP_URL } },
@@ -379,7 +379,7 @@ test("a server already serving the session is adopted instead of duplicated", as
 
   await plugins.attached()
 
-  expect(plugins.serverId()).toBe("agents-old")
+  expect(plugins.serverId()).toBe("composio")
   expect(
     db.statements.some((text) => text.includes("UPDATE composio_sessions SET server_id")),
   ).toBe(true)

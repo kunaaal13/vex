@@ -106,12 +106,22 @@ export class ComposioClient {
     return toolkits
   }
 
-  /**
-   * The header the session's MCP endpoint authenticates with. The raw API hands back the URL only;
-   * the SDK fills this in from the key it was built with, so a raw client sends it itself.
-   */
-  mcpHeaders(): Record<string, string> {
-    return { "x-api-key": this.apiKey }
+  /** Authenticates an MCP transport request without handing it a credential to persist. */
+  async fetchMcp(url: string | URL, init?: RequestInit): Promise<Response> {
+    const target = String(url)
+
+    if (!isComposioMcpUrl(target)) throw new ComposioRefused(REDIRECT_REFUSED)
+
+    const request = new Request(target, { ...init, redirect: "manual" })
+
+    request.headers.set("x-api-key", this.apiKey)
+
+    const response = await this.transport(request)
+
+    if (response.redirected || isRedirect(response.status))
+      throw new ComposioRefused(REDIRECT_REFUSED)
+
+    return response
   }
 
   /** A Connect Link for one toolkit, which the person opens to sign in or paste a key. */
