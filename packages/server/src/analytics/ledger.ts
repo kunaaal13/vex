@@ -6,13 +6,15 @@ import { z } from "zod"
  * its own Durable Object and no single query can reach them all.
  */
 
-/** One finished turn's tokens, as the bot's event log reports them. */
+/** A closed execution turn and the tokens its engine reported in the event log. */
 export interface TurnUsage {
   userId: string
   botId: number
   threadId: number
   turnId: number
-  /** When the turn's usage was recorded, epoch milliseconds on the bot's clock. */
+  /** When the turn started, to distinguish turns after a bot ID is reused. */
+  startedAt: number
+  /** When the turn closed, epoch milliseconds on the bot's clock. */
   at: number
   inputTokens: number
   outputTokens: number
@@ -30,38 +32,28 @@ export const ActivityRow = z.object({
 export type ActivityRow = z.infer<typeof ActivityRow>
 
 /**
- * The ledger's primary key, as migration 0002 builds it: the account, the bot and the turn.
- * `bots.id` and `turns.id` are each a primary key inside one account's own UserHub, so two
- * accounts' first turns are both `(1, 1)` and only the account keeps them apart.
- *
- * Every statement that names the key reads it from here — the append below and the benchmark's
- * bulk load — because a conflict target the branch does not have is refused outright, and a
- * hardcoded copy is what let the benchmark rot through the rekey.
+ * Accounts can have the same bot and turn IDs. A replacement bot can also reuse both IDs from
+ * a deleted bot in the same account, so the key includes the turn's durable start time.
  */
-export const TURN_LEDGER_KEY = ["user_id", "bot_id", "turn_id"] as const
+export const TURN_LEDGER_KEY = ["user_id", "bot_id", "turn_id", "started_at"] as const
 
 /** The key as a statement spells it. */
 export const TURN_LEDGER_KEY_COLUMNS = TURN_LEDGER_KEY.join(", ")
 
-/**
- * Adds a turn's tokens, or adds them again to the row a longer turn already wrote (a second
- * opinion spends its own tokens inside the same turn).
- */
-export const APPEND_TURN_SQL = `INSERT INTO turn_ledger
-  (user_id, bot_id, turn_id, thread_id, settled_at, input_tokens, output_tokens)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-ON CONFLICT (${TURN_LEDGER_KEY_COLUMNS}) DO UPDATE SET
-  settled_at = EXCLUDED.settled_at,
-  input_tokens = turn_ledger.input_tokens + EXCLUDED.input_tokens,
-  output_tokens = turn_ledger.output_tokens + EXCLUDED.output_tokens`
+/** Writes the final snapshot once, including when the same closure is retried. */
+export const SAVE_TURN_SQL = `INSERT INTO turn_ledger
+  (user_id, bot_id, turn_id, thread_id, started_at, settled_at, input_tokens, output_tokens)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (${TURN_LEDGER_KEY_COLUMNS}) DO NOTHING`
 
-/** The placeholders `APPEND_TURN_SQL` binds, in order. */
-export function appendTurnParams(turn: TurnUsage): (string | number)[] {
+/** The placeholders `SAVE_TURN_SQL` binds, in order. */
+export function saveTurnParams(turn: TurnUsage): (string | number)[] {
   return [
     turn.userId,
     turn.botId,
     turn.turnId,
     turn.threadId,
+    turn.startedAt,
     turn.at,
     turn.inputTokens,
     turn.outputTokens,

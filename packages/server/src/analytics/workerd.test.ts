@@ -14,6 +14,7 @@ import { z } from "zod"
  * not open.
  */
 const HOST = "standin.planetscale.test"
+const REDIRECT = "https://redirect.planetscale.test/sql"
 const BRANCH_URL = `postgresql://vex:standin-password@${HOST}:5432/vex-analytics`
 
 interface Wire {
@@ -23,6 +24,7 @@ interface Wire {
 }
 
 const requests: Wire[] = []
+let redirect = false
 
 /** One query as it arrives over the wire: the statement and its bound values, which travel as text. */
 const Query = z.object({
@@ -33,11 +35,11 @@ const Query = z.object({
 const FIELDS = [
   { name: "day", dataTypeID: 25 },
   { name: "user_id", dataTypeID: 25 },
-  { name: "turns", dataTypeID: 23 },
-  { name: "input_tokens", dataTypeID: 23 },
-  { name: "output_tokens", dataTypeID: 23 },
+  { name: "turns", dataTypeID: 20 },
+  { name: "input_tokens", dataTypeID: 20 },
+  { name: "output_tokens", dataTypeID: 20 },
 ]
-const ROW = ["2026-11-19", "workerd_probe", 1, 900, 120]
+const ROW = ["2026-11-19", "workerd_probe", "1", "900", "120"]
 
 /**
  * PlanetScale's side of the wire: the driver's one POST per query, answered with fields and rows for
@@ -47,6 +49,10 @@ async function standIn(request: StandInRequest): Promise<StandInResponse> {
   const body = Query.parse(await request.json())
 
   requests.push({ url: request.url, query: body.query, params: body.params })
+
+  if (redirect && request.url === `https://${HOST}/sql`) {
+    return new StandInResponse(null, { status: 307, headers: { Location: REDIRECT } })
+  }
 
   const payload = body.query.trimStart().startsWith("INSERT")
     ? { command: "INSERT", rowCount: 1, fields: [], rows: [] }
@@ -94,7 +100,7 @@ beforeAll(async () => {
 
 afterAll(() => mf?.dispose())
 
-test("the HTTP transport opens inside a Durable Object and round trips one turn", async () => {
+test("the Durable Object sends closed API and CLI snapshots over HTTP", async () => {
   if (!mf) throw new Error("Miniflare did not start: the transport gate did not run")
 
   const namespace = await mf.getDurableObjectNamespace("PROBE")
@@ -117,15 +123,30 @@ test("the HTTP transport opens inside a Durable Object and round trips one turn"
     `https://${HOST}/sql`,
     `https://${HOST}/sql`,
     `https://${HOST}/sql`,
+    `https://${HOST}/sql`,
   ])
   expect(requests[0]?.query).toContain("INSERT INTO turn_ledger")
-  expect(requests[0]?.query).toContain("ON CONFLICT (user_id, bot_id, turn_id) DO UPDATE")
+  expect(requests[0]?.query).toContain(
+    "ON CONFLICT (user_id, bot_id, turn_id, started_at) DO NOTHING",
+  )
   // The HTTP protocol sends every bound value as text; the branch casts them to the column types.
   // The account leads, because it is part of the key the statement names.
-  const first = ["workerd_probe", 1, 1, 1, Date.UTC(2026, 10, 19, 12), 900, 120].map(String)
-  const second = ["workerd_probe_two", 1, 1, 1, Date.UTC(2026, 10, 19, 12), 5, 6].map(String)
+  const at = Date.UTC(2026, 10, 19, 12)
+  const first = ["workerd_probe", 1, 1, 1, at - 1000, at, 900, 120].map(String)
+  const second = ["workerd_probe", 1, 2, 1, at - 500, at, 0, 0].map(String)
 
   expect(requests[0]?.params).toEqual(first)
-  expect(requests[1]?.params).toEqual(second)
-  expect(requests[2]?.query).toContain("FROM turn_ledger")
+  expect(requests[1]?.params).toEqual(first)
+  expect(requests[2]?.params).toEqual(second)
+  expect(requests[3]?.query).toContain("FROM turn_ledger")
+
+  redirect = true
+  const report = await probe.fetch("https://probe.internal/report")
+
+  expect(report.status).toBe(200)
+  expect(await report.json()).toMatchObject({
+    available: false,
+    reason: "The activity ledger could not be read.",
+  })
+  expect(requests.slice(4).map((request) => request.url)).toEqual([`https://${HOST}/sql`])
 }, 60_000)

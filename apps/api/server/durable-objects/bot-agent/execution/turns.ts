@@ -98,7 +98,7 @@ import {
   legacyAllowedActionClasses,
   legacyBlockedActionClasses,
 } from "@vex/server/chat/permission-store"
-import { backfillThreadTitles, endTurn, openTurnOf, startTurn } from "@vex/server/chat/thread-store"
+import { backfillThreadTitles, openTurnOf, startTurn } from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import {
   personaHashOf,
@@ -134,6 +134,7 @@ import { vectorSetup } from "../vector"
 import { chatBot, chatWorkFolder, refreshChatGit } from "../workspace/projects"
 import { apiAttempt, cliAttempt, checkCliDispatch, runAttempts, type Attempt } from "./attempt"
 import { CliBridge, isRetryable } from "./cli-bridge"
+import { closeExecutionTurn, recordClosedTurn } from "./close-turn"
 import { cliCommandsOf, saveCliCommands } from "./commands"
 import { continueStalled } from "./continuation"
 import { takeDeskAllow } from "./desk-actions"
@@ -171,7 +172,10 @@ export function onStart(host: BotHost): void {
 
   const interrupted = interruptOpenTurns(host.storage, Date.now())
 
-  for (const record of interrupted) publish(host, record)
+  for (const record of interrupted) {
+    recordClosedTurn(host, record.threadId, record.turnId)
+    publish(host, record)
+  }
 
   if (interrupted.length > 0) {
     host.waitUntil(
@@ -1087,7 +1091,7 @@ export async function runTurn(
         host.state.turnStops.delete(turnId)
         host.state.redactions.delete(turnId)
       },
-      end: (status) => endTurn(host.storage, turnId, status, endedAt),
+      end: (status) => closeExecutionTurn(host, { threadId, turnId, endedAt, outcome: status }),
       retainClosure: (status) => {
         host.state.pendingClosures.set(threadId, { turnId, outcome: status, endedAt })
       },

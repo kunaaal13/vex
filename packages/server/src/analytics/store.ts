@@ -7,8 +7,8 @@ import { postgresLedger } from "./postgres"
  * them can move without touching a caller.
  */
 export interface AnalyticsStore {
-  /** Adds one turn's tokens, or adds more to the row that turn already has. */
-  appendTurn(turn: TurnUsage): Promise<void>
+  /** Saves the final usage snapshot once for a closed turn. */
+  saveTurn(turn: TurnUsage): Promise<void>
   /** Turns and tokens per day and person, `since` inclusive to `until` exclusive, epoch ms. */
   activity(range: { since: number; until: number }): Promise<ActivityRow[]>
 }
@@ -56,11 +56,39 @@ export async function recordTurn(
   try {
     const target = store === undefined ? analyticsStore(env) : store
 
-    await target?.appendTurn(turn)
+    await target?.saveTurn(turn)
   } catch (cause) {
     failedWrites += 1
 
     // The class alone: the driver's message carries the branch host.
     console.error("ledger write failed", cause instanceof Error ? cause.name : typeof cause)
+  }
+}
+
+/** Reads one closed execution turn from the BotAgent's own persisted log and saves its snapshot. */
+export async function recordTurnFromLog(
+  env: AnalyticsEnv,
+  storage: DurableObjectStorage,
+  ids: Pick<TurnUsage, "userId" | "botId" | "threadId" | "turnId">,
+): Promise<void> {
+  try {
+    const [turn] = storage.sql.exec<
+      Pick<TurnUsage, "startedAt" | "at" | "inputTokens" | "outputTokens">
+    >(
+      `SELECT t.started_at AS startedAt, t.ended_at AS at,
+        COALESCE(SUM(json_extract(e.payload, '$.inputTokens')), 0) AS inputTokens,
+        COALESCE(SUM(json_extract(e.payload, '$.outputTokens')), 0) AS outputTokens
+      FROM turns AS t
+      LEFT JOIN events AS e ON e.thread_id = t.thread_id AND e.turn_id = t.id AND e.type = 'usage'
+      WHERE t.id = ? AND t.thread_id = ? AND t.ended_at IS NOT NULL
+      GROUP BY t.id`,
+      ids.turnId,
+      ids.threadId,
+    )
+
+    if (turn) await recordTurn(env, { ...ids, ...turn })
+  } catch {
+    failedWrites += 1
+    console.error("Could not read activity ledger turn snapshot")
   }
 }

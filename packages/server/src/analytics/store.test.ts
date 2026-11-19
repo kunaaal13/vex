@@ -4,8 +4,8 @@ import { readdir, readFile } from "node:fs/promises"
 import { ACTIVITY_MAX_DAYS, instanceActivity } from "./activity"
 import {
   type ActivityRow,
-  appendTurnParams,
-  APPEND_TURN_SQL,
+  saveTurnParams,
+  SAVE_TURN_SQL,
   dayOf,
   TURN_LEDGER_KEY_COLUMNS,
 } from "./ledger"
@@ -14,7 +14,7 @@ import { analyticsStore, type AnalyticsStore, ledgerWriteFailures, recordTurn } 
 const NOW = Date.UTC(2026, 10, 19, 6, 0, 0)
 const DAY = 86_400_000
 
-/** A store that keeps turns the way the ledger does: one row per account, bot and turn, added. */
+/** A store that keeps the first snapshot for each turn. */
 type FakeRow = { userId: string; at: number; input: number; output: number }
 
 function fakeStore(): AnalyticsStore & { rows: Map<string, FakeRow> } {
@@ -22,15 +22,16 @@ function fakeStore(): AnalyticsStore & { rows: Map<string, FakeRow> } {
 
   return {
     rows,
-    async appendTurn(turn) {
-      const key = `${turn.userId}:${turn.botId}:${turn.turnId}`
-      const existing = rows.get(key)
+    async saveTurn(turn) {
+      const key = `${turn.userId}:${turn.botId}:${turn.turnId}:${turn.startedAt}`
+
+      if (rows.has(key)) return
 
       rows.set(key, {
         userId: turn.userId,
         at: turn.at,
-        input: (existing?.input ?? 0) + turn.inputTokens,
-        output: (existing?.output ?? 0) + turn.outputTokens,
+        input: turn.inputTokens,
+        output: turn.outputTokens,
       })
     },
     async activity({ since, until }) {
@@ -60,11 +61,12 @@ function fakeStore(): AnalyticsStore & { rows: Map<string, FakeRow> } {
   }
 }
 
-const turn = (over: Partial<Parameters<AnalyticsStore["appendTurn"]>[0]> = {}) => ({
+const turn = (over: Partial<Parameters<AnalyticsStore["saveTurn"]>[0]> = {}) => ({
   userId: "u_one",
   botId: 1,
   threadId: 1,
   turnId: 1,
+  startedAt: NOW - 2000,
   at: NOW - 1000,
   inputTokens: 100,
   outputTokens: 10,
@@ -74,7 +76,7 @@ const turn = (over: Partial<Parameters<AnalyticsStore["appendTurn"]>[0]> = {}) =
 /** Turns refused the way a role whose grants were narrowed refuses them: reads work, inserts do not. */
 function refusingStore(): AnalyticsStore {
   return {
-    async appendTurn() {
+    async saveTurn() {
       throw new TypeError("password authentication failed for standin-host.psdb.cloud")
     },
     async activity() {
@@ -114,9 +116,9 @@ describe("instanceActivity", () => {
   test("sums a day across people and orders both by what the report reads", async () => {
     const store = fakeStore()
 
-    await store.appendTurn(turn({ turnId: 1, at: NOW - 2 * DAY }))
-    await store.appendTurn(turn({ turnId: 2, at: NOW - DAY }))
-    await store.appendTurn(turn({ userId: "u_two", botId: 2, turnId: 1, at: NOW - 1000 }))
+    await store.saveTurn(turn({ turnId: 1, at: NOW - 2 * DAY }))
+    await store.saveTurn(turn({ turnId: 2, at: NOW - DAY }))
+    await store.saveTurn(turn({ userId: "u_two", botId: 2, turnId: 1, at: NOW - 1000 }))
 
     const report = await instanceActivity({}, { days: 7, now: NOW, store })
 
@@ -138,14 +140,14 @@ describe("instanceActivity", () => {
 
     // `bots.id` and `turns.id` are primary keys inside one account's own UserHub, so this is the
     // ordinary shape of an instance's first day, not a collision nobody reaches.
-    await store.appendTurn(turn({ userId: "u_one", botId: 1, turnId: 1, inputTokens: 100 }))
-    await store.appendTurn(turn({ userId: "u_two", botId: 1, turnId: 1, inputTokens: 900 }))
-    await store.appendTurn(turn({ userId: "u_one", botId: 1, turnId: 1, inputTokens: 100 }))
+    await store.saveTurn(turn({ userId: "u_one", botId: 1, turnId: 1, inputTokens: 100 }))
+    await store.saveTurn(turn({ userId: "u_two", botId: 1, turnId: 1, inputTokens: 900 }))
+    await store.saveTurn(turn({ userId: "u_one", botId: 1, turnId: 1, inputTokens: 100 }))
 
     const report = await instanceActivity({}, { days: 7, now: NOW, store })
 
     expect(report.people).toEqual([
-      { userId: "u_one", turns: 1, inputTokens: 200, outputTokens: 20 },
+      { userId: "u_one", turns: 1, inputTokens: 100, outputTokens: 10 },
       { userId: "u_two", turns: 1, inputTokens: 900, outputTokens: 10 },
     ])
   })
@@ -153,8 +155,8 @@ describe("instanceActivity", () => {
   test("leaves turns outside the window out of the report", async () => {
     const store = fakeStore()
 
-    await store.appendTurn(turn({ turnId: 1, at: NOW - 8 * DAY }))
-    await store.appendTurn(turn({ turnId: 2, at: NOW - DAY }))
+    await store.saveTurn(turn({ turnId: 1, at: NOW - 8 * DAY }))
+    await store.saveTurn(turn({ turnId: 2, at: NOW - DAY }))
 
     const report = await instanceActivity({}, { days: 7, now: NOW, store })
 
@@ -173,7 +175,7 @@ describe("instanceActivity", () => {
 
   test("an empty report names the refusals this isolate saw, not an idle instance", async () => {
     const quiet: AnalyticsStore = {
-      async appendTurn() {},
+      async saveTurn() {},
       async activity() {
         return []
       },
@@ -192,18 +194,18 @@ describe("instanceActivity", () => {
     expect(report.reason).toContain("isolate answering this report")
   })
 
-  test("reports an unreachable ledger as an answer, not a thrown turn", async () => {
+  test("reports an unreachable ledger without returning its connection details", async () => {
     const failing: AnalyticsStore = {
-      async appendTurn() {},
+      async saveTurn() {},
       async activity() {
-        throw new Error("connection refused")
+        throw new Error("connection refused for standin-host.psdb.cloud")
       },
     }
 
     const report = await instanceActivity({}, { days: 7, now: NOW, store: failing })
 
     expect(report.available).toBe(false)
-    expect(report.reason).toContain("connection refused")
+    expect(report.reason).toBe("The activity ledger could not be read.")
   })
 })
 
@@ -226,21 +228,26 @@ describe("the ledger's seam", () => {
     expect(logged).toEqual([["ledger write failed", "TypeError"]])
   })
 
-  test("a second report of one turn adds to its row instead of writing another", () => {
-    expect(APPEND_TURN_SQL).toContain("ON CONFLICT (user_id, bot_id, turn_id) DO UPDATE")
-    expect(APPEND_TURN_SQL).toContain("turn_ledger.input_tokens + EXCLUDED.input_tokens")
-    // The account is in the key, so nothing can be added to a row another person owns.
-    expect(APPEND_TURN_SQL).not.toContain("ON CONFLICT (bot_id, turn_id)")
+  test("a second report of one turn leaves its original snapshot in place", () => {
+    expect(SAVE_TURN_SQL).toContain("ON CONFLICT (user_id, bot_id, turn_id, started_at) DO NOTHING")
   })
 
   test("binds one turn's values in the order the insert names its columns", () => {
     expect(
-      appendTurnParams(
-        turn({ botId: 4, turnId: 9, threadId: 2, at: 5, inputTokens: 6, outputTokens: 7 }),
+      saveTurnParams(
+        turn({
+          botId: 4,
+          turnId: 9,
+          threadId: 2,
+          startedAt: 3,
+          at: 5,
+          inputTokens: 6,
+          outputTokens: 7,
+        }),
       ),
-    ).toEqual(["u_one", 4, 9, 2, 5, 6, 7])
-    expect(APPEND_TURN_SQL).toContain(
-      "(user_id, bot_id, turn_id, thread_id, settled_at, input_tokens, output_tokens)",
+    ).toEqual(["u_one", 4, 9, 2, 3, 5, 6, 7])
+    expect(SAVE_TURN_SQL).toContain(
+      "(user_id, bot_id, turn_id, thread_id, started_at, settled_at, input_tokens, output_tokens)",
     )
   })
 

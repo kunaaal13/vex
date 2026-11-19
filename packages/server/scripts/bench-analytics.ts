@@ -1,9 +1,9 @@
 /**
  * The activity report's query, measured on the two stores it could live in: a local D1 database
  * inside workerd (the engine the deployed D1 runs, with the same row accounting) and the real
- * PlanetScale branch behind `ANALYTICS_DATABASE_URL`.
+ * disposable PlanetScale branch behind `ANALYTICS_TEST_DATABASE_URL`.
  *
- *   ANALYTICS_DATABASE_URL=postgresql://… bun packages/server/scripts/bench-analytics.ts [turns]
+ *   ANALYTICS_TEST_DATABASE_URL=postgresql://… bun packages/server/scripts/bench-analytics.ts [turns]
  *
  * The rows are one synthetic account each, spread over 30 days at the same times of day, which is
  * the shape a month of real turns makes. Nothing is invented about the stores: D1's `rows_read` is
@@ -21,7 +21,11 @@ const PEOPLE_PER_DAY = 24
 const UTC_DAY = 86_400_000
 const START = Date.UTC(2002, 0, 1)
 const ROUNDS = 5
-const url = process.env.ANALYTICS_DATABASE_URL?.trim()
+const url = process.env.ANALYTICS_TEST_DATABASE_URL?.trim()
+const prefix = `bench_${crypto.randomUUID()}_`
+const latencyUserId = `${prefix}latency`
+
+if (!Number.isSafeInteger(TURNS) || TURNS <= 0) throw new Error("Specify a positive turn count.")
 
 /** D1's published row prices, from https://developers.cloudflare.com/d1/platform/pricing/. */
 const ROWS_READ_PER_MILLION = 0.001
@@ -39,17 +43,19 @@ interface Turn {
 
 /** Turns spread over 30 days: `TURNS / 30` a day, starting evenly through each day. */
 function turns(): Turn[] {
-  const perDay = Math.floor(TURNS / 30)
   const out: Turn[] = []
 
   for (let day = 0; day < 30; day += 1) {
+    const turnOffset = Math.floor((day * TURNS) / 30)
+    const perDay = Math.floor(((day + 1) * TURNS) / 30) - turnOffset
+
     for (let index = 0; index < perDay; index += 1) {
-      const userId = `bench_${(index * 7 + day) % USERS}`
+      const userId = `${prefix}${(index * 7 + day) % USERS}`
 
       out.push({
         userId,
         botId: 1000 + ((index * 13 + day) % PEOPLE_PER_DAY),
-        turnId: day * perDay + index + 1,
+        turnId: turnOffset + index + 1,
         threadId: (index % 5) + 1,
         at: START + day * UTC_DAY + Math.floor((index / perDay) * UTC_DAY),
         inputTokens: 900 + (index % 400),
@@ -108,7 +114,7 @@ async function measureD1(rows: Turn[]) {
       .prepare(
         `CREATE TABLE turn_ledger (
           bot_id INTEGER NOT NULL, turn_id INTEGER NOT NULL, user_id TEXT NOT NULL,
-          thread_id INTEGER NOT NULL, settled_at INTEGER NOT NULL,
+          thread_id INTEGER NOT NULL, started_at INTEGER NOT NULL, settled_at INTEGER NOT NULL,
           input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
           PRIMARY KEY (${TURN_LEDGER_KEY_COLUMNS})
         )`,
@@ -124,6 +130,13 @@ async function measureD1(rows: Turn[]) {
         "CREATE TABLE usage_months (user_id TEXT, month TEXT, turns INTEGER, PRIMARY KEY (user_id, month))",
       )
       .run()
+    await db.batch(
+      Array.from({ length: USERS }, (_, index) =>
+        db
+          .prepare("INSERT INTO usage_months (user_id, month, turns) VALUES (?, ?, ?)")
+          .bind(`${prefix}${index}`, "2002-01", 30),
+      ),
+    )
 
     const started = performance.now()
     let rowsWritten = 0
@@ -133,14 +146,14 @@ async function measureD1(rows: Turn[]) {
       const values = chunk
         .map(
           (turn) =>
-            `(${turn.botId}, ${turn.turnId}, '${turn.userId}', ${turn.threadId}, ${turn.at}, ${turn.inputTokens}, ${turn.outputTokens})`,
+            `(${turn.botId}, ${turn.turnId}, '${turn.userId}', ${turn.threadId}, ${turn.at}, ${turn.at}, ${turn.inputTokens}, ${turn.outputTokens})`,
         )
         .join(", ")
 
       const written = await db
         .prepare(
           `INSERT INTO turn_ledger
-            (bot_id, turn_id, user_id, thread_id, settled_at, input_tokens, output_tokens)
+            (bot_id, turn_id, user_id, thread_id, started_at, settled_at, input_tokens, output_tokens)
            VALUES ${values}`,
         )
         .run()
@@ -174,7 +187,7 @@ async function measureD1(rows: Turn[]) {
     for (let index = 0; index < 40; index += 1) {
       const before = performance.now()
 
-      await admission.bind(`bench_${index % USERS}`, "2002-01").all()
+      await admission.bind(`${prefix}${index % USERS}`, "2002-01").all()
       alone.push(performance.now() - before)
     }
 
@@ -186,7 +199,7 @@ async function measureD1(rows: Turn[]) {
         for (let index = 0; index < 40; index += 1) {
           const before = performance.now()
 
-          await admission.bind(`bench_${index % USERS}`, "2002-01").all()
+          await admission.bind(`${prefix}${index % USERS}`, "2002-01").all()
           beside.push(performance.now() - before)
         }
       })(),
@@ -200,6 +213,7 @@ async function measureD1(rows: Turn[]) {
       returned,
       requestAloneMs: median(alone),
       requestBesideMs: median(beside),
+      requestLongestBesideMs: Math.max(...beside),
       costPerQuery: (rowsRead / 1_000_000) * ROWS_READ_PER_MILLION,
       costPerWrite: (rowsWritten / 1_000_000) * ROWS_WRITTEN_PER_MILLION,
     }
@@ -236,25 +250,33 @@ async function measurePlanetScale(rows: Turn[]) {
   if (!url) return null
 
   const sql = new SQL({ url, max: 1 })
+  const userIds = [
+    ...Array.from({ length: USERS }, (_, index) => `${prefix}${index}`),
+    latencyUserId,
+  ]
+  let wrote = false
 
   try {
+    // A second benchmark would add rows to this run's report window.
+    await sql`SELECT pg_advisory_lock(72700002::bigint)`
     await assertLedgerKey(sql)
-    await sql`DELETE FROM turn_ledger WHERE user_id LIKE 'bench_%'`
 
     const started = performance.now()
 
     // Bulk load, which production never does: turns arrive one at a time. The runtime's own
     // append is timed separately below.
+    wrote = true
+
     for (let at = 0; at < rows.length; at += 500) {
       const chunk = rows.slice(at, at + 500)
       const values = chunk.map(
         (turn) =>
-          `(${turn.botId}, ${turn.turnId}, '${turn.userId}', ${turn.threadId}, ${turn.at}, ${turn.inputTokens}, ${turn.outputTokens})`,
+          `(${turn.botId}, ${turn.turnId}, '${turn.userId}', ${turn.threadId}, ${turn.at}, ${turn.at}, ${turn.inputTokens}, ${turn.outputTokens})`,
       )
 
       await sql.unsafe(
         `INSERT INTO turn_ledger
-          (bot_id, turn_id, user_id, thread_id, settled_at, input_tokens, output_tokens)
+          (bot_id, turn_id, user_id, thread_id, started_at, settled_at, input_tokens, output_tokens)
          VALUES ${values.join(", ")}
          ON CONFLICT (${TURN_LEDGER_KEY_COLUMNS}) DO NOTHING`,
       )
@@ -279,11 +301,12 @@ async function measurePlanetScale(rows: Turn[]) {
     for (let index = 0; index < 10; index += 1) {
       const before = performance.now()
 
-      await store.appendTurn({
-        userId: "bench_latency",
+      await store.saveTurn({
+        userId: latencyUserId,
         botId: 9_999,
         threadId: 1,
         turnId: index + 1,
+        startedAt: START - UTC_DAY,
         at: START - UTC_DAY,
         inputTokens: 1,
         outputTokens: 1,
@@ -312,14 +335,17 @@ async function measurePlanetScale(rows: Turn[]) {
         .join("\n"),
     }
   } finally {
-    await sql`DELETE FROM turn_ledger WHERE user_id LIKE 'bench_%'`
-    await sql.close()
+    try {
+      if (wrote) await sql`DELETE FROM turn_ledger WHERE user_id IN ${sql(userIds)}`
+    } finally {
+      await sql.close()
+    }
   }
 }
 
 const data = turns()
 
-console.log(`${TURNS.toLocaleString()} turns, ${USERS} accounts, 30 days\n`)
+console.log(`${TURNS.toLocaleString()} turns, up to ${USERS} accounts, 30 days\n`)
 
 const d1 = await measureD1(data)
 
@@ -332,7 +358,7 @@ console.log(
 )
 console.log(`  reported      ${d1.returned} rows (days × people)`)
 console.log(
-  `  request path  ${d1.requestAloneMs.toFixed(1)} ms alone, ${d1.requestBesideMs.toFixed(1)} ms beside the report`,
+  `  request path  ${d1.requestAloneMs.toFixed(1)} ms median alone, ${d1.requestBesideMs.toFixed(1)} ms median and ${d1.requestLongestBesideMs.toFixed(1)} ms max beside the report`,
 )
 
 const pscale = await measurePlanetScale(data)
@@ -354,5 +380,5 @@ if (pscale) {
       .join("\n")}`,
   )
 } else {
-  console.log("\nPlanetScale leg skipped: set ANALYTICS_DATABASE_URL.")
+  console.log("\nPlanetScale leg skipped: set ANALYTICS_TEST_DATABASE_URL to a disposable branch.")
 }
