@@ -30,6 +30,7 @@ import { Route as AuthedSettingsBrowserRouteImport } from './routes/_authed/sett
 import { Route as AuthedSettingsEnginesRouteImport } from './routes/_authed/settings/engines'
 import { Route as AuthedSettingsMcpRouteImport } from './routes/_authed/settings/mcp'
 import { Route as AuthedSettingsMemoryRouteImport } from './routes/_authed/settings/memory'
+import { Route as AuthedSettingsModelsRouteImport } from './routes/_authed/settings/models'
 import { Route as AuthedSettingsNotificationsRouteImport } from './routes/_authed/settings/notifications'
 import { Route as AuthedSettingsPeopleRouteImport } from './routes/_authed/settings/people'
 import { Route as AuthedSettingsPermissionsRouteImport } from './routes/_authed/settings/permissions'
@@ -152,6 +153,11 @@ const AuthedSettingsMemoryRoute = AuthedSettingsMemoryRouteImport.update({
   path: '/memory',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
+const AuthedSettingsModelsRoute = AuthedSettingsModelsRouteImport.update({
+  id: '/models',
+  path: '/models',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
 const AuthedSettingsNotificationsRoute =
   AuthedSettingsNotificationsRouteImport.update({
     id: '/notifications',
@@ -263,6 +269,7 @@ export interface FileRoutesByFullPath {
   '/settings/engines': typeof AuthedSettingsEnginesRoute
   '/settings/mcp': typeof AuthedSettingsMcpRoute
   '/settings/memory': typeof AuthedSettingsMemoryRoute
+  '/settings/models': typeof AuthedSettingsModelsRoute
   '/settings/notifications': typeof AuthedSettingsNotificationsRoute
   '/settings/people': typeof AuthedSettingsPeopleRoute
   '/settings/permissions': typeof AuthedSettingsPermissionsRoute
@@ -299,6 +306,7 @@ export interface FileRoutesByTo {
   '/settings/engines': typeof AuthedSettingsEnginesRoute
   '/settings/mcp': typeof AuthedSettingsMcpRoute
   '/settings/memory': typeof AuthedSettingsMemoryRoute
+  '/settings/models': typeof AuthedSettingsModelsRoute
   '/settings/notifications': typeof AuthedSettingsNotificationsRoute
   '/settings/people': typeof AuthedSettingsPeopleRoute
   '/settings/permissions': typeof AuthedSettingsPermissionsRoute
@@ -338,6 +346,7 @@ export interface FileRoutesById {
   '/_authed/settings/engines': typeof AuthedSettingsEnginesRoute
   '/_authed/settings/mcp': typeof AuthedSettingsMcpRoute
   '/_authed/settings/memory': typeof AuthedSettingsMemoryRoute
+  '/_authed/settings/models': typeof AuthedSettingsModelsRoute
   '/_authed/settings/notifications': typeof AuthedSettingsNotificationsRoute
   '/_authed/settings/people': typeof AuthedSettingsPeopleRoute
   '/_authed/settings/permissions': typeof AuthedSettingsPermissionsRoute
@@ -378,6 +387,7 @@ export interface FileRouteTypes {
     | '/settings/engines'
     | '/settings/mcp'
     | '/settings/memory'
+    | '/settings/models'
     | '/settings/notifications'
     | '/settings/people'
     | '/settings/permissions'
@@ -414,6 +424,7 @@ export interface FileRouteTypes {
     | '/settings/engines'
     | '/settings/mcp'
     | '/settings/memory'
+    | '/settings/models'
     | '/settings/notifications'
     | '/settings/people'
     | '/settings/permissions'
@@ -452,6 +463,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/engines'
     | '/_authed/settings/mcp'
     | '/_authed/settings/memory'
+    | '/_authed/settings/models'
     | '/_authed/settings/notifications'
     | '/_authed/settings/people'
     | '/_authed/settings/permissions'
@@ -626,6 +638,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsMemoryRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/models': {
+      id: '/_authed/settings/models'
+      path: '/models'
+      fullPath: '/settings/models'
+      preLoaderRoute: typeof AuthedSettingsModelsRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/notifications': {
       id: '/_authed/settings/notifications'
       path: '/notifications'
@@ -749,6 +768,7 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsEnginesRoute: typeof AuthedSettingsEnginesRoute
   AuthedSettingsMcpRoute: typeof AuthedSettingsMcpRoute
   AuthedSettingsMemoryRoute: typeof AuthedSettingsMemoryRoute
+  AuthedSettingsModelsRoute: typeof AuthedSettingsModelsRoute
   AuthedSettingsNotificationsRoute: typeof AuthedSettingsNotificationsRoute
   AuthedSettingsPeopleRoute: typeof AuthedSettingsPeopleRoute
   AuthedSettingsPermissionsRoute: typeof AuthedSettingsPermissionsRoute
@@ -766,6 +786,7 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsEnginesRoute: AuthedSettingsEnginesRoute,
   AuthedSettingsMcpRoute: AuthedSettingsMcpRoute,
   AuthedSettingsMemoryRoute: AuthedSettingsMemoryRoute,
+  AuthedSettingsModelsRoute: AuthedSettingsModelsRoute,
   AuthedSettingsNotificationsRoute: AuthedSettingsNotificationsRoute,
   AuthedSettingsPeopleRoute: AuthedSettingsPeopleRoute,
   AuthedSettingsPermissionsRoute: AuthedSettingsPermissionsRoute,
