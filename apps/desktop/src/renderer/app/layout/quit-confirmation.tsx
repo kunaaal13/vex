@@ -1,4 +1,4 @@
-import type { DesktopQuitTurn } from "@vex/core/protocol/desktop"
+import type { DesktopQuitAnswer, DesktopQuitTurn } from "@vex/core/protocol/desktop"
 import { useRef } from "react"
 
 import { useDesktopQuit } from "@/shared/hooks/use-desktop-quit"
@@ -58,6 +58,7 @@ export function QuitConfirmation() {
 
   return (
     <QuitQuestion
+      id={state.request.id}
       count={state.request.count}
       turns={state.request.turns}
       quitting={state.phase === "quitting"}
@@ -68,15 +69,17 @@ export function QuitConfirmation() {
 
 /** One quit question: what it would interrupt, and the two answers. */
 function QuitQuestion({
+  id,
   count,
   turns,
   quitting,
   answer,
 }: {
+  id: string
   count: number
   turns: DesktopQuitTurn[]
   quitting: boolean
-  answer: (answer: { quit: boolean }) => void
+  answer: (answer: DesktopQuitAnswer) => void
 }) {
   const popup = useRef<HTMLDivElement>(null)
   const quit = quitKey()
@@ -87,7 +90,7 @@ function QuitQuestion({
   function settle(quitTheApp: boolean): void {
     if (quitting) return
 
-    answer({ quit: quitTheApp })
+    answer({ id, quit: quitTheApp })
   }
 
   return (

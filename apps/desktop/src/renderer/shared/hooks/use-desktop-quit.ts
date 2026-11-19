@@ -30,6 +30,18 @@ export function useDesktopQuit(): {
 
     if (!quit) return
 
+    /** Takes a question the app stopped waiting on off the screen. */
+    const withdraw = (id: string) => {
+      setState((current) => {
+        if (current.phase === "idle" || current.request.id !== id) return current
+
+        open.current = null
+        settled.current = id
+
+        return { phase: "idle" }
+      })
+    }
+
     /** Takes a question the app sent, or one that was already waiting when the page mounted. */
     const take = (request: DesktopQuitRequest | null) => {
       if (!request || request.id === settled.current) return
@@ -41,7 +53,13 @@ export function useDesktopQuit(): {
     // A question sent while the page was still loading is picked up here, so no quit is missed.
     void quit.pending().then(take, () => {})
 
-    return quit.onRequest(take)
+    const stopAsking = quit.onRequest(take)
+    const stopWithdrawing = quit.onWithdrawn(withdraw)
+
+    return () => {
+      stopAsking()
+      stopWithdrawing()
+    }
   }, [])
 
   const answer = useCallback((next: DesktopQuitAnswer) => {
@@ -52,9 +70,18 @@ export function useDesktopQuit(): {
     open.current = null
     settled.current = request.id
 
-    setState(next.quit ? { phase: "quitting", request } : { phase: "idle" })
+    // The question stays up as "Quitting…" only when the app accepted the answer; a question it
+    // already withdrew closes instead of promising a quit nobody is waiting on.
+    setState({ phase: "idle" })
 
-    void desktopBridge()?.quit.answer(next)
+    void desktopBridge()
+      ?.quit.answer({ id: request.id, quit: next.quit })
+      .then(
+        (accepted) => {
+          if (accepted && next.quit) setState({ phase: "quitting", request })
+        },
+        () => {},
+      )
   }, [])
 
   return { state, answer }

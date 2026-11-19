@@ -39,8 +39,11 @@ function stubBridge(pending: DesktopQuitRequest | null = null): void {
 
           return () => {}
         },
+        onWithdrawn: () => () => {},
         answer: async (answer: DesktopQuitAnswer) => {
           answers.push(answer)
+
+          return true
         },
         asks: async () => true,
         setAsks: async (asks: boolean) => {
@@ -112,7 +115,7 @@ test("Return quits, without a button carrying the focus ring", async () => {
 
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Enter" })
 
-  await waitFor(() => expect(answers).toEqual([{ quit: true }]))
+  await waitFor(() => expect(answers).toEqual([{ id: "quit-1", quit: true }]))
 })
 
 test("Keep Running leaves the app alone", async () => {
@@ -121,7 +124,7 @@ test("Keep Running leaves the app alone", async () => {
 
   fireEvent.click(screen.getByRole("button", { name: /Keep Running/ }))
 
-  await waitFor(() => expect(answers).toEqual([{ quit: false }]))
+  await waitFor(() => expect(answers).toEqual([{ id: "quit-1", quit: false }]))
 })
 
 test("Quit Anyway quits, and the dialog holds while it does", async () => {
@@ -130,7 +133,7 @@ test("Quit Anyway quits, and the dialog holds while it does", async () => {
 
   fireEvent.click(screen.getByRole("button", { name: /Quit Anyway/ }))
 
-  await waitFor(() => expect(answers).toEqual([{ quit: true }]))
+  await waitFor(() => expect(answers).toEqual([{ id: "quit-1", quit: true }]))
   expect(screen.getByRole("button", { name: /Quitting/ })).toHaveProperty("disabled", true)
 })
 
@@ -140,7 +143,7 @@ test("Escape keeps the app running", async () => {
 
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
 
-  await waitFor(() => expect(answers).toEqual([{ quit: false }]))
+  await waitFor(() => expect(answers).toEqual([{ id: "quit-1", quit: false }]))
 })
 
 test("one turn reads as one", async () => {
@@ -210,8 +213,11 @@ test("a question delivered again after it was answered does not come back", asyn
 
           return () => {}
         },
+        onWithdrawn: () => () => {},
         answer: async (answer: DesktopQuitAnswer) => {
           answers.push(answer)
+
+          return true
         },
         asks: async () => true,
         setAsks: async () => {},
@@ -225,7 +231,7 @@ test("a question delivered again after it was answered does not come back", asyn
   await screen.findByRole("dialog")
 
   fireEvent.click(screen.getByRole("button", { name: /Keep Running/ }))
-  await waitFor(() => expect(answers).toEqual([{ quit: false }]))
+  await waitFor(() => expect(answers).toEqual([{ id: "quit-1", quit: false }]))
 
   // The pull that started before the answer lands afterwards, and must not reopen the question.
   deliver(question)
