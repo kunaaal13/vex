@@ -66,6 +66,16 @@ async function runGit(argv: string[]): Promise<string> {
  */
 const ENDED_TURN_TTL_MS = 15 * 60_000
 
+/**
+ * How long a runner that just uninstalled its service waits for the hub to revoke its pairing
+ * before it stops on its own: a lost revocation (the hub's socket close) must not leave the
+ * service running forever.
+ */
+const UNINSTALL_REVOKE_MS = 5_000
+
+/** Why new work is refused once the service has been uninstalled. */
+const UNINSTALLING = "This runner is being uninstalled and cannot start new work."
+
 /** A turn this runner is running, or has ended but not yet heard the hub acknowledge. */
 interface LiveTurn {
   /** What the turn is, for the app's quit question: its opening line and when it started. */
@@ -134,6 +144,12 @@ export interface RunnerOptions {
    * execution; without it the runner does not advertise the `guard` capability.
    */
   guard?: (prompt: string) => Promise<{ pDeny: number }>
+  /**
+   * Uninstalls this runner's standalone service, supplied only by our Linux CLI user service.
+   * Synchronous: the `service.uninstalled` reply waits for it to finish. Without it the runner
+   * does not offer the `uninstall-service` capability.
+   */
+  uninstallService?: () => void
 }
 
 /** A started runner. */
@@ -159,6 +175,11 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
   const adapterState = join(root, ".active-adapters")
   let adaptersClean = false
   let online = false
+
+  let pendingRequests = 0
+  let serviceRemoved = false
+  let revokeTimer: ReturnType<typeof setTimeout> | undefined
+  let removedNotified = false
 
   mkdirSync(root, { recursive: true })
 
@@ -189,6 +210,8 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
 
           if (capability === "guard") return Boolean(options.guard)
 
+          if (capability === "uninstall-service") return Boolean(options.uninstallService)
+
           if (capability === "turn-cleanup") return adaptersClean
 
           return true
@@ -217,7 +240,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       message: (message) => onMessage(message),
       removed: () => {
         log.error("This runner was removed in Vex. Pair it again to use it.")
-        void stop().then(() => options.onRemoved?.())
+        finalizeRemoved()
       },
       disabled: dropAll,
       attached: (attached) => {
@@ -271,6 +294,19 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
   }
 
   function onMessage(message: Exclude<ToRunner, { type: "welcome" | "pong" }>): void {
+    if (serviceRemoved && message.type !== "service.uninstall") {
+      if (message.type === "turn.start") {
+        connection.send({
+          type: "turn.failed",
+          turnId: message.turnId,
+          seq: 1,
+          error: UNINSTALLING,
+        })
+      }
+
+      return
+    }
+
     switch (message.type) {
       case "turn.start": {
         // The hub resends a start it never heard back on; once is enough.
@@ -310,40 +346,128 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       }
 
       case "models.list": {
-        void listModels(message.requestId, message.engineId)
+        trackRequest(listModels(message.requestId, message.engineId))
         break
       }
 
       case "files.restore": {
-        void restoreFiles(message)
+        trackRequest(restoreFiles(message))
         break
       }
 
       case "dirs.list": {
-        void answerDirs(message.requestId, message.path)
+        trackRequest(answerDirs(message.requestId, message.path))
         break
       }
 
       case "view.preview": {
-        void previewView(message.requestId, message.html, message.appearance)
+        trackRequest(previewView(message.requestId, message.html, message.appearance))
         break
       }
 
       case "guard.review": {
-        void reviewGuard(message.requestId, message.prompt)
+        trackRequest(reviewGuard(message.requestId, message.prompt))
         break
       }
 
       case "worktree.remove": {
-        void answerWorktreeRemove(message)
+        trackRequest(answerWorktreeRemove(message))
         break
       }
 
       case "git.run": {
-        void answerGit(message)
+        trackRequest(answerGit(message))
+        break
+      }
+
+      case "service.uninstall": {
+        answerUninstall(message)
         break
       }
     }
+  }
+
+  /** Stops for good after a removal, whether the hub's revocation arrived or our fallback fired. */
+  function finalizeRemoved(): void {
+    clearTimeout(revokeTimer)
+    revokeTimer = undefined
+
+    if (removedNotified) return
+
+    removedNotified = true
+    void stop().then(() => options.onRemoved?.())
+  }
+
+  function trackRequest(work: Promise<void>): void {
+    pendingRequests++
+
+    void work.finally(() => pendingRequests--)
+  }
+
+  function answerUninstall(message: Extract<ToRunner, { type: "service.uninstall" }>): void {
+    const { requestId } = message
+
+    if (serviceRemoved) {
+      connection.send({ type: "service.uninstalled", requestId })
+
+      return
+    }
+
+    if (!options.uninstallService) {
+      connection.send({
+        type: "service.uninstalled",
+        requestId,
+        error: "This runner cannot uninstall a service",
+      })
+
+      return
+    }
+
+    if (!connection.attached) {
+      connection.send({ type: "service.uninstalled", requestId, error: "This runner is offline" })
+
+      return
+    }
+
+    if (turns.size > 0 || pendingRequests > 0) {
+      connection.send({
+        type: "service.uninstalled",
+        requestId,
+        error: "Wait for the current work to finish before uninstalling",
+      })
+
+      return
+    }
+
+    if (!adaptersClean) {
+      connection.send({
+        type: "service.uninstalled",
+        requestId,
+        error:
+          "The runner could not verify its previous adapter stopped. Restart the computer and try again.",
+      })
+
+      return
+    }
+
+    try {
+      options.uninstallService()
+    } catch (cause) {
+      const error = errorMessage(cause, "Could not uninstall the service")
+
+      connection.send({ type: "service.uninstalled", requestId, error: error.slice(0, 300) })
+
+      return
+    }
+
+    serviceRemoved = true
+    log.info("Service uninstalled; waiting for Vex to revoke this computer")
+    connection.send({ type: "service.uninstalled", requestId })
+
+    // Revocation closes the socket and reaches `removed`. If that acknowledgement is lost, stop
+    // and notify on our own so the service cannot linger past a bounded wait.
+    clearTimeout(revokeTimer)
+    revokeTimer = setTimeout(finalizeRemoved, UNINSTALL_REVOKE_MS).unref()
   }
 
   /** The adapter for `engine`, started in `cwd`; throws when it is not installed. */
@@ -709,6 +833,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     stopping ??= (async () => {
       connection.stop()
       clearTimeout(offline)
+      clearTimeout(revokeTimer)
 
       for (const turn of turns.values()) turn.stop.abort()
 

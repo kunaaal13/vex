@@ -33,6 +33,8 @@ const LOG_FILE = join(homedir(), ".vex", "runner.log")
 
 const PLIST_FILE = join(homedir(), "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`)
 const UNIT_FILE = join(homedir(), ".config", "systemd", "user", SYSTEMD_UNIT)
+const INSTALL_DIR = join(homedir(), ".vex", "runner")
+const INSTALL_LOCK = join(INSTALL_DIR, "install.lock")
 
 const LEGACY_PLIST_FILE = join(
   homedir(),
@@ -162,6 +164,7 @@ After=network-online.target
 Type=exec
 ExecStart=${command}
 Environment=${systemdQuote(`PATH=${path}`)}
+Environment=VEX_RUNNER_SYSTEMD=1
 UMask=0077
 NoNewPrivileges=true
 KillMode=mixed
@@ -341,4 +344,76 @@ function uninstallLinuxUnit(unit: string, file: string): boolean {
   if (disabled) rmSync(file, { force: true })
 
   return disabled
+}
+
+/** The bundled systemd service can take the same lock as the shell installer. */
+export function canUninstallFromVex(): boolean {
+  return (
+    process.platform === "linux" &&
+    Bun.env.VEX_RUNNER_SYSTEMD === "1" &&
+    existsSync(INSTALL_DIR) &&
+    Bun.which("flock") !== null
+  )
+}
+
+/** Run the bounded cleanup as a child so the job can report its result before it exits. */
+export function requestServiceUninstall(runnerId: string): void {
+  const script = process.argv[1]
+
+  if (!script || !canUninstallFromVex())
+    throw new Error("This runner service cannot be uninstalled from Vex.")
+
+  const result = Bun.spawnSync(
+    [
+      "flock",
+      "--nonblock",
+      "--no-fork",
+      INSTALL_LOCK,
+      process.execPath,
+      "--no-env-file",
+      script,
+      "uninstall-running-service",
+      runnerId,
+    ],
+    { timeout: 8_000 },
+  )
+
+  if (result.exitCode !== 0) {
+    throw new Error("Could not uninstall the runner service. Check the machine and try again.")
+  }
+}
+
+/** Disable the exact caller's user unit without killing it before it sends the result. */
+export function disableRunningService(): void {
+  if (!canUninstallFromVex()) throw new Error("This runner service cannot be uninstalled from Vex.")
+
+  const pid = Bun.spawnSync([
+    "systemctl",
+    "--user",
+    "show",
+    "--property=MainPID",
+    "--value",
+    SYSTEMD_UNIT,
+  ])
+  const caller = Number(pid.stdout.toString().trim())
+
+  if (pid.exitCode !== 0 || caller !== process.ppid || caller <= 1) {
+    throw new Error("This command must be called by the Vex user service.")
+  }
+
+  if (runningUnit(LEGACY_SYSTEMD_UNIT) || existsSync(LEGACY_UNIT_FILE)) {
+    throw new Error("Update the runner service before uninstalling it from Vex.")
+  }
+
+  if (existsSync(UNIT_FILE)) {
+    if (!run(["systemctl", "--user", "disable", SYSTEMD_UNIT])) {
+      throw new Error("Could not disable the runner service.")
+    }
+
+    rmSync(UNIT_FILE, { force: true })
+  }
+
+  if (!run(["systemctl", "--user", "daemon-reload"])) {
+    throw new Error("Could not reload the systemd user manager.")
+  }
 }
