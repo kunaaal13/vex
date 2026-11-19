@@ -234,6 +234,13 @@ export class RunnerTurns {
     }
   }
 
+  /** Whether this runner has a turn running or waiting, including one reconnecting after a drop. */
+  active(runnerId: string): boolean {
+    for (const turn of this.turns.values()) if (turn.runnerId === runnerId) return true
+
+    return false
+  }
+
   /** Stops a turn started with this `stopKey`: the runner cancels its prompt. */
   stopTurn(stopKey: string): void {
     const turnId = this.stopKeys.get(stopKey)

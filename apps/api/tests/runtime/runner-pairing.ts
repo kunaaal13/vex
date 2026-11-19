@@ -1,7 +1,10 @@
 import assert from "node:assert/strict"
 
+import { RUNNER_PROTOCOL } from "@vex/core/protocol/runner"
+import type { MessageEvent as RuntimeMessageEvent } from "miniflare"
 import { z } from "zod"
 
+import { callSocket, type RuntimeSocket } from "./socket"
 import { FIXTURE, seedOwnerSession, startWorker } from "./worker-harness"
 
 export async function checkRunnerPairing(directory: string) {
@@ -103,6 +106,84 @@ export async function checkRunnerPairing(directory: string) {
     assert.equal(runner.userId, userId)
     assert.equal((await json("/runner/pair", { pairToken, name: "Another" })).status, 401)
 
+    const runnerHeaders = {
+      Upgrade: "websocket",
+      Authorization: `Bearer ${runner.userId}.${runner.runnerId}.${runner.secret}`,
+    }
+    const device = await request("/runner/connect", { headers: runnerHeaders })
+    const account = await request(`/agents/user-hub/${userId}`, {
+      headers: { ...cookie, Upgrade: "websocket", Origin: FIXTURE.origin },
+    })
+
+    assert.equal(device.status, 101)
+    assert.equal(account.status, 101)
+    assert.ok(device.webSocket)
+    assert.ok(account.webSocket)
+    device.webSocket.accept()
+    account.webSocket.accept()
+    const runnerSocket = device.webSocket
+    const ownerSocket = account.webSocket
+    const hello = async (capabilities: string[]) => {
+      const welcome = nextMessage(runnerSocket, "welcome")
+
+      runnerSocket.send(
+        JSON.stringify({
+          type: "hello",
+          name: "Standalone Linux runner",
+          engines: ["codex"],
+          protocol: RUNNER_PROTOCOL,
+          version: "0.3.1",
+          capabilities,
+        }),
+      )
+      await welcome
+    }
+    const uninstall = (id: string) =>
+      callSocket(ownerSocket, id, "uninstallRunner", [{ runnerId: runner.runnerId }])
+
+    await hello([])
+    const unsupported = await uninstall("missing-capability")
+
+    assert.equal(unsupported.success, false)
+    await hello(["uninstall-service"])
+    const busyRequest = nextMessage(device.webSocket, "service.uninstall")
+    const busyResult = uninstall("busy-runner")
+    const { requestId: busyId } = await busyRequest
+
+    assert.ok(busyId)
+
+    device.webSocket.send(
+      JSON.stringify({
+        type: "service.uninstalled",
+        requestId: busyId,
+        error: "A turn is still running on this computer.",
+      }),
+    )
+
+    const busy = await busyResult
+
+    assert.equal(busy.success, false)
+    assert.match(busy.error ?? "", /turn is still running/)
+
+    const successRequest = nextMessage(device.webSocket, "service.uninstall")
+    const successResult = uninstall("idle-runner")
+    const { requestId } = await successRequest
+
+    assert.ok(requestId)
+
+    device.webSocket.send(JSON.stringify({ type: "service.uninstalled", requestId }))
+
+    const removed = await successResult
+
+    assert.equal(removed.success, true, removed.error ?? "The runner did not uninstall")
+    const revoked = await request("/runner/connect", { headers: runnerHeaders })
+
+    assert.equal(revoked.status, 401)
+    account.webSocket.close(1000)
+    console.log(
+      "PASS browser uninstall waits for a capable runner to confirm cleanup before revocation",
+    )
+
     await db.prepare("UPDATE runner_device_pairs SET expires_at = 0").run()
 
     assert.equal((await poll()).status, 410)
@@ -113,4 +194,31 @@ export async function checkRunnerPairing(directory: string) {
   } finally {
     await mf.dispose()
   }
+}
+
+const WireMessage = z.object({
+  type: z.string(),
+  requestId: z.string().optional(),
+})
+
+function nextMessage(socket: RuntimeSocket, type: string): Promise<z.infer<typeof WireMessage>> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      socket.removeEventListener("message", receive)
+      reject(new Error(`Missing runner ${type} message`))
+    }, 5_000)
+    const receive = (event: RuntimeMessageEvent) => {
+      if (typeof event.data !== "string") return
+
+      const value = WireMessage.safeParse(JSON.parse(event.data))
+
+      if (!value.success || value.data.type !== type) return
+
+      clearTimeout(timer)
+      socket.removeEventListener("message", receive)
+      resolve(value.data)
+    }
+
+    socket.addEventListener("message", receive)
+  })
 }
