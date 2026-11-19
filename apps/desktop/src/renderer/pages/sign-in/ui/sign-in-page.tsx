@@ -248,7 +248,7 @@ export function SignInPage({
               </Button>
             </p>
           ) : null}
-          <p role="alert" className="pb-3 text-sm text-destructive">
+          <p role="alert" className="pb-3 text-xs text-destructive">
             {error}
           </p>
         </div>

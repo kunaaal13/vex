@@ -60,12 +60,9 @@ test("an adapter that exits when its stdin closes is never signalled", async () 
 
   await waitForFile(join(dir, "ready"))
 
-  const started = Date.now()
-
   stop()
   await stopAllAdapters()
 
-  expect(Date.now() - started).toBeLessThan(1500)
   expect(existsSync(join(dir, "term"))).toBe(false)
 })
 

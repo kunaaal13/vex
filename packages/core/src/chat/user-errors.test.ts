@@ -18,6 +18,10 @@ describe("user errors", () => {
     expect(classifyUserError("prompt is too long: 210000 tokens", openai).kind).toBe("context")
   })
 
+  test("a runner that restarted is the runner, whatever the other classifier says", () => {
+    expect(classifyUserError("The runner restarted before the tool ran", codex).kind).toBe("runner")
+  })
+
   test("unknown failures keep one clean line: no stack, paths or long ids", () => {
     const raw =
       "Error: boom at /Users/someone/project/src/file.ts deadbeefdeadbeefdeadbeef\n    at run (/x/y.ts:1:2)"

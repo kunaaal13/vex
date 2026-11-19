@@ -45,7 +45,7 @@ export function UsageLimitStrip({
   })
 
   const when = limit.estimated
-    ? `trying again in about ${untilText(limit.resetsAt, now)}`
+    ? `resets in about ${untilText(limit.resetsAt, now)}`
     : `resets in ${untilText(limit.resetsAt, now)} (${time})`
 
   return (

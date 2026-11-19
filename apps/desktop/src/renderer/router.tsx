@@ -1,6 +1,8 @@
 import { QueryCache, QueryClient } from "@tanstack/react-query"
 import { createRouter as createTanStackRouter, isRedirect } from "@tanstack/react-router"
+import { SessionExpiredError } from "@vex/core/shared/failure"
 
+import { signInRoute } from "@/shared/lib/return-to"
 import { viewTransitionTypes } from "@/shared/lib/screen-transition"
 
 import { routeTree } from "./routeTree.gen"
@@ -12,13 +14,16 @@ export function getRouter() {
       // A read that lost its session (`readJson` in `shared/api/api-client.ts`) sends the user to sign in.
       onError: (error) => {
         if (isRedirect(error)) void router.navigate(error.options)
+
+        if (error instanceof SessionExpiredError) void router.navigate(signInRoute(error.returnTo))
       },
     }),
     defaultOptions: {
-      // One retry rides out a dropped request; a sign-in redirect is final.
+      // One retry rides out a dropped request; a lost session is final.
       queries: {
         staleTime: 30_000,
-        retry: (failures, error) => failures < 1 && !isRedirect(error),
+        retry: (failures, error) =>
+          failures < 1 && !isRedirect(error) && !(error instanceof SessionExpiredError),
       },
       mutations: { retry: false },
     },

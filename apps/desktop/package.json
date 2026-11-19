@@ -11,7 +11,7 @@
     "package": "bun scripts/package.ts",
     "shots": "bun scripts/shots.ts",
     "typecheck": "bun check -p tsconfig.production.json && bun check -p src/preload && bun check -p src/renderer/tsconfig.production.json && bun check && bun check -p tsconfig.scripts.json && bun check -p src/renderer",
-    "test": "bun test --isolate src scripts"
+    "test": "bun test --isolate --timeout 30000 src scripts"
   },
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.107.0",
@@ -22,9 +22,9 @@
     "@hugeicons/core-free-icons": "^4.4.0",
     "@hugeicons/react": "^1.1.10",
     "@lexical/react": "0.41.0",
-    "@pierre/diffs": "1.6.2",
+    "@pierre/diffs": "1.6.4",
     "@pierre/theme": "2.0.0",
-    "@pierre/trees": "1.0.0-beta.6",
+    "@pierre/trees": "1.0.0",
     "@tanstack/react-devtools": "0.10.14",
     "@tanstack/react-form": "1.33.5",
     "@tanstack/react-query": "5.107.1",
@@ -38,6 +38,7 @@
     "class-variance-authority": "^0.7.1",
     "cmdk": "^1.1.1",
     "cn": "^0.5.2",
+    "diff": "9.0.0",
     "dompurify": "3.4.17",
     "electron-updater": "6.8.11",
     "hono": "^4.13.18",

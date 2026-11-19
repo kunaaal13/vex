@@ -171,7 +171,7 @@ function callLabel(call: ToolCallView): string {
 }
 
 const ROW =
-  "group/row flex w-full max-w-full min-w-0 cursor-pointer list-none items-center gap-2 rounded-md border-b border-border-light px-1.5 py-[5px] text-[13px] text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
+  "group/row flex w-full max-w-full min-w-0 cursor-pointer list-none items-center gap-2 rounded-md border-b border-border-light px-1.5 py-[5px] text-[13px] text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:focus-ring [&::-webkit-details-marker]:hidden"
 
 /** The disclosure mark at a row's end: shown on hover or while open. */
 function RowChevron() {

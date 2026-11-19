@@ -60,7 +60,7 @@ function Member({
             <button
               type="button"
               aria-label={`${bot.name}, on the team`}
-              className="grid shrink-0 cursor-pointer place-items-center rounded-md transition-transform outline-none hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring"
+              className="grid shrink-0 cursor-pointer place-items-center rounded-md transition-transform outline-none hover:-translate-y-0.5 focus-visible:focus-ring"
             />
           }
         >

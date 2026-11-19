@@ -14,7 +14,7 @@ export const isBrowserCall = (name: string) => /(^|__)browser_/.test(name)
 
 /** The round buttons that float over the screen on hover. */
 const OVERLAY_BUTTON =
-  "grid size-7 cursor-pointer place-items-center rounded-lg border border-white/10 bg-black/55 text-white/85 backdrop-blur-md transition-colors hover:bg-black/75 hover:text-white focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+  "grid size-7 cursor-pointer place-items-center rounded-lg border border-white/10 bg-black/55 text-white/85 backdrop-blur-md transition-colors hover:bg-black/75 hover:text-white focus-visible:focus-ring"
 
 /**
  * The Agent's screen, inline in the conversation: the bot's browser tab for this chat, live, in a
@@ -37,7 +37,7 @@ export function AgentScreen({
 
   if (query.isError) {
     return (
-      <div role="alert" className="ml-10 text-sm text-destructive">
+      <div role="alert" className="ml-10 text-xs text-destructive">
         <p>{errorMessage(query.error, "Could not load the browser screen.")}</p>
         <Button variant="ghost" onClick={() => void query.refetch()}>
           Retry screen
@@ -73,7 +73,7 @@ export function AgentScreen({
         <button
           type="button"
           title="Double-click to watch it larger"
-          className="relative block w-full cursor-zoom-in focus-visible:outline-none"
+          className="relative block w-full cursor-zoom-in focus-visible:focus-ring-inset"
           onDoubleClick={() => setViewing(true)}
           onClick={(event) => event.detail === 0 && setViewing(true)}
         >

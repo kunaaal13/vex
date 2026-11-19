@@ -26,7 +26,7 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 
    Later: Windows (Task Scheduler), signing in to the CLIs on that machine from the app, choosing its working folder. [hardbeat920/monocode: `docs/remote-access.md`, `crates/monocode-core/src/remote/ssh.rs`, `host/service.ts`; t3code: `docs/user/remote-access.md` "Desktop-managed SSH"] Where: `apps/runner`, `@vex/runner`, desktop main, Settings → Computers, release workflow.
 
-9. **Several accounts per engine.** Use one account until it nears a limit, then the one that resets first. `engine_accounts` is keyed by `engine_id` today. [openbot: `agent/provider-account-pool.ts`] Where: UserHub, Sandbox credentials.
+9. **Several accounts per engine.** Use one account until it nears a limit, then the one that resets first. UserHub stores one sealed credential per `provider` in `api_keys`, including one sandbox sign-in per subscription CLI. [openbot: `agent/provider-account-pool.ts`] Where: UserHub, Sandbox credentials.
 10. **Fast path.** Answer short, action-free messages without starting a CLI, with one `escalate` tool whose status replaces the loader; first token under 1.2 s. [busy: `docs/fast-path.md`]
 
 ## InstaBox pilot

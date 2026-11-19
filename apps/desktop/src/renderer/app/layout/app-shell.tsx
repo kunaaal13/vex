@@ -65,6 +65,7 @@ import { CommandPalette } from "./command-palette"
 import { MobileTabBar } from "./mobile-tab-bar"
 import { PlanUsage } from "./plan-usage"
 import { ProjectNav } from "./project-nav"
+import { RouteFocus } from "./route-focus"
 import { SettingsNav } from "./settings-nav"
 import { ACTIVE_ROW, NewRow, RAIL, RailFace } from "./sidebar-rows"
 import { UpdateReady } from "./update-ready"
@@ -120,7 +121,7 @@ function SidebarToggle({ className }: { className?: string }) {
             onClick={toggleSidebar}
             aria-label={label}
             className={cn(
-              "grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+              "grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:focus-ring",
               className,
             )}
           />
@@ -153,7 +154,7 @@ function SidebarTopBar({ onSearch }: { onSearch: () => void }) {
               type="button"
               onClick={onSearch}
               aria-label="Search"
-              className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:focus-ring"
             />
           }
         >
@@ -490,12 +491,13 @@ export function AppShell({ user }: { user: SessionUser }) {
             </Button>
           </div>
         ) : null}
-        <div className="flex min-h-0 flex-1 flex-col">
+        <div data-route-view className="flex min-h-0 flex-1 flex-col">
           <Outlet />
         </div>
         <MobileTabBar needsYou={needsYou} />
       </SidebarInset>
       <TitleBarToggle />
+      <RouteFocus />
       <CommandPalette userId={user.id} open={paletteOpen} onOpenChange={setPaletteOpen} />
       <ShortcutsSheet />
     </SidebarProvider>
