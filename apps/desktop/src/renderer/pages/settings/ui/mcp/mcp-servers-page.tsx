@@ -6,6 +6,7 @@ import { useState } from "react"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useDebouncedValue } from "@/shared/hooks/use-debounced-value"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
 import { Plus } from "@/shared/ui/icons"
@@ -14,11 +15,17 @@ import { SettingsHeader } from "../settings-layout"
 import { ConnectedList } from "./connected-list"
 import { type CustomDraft, CustomServerDialog } from "./custom-server-dialog"
 import { Directory } from "./directory"
+import { PluginList } from "./plugin-list"
 
 /** MCP servers: the user's connections, a directory to add common ones, and a custom form. */
 export function McpServersPage() {
   const { userId, actions } = useHubActions()
   const servers = useQuery(hubQueries.mcpServers(userId))
+  const plugins = useQuery(hubQueries.plugins(userId))
+  const [pluginQuery, setPluginQuery] = useState("")
+  // Composio answers the search itself, so the catalog costs one request per settled query.
+  const settledQuery = useDebouncedValue(pluginQuery.trim(), 250)
+  const pluginMatches = useQuery(hubQueries.pluginSearch(userId, settledQuery))
 
   const connection = useActionMutation({
     mutationFn: connect,
@@ -30,6 +37,7 @@ export function McpServersPage() {
   const [draft, setDraft] = useState<CustomDraft>(null)
 
   const busyId = connection.isPending ? connection.variables.name : null
+  const ownServers = (servers.data ?? []).filter((server) => !server.plugin)
   const connectedUrls = new Set(servers.data?.map((server) => server.url))
 
   async function connect(input: ConnectMcpServerInput) {
@@ -55,7 +63,14 @@ export function McpServersPage() {
 
   return (
     <>
-      <SettingsHeader title="Connected apps" />
+      <SettingsHeader
+        title="Plugins"
+        description={
+          plugins.data?.length
+            ? "Your own connected apps, and the apps Vex reaches through Composio."
+            : "Your own connected apps."
+        }
+      />
       {servers.error ? (
         <p role="alert" className="text-md text-destructive">
           {errorMessage(servers.error, "Could not load servers.")}
@@ -67,7 +82,24 @@ export function McpServersPage() {
         </Delayed>
       ) : null}
       <div>
-        <ConnectedList servers={servers.data ?? null} onRemove={actions.disconnectMcpServer} />
+        {plugins.error ? (
+          <p role="alert" className="text-md text-destructive">
+            {errorMessage(plugins.error, "Could not load plugins.")}
+          </p>
+        ) : null}
+        <PluginList
+          rows={plugins.data ?? []}
+          found={settledQuery === pluginQuery.trim() ? pluginMatches.data : undefined}
+          query={pluginQuery}
+          searching={settledQuery !== pluginQuery.trim() || pluginMatches.isFetching}
+          searchFailed={settledQuery === pluginQuery.trim() && pluginMatches.isError}
+          onQueryChange={setPluginQuery}
+          onConnect={actions.connectPlugin}
+        />
+        <ConnectedList
+          servers={servers.data ? ownServers : null}
+          onRemove={actions.disconnectMcpServer}
+        />
         <Directory connectedUrls={connectedUrls} busyId={busyId} onPick={onPick} />
       </div>
       <details className="mt-8 px-1">

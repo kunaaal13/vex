@@ -31,6 +31,7 @@ import {
 import type { GreetingContext, GreetingContextInput } from "@vex/core/jev/greeting-schema"
 import type { MemoryRevision, RestoreMemoryInput } from "@vex/core/memory/history-schema"
 import type { NotificationSettings } from "@vex/core/notify/schema"
+import type { PluginRow } from "@vex/core/plugins/schema"
 import type {
   CreateProjectInput,
   Project,
@@ -114,6 +115,10 @@ export interface HubActions {
   removeCustomProvider: () => Promise<void>
   connectMcpServer: (input: ConnectMcpServerInput) => Promise<McpServerSummary>
   disconnectMcpServer: (serverId: string) => Promise<void>
+  /** The Plugins screen's rows, or [] when this deployment has no Composio key. */
+  listPlugins: () => Promise<PluginRow[]>
+  /** Starts a plugin sign-in and returns the hosted page to open. */
+  connectPlugin: (toolkit: string) => Promise<{ redirectUrl: string }>
   setBotServers: (botId: number, serverIds: string[]) => Promise<void>
   setBotTool: (input: SetBotToolInput) => Promise<void>
   checkSandbox: () => Promise<{ running: boolean; codex: string; claude: string }>
@@ -372,6 +377,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       removeCustomProvider: () => call("removeCustomProvider"),
       connectMcpServer: (input) => call("connectMcpServer", [input]),
       disconnectMcpServer: (serverId) => call("disconnectMcpServer", [{ serverId }]),
+      listPlugins: () => call("listPlugins"),
+      connectPlugin: (toolkit) => call("connectPlugin", [{ toolkit }]),
       setBotServers: (botId, serverIds) => call("setBotServers", [{ botId, serverIds }]),
       setBotTool: (input) => call("setBotTool", [input]),
       checkSandbox: () => call("checkSandbox"),

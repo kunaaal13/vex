@@ -6,14 +6,16 @@ A preset pins its base URL. Nothing fetches a provider list from a catalog and t
 
 ## What the screen offers
 
-Settings → Connections groups providers by how people buy them. The web app shows Coding plans, API keys, and Custom. The shared app also lists Subscriptions where provider sign-in is available.
+Settings → Connections groups providers by how people buy them. The web app shows Coding plans, API keys, and Custom. The shared app also lists Sign-ins where provider sign-in is available.
 
-- **Subscriptions**: a plan already paid for, signed in through the provider's own account.
+- **Sign-ins**: an account already owned, signed in through the provider's own site.
 - **Coding plans**: a plan already paid for that also hands over an API key.
-- **API keys**: a key from a provider or a gateway, billed by use.
+- **API keys**: a key from a provider, a gateway or an app.
 - **Custom**: a public HTTPS base URL, model ID and key for an OpenAI-compatible API.
 
 Advanced shows the TypeSafe row in API keys.
+
+Settings → Plugins lists the apps Vex reaches through Composio, in the same four sections; [plugins](plugins.md) owns those rows.
 
 A row offers one of three things, and never a fourth:
 

@@ -82,7 +82,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   },
   {
     to: "/settings/mcp",
-    label: "Connected apps",
+    label: "Plugins",
     icon: Plug,
     group: "What bots can use",
   },

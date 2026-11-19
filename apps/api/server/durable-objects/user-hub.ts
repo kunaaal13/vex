@@ -83,6 +83,7 @@ import {
 import { SetUserMemoryInput, WriteUserMemoryInput } from "@vex/core/memory/schema"
 import { PushNotice } from "@vex/core/notify/push-messages"
 import { type NotificationRecord, NotificationSettings } from "@vex/core/notify/schema"
+import type { PluginRow } from "@vex/core/plugins/schema"
 import {
   CreateProjectInput,
   type DirListing,
@@ -156,6 +157,7 @@ import {
 } from "@vex/server/chat/permission-store"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
+import { composioClientOf } from "@vex/server/plugins/composio"
 import { AccountAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import {
   Agent,
@@ -186,6 +188,15 @@ import { HubEngines } from "./user-hub/engines"
 import { HubInbox } from "./user-hub/inbox"
 import { UserHubMemory } from "./user-hub/memory"
 import { HubNotifications } from "./user-hub/notifications"
+import {
+  ConnectPluginInput as ConnectPluginInputSchema,
+  type ConnectPluginInput,
+  COMPOSIO_SERVER_NAME,
+  HubPlugins,
+  ListPluginsInput as ListPluginsInputSchema,
+  type ListPluginsInput,
+  type PluginConnectAnswer,
+} from "./user-hub/plugins"
 import { UserHubProjects } from "./user-hub/projects"
 import { UserHubRooms } from "./user-hub/rooms"
 import { collectRuleTools } from "./user-hub/rule-tools"
@@ -356,12 +367,68 @@ export class UserHub extends Agent<Env> {
       mcp: this.mcp,
       addMcpServer: this.addMcpServer.bind(this),
       removeMcpServer: (...args) => this.removeMcpServer(...args),
-      getMcpServers: () => this.getMcpServers(),
+      getMcpServers: () => this.connectorMcpServers(),
       listSkills: () => this.skills.listSkills(),
       storeInstalledSkill: (...args) => this.skills.storeInstalledSkill(...args),
       key: () => this.credentials.key(),
       openingKeys: () => this.credentials.openingKeys(),
+      pluginServerId: () => this.plugins.serverId(),
+      pluginsConfigured: () => this.plugins.configured,
     }))
+  }
+
+  private pluginsInstance: HubPlugins | undefined
+  private get plugins(): HubPlugins {
+    return (this.pluginsInstance ??= new HubPlugins({
+      userId: this.name,
+      sql: this.sql.bind(this),
+      composio: composioClientOf(this.env),
+      origin: this.env.VEX_ORIGIN,
+      connectMcpServer: async (id, url, fetch) => {
+        // The hub owns this server's durable identity. The SDK's in-memory connect path
+        // keeps its credential and transport out of the SDK registry and restore workflow.
+        try {
+          await this.mcp.connect(url, {
+            reconnect: { id },
+            transport: { type: "streamable-http", fetch },
+          })
+
+          if (this.mcp.mcpConnections[id]?.connectionState === "ready") return
+        } catch {
+          // The SDK may include part of a remote response in its error.
+        }
+
+        if (this.mcp.mcpConnections[id]) {
+          await this.mcp.closeConnection(id).catch(() => {
+            // Shutdown can also report provider error text.
+          })
+        }
+
+        throw new Error("Could not connect to Composio's plugin server.")
+      },
+      getMcpServers: () => this.connectorMcpServers(),
+    }))
+  }
+
+  private connectorMcpServers(): ReturnType<Agent<Env>["getMcpServers"]> {
+    const state = this.getMcpServers()
+    const server = this.plugins.server()
+
+    if (!server || state.servers[server.id]) return state
+
+    const connection = this.mcp.mcpConnections[server.id]
+
+    state.servers[server.id] = {
+      name: COMPOSIO_SERVER_NAME,
+      server_url: server.url,
+      auth_url: null,
+      state: connection?.connectionState ?? "connecting",
+      error: null,
+      instructions: null,
+      capabilities: null,
+    }
+
+    return state
   }
 
   private enginesInstance: HubEngines | undefined
@@ -968,6 +1035,26 @@ export class UserHub extends Agent<Env> {
     return this.connectors.listMcpServers()
   }
 
+  /**
+   * The Plugins screen's rows, from this user's Composio session. Empty without a
+   * `COMPOSIO_API_KEY`, so the app shows what it showed before plugins existed. A search is
+   * answered by Composio, so it finds apps the screen has not read yet.
+   */
+  @callable()
+  async listPlugins(input: ListPluginsInput = {}): Promise<PluginRow[]> {
+    const { search } = ListPluginsInputSchema.parse(input)
+
+    return this.plugins.rows(search)
+  }
+
+  /** Starts a sign-in for one plugin and returns the hosted page to open. */
+  @callable()
+  async connectPlugin(input: ConnectPluginInput): Promise<PluginConnectAnswer> {
+    const parsed = ConnectPluginInputSchema.parse(input)
+
+    return this.plugins.connectLink(parsed)
+  }
+
   /** Replaces the set of MCP servers a bot may use. */
   @callable()
   setBotServers(input: SetBotServersInput): void {
@@ -989,6 +1076,10 @@ export class UserHub extends Agent<Env> {
    * so the BotAgent parses them at its edge. DO RPC for the bot's own BotAgent.
    */
   async toolsForBot(botId: number): Promise<string> {
+    // A plugin's tools are the session's MCP tools, so the server is attached first — but only for
+    // a bot that already holds it, so listing tools never registers a person with Composio.
+    await this.plugins.attachedFor(this.connectors.serverIdsOf(botId))
+
     return this.connectors.toolsForBot(botId)
   }
 
@@ -1002,6 +1093,12 @@ export class UserHub extends Agent<Env> {
     botId: number,
     call: { serverId: string; toolName: string; argsJson: string },
   ): Promise<ToolResultText> {
+    if (call.serverId === this.plugins.serverId()) {
+      const attached = await this.plugins.attachedFor(this.connectors.serverIdsOf(botId))
+
+      if (!attached) throw new Error("Could not connect to Composio's plugin server.")
+    }
+
     return this.connectors.callMcpTool(botId, call)
   }
 

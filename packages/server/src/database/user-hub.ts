@@ -351,6 +351,21 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   // addresses guards all of them. A row written before this column keeps its one target in
   // `target_glob`, which the reader still takes when this is NULL.
   `ALTER TABLE standing_permissions ADD COLUMN target_globs TEXT`,
+  // Composio plugins: one session per user, kept so a turn reuses it instead of creating another.
+  // `server_id` is the stable id that bot opt-ins use across MCP reconnects.
+  `CREATE TABLE composio_sessions (
+    user_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    mcp_url TEXT NOT NULL,
+    server_id TEXT,
+    created_at INTEGER NOT NULL
+  )`,
+  // Connect Links this user started, so a toolkit row can say its sign-in is under way.
+  `CREATE TABLE composio_links (
+    toolkit TEXT PRIMARY KEY,
+    connected_account_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
 ]
 
 export const BotRow = z.object({

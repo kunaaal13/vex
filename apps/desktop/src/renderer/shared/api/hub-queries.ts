@@ -23,6 +23,30 @@ export const hubQueries = {
       queryKey: hubKeys.resource(userId, "customProvider"),
       queryFn: ({ signal }) => readJson(api.v1["custom-provider"].$get({}, { init: { signal } })),
     }),
+  plugins: (userId: string) =>
+    queryOptions({
+      queryKey: hubKeys.resource(userId, "plugins"),
+      queryFn: ({ signal }) =>
+        readJson(api.v1["plugins"].$get({ query: {} }, { init: { signal } })),
+      // A sign-in finishes in the browser, so coming back to the window must refetch.
+      staleTime: 0,
+      refetchInterval: (query) =>
+        query.state.data?.some((row) => row.state === "sign-in-started") ? 10_000 : false,
+    }),
+  /**
+   * The apps Composio matches to `query`. Asked of the service rather than filtered from the rows
+   * the screen already has, because Composio publishes far more apps than one read returns.
+   */
+  pluginSearch: (userId: string, query: string) =>
+    queryOptions({
+      queryKey: [...hubKeys.resource(userId, "plugins"), "search", query],
+      queryFn: ({ signal }) =>
+        readJson(api.v1["plugins"].$get({ query: { q: query } }, { init: { signal } })),
+      enabled: query.length > 0,
+      staleTime: 0,
+      refetchInterval: (query) =>
+        query.state.data?.some((row) => row.state === "sign-in-started") ? 10_000 : false,
+    }),
   mcpServers: (userId: string) =>
     queryOptions({
       queryKey: hubKeys.resource(userId, "mcpServers"),

@@ -11,7 +11,14 @@ import type { ToolDef } from "@vex/core/tools/schema"
 import type { JsonValue } from "@vex/core/utils/json"
 
 import { reviewWithAuto200m2, type Auto200m2Outcome, type Auto200m2Reviewers } from "./auto-200m-2"
-import { classifyToolCall, type ActionDescriptor, type CliClassificationHint } from "./classify"
+import {
+  classifyComposedAction,
+  classifyToolCall,
+  composedActionsOf,
+  type ActionDescriptor,
+  type CliClassificationHint,
+  type ComposedAction,
+} from "./classify"
 import {
   applicableStandingRules,
   argsHash,
@@ -75,6 +82,11 @@ export type PermissionEvaluation =
 
 /** The hard-block reason for a descriptor, or null when nothing in it is unforgeable. */
 function hardBlockReason(descriptor: ActionDescriptor): string | null {
+  // A router call that does not say which action it runs cannot be judged, so it never runs.
+  if (descriptor.untrustedRiskFlags.includes("unnamed_composed_action")) {
+    return "Blocked: the call does not name the app action it would run, so it cannot be checked."
+  }
+
   for (const flag of descriptor.untrustedRiskFlags) {
     if (HARD_BLOCK_FLAGS.has(flag)) {
       return `Blocked unsafe pattern (${flag.replaceAll("_", " ")}) for ${descriptor.summary.toLowerCase()}.`
@@ -84,18 +96,59 @@ function hardBlockReason(descriptor: ActionDescriptor): string | null {
   return null
 }
 
+/** Each action carries its own category so rules can check the whole batch. */
+function classifiedActions(
+  def: ToolDef,
+  input: JsonValue,
+  cli?: CliClassificationHint,
+): (ComposedAction & { category: ActionDescriptor["category"] })[] {
+  const composed = cli ? null : composedActionsOf(def, input)
+
+  if (composed === null || composed === "unnamed") return []
+
+  return composed.map((action) => ({
+    ...action,
+    category: classifyComposedAction(def, action).category,
+  }))
+}
+
 /** The first enabled Never rule that covers this call, in the order `applicableStandingRules` sorts. */
 function matchedDenyRule(
   rules: readonly StandingPermission[],
-  toolName: string,
+  actions: ReturnType<typeof classifiedActions>,
+  def: ToolDef,
   input: JsonValue,
   category: ActionDescriptor["category"],
 ): StandingPermission | null {
   return (
-    rules.find(
-      (rule) =>
-        rule.effect === "deny" && standingRuleCovers(rule, toolName, input, category, "deny"),
-    ) ?? null
+    rules.find((rule) => {
+      if (rule.effect !== "deny") return false
+
+      if (actions.length === 0 || rule.toolPattern) {
+        if (standingRuleCovers(rule, def.name, input, category, "deny")) return true
+      }
+
+      return actions.some((action) =>
+        standingRuleCovers(rule, action.name, action.input, action.category, "deny"),
+      )
+    }) ?? null
+  )
+}
+
+/** A router's name alone grants no authority to its child actions. */
+function ruleAllowsCall(
+  rule: StandingPermission,
+  actions: ReturnType<typeof classifiedActions>,
+  def: ToolDef,
+  input: JsonValue,
+  category: ActionDescriptor["category"],
+): boolean {
+  if (rule.effect !== "allow") return false
+
+  if (actions.length === 0) return standingRuleCovers(rule, def.name, input, category, "allow")
+
+  return actions.every((action) =>
+    standingRuleCovers(rule, action.name, action.input, action.category, "allow"),
   )
 }
 
@@ -198,7 +251,8 @@ export function deterministicBlock(opts: {
 
   const deny = matchedDenyRule(
     applicableStandingRules(opts.standingPermissions, opts.botId),
-    opts.def.name,
+    classifiedActions(opts.def, opts.input, opts.cli),
+    opts.def,
     opts.input,
     descriptor.category,
   )
@@ -446,9 +500,10 @@ export async function evaluatePermission(
     opts.context.standingPermissions,
     opts.context.botId,
   )
+  const actions = classifiedActions(opts.def, opts.input, opts.cli)
 
   // Stage 2: structured standing rules decided without any model call.
-  const deny = matchedDenyRule(applicableRules, opts.def.name, opts.input, descriptor.category)
+  const deny = matchedDenyRule(applicableRules, actions, opts.def, opts.input, descriptor.category)
 
   if (deny) {
     return {
@@ -478,10 +533,8 @@ export async function evaluatePermission(
     }
   }
 
-  const allowRule = applicableRules.find(
-    (rule) =>
-      rule.effect === "allow" &&
-      standingRuleCovers(rule, opts.def.name, opts.input, descriptor.category, "allow"),
+  const allowRule = applicableRules.find((rule) =>
+    ruleAllowsCall(rule, actions, opts.def, opts.input, descriptor.category),
   )
 
   // A rule that names a tool or a target, and matches this call, is a basis the server holds on
@@ -561,6 +614,7 @@ export async function evaluatePermission(
     context: opts.context,
     judgment: cloudOutcome?.status === "ok" ? cloudOutcome.judgment : null,
     applicableRules,
+    actions,
   })
 
   if (basis) return { ...reviewed, verdict: "allow", basis }
@@ -587,15 +641,14 @@ async function allowBasis(opts: {
   context: PermissionEvalContext
   judgment: GuardianJudgment | null
   applicableRules: readonly StandingPermission[]
+  actions: ReturnType<typeof classifiedActions>
 }): Promise<PermissionBasis | null> {
   if (opts.judgment?.matchesStandingAllow) {
     // The reviewer read the prose; the server checks that the owner's rule covers this exact
     // call. A rule that names nothing, or names something else, never authorizes: the reviewer's
     // opinion of the words is not a grant the server can stand behind.
-    const rule = opts.applicableRules.find(
-      (entry) =>
-        entry.effect === "allow" &&
-        standingRuleCovers(entry, opts.def.name, opts.input, opts.descriptor.category, "allow"),
+    const rule = opts.applicableRules.find((entry) =>
+      ruleAllowsCall(entry, opts.actions, opts.def, opts.input, opts.descriptor.category),
     )
 
     if (!rule) return null

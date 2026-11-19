@@ -402,6 +402,11 @@ const TARGET_FIELDS: Partial<Record<ActionCategory, readonly string[]>> = {
     "email",
     "emails",
     "channel",
+    // Composio's toolkits spell the same destination their own way: Gmail sends to
+    // `recipient_email` (with `extra_recipients` for the rest of a To line), Telegram to `chat_id`.
+    "recipient_email",
+    "extra_recipients",
+    "chat_id",
   ],
   publishing_or_sharing: ["url", "urls", "channel", "repo", "repository", ...PATH_FIELDS],
   local_work: [...PATH_FIELDS, "repo", "repository", "url", "urls"],

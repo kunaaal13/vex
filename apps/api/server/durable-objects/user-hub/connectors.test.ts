@@ -1,0 +1,234 @@
+import { expect, mock, test } from "bun:test"
+
+import type { McpToolListing } from "@vex/core/connectors/mcp/catalog"
+import type { ToolDef } from "@vex/core/tools/schema"
+import { errorMessage } from "@vex/core/utils/errors"
+
+import type { HubConnectorsDependencies } from "./connectors"
+
+/** The hub's OAuth provider is Cloudflare-bound; this file exercises only the connectors state. */
+void mock.module("@vex/server/connectors/mcp/oauth-provider", () => ({
+  SealedMcpOAuthProvider: class Stub {
+    readonly callbackUrl = ""
+  },
+}))
+
+const { HubConnectors } = await import("./connectors")
+
+const USER = "user_01J9F4M2K8"
+const BOT_ID = 1
+const PLUGIN_SERVER_ID = "agents-composio"
+const OWN_SERVER_ID = "srv_own_composio"
+const MCP_URL = "https://backend.composio.dev/api/v3.1/tool_router/mcp/trs_1a2b3c4d5e6f"
+
+/** The hub's SQLite for this file: the bot opt-in rows it writes and reads, and nothing else. */
+function fakeSql() {
+  const opted = new Map<number, Set<string>>()
+  const off = new Map<number, Set<string>>()
+
+  const sql = <Row extends Record<string, unknown>>(
+    strings: TemplateStringsArray,
+    ...values: unknown[]
+  ): Row[] => {
+    const text = strings.join("?")
+    const args = values.map(String)
+    const botId = Number(args[0])
+
+    if (text.includes("INSERT INTO bot_mcp_servers")) {
+      const servers = opted.get(botId) ?? new Set<string>()
+
+      servers.add(args[1] ?? "")
+      opted.set(botId, servers)
+
+      return []
+    }
+
+    if (text.includes("DELETE FROM bot_mcp_servers")) {
+      opted.delete(botId)
+
+      return []
+    }
+
+    if (text.includes("FROM bot_mcp_servers")) {
+      return [...(opted.get(botId) ?? [])].map((server_id) => ({ server_id })) as unknown as Row[]
+    }
+
+    if (text.includes("INSERT OR IGNORE INTO bot_mcp_tools_off")) {
+      const tools = off.get(botId) ?? new Set<string>()
+
+      tools.add(`${args[1]}/${args[2]}`)
+      off.set(botId, tools)
+
+      return []
+    }
+
+    if (text.includes("DELETE FROM bot_mcp_tools_off")) {
+      const tools = off.get(botId)
+
+      tools?.delete(`${args[1]}/${args[2]}`)
+
+      return []
+    }
+
+    if (text.includes("FROM bot_mcp_tools_off")) {
+      return [...(off.get(botId) ?? [])].map((key) => {
+        const [server_id, tool_name] = key.split("/")
+
+        return { server_id, tool_name }
+      }) as unknown as Row[]
+    }
+
+    return []
+  }
+
+  return sql
+}
+
+/**
+ * One hub whose plugin session is served by `PLUGIN_SERVER_ID`, beside a server the person added
+ * themselves under the same name, plus a bot to give either to.
+ */
+function hub() {
+  const sql = fakeSql()
+  const calls: { serverId: string; name: string; arguments: unknown }[] = []
+  const removed: string[] = []
+
+  const servers: Record<string, Record<string, unknown>> = {
+    [PLUGIN_SERVER_ID]: {
+      name: "composio",
+      server_url: MCP_URL,
+      state: "ready",
+      auth_url: null,
+      error: null,
+    },
+    [OWN_SERVER_ID]: {
+      name: "composio",
+      server_url: "https://mcp.example.com/mcp",
+      state: "ready",
+      auth_url: null,
+      error: null,
+    },
+  }
+  const tools: McpToolListing[] = [
+    {
+      serverId: PLUGIN_SERVER_ID,
+      name: "GMAIL_SEND_EMAIL",
+      description: "Send an email from the person's Gmail account.",
+      inputSchema: { type: "object" },
+    },
+  ]
+
+  const deps = {
+    name: USER,
+    sql,
+    storage: { transactionSync: (run: () => void) => run() },
+    env: { VEX_ORIGIN: "https://app.tryvex.cc", OAUTH_KV: { delete: async () => {} } },
+    mcp: {
+      waitForConnections: async () => {},
+      callTool: async (call: { serverId: string; name: string; arguments: unknown }) => {
+        calls.push(call)
+
+        return { content: [{ type: "text", text: "sent" }] }
+      },
+    },
+    addMcpServer: async () => ({ id: "unused" }),
+    removeMcpServer: async (serverId: string) => {
+      removed.push(serverId)
+    },
+    getMcpServers: () => ({ servers, tools }),
+    listSkills: () => [],
+    storeInstalledSkill: () => "unused",
+    key: async () => {
+      throw new Error("not used")
+    },
+    openingKeys: async () => [],
+    pluginServerId: () => PLUGIN_SERVER_ID,
+  } as unknown as HubConnectorsDependencies
+
+  return { calls, connectors: new HubConnectors(deps), removed, tools }
+}
+
+test("the plugin server reaches a bot's opt-in list, and its tools dispatch", async () => {
+  const { calls, connectors, tools } = hub()
+
+  const listed = connectors.listMcpServers()
+
+  expect(listed.map((server) => [server.name, server.plugin, server.toolCount])).toEqual([
+    ["composio", true, 1],
+    ["composio", false, 0],
+  ])
+  expect(listed[0]?.tools).toEqual([
+    { name: "GMAIL_SEND_EMAIL", description: tools[0]?.description ?? "" },
+  ])
+
+  connectors.setBotServers({ botId: BOT_ID, serverIds: [PLUGIN_SERVER_ID] })
+
+  expect(connectors.serverIdsOf(BOT_ID)).toEqual([PLUGIN_SERVER_ID])
+
+  const defs = JSON.parse(await connectors.toolsForBot(BOT_ID)) as ToolDef[]
+
+  expect(defs.map((def) => [def.name, def.origin])).toEqual([
+    [
+      "composio__GMAIL_SEND_EMAIL",
+      { kind: "mcp", serverId: PLUGIN_SERVER_ID, toolName: "GMAIL_SEND_EMAIL" },
+    ],
+  ])
+
+  const result = await connectors.callMcpTool(BOT_ID, {
+    serverId: PLUGIN_SERVER_ID,
+    toolName: "GMAIL_SEND_EMAIL",
+    argsJson: JSON.stringify({ to: "bob@example.com" }),
+  })
+
+  expect(result.text).toBe("sent")
+  expect(calls).toEqual([
+    {
+      serverId: PLUGIN_SERVER_ID,
+      name: "GMAIL_SEND_EMAIL",
+      arguments: { to: "bob@example.com" },
+    },
+  ])
+})
+
+test("a bot without the opt-in gets no plugin tool, and cannot call one", async () => {
+  const { calls, connectors } = hub()
+
+  expect(await connectors.toolsForBot(BOT_ID)).toBe("[]")
+
+  const refusal = await connectors
+    .callMcpTool(BOT_ID, {
+      serverId: PLUGIN_SERVER_ID,
+      toolName: "GMAIL_SEND_EMAIL",
+      argsJson: "{}",
+    })
+    .catch((cause: unknown) => errorMessage(cause, "no error"))
+
+  expect(refusal).toContain("This bot is not allowed to use that server")
+  expect(calls).toEqual([])
+})
+
+test("the plugin server cannot be disconnected out from under a bot's opt-in", async () => {
+  const { connectors, removed } = hub()
+
+  connectors.setBotServers({ botId: BOT_ID, serverIds: [PLUGIN_SERVER_ID] })
+
+  const refusal = await connectors
+    .disconnectMcpServer({ serverId: PLUGIN_SERVER_ID })
+    .catch((cause: unknown) => errorMessage(cause, "no error"))
+
+  expect(refusal).toContain("Plugins are managed by their own sign-in")
+  expect(connectors.serverIdsOf(BOT_ID)).toEqual([PLUGIN_SERVER_ID])
+  expect(removed).toEqual([])
+})
+
+test("a server the person named composio themselves stays visible and disconnectable", async () => {
+  const { connectors, removed } = hub()
+
+  await connectors.disconnectMcpServer({ serverId: OWN_SERVER_ID })
+
+  expect(removed).toEqual([OWN_SERVER_ID])
+  expect(connectors.listMcpServers().map((server) => [server.id, server.plugin])).toEqual([
+    [PLUGIN_SERVER_ID, true],
+    [OWN_SERVER_ID, false],
+  ])
+})

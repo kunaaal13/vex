@@ -122,7 +122,7 @@ export function isAppLink(link: string): boolean {
 
 /**
  * The page a `vex://` or `kriyabot://` link opens, or null for a link the app does not know:
- * `vex://settings/mcp` (after an MCP server sign-in) opens Settings → Connected apps, and
+ * `vex://settings/mcp` (after an MCP server sign-in) opens Settings → Plugins, and
  * `vex://signed-in?ticket=…` (after sign-in in the browser) opens sign-in to finish.
  */
 export function deepLinkPath(link: string): string | null {

@@ -240,7 +240,7 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
       <StandingPermissionsPanel userId={userId} bot={bot} />
 
       <SettingsSection
-        title="Connected apps"
+        title="Plugins"
         action={
           <Link
             to="/settings/mcp"
@@ -267,6 +267,9 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
               const enabled = bot.mcpServerIds.includes(server.id)
               const isOn = (name: string) => !bot.toolsOff.includes(mcpToolKey(server.id, name))
               const toolsOn = server.tools.filter((tool) => isOn(tool.name)).length
+              // The plugin session's server is Vex's, not a connection the person named: say what
+              // it holds, and where the apps in it are signed in.
+              const title = server.plugin ? "Composio apps" : server.name
 
               const summary = enabled
                 ? `${toolsOn} of ${server.toolCount} actions enabled`
@@ -275,12 +278,23 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
               return (
                 <SettingsRow
                   key={server.id}
-                  leading={<ServiceLogo name={server.name} url={server.url} />}
-                  title={server.name}
-                  description={summary}
+                  leading={<ServiceLogo name={title} url={server.url} />}
+                  title={title}
+                  description={
+                    server.plugin ? (
+                      <span className="grid gap-1">
+                        <span>{summary}</span>
+                        <span className="text-2xs text-muted-foreground">
+                          The apps you connect in Settings → Plugins.
+                        </span>
+                      </span>
+                    ) : (
+                      summary
+                    )
+                  }
                   control={
                     <Switch
-                      aria-label={`Let ${bot.name} use ${server.name}`}
+                      aria-label={`Let ${bot.name} use ${title}`}
                       checked={enabled}
                       disabled={assignment.isPending}
                       onCheckedChange={(checked) => toggle(server.id, checked)}

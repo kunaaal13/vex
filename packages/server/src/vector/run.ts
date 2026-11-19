@@ -202,7 +202,7 @@ async function createBot(deps: VectorDeps, plan: VectorInput<"bot_create">): Pro
       ...(skills.missing.length > 0 ? [`No skill named: ${skills.missing.join(", ")}.`] : []),
       ...(services.missing.length > 0
         ? [
-            `Not connected (tell the user to connect in Settings → Connected apps): ${services.missing.join(", ")}.`,
+            `Not connected (tell the user to connect in Settings → Plugins): ${services.missing.join(", ")}.`,
           ]
         : []),
       ...(plan.routines.length > 0 && !setup.timezone
@@ -272,7 +272,7 @@ async function updateBot(
     await deps.setBotServers(bot.id, ids)
 
     if (added.missing.length > 0) {
-      notes.push(`Not connected (Settings → Connected apps): ${added.missing.join(", ")}.`)
+      notes.push(`Not connected (Settings → Plugins): ${added.missing.join(", ")}.`)
     }
   }
 
@@ -451,7 +451,7 @@ function servicesList(setup: Setup): string {
   const connected = new Set(setup.services.map((service) => service.name))
 
   return FEATURED_MCP_SERVERS.map((entry) => {
-    const how = entry.auth === "token" ? "needs a token: Settings → Connected apps" : "signs in"
+    const how = entry.auth === "token" ? "needs a token: Settings → Plugins" : "signs in"
     const state = connected.has(entry.id) ? "connected" : how
 
     return `- ${entry.title} (name ${entry.id}): ${entry.description} [${state}]`
@@ -470,14 +470,12 @@ async function connectService(
 
   if (!entry) {
     return fail(
-      `${service} is not in the vetted directory. The user can add it in Settings → Connected apps.`,
+      `${service} is not in the vetted directory. The user can add it in Settings → Plugins.`,
     )
   }
 
   if (entry.auth === "token") {
-    return fail(
-      `${entry.title} needs a token, which only the user enters: Settings → Connected apps.`,
-    )
+    return fail(`${entry.title} needs a token, which only the user enters: Settings → Plugins.`)
   }
 
   const setup = await deps.setup()

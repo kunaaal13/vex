@@ -65,6 +65,20 @@ interface ConnectorServer {
   error: string | null
 }
 
+const PLUGIN_META_TOOLS = new Set([
+  "COMPOSIO_SEARCH_TOOLS",
+  "COMPOSIO_GET_TOOL_SCHEMAS",
+  "COMPOSIO_EXECUTE_TOOL",
+  "COMPOSIO_MULTI_EXECUTE_TOOL",
+])
+
+/** Only expose meta tools whose app actions can be checked by the permission gate. */
+function canUsePluginTool(name: string): boolean {
+  const rawName = name.toUpperCase()
+
+  return !rawName.startsWith("COMPOSIO_") || PLUGIN_META_TOOLS.has(rawName)
+}
+
 /** Capabilities used by the connectors workflows. */
 export interface HubConnectorsDependencies {
   name: string
@@ -82,6 +96,9 @@ export interface HubConnectorsDependencies {
   storeInstalledSkill(skill: FoundSkill, source: string, version: string, global: boolean): string
   key(): Promise<CryptoKey>
   openingKeys(): Promise<CryptoKey[]>
+  /** The agents SDK id of the plugin session's server, or null when the person has no session. */
+  pluginServerId(): string | null
+  pluginsConfigured?(): boolean
 }
 
 /** Owns this user's connectors workflows and their local state. */
@@ -165,8 +182,12 @@ export class HubConnectors {
   } {
     const state = this.deps.getMcpServers()
     const servers: Record<string, ConnectorServer> = {}
+    const pluginServerId = this.deps.pluginServerId()
+    const pluginsConfigured = this.deps.pluginsConfigured?.() ?? true
 
     for (const [id, server] of Object.entries(state.servers)) {
+      if (id === pluginServerId && !pluginsConfigured) continue
+
       servers[id] = {
         name: server.name,
         url: server.server_url,
@@ -182,7 +203,10 @@ export class HubConnectors {
         (row) => [row.server_id, row],
       ),
     )
-    const tools: McpToolListing[] = [...state.tools]
+    const tools: McpToolListing[] = state.tools.filter(
+      (tool) =>
+        tool.serverId !== pluginServerId || (pluginsConfigured && canUsePluginTool(tool.name)),
+    )
 
     for (const [id, native] of this.nativeConnectors()) {
       const grant = grants.get(id)
@@ -193,7 +217,7 @@ export class HubConnectors {
         url: nativeUrl(native.connector),
         state: signedIn ? "ready" : grant?.auth_url ? "authenticating" : "failed",
         authUrl: signedIn ? null : (grant?.auth_url ?? null),
-        error: signedIn || grant?.auth_url ? null : "Sign in again from Settings → Connected apps",
+        error: signedIn || grant?.auth_url ? null : "Sign in again from Settings → Plugins",
       }
 
       for (const tool of NATIVE_CONNECTORS[native.connector].tools) {
@@ -275,6 +299,12 @@ export class HubConnectors {
   async disconnectMcpServer(input: DisconnectMcpServerInput): Promise<void> {
     const { serverId } = input
 
+    // The plugin session's server is not a connection: removing it would drop every bot's opt-in
+    // and the next turn would register it again under a new id, with nothing left pointing at it.
+    if (serverId === this.deps.pluginServerId()) {
+      throw new Error("Plugins are managed by their own sign-in, not by disconnecting this server")
+    }
+
     if (this.nativeConnectors().has(serverId)) {
       this.deps.sql`DELETE FROM native_connectors WHERE id = ${serverId}`
       this.deps.sql`DELETE FROM mcp_grants WHERE server_id = ${serverId}`
@@ -287,8 +317,14 @@ export class HubConnectors {
     this.deps.sql`DELETE FROM bot_mcp_tools_off WHERE server_id = ${serverId}`
   }
 
+  /**
+   * The servers a bot may opt in to, and the ones the connection list shows. The plugin session's
+   * own server is marked `plugin`: Vex registered it, no person added it, and its row belongs to
+   * the Plugins screen's app list rather than to the connections.
+   */
   listMcpServers(): McpServerSummary[] {
     const state = this.connectorState()
+    const pluginServerId = this.deps.pluginServerId()
 
     return Object.entries(state.servers).map(([id, server]) => ({
       id,
@@ -301,6 +337,7 @@ export class HubConnectors {
       tools: state.tools.flatMap((tool) =>
         tool.serverId === id ? [{ name: tool.name, description: tool.description ?? "" }] : [],
       ),
+      plugin: id === pluginServerId,
     }))
   }
 
@@ -386,6 +423,13 @@ export class HubConnectors {
       throw new Error("That tool is switched off for this bot")
     }
 
+    if (
+      call.serverId === this.deps.pluginServerId() &&
+      (this.deps.pluginsConfigured?.() === false || !canUsePluginTool(call.toolName))
+    ) {
+      throw new Error("That action is unavailable through Vex plugins.")
+    }
+
     await this.deps.mcp.waitForConnections({ timeout: 10_000 })
 
     const native = this.nativeConnectors().get(call.serverId)
@@ -393,7 +437,7 @@ export class HubConnectors {
     if (native) {
       const token = await this.grantAccessToken(call.serverId)
 
-      if (!token) throw new Error(`Sign in to ${native.name} again in Settings → Connected apps`)
+      if (!token) throw new Error(`Sign in to ${native.name} again in Settings → Plugins`)
 
       return runNativeTool(native.connector, call.toolName, JSON.parse(call.argsJson), token)
     }
@@ -500,7 +544,7 @@ export class HubConnectors {
     if (Date.now() - (row.started_at ?? 0) > SIGN_IN_WINDOW_MS) {
       await this.startGrant(parsed.serverId, parsed.nonce)
 
-      throw new Error("This sign-in took too long. Sign in again from Settings → Connected apps.")
+      throw new Error("This sign-in took too long. Sign in again from Settings → Plugins.")
     }
 
     const issuer = OAuthClientIssuer.parse(row.issuer)

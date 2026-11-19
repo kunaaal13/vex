@@ -5,6 +5,7 @@
 - **Ownership and wiring:** use [docs/architecture.md](docs/architecture.md) to locate the affected owner and source. Update the map when ownership or entry points change.
 - **Runtime, security, desktop or compatibility:** read the relevant section of [docs/constraints.md](docs/constraints.md) before changing these boundaries.
 - **Permissions, consent or approval:** read [docs/permissions.md](docs/permissions.md) before changing the gate, rules, reviewers or their UI.
+- **Plugins, Composio, or a plugin tool call:** read [docs/plugins.md](docs/plugins.md) before changing a session, a Connect Link, a plugin row or its copy.
 - **UI:** read [docs/interface.md](docs/interface.md) before changing layout, interaction, theme, motion or brand. Its decisions override skill defaults; code owns exact tokens and timings.
 - **Deferred work:** check [docs/cross-cuttings.md](docs/cross-cuttings.md) for the area you touch; remove completed entries. App/package READMEs hold local setup and test gotchas.
 - **Renderer structure:** see the [frontend coherence audit](docs/design/frontend-coherence.md) for proposed ownership and component boundaries.

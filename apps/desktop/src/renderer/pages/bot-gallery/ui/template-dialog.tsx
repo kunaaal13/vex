@@ -51,7 +51,7 @@ function TemplateDetails({ template }: { template: TemplateListing }) {
       ) : null}
 
       {template.servers.length > 0 ? (
-        <DetailSection title="Connected apps it uses">
+        <DetailSection title="Plugins it uses">
           {template.servers.map((server) => (
             <SettingsRow
               key={server.id}
@@ -132,7 +132,7 @@ function InstalledNotice({
               title={server.title}
               description={
                 server.auth === "token"
-                  ? "Add its token under Connected apps → Advanced → Custom connector."
+                  ? "Add its token under Plugins → Advanced → Custom connector."
                   : "Sign in once; then allow it in the bot's Tools settings."
               }
             />

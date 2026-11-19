@@ -4,6 +4,7 @@ export const HUB_RESOURCES = [
   "apiKeys",
   "customProvider",
   "mcpServers",
+  "plugins",
   "mcpDirectory",
   "rooms",
   "projects",
