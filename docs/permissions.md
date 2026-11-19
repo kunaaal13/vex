@@ -83,10 +83,10 @@ kind and a target of another — an address beside a path — are refused with a
 rule covers one kind of target and a row holding half of what was typed would read as a wall and
 not be one. A bare file name beside a folder is one kind: both are paths, and a Never keeps both,
 since blocking the file anywhere only takes permission away. An Always keeps the folder alone, and
-refuses the rule when the words also name a file beside the folder — `~/myrepo and package.json` —
-rather than silently dropping the file, because it must never gain a location the words did not
-name. A file the words put inside the folder, `package.json in ~/myrepo`, needs no entry of its own:
-the folder already holds it.
+refuses the rule when the words join a file to the folder as a second location — `~/myrepo and
+package.json` — rather than silently dropping the file, because it must never gain a location the
+words did not name. A file the words put inside the folder, `package.json in ~/myrepo` or
+`~/myrepo and its package.json`, needs no entry of its own: the folder already holds it.
 
 A `target_glob` matches one kind of thing. An address is anchored whole, so a rule for
 `alice@example.com` never covers `mallory@example.com`. A rule naming a domain covers the
@@ -99,11 +99,16 @@ resolved (`.` and `..`, repeated separators) and lined up from the start, so `~/
 covers `/tmp/evil/skills/payload.sh` or `~/skills/../Desktop/payroll.csv`, and an absolute rule
 such as `/etc/nginx` covers only that path. A path the words give without a leading separator is
 a project path, not a filesystem one: `Always allow editing src/components/Button.tsx` keeps
-`src/components/button.tsx`, and covers that path wherever the project sits, because which folder
-a call runs in is not known when the rule is matched. A Never rule is deliberately looser, lining
+`src/components/button.tsx`, and covers a call that reports that path from the folder it runs in,
+because which folder that is is not known when the rule is matched. It never covers a rooted path:
+`/tmp/evil/src/components/Button.tsx` and `/Users/me/vex/src/components/Button.tsx` both ask, since
+a rooted value names a folder the words never named. A Never rule is deliberately looser, lining
 its segments up anywhere in the path — resolved with `.` and `..` like the allow direction — so
-`~/skills` also blocks `/srv/skills/x`: a wall that is slightly too wide only takes permission
-away. A rule naming a bare file, `package.json`, covers that file at any root. A URL is a location
+`~/skills` also blocks `/srv/skills/x`, and a Never about a project path also blocks its trailing
+spelling at any root, because that spelling is all the wall has left once the folder it runs in is
+unknown: `Never edit src/components/Button.tsx` blocks `/components/Button.tsx`. A wall that is
+slightly too wide only takes permission away. A rule naming a bare file, `package.json`, covers
+that file at any root. A URL is a location
 too, keeping its own scheme and host, so `https://example.com/drops` covers
 `https://example.com/drops/a.png`, never a nearby host, and never
 `https://example.com/drops/../admin`. Each segment is decoded before `.` and `..` are applied, so

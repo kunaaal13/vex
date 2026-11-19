@@ -581,8 +581,9 @@ function urlSegments(value: string): string[] {
  * Whether an allow naming this path covers the value: the value has to sit inside the named folder,
  * read from the same root. A glob that starts with `~` is read from the home folder, so it covers
  * home in either spelling and never another folder named the same; an absolute glob is read from
- * the filesystem root and covers only itself. A glob with no leading separator is a project path,
- * so it covers that run of segments wherever the project sits.
+ * the filesystem root and covers only itself. A glob with no leading separator is a project path
+ * this cannot anchor, so it covers only a value that is a project path too, and every other value
+ * asks.
  */
 function pathCovers(glob: string, value: string): boolean {
   const named = namedPath(glob)
@@ -595,9 +596,12 @@ function pathCovers(glob: string, value: string): boolean {
   }
 
   // A name with no root of its own is relative to the folder the call runs in, which this cannot
-  // see, so it cannot be anchored. It covers that run of segments anywhere in the value, which is
-  // the project path wherever the project sits.
-  if (named.root === "relative") return linesUpAnywhere(named.segments, actual.segments)
+  // see. Only a value read from that same folder is that path, so a rooted value names a folder the
+  // words never named and is left to the prompt. Lining up from the start is also that folder: a
+  // value with segments before it sits somewhere else under the same root.
+  if (named.root === "relative") {
+    return actual.root === "relative" && alignsAt(named.segments, actual.segments, 0)
+  }
 
   if (actual.root === "absolute") {
     const depth = homeDepth(actual.segments)
@@ -638,13 +642,27 @@ function locationMatches(glob: string, value: string, mode: "allow" | "deny"): b
 /**
  * The readings of a path a wall may line up against: the segments as written, and with `.` and `..`
  * applied. A wall written with `..` needs the second to name anything real, and the first keeps a
- * wall that is only slightly too wide, which is the safe direction.
+ * wall that is only slightly too wide, which is the safe direction. A wall with no root of its own
+ * also reads from each later head, because the folder the call runs in is not known here: a Never
+ * about `src/components/Button.tsx` blocks `components/Button.tsx` at any root. Its last segment
+ * alone is left out, so a rule about a path never turns into a rule about a file name.
  */
 function wallReadings(value: string): string[][] {
   const written = targetSegments(value)
   const resolved = resolveSegments(written).segments
+  const whole = resolved.join("/") === written.join("/") ? [written] : [written, resolved]
 
-  return resolved.join("/") === written.join("/") ? [written] : [written, resolved]
+  if (namedPath(value).root !== "relative") return whole
+
+  return whole.flatMap((segments) =>
+    segments.flatMap((_, head) => {
+      if (head === 0) return [segments]
+
+      if (segments.length - head < 2) return []
+
+      return [segments.slice(head)]
+    }),
+  )
 }
 
 /** Whether a wall's segments appear anywhere in a path's, so a folder at another root still counts. */
@@ -810,6 +828,17 @@ function between(left: NamedTarget, right: NamedTarget, text: string): string {
 
 /** Words that name a second location beside the first, rather than a place inside it. */
 const SECOND_LOCATION = /\b(?:and|or|plus)\b|,/u
+/** A possessive that puts the file inside the folder before it: "and its package.json". */
+const POSSESSED_FILE = /\b(?:and|plus)\s+(?:its|their)\b/u
+
+/**
+ * Whether the words between a folder and a file join the file as a second location. A possessive
+ * reads as containment — "~/myrepo and its package.json" names a file inside the folder — so the
+ * folder alone covers what was typed.
+ */
+function besideTheFolder(words: string): boolean {
+  return SECOND_LOCATION.test(words) && !POSSESSED_FILE.test(words)
+}
 
 function normalizedTarget(target: string): string {
   return target.toLowerCase().replace(HOME_PREFIX, "~").replace(TRAILING_PUNCTUATION, "")
@@ -852,7 +881,7 @@ function namedTargets(
   const droppedFileNames =
     effect === "allow" &&
     fileNames.some((name) =>
-      chosen.some((folder) => SECOND_LOCATION.test(between(name, folder, lowered))),
+      chosen.some((folder) => besideTheFolder(between(name, folder, lowered))),
     )
   const targets = new Set<string>()
   let tooLong = false

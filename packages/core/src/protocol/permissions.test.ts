@@ -357,9 +357,10 @@ describe("standingRuleCovers path roots", () => {
       // The rule keeps the path whole, so the settings row names a real project path.
       expect(compiled.targetGlobs).toEqual([policy.toLowerCase()])
       expect(allowCovers(`Always allow editing ${policy}`, policy)).toBe(true)
-      expect(allowCovers(`Always allow editing ${policy}`, `/Users/me/vex/${policy}`)).toBe(true)
-      // The project may sit anywhere, so a rooted path that ends in the named one is that path.
-      expect(allowCovers(`Always allow editing ${policy}`, `/tmp/evil/${policy}`)).toBe(true)
+      // The folder the call runs in is not known here, so a rooted path names a folder the words
+      // never named: it asks rather than carrying the call.
+      expect(allowCovers(`Always allow editing ${policy}`, `/Users/me/vex/${policy}`)).toBe(false)
+      expect(allowCovers(`Always allow editing ${policy}`, `/tmp/evil/${policy}`)).toBe(false)
       expect(allowCovers(`Always allow editing ${policy}`, `/components/Button.tsx`)).toBe(false)
       expect(allowCovers(`Always allow editing ${policy}`, "packages/core/src/index.ts")).toBe(
         false,
@@ -367,7 +368,7 @@ describe("standingRuleCovers path roots", () => {
     }
   })
 
-  test("a Never written about a repo-relative path blocks it at either spelling", () => {
+  test("a Never written about a repo-relative path blocks its trailing spelling at any root", () => {
     const probes = ["src/components/Button.tsx", "packages/core/src/permissions.ts"]
 
     for (const policy of probes) {
@@ -380,16 +381,38 @@ describe("standingRuleCovers path roots", () => {
       expect(blocks(policy)).toBe(true)
       expect(blocks(`/Users/me/vex/${policy}`)).toBe(true)
       expect(blocks(`${policy}.bak`)).toBe(false)
+
+      // A project path cannot know the folder it starts in, so its trailing spelling is a wall too,
+      // which is what a Never naming it blocked before the wall kept its leading segment.
+      const [head, ...trailing] = policy.split("/")
+
+      expect(blocks(trailing.join("/"))).toBe(true)
+      expect(blocks(`/${trailing.join("/")}`)).toBe(true)
+      expect(blocks(`/tmp/evil/${trailing.join("/")}`)).toBe(true)
+      // The last segment alone is not a wall: that would be a rule about a file name.
+      expect(blocks(`/tmp/evil/${head}/${trailing.at(-1)}`)).toBe(false)
     }
   })
 
-  test("a relative allow reads the folder it names, under home or a project", () => {
+  test("a relative allow reads the folder it names, only from that same folder", () => {
     const policy = "Always allow editing src/components/ui"
 
     expect(allowCovers(policy, "src/components/ui/Button.tsx")).toBe(true)
-    expect(allowCovers(policy, "~/vex/src/components/ui/a.tsx")).toBe(true)
+    expect(allowCovers(policy, "./src/components/ui/Button.tsx")).toBe(true)
+    // A home path names a folder of its own, which the words never named.
+    expect(allowCovers(policy, "~/vex/src/components/ui/a.tsx")).toBe(false)
     expect(allowCovers(policy, "src/components/ui-archive/a.tsx")).toBe(false)
     expect(allowCovers(policy, "src/other/ui/a.tsx")).toBe(false)
+  })
+
+  test("a relative allow never hands out permission in a folder the person never named", () => {
+    const policy = "Always allow editing src/components/Button.tsx"
+
+    expect(allowCovers(policy, "src/components/Button.tsx")).toBe(true)
+    expect(allowCovers(policy, "src/components/Button.tsx.bak")).toBe(false)
+    expect(allowCovers(policy, "other/src/components/Button.tsx")).toBe(false)
+    expect(allowCovers(policy, "/tmp/evil/src/components/Button.tsx")).toBe(false)
+    expect(allowCovers(policy, "/Users/me/vex/src/components/Button.tsx")).toBe(false)
   })
 
   test("a Never written with .. names the folder it resolves to, like the allow direction", () => {
