@@ -10,7 +10,7 @@ import { TemplateListing } from "@vex/core/templates/template-schema"
 import { SecretSummary } from "@vex/core/vault/schema"
 import { instanceActivity } from "@vex/server/analytics/activity"
 import { posthogAccountConfig } from "@vex/server/analytics/posthog"
-import { roleOf } from "@vex/server/auth/accounts"
+import { roleOf, setAccountName } from "@vex/server/auth/accounts"
 import { securityWidgetToken } from "@vex/server/auth/workos"
 import { getAgentByName } from "agents"
 import { Hono } from "hono"
@@ -30,6 +30,16 @@ const RunnerParam = z.object({ runnerId: z.string().min(1) })
 
 /** A commitment id in the path. */
 const CommitmentParam = z.object({ id: z.string().min(1) })
+
+/** A new display name: trimmed, present, short, and never an email address. */
+const AccountNameInput = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .refine((value) => !value.includes("@"), "Use a display name, not an email address."),
+})
 
 /** One bot's routines on the overview, or why they could not be read. */
 export interface BotRoutinesOverview {
@@ -70,8 +80,8 @@ export function legacyAvatar(avatar: BotLook): ReturnType<typeof lookOf> {
 }
 
 /**
- * `/api/v1`: the signed-in user's reads (and the one revision-checked write the editor needs).
- * Live changes still arrive over the hub, bot and room sockets; these fill the query cache.
+ * `/api/v1`: the signed-in user's reads and the few writes the editor needs. Live changes still
+ * arrive over the hub, bot and room sockets; these fill the query cache.
  */
 export const v1 = new Hono<ApiEnv>()
   .post("/account/security-token", async (c) => {
@@ -97,6 +107,14 @@ export const v1 = new Hono<ApiEnv>()
       cloudCliAvailable,
       analytics,
     })
+  })
+  .patch("/account/name", validate("json", AccountNameInput), async (c) => {
+    const { name } = c.req.valid("json")
+    const updated = await setAccountName(c.env.DB, c.get("user").id, name)
+
+    if (!updated) throw new HTTPException(404, { message: "Account not found." })
+
+    return c.json({ name })
   })
   .get("/bots", async (c) => {
     const bots = await (await userHub(c.env, c.get("user"))).listBots()
