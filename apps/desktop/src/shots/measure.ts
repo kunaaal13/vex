@@ -242,7 +242,7 @@ export const MEASURE = `(() => {
   // shown to reach every screen that carries the class.
   // The nearest component that is not the shell: page content carries no data-slot of its own, and
   // the frame around it would otherwise answer for every element on every screen.
-  const SHELL = new Set(["sidebar", "sidebar-inset", "sidebar-inner", "sidebar-provider"])
+  const SHELL = new Set(["sidebar", "sidebar-inset", "sidebar-inner", "sidebar-wrapper"])
   const slotOf = (element) => {
     for (let node = element; node; node = node.parentElement) {
       const slot = node.getAttribute("data-slot")
@@ -252,9 +252,12 @@ export const MEASURE = `(() => {
   }
   // Where the element sits: the page's own content, or chrome that every screen shares. The rail
   // repeats on all forty screens, so counting it with the page would hide the page's own drift.
+  const outlet = document.querySelector("[data-route-view]")
   const areaOf = (element) => {
-    if (element.closest("main")) return "main"
-    if (element.closest("[data-slot^='sidebar']")) return "sidebar"
+    if (element.closest("[data-slot='sidebar']")) return "sidebar"
+    if (element.closest("[data-app-bar]")) return "header"
+    if (outlet && !outlet.contains(element) && element.closest("[data-slot='sidebar-wrapper']")) return "shell"
+    if (element.closest("main:not([data-slot='sidebar-inset'])")) return "main"
     if (element.closest("header")) return "header"
     return "page"
   }
@@ -324,7 +327,7 @@ export const MEASURE = `(() => {
   )) {
     if (!visible(control)) continue
     const id = control.getAttribute("id")
-    const label = id ? document.querySelector("label[for='" + id + "']") : null
+    const label = control.labels?.[0] ?? (id ? document.querySelector("label[for='" + CSS.escape(id) + "']") : null)
     if (!label) continue
     const rect = control.getBoundingClientRect()
     const labelType = typeOf(label)
@@ -341,12 +344,13 @@ export const MEASURE = `(() => {
     if (styles.fields.length === 16) break
   }
 
-  // The focus ring is a promise every control makes, and it is declared on the focus-visible
-  // rules. A page focused by a script is never focus-visible, so the ring is read from the cascade
-  // instead of from pixels: every matching rule that would apply while the control is focused.
+  // Sample focus-visible declarations without moving focus and changing the captured page.
+  // A missing declaration can still have a browser ring or a ring drawn by an ancestor.
   const rings = []
   const collect = (rules) => {
     for (const rule of rules) {
+      if (rule instanceof CSSMediaRule && !matchMedia(rule.conditionText).matches) continue
+      if (rule instanceof CSSSupportsRule && !CSS.supports(rule.conditionText)) continue
       if (rule.cssRules) collect(rule.cssRules)
       const selector = rule.selectorText
       if (!selector || !selector.includes(":focus-visible")) continue
@@ -399,20 +403,21 @@ export const MEASURE = `(() => {
     return { ring: ring.slice(0, 90) || null, outline: outline.slice(0, 90) || null }
   }
 
-  for (const element of document.querySelectorAll(
-    "main button, main a[href], main input, main textarea, main [role='tab'], header button, header a[href]",
-  )) {
-    if (!visible(element)) continue
-    const measured = ringOf(element)
-    if (measured.ring === null && measured.outline === null) continue
+  const focusCounts = new Map()
+  const focusables = "button, a[href], input, textarea, select, summary, [contenteditable='true'], [tabindex]"
+  for (const element of document.querySelectorAll(focusables)) {
+    if (element.tabIndex < 0 || element.matches(":disabled") || !visible(element)) continue
+    const area = areaOf(element)
+    const count = focusCounts.get(area) ?? 0
+    if (count >= 16) continue
     styles.focus.push({
       slot: slotOf(element),
-      area: areaOf(element),
+      area,
       tag: element.tagName.toLowerCase(),
       label: nameOf(element),
-      ...measured,
+      ...ringOf(element),
     })
-    if (styles.focus.length === 16) break
+    focusCounts.set(area, count + 1)
   }
 
   return {

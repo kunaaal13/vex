@@ -78,7 +78,7 @@ export const Styles = z.object({
       control: z.string(),
     }),
   ),
-  /** The ring each focusable control shows while focused, exactly as the engine paints it. */
+  /** Sampled focus-visible declarations. Null means no matching rule declared that style. */
   focus: z.array(
     z.object({
       slot: z.string(),
