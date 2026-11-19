@@ -33,22 +33,32 @@ random `POSTHOG_IDENTITY_SECRET` as secrets on both Workers. Set `POSTHOG_REGION
 project. The default is `us`. Either missing secret leaves server capture off.
 
 Set `POSTHOG_REPLAY_ENABLED=1` on each Worker to offer browser analytics and masked replay.
-The public landing page and signed-in app load the bundled recorder only when configured.
+The public site and signed-in app load the bundled recorder only when configured.
 The PostHog project controls replay sampling. Use a separate project token or a local stand-in
 for development. With no token, local runs send no data.
 
-- `vex_site_view` counts the landing page. Link it to the waitlist event by PostHog session ID.
-- `vex_screen_view` records the app's route template and surface without URL parameters.
+- `vex_site_view` records the page, device category and allowlisted acquisition source and channel.
+  Internal navigation has its own source label. Link site events to new waitlist entries by PostHog
+  session ID. Eligible tabs select that ID before the recorder loads, so analytics does not delay
+  signup. A missing page view still leaves the server's signup count intact.
+- `vex_site_action` counts named controls and waitlist form steps. `vex_site_leave` reports observed
+  visible time when the browser sends a page-hide event.
 - `vex_waitlist_joined` counts a new row after the waitlist insert succeeds.
+- `vex_buyer_invited` counts a WorkOS invitation sent and recorded after purchase verification.
+- `vex_screen_view` records an app route template and surface. `vex_app_action` records a named app
+  control on that route.
+- `vex_feature_used` counts completed bot, project, room, and routine creation or template installation.
 - `vex_signed_in` counts a browser session issued or a desktop ticket redeemed. A verified email
   links its waitlist ID to its account ID. Both IDs are keyed hashes computed inside Vex.
 - `vex_turn_closed` records outcome and duration. Use outcome `done` for activation and weekly
   return cohorts. A retried closure uses the same event ID.
 
-For the waitlist funnel, use signup, sign-in and a completed turn in that order. PostHog receives
-only the event time, pseudonymous IDs and those properties for server events. The recorder masks
-text, inputs and element attributes. It blocks media and embedded content and omits console, network
-and canvas capture. Use the production token only on the production Workers. Keep the identity
+For activation, use waitlist signup or buyer invitation, then sign-in and a completed turn.
+The site's short-lived first-party session cookie links a site visit to web sign-in or the verified
+buyer invite when the visitor returns from checkout in the same browser. The cookie name and value
+carry no account data. PostHog receives event time, pseudonymous IDs and the named event properties.
+The recorder masks text, inputs and element attributes. It blocks media and embedded content and
+omits console, network and canvas capture. Use the production token only on the production Workers. Keep the identity
 secret stable so new events match existing events. The Workers log delivery failures and send events
 after the owning operation.
 
