@@ -14,7 +14,14 @@ import { findCountLabel } from "../model/find-count"
  * The desktop app's find bar over a chat or room, opened with Cmd+F; it drives Chromium's find in
  * page. In a browser it renders nothing and leaves Cmd+F to the browser's own find.
  */
-export function FindInChat({ className }: { className?: string }) {
+export function FindInChat({
+  className,
+  onOpenChange,
+}: {
+  className?: string
+  /** Lets a chat make every loaded row searchable while the bar is open. */
+  onOpenChange?: (open: boolean) => void
+}) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [result, setResult] = useState<DesktopFindResult | null>(null)
@@ -43,6 +50,7 @@ export function FindInChat({ className }: { className?: string }) {
     "mod+f",
     () => {
       setOpen(true)
+      onOpenChange?.(true)
       field.current?.focus()
       field.current?.select()
     },
@@ -81,6 +89,7 @@ export function FindInChat({ className }: { className?: string }) {
 
   const close = () => {
     setOpen(false)
+    onOpenChange?.(false)
     setQuery("")
     setResult(null)
   }

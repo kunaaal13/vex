@@ -66,6 +66,16 @@ const bridge: DesktopBridge = {
     },
     restart: () => ipcRenderer.invoke(DESKTOP_CHANNELS.updateRestart),
   },
+  accessibility: {
+    read: () => ipcRenderer.invoke(DESKTOP_CHANNELS.accessibility),
+    onChange: (listener) => {
+      const forward = (_event: IpcRendererEvent, enabled: boolean) => listener(enabled)
+
+      ipcRenderer.on(DESKTOP_CHANNELS.accessibilityChanged, forward)
+
+      return () => ipcRenderer.removeListener(DESKTOP_CHANNELS.accessibilityChanged, forward)
+    },
+  },
   find: {
     start: (input) =>
       ipcRenderer.invoke(DESKTOP_CHANNELS.find, {

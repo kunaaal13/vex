@@ -109,6 +109,8 @@ export const DESKTOP_CHANNELS = {
   updateStatus: "kriyabot:update-status",
   updateReady: "kriyabot:update-ready",
   updateRestart: "kriyabot:update-restart",
+  accessibility: "kriyabot:accessibility",
+  accessibilityChanged: "kriyabot:accessibility-changed",
   find: "kriyabot:find",
   stopFind: "kriyabot:stop-find",
   foundInPage: "kriyabot:found-in-page",
@@ -154,6 +156,11 @@ export interface DesktopBridge {
     onReady: (listener: (update: DesktopUpdate) => void) => () => void
     /** Quits through the app's usual quit (it asks first while bots work), then installs and relaunches. */
     restart: () => Promise<void>
+  }
+  /** Whether native accessibility needs the full document, including offscreen rows. */
+  readonly accessibility?: {
+    read: () => Promise<boolean>
+    onChange: (listener: (enabled: boolean) => void) => () => void
   }
   /** Chromium's find in page over the window, for the page's own find bar. */
   readonly find: {

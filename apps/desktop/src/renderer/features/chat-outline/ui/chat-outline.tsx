@@ -293,6 +293,9 @@ export function ChatOutline({
   onTogglePin,
   onJump,
   onLoadThrough,
+  onReveal,
+  revealSeq,
+  observeWindow = false,
   marks = "turns",
 }: {
   messages: readonly ChatMessage[]
@@ -308,6 +311,10 @@ export function ChatOutline({
   /** Called before a jump, so a pinned-to-the-end chat lets go instead of pulling back down. */
   onJump: () => void
   onLoadThrough: (turnId: number) => Promise<boolean>
+  /** Mounts a loaded turn when its transcript window has scrolled away from it. */
+  onReveal?: (seq: number) => boolean
+  revealSeq?: number | null
+  observeWindow?: boolean
   /** Rooms can mark every message; bot chats mark user turns. */
   marks?: "turns" | "messages"
 }) {
@@ -354,7 +361,7 @@ export function ChatOutline({
       ),
     [combined, marks],
   )
-  const jumpState = useLatest({ turnIds, onJump, onLoadThrough })
+  const jumpState = useLatest({ turnIds, onJump, onLoadThrough, onReveal })
   const focusMark = useCallback((index: number, seq: number, keyboard: boolean) => {
     setKeyboardIndex(index)
 
@@ -421,25 +428,45 @@ export function ChatOutline({
       { root, rootMargin: READING_LINE_MARGIN },
     )
 
-    const elements = new Map<number, Element>()
+    const sync = () => {
+      const elements = new Map<number, Element>()
 
-    for (const element of root.querySelectorAll(`[${TURN_ATTRIBUTE}]`)) {
-      const seq = Number(element.getAttribute(TURN_ATTRIBUTE))
+      for (const element of root.querySelectorAll(`[${TURN_ATTRIBUTE}]`)) {
+        const seq = Number(element.getAttribute(TURN_ATTRIBUTE))
 
-      if (!elements.has(seq)) elements.set(seq, element)
-    }
+        if (!elements.has(seq)) elements.set(seq, element)
+      }
 
-    for (const seq of seqs) {
-      const element = elements.get(seq)
+      for (const [element, seq] of seqOf) {
+        if (elements.get(seq) === element) continue
 
-      if (element) {
+        observer.unobserve(element)
+        seqOf.delete(element)
+        places.delete(seq)
+      }
+
+      for (const seq of seqs) {
+        const element = elements.get(seq)
+
+        if (!element || seqOf.has(element)) continue
+
         seqOf.set(element, seq)
         observer.observe(element)
       }
     }
 
-    return () => observer.disconnect()
-  }, [scroller, order])
+    sync()
+
+    const grid = observeWindow ? root.querySelector("[data-transcript-rows]") : null
+    const mutations = grid ? new MutationObserver(sync) : null
+
+    if (grid) mutations?.observe(grid, { childList: true })
+
+    return () => {
+      mutations?.disconnect()
+      observer.disconnect()
+    }
+  }, [scroller, order, observeWindow])
 
   useEffect(() => {
     const element = scroller.current
@@ -451,12 +478,17 @@ export function ChatOutline({
     cancelJump.current?.()
     cancelJump.current = jumpToTurn(element, seq)
     pending.current = null
-  }, [messages, scroller])
+  }, [messages, scroller, revealSeq])
 
   const jump = useCallback(
     (seq: number) => {
       const element = scroller.current
-      const { turnIds: ids, onJump: release, onLoadThrough: load } = jumpState.current
+      const {
+        turnIds: ids,
+        onJump: release,
+        onLoadThrough: load,
+        onReveal: reveal,
+      } = jumpState.current
       const turnId = ids.get(seq)
 
       if (!element || isUndefined(turnId)) return
@@ -472,6 +504,9 @@ export function ChatOutline({
       }
 
       pending.current = seq
+
+      if (reveal?.(seq)) return
+
       void load(turnId).then((loaded) => {
         if (!loaded && pending.current === seq) pending.current = null
       })
