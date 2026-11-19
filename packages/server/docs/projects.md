@@ -1,4 +1,4 @@
-# @vex/projects
+# Projects
 
 Projects: a real folder (often a git repository) on one of the user's runners that CLI bots work in, instead of the bot's own folder. The UserHub keeps the roster and each project's team (the bots that work in it); each chat records its project on its BotAgent thread before its first message. Design: [Local execution constraints](../../../docs/constraints.md#desktop-and-local-execution).
 

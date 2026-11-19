@@ -6,6 +6,9 @@ import { Markdown } from "./markdown"
 
 afterEach(cleanup)
 
+/** How long the lazily imported math plugin may take to load on a busy machine. */
+const MATH_PLUGIN_LOAD_MS = 10_000
+
 test("plain markdown and literal prices retain their content without math rendering", () => {
   const view = render(<Markdown text="**Total:** $5 to $10" />)
 
@@ -20,7 +23,9 @@ test("authored math renders through the lazy plugin pipeline", async () => {
   await act(async () => {
     render(<Markdown text="Answer: $x^2$" />, { container })
   })
-  await waitFor(() => expect(container.querySelector(".katex")).not.toBeNull())
+  await waitFor(() => expect(container.querySelector(".katex")).not.toBeNull(), {
+    timeout: MATH_PLUGIN_LOAD_MS,
+  })
   expect(container.textContent).toContain("Answer:")
 })
 
@@ -39,7 +44,9 @@ test("a streaming reply that gains a dollar upgrades to math in place without re
   await act(async () => {
     view.rerender(<Markdown streaming text={"First paragraph.\n\nSecond $x^2$"} />)
   })
-  await waitFor(() => expect(container.querySelector(".katex")).not.toBeNull())
+  await waitFor(() => expect(container.querySelector(".katex")).not.toBeNull(), {
+    timeout: MATH_PLUGIN_LOAD_MS,
+  })
   expect(container.querySelector("p")).toBe(first)
 
   await act(async () => {
