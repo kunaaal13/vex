@@ -1,12 +1,10 @@
 import { FEATURED_MCP_SERVERS } from "@vex/core/connectors/mcp/directory"
 import type { McpServerSummary } from "@vex/core/connectors/mcp/schema"
-import { cn } from "cn"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAlert } from "@/shared/ui/alert"
 import { ServiceLogo } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
-import { CatalogCard, CatalogGrid } from "@/shared/ui/catalog-card"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,8 +13,13 @@ import {
 } from "@/shared/ui/dropdown-menu"
 import { ExpandableText } from "@/shared/ui/expandable-text"
 import { LogIn, MoreHorizontal, Unplug } from "@/shared/ui/icons"
-import { SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
-import type { StatusTone } from "@/shared/ui/status-chip"
+import {
+  SettingsCard,
+  SettingsEmptyState,
+  SettingsRow,
+  SettingsSection,
+  SettingsStatus,
+} from "@/shared/ui/settings-panel"
 
 const STATE_TEXT = new Map([
   ["ready", "Connected"],
@@ -26,13 +29,11 @@ const STATE_TEXT = new Map([
   ["failed", "Failed"],
 ])
 
-/** How a server's state colours its status dot. */
-const STATE_TONE = new Map<string, StatusTone>([
+/** How a server's state reads: successful once it works, a warning while it waits on the person. */
+const STATE_TONE = new Map<string, "success" | "warning" | "muted">([
   ["ready", "success"],
   ["authenticating", "warning"],
-  ["connecting", "running"],
-  ["discovering", "running"],
-  ["failed", "failure"],
+  ["failed", "warning"],
 ])
 
 /** A ready server's status, with its tool count. */
@@ -77,105 +78,85 @@ export function ConnectedList({
   if (servers === null) return null
 
   return (
-    <SettingsSection title="Connected">
+    <SettingsSection title="Connectors">
       {servers.length === 0 ? (
-        <SettingsEmptyState>No connectors connected yet.</SettingsEmptyState>
+        <SettingsEmptyState>No connector connected yet.</SettingsEmptyState>
       ) : (
-        <CatalogGrid className="items-start gap-3">
+        <SettingsCard>
           {servers.map((server) => {
             const known = FEATURED_MCP_SERVERS.find((entry) => entry.url === server.url)
-            const tone = STATE_TONE.get(server.state) ?? "neutral"
 
             return (
-              <CatalogCard
+              <SettingsRow
                 key={server.id}
-                className="bg-card"
                 logo={<ServiceLogo name={known?.title ?? server.name} url={server.url} />}
                 title={known?.title ?? server.name}
-                subtitle={known?.description ?? hostOf(server.url)}
-                aside={
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          className="rounded-full text-muted-foreground"
-                          aria-label={`${server.name} actions`}
-                        />
-                      }
-                    >
-                      <MoreHorizontal aria-hidden="true" />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-44">
-                      {server.authUrl ? (
-                        <DropdownMenuItem
-                          render={
-                            <a
-                              href={server.authUrl}
-                              aria-label={`Sign in to ${server.name} again`}
-                            />
-                          }
-                        >
-                          <LogIn aria-hidden="true" />
-                          Sign in again
-                        </DropdownMenuItem>
-                      ) : null}
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onSelect={() => void onDisconnect(server)}
-                      >
-                        <Unplug aria-hidden="true" />
-                        Disconnect
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                description={known?.description ?? hostOf(server.url)}
+                status={
+                  <SettingsStatus tone={STATE_TONE.get(server.state) ?? "muted"}>
+                    {stateLabel(server)}
+                  </SettingsStatus>
                 }
-                footer={
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          "size-1.5 shrink-0 rounded-full",
-                          STATE_DOT[tone],
-                          tone === "running" && "animate-pulse",
-                        )}
-                      />
-                      {stateLabel(server)}
-                    </span>
+                control={
+                  <span className="flex items-center gap-2">
                     {server.authUrl ? (
                       <Button
                         variant="outline"
-                        size="xs"
+                        size="sm"
                         render={<a href={server.authUrl}>Sign in</a>}
                       />
                     ) : null}
-                  </div>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="rounded-full text-muted-foreground"
+                            aria-label={`${server.name} actions`}
+                          />
+                        }
+                      >
+                        <MoreHorizontal aria-hidden="true" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-44">
+                        {server.authUrl ? (
+                          <DropdownMenuItem
+                            render={
+                              <a
+                                href={server.authUrl}
+                                aria-label={`Sign in to ${server.name} again`}
+                              />
+                            }
+                          >
+                            <LogIn aria-hidden="true" />
+                            Sign in again
+                          </DropdownMenuItem>
+                        ) : null}
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onSelect={() => void onDisconnect(server)}
+                        >
+                          <Unplug aria-hidden="true" />
+                          Disconnect
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </span>
                 }
               >
                 {server.error ? (
-                  <ExpandableText className="mt-3 text-xs text-destructive">
+                  <ExpandableText className="pt-2 text-xs text-destructive">
                     {server.error}
                   </ExpandableText>
                 ) : null}
-              </CatalogCard>
+              </SettingsRow>
             )
           })}
-        </CatalogGrid>
+        </SettingsCard>
       )}
     </SettingsSection>
   )
-}
-
-/** A status tone as its dot colour. */
-const STATE_DOT: Record<StatusTone, string> = {
-  success: "bg-success",
-  warning: "bg-warning",
-  running: "bg-info",
-  failure: "bg-destructive",
-  neutral: "bg-muted-foreground",
-  info: "bg-info",
 }
 
 function hostOf(url: string): string {

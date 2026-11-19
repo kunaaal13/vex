@@ -7,7 +7,12 @@ import { desktopBridge } from "@/shared/lib/desktop"
 import { Button } from "@/shared/ui/button"
 import { Search } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
-import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
+import {
+  SettingsCard,
+  SettingsRow,
+  SettingsSection,
+  SettingsStatus,
+} from "@/shared/ui/settings-panel"
 
 /** How each row state reads beside its name. A connectable row says it all in its hint. */
 const STATE_LABEL = {
@@ -42,6 +47,35 @@ function PluginLogo({ row }: { row: PluginRow }) {
   )
 }
 
+/** One app: its logo, what it is, its state, and the one way to connect it. */
+function AppRow({
+  row,
+  busy,
+  onConnect,
+}: {
+  row: PluginRow
+  busy: boolean
+  onConnect: (id: string) => void
+}) {
+  return (
+    <SettingsRow
+      logo={<PluginLogo row={row} />}
+      title={row.label}
+      description={row.hint}
+      status={
+        STATE_LABEL[row.state] ? <SettingsStatus>{STATE_LABEL[row.state]}</SettingsStatus> : null
+      }
+      control={
+        row.state === "connectable" ? (
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => onConnect(row.id)}>
+            Connect
+          </Button>
+        ) : null
+      }
+    />
+  )
+}
+
 /** Composio's apps as plugin rows: connect, wait for the link, or read why it cannot connect. */
 export function PluginList({
   rows,
@@ -73,13 +107,17 @@ export function PluginList({
     errorMessage: "Could not start the sign-in",
   })
 
+  const onConnectRow = (id: string) => request.mutate(id)
+
   if (rows.length === 0) return null
 
   const needle = query.trim().toLowerCase()
   const matching = needle
     ? (found ?? rows.filter((row) => row.label.toLowerCase().includes(needle)))
     : rows
-  const sections = pluginSections(matching)
+  // What is connected moves to the top, so the list below it is the choice, not the state.
+  const connected = matching.filter((row) => row.state === "connected")
+  const sections = pluginSections(matching.filter((row) => row.state !== "connected"))
 
   return (
     <>
@@ -109,29 +147,20 @@ export function PluginList({
           {!searching ? `No plugin matches “${query.trim()}”.` : null}
         </p>
       ) : null}
+      {connected.length > 0 ? (
+        <SettingsSection title="Connected apps" count={connected.length}>
+          <SettingsCard>
+            {connected.map((row) => (
+              <AppRow key={row.id} row={row} busy={request.isPending} onConnect={onConnectRow} />
+            ))}
+          </SettingsCard>
+        </SettingsSection>
+      ) : null}
       {sections.map(({ group, rows: sectionRows }) => (
         <SettingsSection key={group.id} title={group.title} description={group.description}>
           <SettingsCard>
             {sectionRows.map((row) => (
-              <SettingsRow
-                key={row.id}
-                leading={<PluginLogo row={row} />}
-                title={row.label}
-                description={row.hint}
-                status={STATE_LABEL[row.state]}
-                control={
-                  row.state === "connectable" ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={request.isPending}
-                      onClick={() => request.mutate(row.id)}
-                    >
-                      Connect
-                    </Button>
-                  ) : null
-                }
-              />
+              <AppRow key={row.id} row={row} busy={request.isPending} onConnect={onConnectRow} />
             ))}
           </SettingsCard>
         </SettingsSection>
