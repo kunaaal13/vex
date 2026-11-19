@@ -85,7 +85,7 @@ function harness(
   } = {},
 ) {
   const { data, storage } = memoryStorage()
-  const calls = { checks: 0, wakes: 0, releases: [] as string[], runs: 0, refunds: 0 }
+  const calls = { checks: 0, wakes: 0, releases: [] as string[], runs: 0, undelivered: 0 }
   let now = 1_000_000
   let ready = options.ready ?? true
 
@@ -115,13 +115,10 @@ function harness(
       return done
     })
 
-  const turns = new PilotTurns(pilot, {
+  const pilotTurns = new PilotTurns(pilot, {
     storage,
     run,
     disabled: () => Promise.resolve(false),
-    refund: async () => {
-      calls.refunds += 1
-    },
     paired: () => true,
     capable: () => true,
     ready: () => ready,
@@ -137,7 +134,22 @@ function harness(
   return {
     data,
     calls,
-    turns,
+    turns: {
+      run: async (input: RunnerTurn, events: AcpBridge, stopKey: string) => {
+        const result = await pilotTurns.run(input, events, stopKey)
+
+        if ("kind" in result) {
+          calls.undelivered += 1
+
+          throw new Error(result.message)
+        }
+
+        return result
+      },
+      stop: (stopKey: string) => pilotTurns.stop(stopKey),
+      cancel: () => pilotTurns.cancel(),
+      forget: () => pilotTurns.forget(),
+    },
     advance: (ms: number) => {
       now += ms
     },
@@ -202,7 +214,7 @@ test("a turn refused because the machine is busy costs the owner nothing", async
   ).toContain("still finishing its last turn")
 
   // The message asks the person to send the turn again, so the one it was counted as goes back.
-  expect(run.calls.refunds).toBe(1)
+  expect(run.calls.undelivered).toBe(1)
   expect(run.calls.wakes).toBe(0)
 })
 
@@ -217,7 +229,7 @@ test("a turn that reached the machine is never refunded, even when it fails ther
 
   await run.turns.run(turn, bridge, "stop").catch(() => undefined)
 
-  expect(run.calls.refunds).toBe(0)
+  expect(run.calls.undelivered).toBe(0)
 })
 
 test("a machine that never came back gives the turn back, since nothing ran on it", async () => {
@@ -225,7 +237,7 @@ test("a machine that never came back gives the turn back, since nothing ran on i
 
   await run.turns.run(turn, bridge, "stop").catch(() => undefined)
 
-  expect(run.calls.refunds).toBe(1)
+  expect(run.calls.undelivered).toBe(1)
 })
 
 test("a turn the runner confirmed frees the machine for the next one at once", async () => {
@@ -343,7 +355,6 @@ test("an unpaired runner is refused before anything is woken", async () => {
     storage: memoryStorage().storage,
     run: async () => done,
     disabled: () => Promise.resolve(false),
-    refund: async () => {},
     paired: () => false,
     capable: () => true,
     ready: () => true,
@@ -351,9 +362,10 @@ test("an unpaired runner is refused before anything is woken", async () => {
     now: () => 0,
   })
 
-  expect(await unpaired.run(turn, bridge, "stop").catch((cause: Error) => cause.message)).toBe(
-    "Pair this InstaBox computer before using it.",
-  )
+  expect(await unpaired.run(turn, bridge, "stop")).toEqual({
+    kind: "undelivered-pilot",
+    message: "Pair this InstaBox computer before using it.",
+  })
 })
 
 test("a claim lasts the lease it was made for and the grace after it", async () => {

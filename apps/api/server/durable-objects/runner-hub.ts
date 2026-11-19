@@ -22,13 +22,13 @@ import {
   type ToRunner,
 } from "@vex/core/protocol/runner"
 import { hasKey, isNumber, isString } from "@vex/core/utils/guards"
-import type { AcpBridge, AcpModel, AcpTurnResult } from "@vex/engines/acp-client"
+import type { AcpBridge, AcpModel } from "@vex/engines/acp-client"
 import { disconnectBlockedAccount } from "@vex/server/auth/workos"
-import { AccountAccess, isDisabled, refundTurn } from "@vex/server/usage/monthly-turns"
+import { AccountAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import { DurableObject } from "cloudflare:workers"
 
 import { InstaBoxPilot, type PilotMachine } from "./runner-hub/instabox"
-import { PilotTurns } from "./runner-hub/pilot"
+import { PilotTurns, type PilotTurnResult } from "./runner-hub/pilot"
 import { RunnerRegistry } from "./runner-hub/registry"
 import { RunnerRequests } from "./runner-hub/requests"
 import { RunnerTurns } from "./runner-hub/turns"
@@ -51,12 +51,13 @@ export class RunnerHub extends DurableObject<Env> {
     const secret = hasKey(env, "VEX_INSTABOX_PILOT") ? env.VEX_INSTABOX_PILOT : null
 
     const pilot = isString(secret) ? InstaBoxPilot.forUser(secret, ctx.id.name) : null
-    const online = (runnerId: string) => ctx.getWebSockets(runnerId).length > 0
+    const online = (runnerId: string) =>
+      ctx.getWebSockets(runnerId).some((socket) => socket.readyState === WebSocket.OPEN)
     const send = (runnerId: string, message: ToRunner) => this.send(runnerId, message)
 
     this.requests = new RunnerRequests(this.registry, online, send)
     this.turns = new RunnerTurns(this.registry, online, send)
-    this.pilotTurns = pilot ? this.pilotTurnsFor(pilot, ctx) : null
+    this.pilotTurns = pilot ? this.pilotTurnsFor(pilot) : null
     this.access = new AccountAccess(env, ctx.id.name)
     // Keepalive pings are answered without waking the hub from hibernation.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(RUNNER_PING, RUNNER_PONG))
@@ -213,22 +214,27 @@ export class RunnerHub extends DurableObject<Env> {
     turn: RunnerTurn,
     bridge: AcpBridge,
     stopKey: string,
-  ): Promise<AcpTurnResult> {
+  ): Promise<PilotTurnResult> {
+    const parsed = RunnerTurn.parse(turn)
+
     if (this.pilotTurns?.runnerId === runnerId) {
-      return this.pilotTurns.run(RunnerTurn.parse(turn), bridge, stopKey)
+      return this.pilotTurns.run(parsed, bridge, stopKey)
     }
 
-    return this.turns.runTurn(runnerId, turn, bridge, stopKey)
+    return this.turns.runTurn(runnerId, parsed, bridge, stopKey)
   }
 
   /** Wires a pilot turn to this hub: the registry, the sockets, the turns relay and the account. */
-  private pilotTurnsFor(pilot: PilotMachine, ctx: DurableObjectState): PilotTurns {
+  private pilotTurnsFor(pilot: PilotMachine): PilotTurns {
     return new PilotTurns(pilot, {
       storage: this.ctx.storage,
       run: (runnerId, turn, bridge, stopKey, lease) =>
         this.turns.runTurn(runnerId, turn, bridge, stopKey, lease),
-      disabled: () => this.access.disabled(Date.now()),
-      refund: () => refundTurn(this.env.DB, ctx.id.name ?? "", Date.now()),
+      disabled: () => {
+        const userId = this.ctx.id.name
+
+        return userId ? isDisabled(this.env, userId) : Promise.resolve(true)
+      },
       paired: (runnerId) => this.registry.rows().some((row) => row.id === runnerId),
       capable: (runnerId, capability) => this.registry.capable(runnerId, capability),
       ready: (runnerId, since) => this.pilotRunnerReady(runnerId, since),

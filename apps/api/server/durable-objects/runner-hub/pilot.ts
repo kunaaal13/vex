@@ -1,7 +1,8 @@
 import type { RunnerTurn } from "@vex/core/protocol/runner"
+import { errorMessage } from "@vex/core/utils/errors"
 import type { AcpBridge, AcpTurnResult } from "@vex/engines/acp-client"
 
-import { LEASE_MS, type PilotMachine } from "./instabox"
+import { LEASE_MS, PILOT_CAPABILITIES, type PilotMachine } from "./instabox"
 import { PilotReservation, RESERVATION_GRACE_MS } from "./reservation"
 
 /** How long a machine has to answer a turn: the limits check, the start, and the runner's reconnect. */
@@ -42,8 +43,6 @@ export interface PilotDeps {
   ): Promise<AcpTurnResult>
   /** Whether the account may still run turns. */
   disabled(): Promise<boolean>
-  /** Gives back the owner's monthly turn: this one never reached the machine. */
-  refund(): Promise<void>
   /** Whether this hub still has that runner paired. */
   paired(runnerId: string): boolean
   /** Whether the runner advertised a capability in its last hello. */
@@ -56,6 +55,9 @@ export interface PilotDeps {
   /** How long a wake may take before the turn gives up on it. */
   patienceMs?: number
 }
+
+/** A successful pilot turn or confirmation that a refused turn never reached the runner. */
+export type PilotTurnResult = AcpTurnResult | { kind: "undelivered-pilot"; message: string }
 
 /**
  * A pilot turn end to end: claim the machine, wake it under a task lease, wait for the runner to
@@ -81,12 +83,8 @@ export class PilotTurns {
   }
 
   /** Runs one turn on the pilot machine, waking it first if it is paused. */
-  async run(turn: RunnerTurn, bridge: AcpBridge, stopKey: string): Promise<AcpTurnResult> {
+  async run(turn: RunnerTurn, bridge: AcpBridge, stopKey: string): Promise<PilotTurnResult> {
     const { runnerId } = this.pilot
-
-    if (!this.deps.paired(runnerId)) throw new Error(UNPAIRED)
-
-    if (!this.deps.capable(runnerId, "turn-deadline")) throw new Error(OUTDATED)
 
     const stop = new AbortController()
     const patience = AbortSignal.timeout(this.patienceMs)
@@ -97,17 +95,27 @@ export class PilotTurns {
     // The claim covers the whole wake plus the lease it is about to buy: until then, nothing else.
     const held = claimedAt + this.patienceMs + LEASE_MS + RESERVATION_GRACE_MS
 
-    // Set before the first await, so a stop that lands during the claim still reaches this turn.
-    this.starting.set(stopKey, stop)
-
     let claimed = false
     let leaseAttempted = false
+    let relaying = false
     let dispatched = false
     // True from the moment a `turn.start` is sent until the runner says how the turn ended: a turn
     // in this state may still be running on the machine, so its claim has to outlive this call.
     let inFlight = false
 
     try {
+      if (!this.deps.paired(runnerId)) throw new Error(UNPAIRED)
+
+      const supported = PILOT_CAPABILITIES.every((capability) =>
+        this.deps.capable(runnerId, capability),
+      )
+
+      if (!supported) throw new Error(OUTDATED)
+
+      if (this.starting.has(stopKey)) throw new Error(BUSY)
+
+      // A stop that lands during the claim must reach this turn.
+      this.starting.set(stopKey, stop)
       claimed = await reservation.claim(leaseId, held, claimedAt)
 
       if (!claimed) throw new Error(BUSY)
@@ -134,17 +142,26 @@ export class PilotTurns {
         throw new Error("The InstaBox runner disconnected before the turn started. Try again.")
       }
 
-      dispatched = true
+      relaying = true
 
       return await this.deps.run(runnerId, turn, bridge, stopKey, {
         expiresAt,
         deliveryChanged: (confirmed) => {
+          if (!confirmed) dispatched = true
+
           inFlight = !confirmed
         },
       })
     } catch (cause) {
-      if (!dispatched && patience.aborted && !stop.signal.aborted) {
-        throw new Error(leaseAttempted ? START_TIMEOUT : PREPARE_TIMEOUT, { cause })
+      if (!relaying && patience.aborted && !stop.signal.aborted) {
+        return {
+          kind: "undelivered-pilot",
+          message: leaseAttempted ? START_TIMEOUT : PREPARE_TIMEOUT,
+        }
+      }
+
+      if (!dispatched) {
+        return { kind: "undelivered-pilot", message: errorMessage(cause, "InstaBox did not start") }
       }
 
       throw cause
@@ -161,10 +178,6 @@ export class PilotTurns {
       } finally {
         if (this.starting.get(stopKey) === stop) this.starting.delete(stopKey)
       }
-
-      // Nothing was handed to the machine, so the owner keeps the turn it was counted as: the
-      // message they get asks them to send it again, and that must not cost a second one.
-      if (!dispatched) await this.deps.refund().catch(() => undefined)
     }
   }
 
