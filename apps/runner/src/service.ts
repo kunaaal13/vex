@@ -247,6 +247,9 @@ export function installService(root: string): void {
   }
 
   if (process.platform === "linux") {
+    // The uninstall-from-Vex handshake takes this lock, so every install path needs the folder,
+    // not just the shell installer that already created it.
+    mkdirSync(INSTALL_DIR, { recursive: true, mode: 0o700 })
     mkdirSync(root, { recursive: true, mode: 0o700 })
     accessSync(root, constants.W_OK | constants.X_OK)
     mkdirSync(dirname(UNIT_FILE), { recursive: true })
