@@ -9,6 +9,7 @@ import { z } from "zod"
 import { checkAttentionTools } from "./attention-tools"
 import { checkConnections } from "./connections"
 import { checkDeskDecisions } from "./desk-decisions"
+import { checkManagedComputer } from "./managed-computer"
 import { checkNormalSend } from "./normal-send"
 import { checkObsidian } from "./obsidian"
 import { checkPaidBuyer } from "./paid-buyer"
@@ -18,6 +19,7 @@ import { checkRunnerPairing } from "./runner-pairing"
 import { checkSecurity } from "./security"
 import { callSocket, type RuntimeSocket } from "./socket"
 import { checkWebPush } from "./web-push"
+import { checkWebQuotaRollover } from "./web-quota-rollover"
 import { FIXTURE, seedOwnerSession, startWorker, tokenHash } from "./worker-harness"
 
 /** How long a socket close or broadcast may take after the request that causes it. */
@@ -31,10 +33,12 @@ await checkPaidBuyer(await mkdtemp(join(directory, "buyer-")))
 await checkConnections(await mkdtemp(join(directory, "connections-")))
 await checkSecurity(await mkdtemp(join(directory, "security-")))
 await checkRunnerPairing(await mkdtemp(join(directory, "runner-pairing-")))
+await checkManagedComputer(await mkdtemp(join(directory, "managed-computer-")))
 await checkObsidian(await mkdtemp(join(directory, "obsidian-")))
 await checkDeskDecisions(await mkdtemp(join(directory, "desk-decisions-")))
 await checkAttentionTools(await mkdtemp(join(directory, "attention-tools-")))
 await checkWebPush(await mkdtemp(join(directory, "web-push-")))
+await checkWebQuotaRollover()
 
 const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory)
 const sockets = new Set<RuntimeSocket>()

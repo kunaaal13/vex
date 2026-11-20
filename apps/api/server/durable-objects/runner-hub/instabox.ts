@@ -3,9 +3,13 @@ import { z } from "zod"
 
 const ORIGIN = "https://api.instabox.sh"
 
-/** How long one task lease keeps the machine awake. Vex asks for no renewal: the term is the cap. */
+/** How long the legacy one-machine setup keeps a lease awake. */
 export const LEASE_SECONDS = 10 * 60
 export const LEASE_MS = LEASE_SECONDS * 1000
+const MANAGED_LEASE_SECONDS = 60 * 60
+
+/** HTTP transport for InstaBox requests from the Worker. */
+export type InstaBoxFetch = (url: string, init: RequestInit) => Promise<Response>
 
 /** A leased turn must stop at expiry and finish adapter cleanup before it ends. */
 export const PILOT_CAPABILITIES = [
@@ -60,6 +64,22 @@ const Machine = z.object({
   lease: z.never().optional(),
 })
 
+/** The smallest paid Linux size and normal idle-pause settings for a Vex cloud computer. */
+export const MANAGED_SPEC = { vcpus: 2, memMiB: 4096, autoSuspendAfterSeconds: 300 } as const
+
+const ManagedLimits = z.object({
+  id: z.string(),
+  suspendable: z.literal(true).optional(),
+  autoSuspendAfterSeconds: z.int().min(1).max(MANAGED_SPEC.autoSuspendAfterSeconds),
+  spec: z.object({
+    vcpus: z.literal(MANAGED_SPEC.vcpus),
+    memMiB: z.literal(MANAGED_SPEC.memMiB),
+    persistentDiskGiB: z.int().min(1).max(20),
+    gpus: z.literal(0).optional(),
+  }),
+  lease: z.never().optional(),
+})
+
 const ActivityLease = z.object({
   id: z.string(),
   machineId: z.string(),
@@ -70,6 +90,8 @@ const ActivityLease = z.object({
 export interface PilotMachine {
   /** The dedicated Vex runner paired from this machine. */
   readonly runnerId: string
+  /** Bound for a lease whose provider response was lost. */
+  readonly leaseMs?: number
   /** Check the machine's size and runtime cap before waking it. */
   checkLimits(signal: AbortSignal): Promise<void>
   /** Wakes an idle-paused machine for one task lease and answers when that lease ends. */
@@ -89,18 +111,41 @@ export class InstaBoxPilot implements PilotMachine {
     return mapping ? new InstaBoxPilot(mapping) : null
   }
 
-  private constructor(private readonly config: PilotMapping) {}
+  /** Connects an already provisioned Vex machine to the turn relay. */
+  static forManaged(
+    apiKey: string,
+    machineId: string,
+    runnerId: string,
+    send: InstaBoxFetch,
+  ): InstaBoxPilot {
+    return new InstaBoxPilot({ apiKey, machineId, runnerId }, true, send)
+  }
+
+  private constructor(
+    private readonly config: Pick<PilotMapping, "apiKey" | "machineId" | "runnerId">,
+    private readonly managed = false,
+    private readonly send: InstaBoxFetch = (input, init) => fetch(input, init),
+  ) {}
 
   /** The dedicated Vex runner paired from this machine. */
   get runnerId(): string {
     return this.config.runnerId
   }
 
+  /** The provider's maximum lease for a managed computer, or the legacy pilot's shorter limit. */
+  get leaseMs(): number {
+    return this.leaseSeconds * 1000
+  }
+
+  private get leaseSeconds(): number {
+    return this.managed ? MANAGED_LEASE_SECONDS : LEASE_SECONDS
+  }
+
   private async request(path: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
     const { apiKey, machineId } = this.config
 
     try {
-      const response = await fetch(`${ORIGIN}/v1/machines/${machineId}${path}`, {
+      const response = await this.send(`${ORIGIN}/v1/machines/${machineId}${path}`, {
         ...init,
         headers: { "X-API-Key": apiKey, "Content-Type": "application/json" },
         redirect: "manual",
@@ -118,10 +163,11 @@ export class InstaBoxPilot implements PilotMachine {
   /** Check the machine's size and runtime cap before waking it. */
   async checkLimits(signal: AbortSignal): Promise<void> {
     const response = await this.request("", { method: "GET", cache: "no-store" }, signal)
-    const machine = Machine.safeParse(await response.json().catch(() => null))
+    const limits = this.managed ? ManagedLimits : Machine
+    const machine = limits.safeParse(await response.json().catch(() => null))
 
     if (!machine.success || machine.data.id !== this.config.machineId) {
-      throw new Error("This InstaBox computer does not meet the Vex pilot limits.")
+      throw new Error("This InstaBox computer does not meet the Vex resource limits.")
     }
   }
 
@@ -129,7 +175,7 @@ export class InstaBoxPilot implements PilotMachine {
   async wake(leaseId: string, signal: AbortSignal): Promise<number> {
     const response = await this.request(
       `/activity-leases/${leaseId}`,
-      { method: "PUT", body: JSON.stringify({ ttlSeconds: LEASE_SECONDS }) },
+      { method: "PUT", body: JSON.stringify({ ttlSeconds: this.leaseSeconds }) },
       signal,
     )
     const lease = ActivityLease.safeParse(await response.json().catch(() => null))
@@ -142,7 +188,7 @@ export class InstaBoxPilot implements PilotMachine {
       throw new Error("InstaBox did not confirm the task lease.")
     }
 
-    return Math.min(Date.parse(lease.data.expiresAt), Date.now() + LEASE_SECONDS * 1000)
+    return Math.min(Date.parse(lease.data.expiresAt), Date.now() + this.leaseMs)
   }
 
   /** Release the lease when the turn ends. This call does not wake the machine. */

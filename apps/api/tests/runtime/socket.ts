@@ -26,6 +26,8 @@ export function callSocket(
     | "deleteBot"
     | "createThread"
     | "createRunnerPairing"
+    | "provisionManagedComputer"
+    | "removeManagedComputer"
     | "subscribe"
     | "send"
     | "saveRoutine"

@@ -69,6 +69,7 @@
     "./triggers/webhook-store": "./src/triggers/webhook-store.ts",
     "./usage/monthly-turns": "./src/usage/monthly-turns.ts",
     "./usage/platform-web": "./src/usage/platform-web.ts",
+    "./usage/platform-web-shards": "./src/usage/platform-web-shards.ts",
     "./vault/sealing": "./src/vault/sealing.ts",
     "./vault/user-key": "./src/vault/user-key.ts",
     "./vector/run": "./src/vector/run.ts"

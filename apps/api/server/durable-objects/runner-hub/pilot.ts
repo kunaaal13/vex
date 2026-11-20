@@ -93,7 +93,8 @@ export class PilotTurns {
     const reservation = new PilotReservation(this.deps.storage, runnerId)
     const claimedAt = this.deps.now()
     // The claim covers the whole wake plus the lease it is about to buy: until then, nothing else.
-    const held = claimedAt + this.patienceMs + LEASE_MS + RESERVATION_GRACE_MS
+    const leaseMs = this.pilot.leaseMs ?? LEASE_MS
+    const held = claimedAt + this.patienceMs + leaseMs + RESERVATION_GRACE_MS
 
     let claimed = false
     let leaseAttempted = false

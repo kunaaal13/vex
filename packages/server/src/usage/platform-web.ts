@@ -1,5 +1,14 @@
+import { platformWebUsageBinding } from "./platform-web-shards"
+
 /** One outbound request paid for by Vex or admitted against a shared free allowance. */
 export type PlatformWebRequest = "tinyfish-search" | "tinyfish-fetch" | "exa-search" | "exa-fetch"
+
+/** Native D1 bindings for the web quota ledger, with append-only UTC activation months. */
+export interface PlatformWebUsageEnv {
+  DB: D1Database
+  PLATFORM_WEB_USAGE_SHARDS?: string
+  [binding: `WEB_USAGE_D1_${string}`]: D1Database | undefined
+}
 
 interface WebAllowance {
   pool: string
@@ -45,13 +54,18 @@ const ALLOWANCES = {
 
 /** Counts an attempt before sending it so concurrent bots cannot each claim the last allowance. */
 export async function claimPlatformWebRequest(
-  db: D1Database,
+  env: PlatformWebUsageEnv,
   userId: string,
   request: PlatformWebRequest,
   now: number,
 ): Promise<boolean> {
   const allowance = ALLOWANCES[request]
+  const db = env[platformWebUsageBinding(now, env.PLATFORM_WEB_USAGE_SHARDS)]
   const period = new Date(now).toISOString().slice(0, allowance.periodLength)
+
+  // Falling back to core would start a fresh allowance during a partially configured rollout.
+  if (!db) throw new Error("The active web quota database is unavailable.")
+
   const result = await db
     .prepare(`
       INSERT INTO platform_web_usage (pool, period, user_id, units)

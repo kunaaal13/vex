@@ -479,6 +479,14 @@ export const RunnerSummary = z.object({
 
 export type RunnerSummary = z.infer<typeof RunnerSummary>
 
+/** The setup and removal state of one account's Vex cloud computer. */
+export const ManagedComputerStatus = z.union([
+  z.object({ state: z.enum(["unavailable", "available"]) }),
+  z.object({ state: z.enum(["setting-up", "ready", "removing"]), runnerId: z.uuid() }),
+])
+
+export type ManagedComputerStatus = z.infer<typeof ManagedComputerStatus>
+
 /** `POST /runner/pair`: the one-time code from Settings, and what to call this machine. */
 export const PairRunnerInput = z.object({
   code: z.string().trim().min(6).max(20),

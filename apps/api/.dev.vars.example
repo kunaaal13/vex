@@ -18,6 +18,9 @@ MASTER_KEY=
 # MASTER_KEY_PREVIOUS=
 # Signs /gw/mcp turn tokens and runner pairing tokens. Any long random string.
 GATEWAY_SECRET=
+# Optional: provision paid subscribers' computers in a dedicated test InstaBox workspace.
+# INSTABOX_API_KEY=
+# VEX_MANAGED_COMPUTERS_ENABLED=true
 # Optional: the Composio project key for managed plugins, including Gmail and Google Calendar.
 # COMPOSIO_API_KEY=
 # Existing native Gmail and Google Calendar connections only. See docs/plugins.md.

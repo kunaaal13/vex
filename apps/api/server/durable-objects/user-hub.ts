@@ -260,6 +260,7 @@ export interface AppliedStandingRule {
 
 /** Per-user Durable Object facade: validates RPC inputs and composes owner-local workflows. */
 export class UserHub extends Agent<Env> {
+  private cloudComputerChanging = false
   private accessInstance: AccountAccess | undefined
   private get access(): AccountAccess {
     return (this.accessInstance ??= new AccountAccess(this.env, this.name))
@@ -728,6 +729,28 @@ export class UserHub extends Agent<Env> {
   @callable()
   listRunners(): Promise<RunnerSummary[]> {
     return this.account.listRunners()
+  }
+
+  /** Sets up the one cloud computer shared by this account's bots. */
+  @callable()
+  async provisionManagedComputer(): Promise<void> {
+    await this.env.RUNNER_HUB.getByName(this.name).provisionManagedComputer()
+  }
+
+  /** Deletes the cloud machine and clears the bot assignments that used it. */
+  @callable()
+  async removeManagedComputer(): Promise<void> {
+    if (this.cloudComputerChanging) throw new Error("Wait for the cloud computer update to finish.")
+
+    this.cloudComputerChanging = true
+
+    try {
+      const runnerId = await this.env.RUNNER_HUB.getByName(this.name).removeManagedComputer()
+
+      if (runnerId) this.sql`UPDATE bots SET runner_id = NULL WHERE runner_id = ${runnerId}`
+    } finally {
+      this.cloudComputerChanging = false
+    }
   }
 
   /** Forgets a runner; its bots move back to the cloud sandbox. */
@@ -1456,12 +1479,48 @@ export class UserHub extends Agent<Env> {
   @callable()
   async createBot(input: CreateBotInput): Promise<Bot> {
     const parsed = CreateBotInput.parse(input)
+    const cloud = parsed.computer?.kind === "cloud"
 
-    const bot = await this.bots.createBot(parsed)
+    if (cloud && this.cloudComputerChanging) {
+      throw new Error("Wait for the cloud computer update to finish.")
+    }
 
-    this.recordProductFeature("bot_created")
+    if (cloud) this.cloudComputerChanging = true
 
-    return bot
+    try {
+      const bot = await this.createPlacedBot(parsed)
+
+      this.recordProductFeature("bot_created")
+
+      return bot
+    } finally {
+      if (cloud) this.cloudComputerChanging = false
+    }
+  }
+
+  private async createPlacedBot(parsed: CreateBotInput): Promise<Bot> {
+    const computer = parsed.computer
+
+    let runnerId: string | null = null
+
+    if (computer) {
+      const hub = this.env.RUNNER_HUB.getByName(this.name)
+
+      if (computer.kind === "cloud") {
+        runnerId = await hub.provisionManagedComputer()
+      } else {
+        const runners = await hub.listRunners()
+        const selected = runners.find((runner) => runner.id === computer.runnerId)
+
+        if (!selected || selected.outdated || !selected.engines.includes(computer.engineId)) {
+          throw new Error("Choose a paired computer that supports this engine.")
+        }
+
+        runnerId = selected.id
+      }
+    }
+
+    return this.bots.createBot(parsed, runnerId)
   }
 
   /** Drafts a bot's role from the user's rough notes ("Write with AI"), on Workers AI. */

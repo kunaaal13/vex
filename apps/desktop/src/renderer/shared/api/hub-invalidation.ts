@@ -48,6 +48,8 @@ export type HubMethod =
   | "setBotSkills"
   | "testPush"
   | "createRunnerPairing"
+  | "provisionManagedComputer"
+  | "removeManagedComputer"
   | "deleteRunner"
   | "uninstallRunner"
   | "startEngineLogin"
@@ -75,7 +77,7 @@ const CUSTOM_ACCESS = ["customProvider", "models", "modelFacts", "planUsage"] as
  * `done` state only (see `hub.tsx`).
  */
 export const hubInvalidations = {
-  createBot: ["bots", "templates"],
+  createBot: ["bots", "templates", "runners", "managedComputer"],
   previewBotAvatar: [],
   greetingContext: [],
   updateBot: ["bots", "templates"],
@@ -130,6 +132,8 @@ export const hubInvalidations = {
   setBotSkills: ["bots"],
   testPush: ["notificationHistory"],
   createRunnerPairing: [],
+  provisionManagedComputer: ["runners", "managedComputer"],
+  removeManagedComputer: ["runners", "managedComputer", "bots", "models"],
   deleteRunner: ["runners", "bots", "models"],
   uninstallRunner: ["runners", "bots", "models"],
   startEngineLogin: [],
@@ -168,6 +172,7 @@ export const hubResyncOnReconnect = {
   commitmentChecks: true,
   skills: true,
   runners: true,
+  managedComputer: true,
   // Read on demand while the add-project dialog browses.
   runnerDirs: false,
   templates: true,

@@ -27,6 +27,7 @@ interface BuyerProviders {
   composioKey?: string
   tinyfishKey?: string
   exaKey?: string
+  instaboxKey?: string
   /** Full source for the local model Worker when a fixture must emit tool calls. */
   modelScript?: string
   respond(request: RuntimeRequest): Promise<RuntimeResponse | null>
@@ -94,6 +95,11 @@ export async function startWorker(
   if (buyer?.tinyfishKey) providers.TINYFISH_API_KEY = { type: "text", value: buyer.tinyfishKey }
 
   if (buyer?.exaKey) providers.EXA_API_KEY = { type: "text", value: buyer.exaKey }
+
+  if (buyer?.instaboxKey) {
+    providers.INSTABOX_API_KEY = { type: "text", value: buyer.instaboxKey }
+    providers.VEX_MANAGED_COMPUTERS_ENABLED = { type: "text", value: "true" }
+  }
 
   if (webPush) {
     providers.VAPID_PUBLIC_KEY = { type: "text", value: webPush.publicKey }

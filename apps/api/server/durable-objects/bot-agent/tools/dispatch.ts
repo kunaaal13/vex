@@ -465,7 +465,7 @@ export async function dispatch(
       tinyfish: host.env.TINYFISH_API_KEY,
       exa: host.env.EXA_API_KEY,
       signal: turn.stop.signal,
-      reserve: (request) => claimPlatformWebRequest(host.env.DB, turn.userId, request, Date.now()),
+      reserve: (request) => claimPlatformWebRequest(host.env, turn.userId, request, Date.now()),
     },
   )
 }
