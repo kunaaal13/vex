@@ -1,7 +1,7 @@
 import type { Commitment } from "@vex/core/commitments/schema"
 import { z } from "zod"
 
-import { ThreadId } from "../chat/ids"
+import { Seq, ThreadId } from "../chat/ids"
 import { clip as clipText, oneLine, plainText } from "../utils/text"
 
 /**
@@ -11,6 +11,15 @@ import { clip as clipText, oneLine, plainText } from "../utils/text"
  * while the phone is offline). `test`: the Settings check, sent even while the app is open.
  */
 export type NoticeKind = "needs-you" | "update" | "outcome" | "test"
+
+/** Identifies the exact chat message that asked for permission. */
+export const PermissionNoticeSubject = z.object({
+  kind: z.literal("permission"),
+  botId: z.int().positive(),
+  threadId: ThreadId,
+  requestId: z.string().uuid(),
+  displayedSeq: Seq,
+})
 
 /** One logical event. `eventId` dedupes retries; `tag` only replaces a displayed notice. */
 export const PushNotice = z.object({
@@ -29,6 +38,7 @@ export const PushNotice = z.object({
         /** The push offers Allow once and Deny buttons (not for handoffs, which need the page). */
         answerable: z.boolean().optional(),
       }),
+      PermissionNoticeSubject,
       z.object({
         kind: z.literal("commitment"),
         id: z.string().uuid(),
@@ -42,13 +52,11 @@ export const PushNotice = z.object({
 
 export type PushNotice = z.infer<typeof PushNotice>
 
-/** The bot a notice comes from (an approval card or a chat's reply), or null for any other. */
+/** The bot a notice comes from, or null when there is no bot subject. */
 export function noticeBotId(notice: PushNotice): number | null {
   const subject = notice.subject
 
-  if (subject?.kind === "card" || subject?.kind === "chat") return subject.botId
-
-  return null
+  return subject && "botId" in subject ? subject.botId : null
 }
 
 /** How long the push service keeps an undelivered notice, by kind (seconds). */
@@ -79,6 +87,7 @@ export function approvalNotice(
   cardId: string,
   reminder: boolean,
   answerable = true,
+  threadId?: number,
 ): PushNotice {
   return {
     eventId: `card:${bot.id}:${cardId}:${reminder ? "reminder-4h" : "initial"}`,
@@ -88,7 +97,7 @@ export function approvalNotice(
     body: answerable
       ? `Wants to use ${action}. Allow or deny here, or open it to read the details.`
       : `Wants to use ${action}. Open to allow or deny.`,
-    url: `/bots/${bot.id}`,
+    url: threadId === undefined ? `/bots/${bot.id}` : `/bots/${bot.id}?thread=${threadId}`,
     tag: `card-${bot.id}-${cardId}`,
   }
 }
@@ -96,18 +105,35 @@ export function approvalNotice(
 /** A bot asked the user a question (`ask_user`) and waits for the answer on its card. */
 export function questionNotice(
   bot: { id: number; name: string },
-  question: string,
-  cardId: string,
+  card: { id: string; threadId: number },
   reminder: boolean,
 ): PushNotice {
   return {
-    eventId: `card:${bot.id}:${cardId}:${reminder ? "reminder-4h" : "initial"}`,
-    subject: { kind: "card", botId: bot.id, cardId, answerable: false },
+    eventId: `card:${bot.id}:${card.id}:${reminder ? "reminder-4h" : "initial"}`,
+    subject: { kind: "card", botId: bot.id, cardId: card.id, answerable: false },
     kind: "needs-you",
     title: reminder ? `${bot.name} is still waiting for your answer` : `${bot.name} has a question`,
-    body: clip(plainText(question), REPLY_NOTICE_CHARS),
-    url: `/bots/${bot.id}`,
-    tag: `card-${bot.id}-${cardId}`,
+    body: "Open Vex to answer.",
+    url: `/bots/${bot.id}?thread=${card.threadId}`,
+    tag: `card-${bot.id}-${card.id}`,
+  }
+}
+
+/** Consent is given in chat by replying to a specific message. */
+export function permissionNotice(
+  botName: string,
+  request: Omit<z.infer<typeof PermissionNoticeSubject>, "kind">,
+): PushNotice {
+  const { botId, threadId, requestId, displayedSeq } = request
+
+  return {
+    eventId: `permission:${botId}:${requestId}:${displayedSeq}`,
+    subject: { kind: "permission", ...request },
+    kind: "needs-you",
+    title: clip(`${botName} needs your permission`, 300),
+    body: "Open Vex to review the request.",
+    url: `/bots/${botId}?thread=${threadId}&at=${displayedSeq}`,
+    tag: `permission-${botId}-${requestId}`,
   }
 }
 

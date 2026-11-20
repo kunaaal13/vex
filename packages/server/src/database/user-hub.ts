@@ -367,6 +367,10 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     created_at INTEGER NOT NULL
   )`,
   `ALTER TABLE composio_links ADD COLUMN surface TEXT`,
+  `CREATE TABLE web_push_subscriptions (
+    id TEXT PRIMARY KEY, endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL, session_hash TEXT NOT NULL, updated_at INTEGER NOT NULL
+  )`,
 ]
 
 export const BotRow = z.object({

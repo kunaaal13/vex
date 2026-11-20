@@ -1,6 +1,6 @@
 import { zValidator } from "@hono/zod-validator"
 import { botAgentName } from "@vex/core/auth/access"
-import { type Identity, identify } from "@vex/server/auth/workos"
+import { type Identity, identifySession } from "@vex/server/auth/workos"
 import { getAgentByName } from "agents"
 import type { ValidationTargets } from "hono"
 import { createMiddleware } from "hono/factory"
@@ -12,7 +12,7 @@ import { isOutdatedClient } from "./client-version"
 /** Hono's environment for the API: the Worker's bindings, and the signed-in user once checked. */
 export interface ApiEnv {
   Bindings: Env
-  Variables: { user: Identity }
+  Variables: { user: Identity; sessionTokenHash: string }
 }
 
 /**
@@ -38,11 +38,12 @@ export { noStore } from "./no-store"
  * turned them off. Sets `user` for the handlers.
  */
 export const requireUser = createMiddleware<ApiEnv>(async (c, next) => {
-  const user = await identify(c.req.raw, c.env)
+  const session = await identifySession(c.req.raw, c.env)
 
-  if (!user) throw new HTTPException(401, { message: "Sign in again." })
+  if (!session) throw new HTTPException(401, { message: "Sign in again." })
 
-  c.set("user", user)
+  c.set("user", session.identity)
+  c.set("sessionTokenHash", session.tokenHash)
   await next()
 })
 

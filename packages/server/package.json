@@ -53,6 +53,7 @@
     "./memory/stage": "./src/memory/stage.ts",
     "./memory/store": "./src/memory/store.ts",
     "./notify/outbox": "./src/notify/outbox.ts",
+    "./notify/web-push": "./src/notify/web-push.ts",
     "./plugins/composio": "./src/plugins/composio.ts",
     "./projects/chat-project-store": "./src/projects/chat-project-store.ts",
     "./projects/project-store": "./src/projects/project-store.ts",
@@ -77,6 +78,7 @@
     "test": "bun test --parallel --isolate --timeout 30000"
   },
   "dependencies": {
+    "@block65/webcrypto-web-push": "2.0.0",
     "@cloudflare/puppeteer": "1.4.0",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/server": "2.4.0",

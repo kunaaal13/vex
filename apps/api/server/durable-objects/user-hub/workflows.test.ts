@@ -84,9 +84,13 @@ function setup() {
   }
   const notifications = new HubNotifications({
     ...shared,
+    env: { VEX_ORIGIN: "https://app.tryvex.cc" },
     sql,
+    hasBot: (id) => id === bot.id,
     hasConnections: () => true,
     hasOpenCard: async () => false,
+    hasOpenPermissionRequest: async () => false,
+    sessionCanNotify: async () => false,
   })
 
   return { ...shared, sql, notifications, broadcasts, background }

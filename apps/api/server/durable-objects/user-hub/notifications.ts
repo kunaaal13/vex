@@ -24,15 +24,27 @@ import {
   noticeSummary,
   notificationRecords,
 } from "@vex/server/notify/outbox"
+import {
+  sendWebPush,
+  type WebPushEnv,
+  webPushSubscriptionIds,
+  webPushVapid,
+} from "@vex/server/notify/web-push"
 import type { Agent } from "agents"
 
 interface HubNotificationsHost {
+  env: WebPushEnv
   storage: DurableObjectStorage
   sql: Agent<Env>["sql"]
   getBot(botId: number): Bot | null
-  listBots(): Bot[]
+  hasBot(botId: number): boolean
   hasConnections(): boolean
   hasOpenCard(botId: number, cardId: string): Promise<boolean>
+  hasOpenPermissionRequest(
+    botId: number,
+    input: { threadId: number; requestId: string; displayedSeq: number },
+  ): Promise<boolean>
+  sessionCanNotify(hash: string): Promise<boolean>
   broadcast(message: string): void
   waitUntil(promise: Promise<void>): void
   schedule(when: Date, callback: "drainNotifications"): Promise<void>
@@ -46,7 +58,7 @@ const CARD_RECHECK_TIMEOUT_MS = 10_000
 export class HubNotifications {
   constructor(private readonly host: HubNotificationsHost) {}
 
-  /** Sends the test notice to this user's open apps and waits; reports whether it went out. */
+  /** Waits for the test notice drain and returns the delivery counts. */
   async testPush(): Promise<{ sent: number; total: number }> {
     const notice = testNotice(crypto.randomUUID())
 
@@ -78,11 +90,15 @@ export class HubNotifications {
   public queueNotice(notice: PushNotice): void {
     const now = Date.now()
 
-    // One delivery, to the user's apps; an open app is where it shows, so it never counts as away.
+    const subscriptions =
+      (notice.kind === "needs-you" || notice.kind === "test") && webPushVapid(this.host.env)
+        ? webPushSubscriptionIds(this.host.storage)
+        : []
+
     enqueueNotice(
       this.host.storage,
       notice,
-      [APPS_ENDPOINT],
+      [APPS_ENDPOINT, ...subscriptions],
       false,
       now,
       this.noticeTiming(notice, now),
@@ -184,7 +200,7 @@ export class HubNotifications {
     }
   }
 
-  /** One claimed delivery: the policy, quiet hours, the state recheck, then the apps. */
+  /** One claimed delivery: the policy, quiet hours, the state recheck, then the selected destination. */
   private async deliver(delivery: NoticeDelivery): Promise<void> {
     const action = deliveryAction({ watching: false, kind: delivery.notice.kind, subscribed: true })
 
@@ -210,13 +226,14 @@ export class HubNotifications {
       return
     }
 
-    const outcome = await this.deliverCurrentNotice(delivery.notice).catch(() => "failed" as const)
+    const outcome = await this.deliverCurrentNotice(delivery).catch(() => "failed" as const)
 
     finishNotice(this.host.storage, delivery, outcome, Date.now())
   }
 
   /** Recheck actionable state immediately before delivery, including retries. */
-  private async deliverCurrentNotice(notice: PushNotice): Promise<DeliveryOutcome> {
+  private async deliverCurrentNotice(delivery: NoticeDelivery): Promise<DeliveryOutcome> {
+    const { notice, endpoint, expiresAt } = delivery
     const subject = notice.subject
 
     if (subject?.kind === "commitment") {
@@ -226,7 +243,7 @@ export class HubNotifications {
     }
 
     if (subject?.kind === "card") {
-      if (!this.host.listBots().some((bot) => bot.id === subject.botId)) return "suppressed"
+      if (!this.host.hasBot(subject.botId)) return "suppressed"
 
       const open = await withTimeout(
         this.host.hasOpenCard(subject.botId, subject.cardId),
@@ -236,7 +253,24 @@ export class HubNotifications {
       if (!open) return "suppressed"
     }
 
-    return this.showOnApps(notice)
+    if (subject?.kind === "permission") {
+      const { botId, threadId, requestId, displayedSeq } = subject
+
+      if (!this.host.hasBot(botId)) return "suppressed"
+
+      const open = await withTimeout(
+        this.host.hasOpenPermissionRequest(botId, { threadId, requestId, displayedSeq }),
+        CARD_RECHECK_TIMEOUT_MS,
+      )
+
+      if (!open) return "suppressed"
+    }
+
+    if (endpoint === APPS_ENDPOINT) return this.showOnApps(notice)
+
+    return sendWebPush(this.host.storage, this.host.env, endpoint, notice, expiresAt, (hash) =>
+      this.host.sessionCanNotify(hash),
+    )
   }
 
   /**
