@@ -4,10 +4,12 @@ import { drizzle } from "drizzle-orm/d1"
 
 import {
   githubAutomationRuns as runs,
+  githubCiJobs as jobs,
   githubProjectConnections as connections,
   githubProjectStates as states,
   githubWorkflowRuns as workflows,
 } from "../database/d1/github-automation"
+import { MAX_REVIEW_ACTIONS_OUTCOMES, type ReviewCiEvidence } from "./review"
 
 const STATE_LIFETIME = 10 * 60_000
 const LEASE_DURATION = 3 * 60_000
@@ -175,6 +177,52 @@ export class GitHubAutomationStore {
       .where(eq(workflows.connectionId, connectionId))
       .orderBy(desc(workflows.updatedAt))
       .limit(20)
+  }
+
+  /** Read bounded completed outcomes for this review's exact commit without selecting logs or names. */
+  async reviewEvidence({ connectionId, pullNumber, headSha }: Omit<RunHead, "baseSha">) {
+    const [[native], actions] = await this.db.batch([
+      this.db
+        .select({ exitCode: jobs.exitCode })
+        .from(jobs)
+        .where(
+          and(
+            eq(jobs.connectionId, connectionId),
+            eq(jobs.pullNumber, pullNumber),
+            eq(jobs.headSha, headSha),
+            eq(jobs.status, "completed"),
+            isNotNull(jobs.exitCode),
+          ),
+        )
+        .limit(1),
+      this.db
+        .select({ conclusion: workflows.conclusion })
+        .from(workflows)
+        .where(
+          and(
+            eq(workflows.connectionId, connectionId),
+            eq(workflows.headSha, headSha),
+            eq(workflows.status, "completed"),
+            inArray(workflows.conclusion, ["success", "failure"]),
+          ),
+        )
+        .orderBy(desc(workflows.updatedAt), desc(workflows.runId))
+        .limit(MAX_REVIEW_ACTIONS_OUTCOMES),
+    ])
+
+    if (!native && !actions.length) return undefined
+
+    const evidence: ReviewCiEvidence = {}
+
+    if (native) evidence.nativeCi = native.exitCode === 0 ? "passed" : "failed"
+
+    if (actions.length) {
+      const passed = actions.reduce((count, run) => count + Number(run.conclusion === "success"), 0)
+
+      evidence.githubActions = { passed, failed: actions.length - passed }
+    }
+
+    return evidence
   }
 
   async recordWorkflow(input: WorkflowUpdate) {

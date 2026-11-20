@@ -33,6 +33,9 @@ const HEAD_SHA = "a".repeat(40)
 const BASE_SHA = "b".repeat(40)
 const REVIEW_BASE_SHA = "c".repeat(40)
 const NEXT_BASE_SHA = "d".repeat(40)
+const STALE_HEAD_SHA = "e".repeat(40)
+const CI_WORKFLOW_NAME = "workflow-title-must-stay-private"
+const CI_NATIVE_OUTPUT = "native-output-must-stay-private"
 const DELIVERY = "runtime-github-delivery"
 const SIGNING_SECRET = "fixture-github-webhook-secret"
 const FILE = "fixture.ts"
@@ -54,10 +57,10 @@ const Connection = z.object({
 })
 
 const CiRun = z.object({
-  runId: z.literal(WORKFLOW_ID),
+  runId: z.int().positive(),
   attempt: z.int().positive(),
-  name: z.literal(WORKFLOW),
-  headSha: z.literal(HEAD_SHA),
+  name: z.string(),
+  headSha: z.string(),
   status: z.enum(["queued", "in_progress", "completed"]),
   conclusion: z.string().nullable(),
   updatedAt: z.int().positive(),
@@ -249,6 +252,7 @@ function githubProviderFixture() {
   const exchanges: { code: string; verifier: string }[] = []
   const received: string[] = []
   const specialists: string[] = []
+  const prompts: string[] = []
   const checks: string[] = []
   const reviews: string[] = []
   let remoteCheck: z.infer<typeof CheckPublication> | null = null
@@ -266,6 +270,7 @@ function githubProviderFixture() {
     exchanges,
     received,
     specialists,
+    prompts,
     checks,
     reviews,
     setRepositoryAdmin(admin: boolean) {
@@ -323,12 +328,18 @@ function githubProviderFixture() {
         const system = z
           .string()
           .parse(input.messages.find(({ role }) => role === "system")?.content)
-        const user = JSON.stringify(input.messages.find(({ role }) => role === "user")?.content)
+        const user = z.string().parse(input.messages.find(({ role }) => role === "user")?.content)
 
         assert.ok(user.includes(HEAD_SHA))
         assert.ok(user.includes(TRUSTED_INSTRUCTIONS))
         assert.ok(user.includes("+export const result = 0"))
+        assert.doesNotMatch(
+          user + system,
+          /workflow-title-must-stay-private|native-output-must-stay-private/,
+        )
+        assert.ok(!user.includes(STALE_HEAD_SHA))
         specialists.push(system)
+        prompts.push(user)
 
         if (!modelAvailable)
           return RuntimeResponse.json({ error: { message: "Fixture rate limit" } }, { status: 429 })
@@ -667,6 +678,87 @@ async function checkWorkflowProgress(
   assert.equal(rerun.ciRuns[0]?.conclusion, null)
 }
 
+async function seedReviewCiEvidence(db: Runtime["db"]) {
+  const connection = z
+    .uuid()
+    .parse(
+      await db
+        .prepare("SELECT id FROM github_project_connections WHERE user_id = ?")
+        .bind(OWNER)
+        .first("id"),
+    )
+  const foreignConnection = crypto.randomUUID()
+  const now = Date.now()
+  const workflow = `
+    INSERT INTO github_workflow_runs
+      (connection_id, run_id, attempt, name, head_sha, status, conclusion, updated_at)
+    VALUES (?, ?, 1, ?, ?, 'completed', ?, ?)
+  `
+  const nativeJob = `
+    INSERT INTO github_ci_jobs
+      (id, connection_id, runner_id, pull_number, head_sha, status, exit_code, output,
+       created_at, updated_at, published_at)
+    VALUES (?, ?, 'fixture-runner', ?, ?, 'completed', ?, ?, ?, ?, ?)
+  `
+
+  await db.batch([
+    db
+      .prepare(`
+      INSERT INTO github_project_connections
+        (id, user_id, project_id, installation_id, repository_id, owner, name, default_branch, created_at)
+      VALUES (?, ?, 1, ?, ?, 'foreign', 'repo', 'main', ?)
+    `)
+      .bind(foreignConnection, OTHER_USER, INSTALLATION_ID + 1, REPOSITORY_ID + 1, now),
+    db
+      .prepare(workflow)
+      .bind(connection, WORKFLOW_ID + 1, CI_WORKFLOW_NAME, HEAD_SHA, "success", now),
+    db
+      .prepare(workflow)
+      .bind(connection, WORKFLOW_ID + 2, CI_WORKFLOW_NAME, HEAD_SHA, "failure", now),
+    db
+      .prepare(workflow)
+      .bind(connection, WORKFLOW_ID + 3, CI_WORKFLOW_NAME, STALE_HEAD_SHA, "failure", now),
+    db
+      .prepare(workflow)
+      .bind(foreignConnection, WORKFLOW_ID + 4, CI_WORKFLOW_NAME, HEAD_SHA, "failure", now),
+    ...[
+      { connection, pullNumber: PR_NUMBER, sha: HEAD_SHA, exitCode: 0 },
+      { connection, pullNumber: PR_NUMBER, sha: STALE_HEAD_SHA, exitCode: 17 },
+      { connection: foreignConnection, pullNumber: PR_NUMBER, sha: HEAD_SHA, exitCode: 17 },
+      { connection, pullNumber: PR_NUMBER + 1, sha: HEAD_SHA, exitCode: 17 },
+    ].map((job, index) => {
+      const updatedAt = now + index
+
+      return db
+        .prepare(nativeJob)
+        .bind(
+          crypto.randomUUID(),
+          job.connection,
+          job.pullNumber,
+          job.sha,
+          job.exitCode,
+          CI_NATIVE_OUTPUT,
+          updatedAt,
+          updatedAt,
+          updatedAt,
+        )
+    }),
+  ])
+}
+
+function checkReviewCiEvidence(prompts: readonly string[]) {
+  const Prompt = z.object({
+    ciEvidence: z.strictObject({
+      nativeCi: z.literal("passed"),
+      githubActions: z.strictObject({ passed: z.literal(1), failed: z.literal(1) }),
+    }),
+  })
+
+  assert.equal(prompts.length, 3)
+
+  for (const prompt of prompts) Prompt.parse(JSON.parse(prompt))
+}
+
 interface AuthorizationFixtureOptions {
   install: boolean
   outcome: "connected" | "failed"
@@ -875,6 +967,7 @@ async function checkConfiguredGithub(directory: string) {
     await checkWorkflowProgress(worker, url, headers)
     console.log("PASS GitHub Actions history rejects a status rollback and accepts a new attempt")
     await saveReviewKey(worker, headers)
+    await seedReviewCiEvidence(runtime.db)
     const queued = await sendDelivery(worker, body, DELIVERY)
 
     assert.equal(queued.status, 202)
@@ -902,6 +995,10 @@ async function checkConfiguredGithub(directory: string) {
     assert.deepEqual(github.reviews, [])
     assert.deepEqual(github.checks, ["in_progress"])
     assert.equal(github.specialists.length, 3)
+    checkReviewCiEvidence(github.prompts)
+    console.log(
+      "PASS review specialists receive only typed CI outcomes for the linked pull request head",
+    )
     console.log("PASS a queued review follows GitHub's current base for the same head")
     const modelRetry = await runtime.db
       .prepare(

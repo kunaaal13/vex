@@ -193,7 +193,7 @@ async function processReview(
 
     const saved =
       run.result && request.baseSha === baseSha ? Publication.parse(JSON.parse(run.result)) : null
-    const drafted = saved ?? (await draftReview(env, github, connection, request))
+    const drafted = saved ?? (await draftReview(env, store, github, connection, request))
 
     if (drafted === "retry" && run.attempts < MAX_REVIEW_ATTEMPTS) {
       await store.retry(id, leaseId, run.attempts)
@@ -299,6 +299,7 @@ async function processReview(
 
 async function draftReview(
   env: Env,
+  store: GitHubAutomationStore,
   github: GitHubAutomation,
   connection: GitHubConnection,
   request: { headSha: string; baseSha: string; pullNumber: number },
@@ -312,14 +313,23 @@ async function draftReview(
       comments: [],
     }
 
-  const context = await github.reviewContext(connection, {
-    ...request,
-    skillPaths: [
-      "AGENTS.md",
-      ".agents/skills/code-review/SKILL.md",
-      ".agents/skills/code-conventions/SKILL.md",
-    ],
-  })
+  const [context, ciEvidence] = await Promise.all([
+    github.reviewContext(connection, {
+      ...request,
+      skillPaths: [
+        "AGENTS.md",
+        ".agents/skills/code-review/SKILL.md",
+        ".agents/skills/code-conventions/SKILL.md",
+      ],
+    }),
+    store
+      .reviewEvidence({
+        connectionId: connection.id,
+        pullNumber: request.pullNumber,
+        headSha: request.headSha,
+      })
+      .catch(() => undefined),
+  ])
 
   if (!context) return null
 
@@ -330,6 +340,7 @@ async function draftReview(
       files: context.files,
       incomplete: context.incomplete,
       trustedInstructions: context.skills.map(({ path, content }) => ({ path, text: content })),
+      ciEvidence,
     },
     ({ system, prompt, signal }) =>
       generateReviewText(
