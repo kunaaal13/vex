@@ -20,20 +20,29 @@ export function useStickToBottom(enabled: boolean) {
 
     if (!enabled || !element || !inner) return undefined
 
+    let followedTop = element.scrollTop
+    const follow = () => {
+      element.scrollTop = element.scrollHeight
+      followedTop = element.scrollTop
+    }
     const onScroll = () => {
-      const near = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_END_PX
+      const top = element.scrollTop
+      const near = element.scrollHeight - top - element.clientHeight < NEAR_END_PX
+
+      // A scroll event from our last write can arrive after the content grows again.
+      if (pinned.current && top === followedTop && !near) return
 
       pinned.current = near
       setAtEnd(near)
     }
 
     const observer = new ResizeObserver(() => {
-      if (pinned.current) element.scrollTop = element.scrollHeight
+      if (pinned.current) follow()
     })
 
     element.addEventListener("scroll", onScroll, { passive: true })
     observer.observe(inner)
-    element.scrollTop = element.scrollHeight
+    follow()
 
     return () => {
       element.removeEventListener("scroll", onScroll)
@@ -51,5 +60,5 @@ export function useStickToBottom(enabled: boolean) {
     pinned.current = false
   }
 
-  return { scroller, content, atEnd, jump, release }
+  return { scroller, content, atEnd, pinned, jump, release }
 }

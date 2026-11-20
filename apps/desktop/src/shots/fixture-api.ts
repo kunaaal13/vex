@@ -4,8 +4,10 @@ import { createServer, type Server, type ServerResponse } from "node:http"
 import type { Socket } from "node:net"
 import { extname, join } from "node:path"
 
+import { VIEW_CSP, VIEW_FRAME_HTML, VIEW_FRAME_PATH } from "@vex/core/attachments/view-frame"
 import type { EventRecord } from "@vex/core/chat/events"
-import { HistoryInput } from "@vex/core/chat/history-schema"
+import { HistoryInput, SubscribeInput } from "@vex/core/chat/history-schema"
+import { ThreadSummary } from "@vex/core/chat/schema"
 import { z } from "zod"
 
 import {
@@ -47,7 +49,16 @@ export interface FixtureThread {
 interface FixtureOptions {
   web?: string
   thread?: FixtureThread
+  sideThread?: FixtureThread
 }
+
+const SIDE_THREAD = ThreadSummary.parse({
+  id: 3,
+  title: "Benchmark side chat",
+  createdAt: 0,
+  lastAt: 0,
+  side: { parentId: 1, forkedSeq: 0 },
+})
 
 /** A fixture API the harness runs for the page: an origin to read from and to keep sockets on. */
 export interface FixtureApi {
@@ -194,11 +205,15 @@ function parseRpc(text: string) {
 
 function threadReply(
   thread: FixtureThread,
+  sideThread: FixtureThread | undefined,
   method: string,
   args: z.infer<typeof FixtureRpc>["args"],
 ) {
+  if (method === "listThreads" && sideThread) return [...THREADS, SIDE_THREAD]
+
   if (method === "subscribe") {
-    const { fromTurn, events } = thread
+    const { threadId } = SubscribeInput.parse(args?.[0])
+    const { fromTurn, events } = sideThread && threadId === SIDE_THREAD.id ? sideThread : thread
 
     return {
       events: events.filter((event) => event.turnId >= fromTurn),
@@ -209,10 +224,11 @@ function threadReply(
 
   if (method !== "history") return socketReply("bot-agent", method)
 
-  const { beforeTurn } = HistoryInput.parse(args?.[0])
+  const { threadId, beforeTurn } = HistoryInput.parse(args?.[0])
+  const { events } = sideThread && threadId === SIDE_THREAD.id ? sideThread : thread
 
   return {
-    events: thread.events.filter((event) => event.turnId < beforeTurn),
+    events: events.filter((event) => event.turnId < beforeTurn),
     fromTurn: 1,
     hasEarlier: false,
   }
@@ -295,7 +311,11 @@ function servePage(root: string, pathname: string, response: ServerResponse): vo
  * signed-in owner with bots, chats and a filled workspace. The agents sockets the shell opens are
  * real enough to serve an RPC: the page's chat, room and hub sockets each get their own answers.
  */
-export async function startFixtureApi({ web, thread }: FixtureOptions = {}): Promise<FixtureApi> {
+export async function startFixtureApi({
+  web,
+  thread,
+  sideThread,
+}: FixtureOptions = {}): Promise<FixtureApi> {
   const sockets = new Set<Socket>()
   const botSockets = new Set<Socket>()
   const requests: string[] = []
@@ -304,6 +324,18 @@ export async function startFixtureApi({ web, thread }: FixtureOptions = {}): Pro
     const pathname = new URL(request.url ?? "/", "http://fixture").pathname
 
     requests.push(pathname)
+
+    if (pathname === VIEW_FRAME_PATH) {
+      response.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Security-Policy": `${VIEW_CSP}; sandbox allow-scripts; frame-ancestors 'self'`,
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      })
+      response.end(VIEW_FRAME_HTML)
+
+      return
+    }
 
     if (web && !pathname.startsWith("/api/") && !pathname.startsWith("/agents/")) {
       servePage(web, pathname, response)
@@ -397,7 +429,7 @@ export async function startFixtureApi({ web, thread }: FixtureOptions = {}): Pro
               success: true,
               result:
                 agent === "bot-agent" && thread
-                  ? threadReply(thread, method, args)
+                  ? threadReply(thread, sideThread, method, args)
                   : socketReply(agent, method),
             })
           } catch (cause) {

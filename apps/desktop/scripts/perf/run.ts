@@ -5,16 +5,23 @@ import { join } from "node:path"
 import type { EventRecord } from "@vex/core/chat/events"
 import { z } from "zod"
 
-import { startFixtureApi } from "../../src/shots/fixture-api"
+import { type FixtureApi, startFixtureApi } from "../../src/shots/fixture-api"
+import { coldOpenMetrics, measureFrames, measureMainThread, percentile } from "./browser-metrics"
 import { type ChromePage, withChrome } from "./chrome"
+import { profileMainThread } from "./cpu-profile"
 
 const ROOT = join(import.meta.dir, "../../../..")
 const WEB = join(ROOT, "apps/api/web")
 const TURNS = 400
+const SIDE_TURNS = 100
+const CODING_VIEW_INTERVAL = 20
 const EXPECT_WINDOWING = Bun.argv.includes("--expect-windowing")
+const CODING = Bun.argv.includes("--coding")
+const PROFILE = Bun.argv.includes("--profile")
 const CHAT = "/bots/1?thread=1"
 const SCROLLER = "document.querySelector('[aria-label=\"Conversation\"]')"
 const ROWS = 'document.querySelectorAll("[data-message-seq]")'
+const COMPOSER = `document.querySelector('[data-slot="prompt-editor"] [contenteditable="true"]')`
 const seqOf = (turn: number) => turn * 3 - 2
 const question = (turn: number) => `Benchmark question ${turn} ends here.`
 const userRow = (turn: number) => `document.querySelector('[data-message-seq="${seqOf(turn)}"]')`
@@ -67,8 +74,13 @@ const installDesktopFind = `
   }).observe({ entryTypes: ["longtask"] })
 `
 
-function record(seq: number, turnId: number, event: EventRecord["event"]): EventRecord {
-  return { seq, turnId, event, threadId: 1, at: 1_750_000_000_000 + seq * 1000 }
+function record(
+  seq: number,
+  turnId: number,
+  event: EventRecord["event"],
+  threadId = 1,
+): EventRecord {
+  return { seq, turnId, event, threadId, at: 1_750_000_000_000 + seq * 1000 }
 }
 
 function transcript(): EventRecord[] {
@@ -93,6 +105,70 @@ function transcript(): EventRecord[] {
   return records
 }
 
+function codingTranscript(): EventRecord[] {
+  const records: EventRecord[] = []
+  const append = (turn: number, event: EventRecord["event"]) =>
+    records.push(record(records.length + 1, turn, event))
+
+  for (let turn = 1; turn <= TURNS; turn++) {
+    const path = `src/check-${turn}.ts`
+    const edit = `edit-${turn}`
+
+    append(turn, { type: "user_msg", text: `Update ${path}.`, clientId: `coding-${turn}` })
+    append(turn, {
+      type: "tool_start",
+      callId: edit,
+      name: "edit_file",
+      input: { path },
+      kind: "edit",
+    })
+    append(turn, {
+      type: "tool_end",
+      callId: edit,
+      output: "Updated the check.",
+      ok: true,
+      diffs: [
+        {
+          path,
+          oldText: "export const checked = false\n",
+          newText: "export const checked = true\n",
+        },
+      ],
+    })
+
+    if (turn % CODING_VIEW_INTERVAL === 0) {
+      const view = `view-${turn}`
+
+      append(turn, {
+        type: "approval",
+        cardId: view,
+        action: "render_html",
+        detail: "Show the build summary.",
+      })
+      append(turn, { type: "answer", cardId: view, decision: "allow" })
+      append(turn, { type: "tool_start", callId: view, name: "render_html", input: {} })
+      append(turn, {
+        type: "tool_end",
+        callId: view,
+        output: "Rendered the build summary.",
+        ok: true,
+        view: {
+          title: `Build summary ${turn}`,
+          html: "<p>build checks passed.</p><table><tr><th>check</th><th>status</th></tr><tr><td>types</td><td>passed</td></tr></table>",
+        },
+      })
+    }
+
+    append(turn, {
+      type: "text",
+      delta: `Coding check ${turn} is complete.\n\n\`\`\`ts\nexport const checked = true\n\`\`\``,
+    })
+    append(turn, { type: "done" })
+  }
+
+  return records
+}
+
 function headlessDiagnostic(page: ChromePage) {
   return page.evaluate("document.body?.innerText.slice(0, 450) ?? ''", z.string())
 }
@@ -111,9 +187,9 @@ async function waitFor(page: ChromePage, expression: string, label: string) {
   throw new Error(`${label} timed out. Page text: ${await headlessDiagnostic(page)}`)
 }
 
-const inView = (row: string) => `(() => {
+const inView = (row: string, scroller = SCROLLER) => `(() => {
   const item = ${row}
-  const viewport = ${SCROLLER}
+  const viewport = ${scroller}
   if (!item || !viewport) return false
   const here = item.getBoundingClientRect()
   const view = viewport.getBoundingClientRect()
@@ -158,8 +234,121 @@ async function stats(page: ChromePage) {
   )
 }
 
-function report(scenario: string, data: Record<string, number | boolean>) {
+function report(scenario: string, data: Record<string, number | boolean | null>) {
   console.log(JSON.stringify({ scenario, ...data }))
+}
+
+async function optionallyProfile<T>(page: ChromePage, label: string, exercise: () => Promise<T>) {
+  if (!PROFILE) return exercise()
+
+  const { result, ...profile } = await profileMainThread(page, exercise)
+
+  console.log(JSON.stringify({ scenario: `${label}-cpu-profile`, ...profile }))
+
+  return result
+}
+
+async function publishReply(fixture: FixtureApi, halfway?: () => Promise<void>) {
+  const turn = TURNS + 1
+  const seq = seqOf(turn)
+
+  fixture.publish([
+    record(seq, turn, { type: "user_msg", text: question(turn), clientId: "perf-live" }),
+  ])
+
+  for (let index = 1; index <= 40; index++) {
+    fixture.publish([record(seq + index, turn, { type: "text", delta: `live delta ${index} ` })])
+
+    if (index === 20 && halfway) await halfway()
+    else await Bun.sleep(25)
+  }
+
+  fixture.publish([record(seq + 41, turn, { type: "done" })])
+}
+
+async function typeInComposer(page: ChromePage) {
+  const draft = "Keep the composer responsive while I type."
+  const latencies: number[] = []
+
+  await waitFor(page, COMPOSER, "chat composer")
+  await page.evaluate(`(${COMPOSER}.focus(), true)`, z.boolean())
+
+  const work = await measureMainThread(page, async () => {
+    for (const text of draft) {
+      const before = await page.evaluate("performance.now()", z.number())
+
+      await page.send("Input.insertText", { text })
+      const after = await page.evaluate(
+        `new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))
+        )`,
+        z.number(),
+      )
+
+      latencies.push(after - before)
+    }
+  })
+
+  await waitFor(page, `${COMPOSER}.textContent === ${JSON.stringify(draft)}`, "typed draft")
+  report("typing", {
+    ...work,
+    inputCount: latencies.length,
+    scriptedInputToFrameP50Ms: percentile(latencies, 0.5),
+    scriptedInputToFrameP95Ms: percentile(latencies, 0.95),
+  })
+}
+
+const streamedReply = (delta: number) =>
+  `Array.from(${ROWS}).find((row) => row.textContent.includes('live delta ${delta}'))`
+
+async function followStream(page: ChromePage, fixture: FixtureApi) {
+  const frames = await measureFrames(page, async () => {
+    await publishReply(fixture, () =>
+      waitFor(page, inView(streamedReply(20)), "mid-stream reply in view"),
+    )
+    await waitFor(page, inView(streamedReply(40)), "live tail reply in view")
+    await waitFor(
+      page,
+      `(() => {
+        const view = ${SCROLLER}
+        return view.scrollHeight - view.clientHeight - view.scrollTop <= 8
+      })()`,
+      "follow the streamed reply to the bottom",
+    )
+  })
+
+  assert.ok(frames.sampledFrames > 0, "the browser should paint frames during the stream")
+  report("stream-follow", { ...frames, tailVisible: true })
+}
+
+async function codingChat(page: ChromePage, url: string) {
+  const before = performance.now()
+  const reply = `Array.from(${ROWS}).find((row) => row.textContent.includes("Coding check ${TURNS} is complete."))`
+  const frame = `document.querySelector('iframe[title="Build summary ${TURNS}"]')`
+
+  await page.send("Page.navigate", { url })
+  await waitFor(page, "document.readyState === 'complete'", "coding chat load")
+  await waitFor(page, `${frame}?.classList.contains("opacity-100")`, "sandboxed view ready")
+  await waitFor(page, inView(reply), "last coding reply in view")
+
+  const dom = await page.evaluate(
+    `({
+      nodes: ${SCROLLER}.querySelectorAll("*").length,
+      viewFrames: ${SCROLLER}.querySelectorAll('iframe').length,
+    })`,
+    z.object({ nodes: z.number(), viewFrames: z.number() }),
+  )
+
+  if (EXPECT_WINDOWING) {
+    assert.ok(dom.viewFrames <= 8, `expected at most 8 mounted view frames, got ${dom.viewFrames}`)
+  }
+
+  report("coding", {
+    openMs: Math.round(performance.now() - before),
+    finalReplyVisible: true,
+    ...dom,
+    ...(await stats(page)),
+  })
 }
 
 async function press(page: ChromePage, key: string, virtualKey: number, modifiers = 0) {
@@ -201,26 +390,67 @@ async function windowingModes(page: ChromePage, url: string) {
   report("windowing-modes", { accessibility: true, keyboard: true, selection: true })
 }
 
+async function sideChatWindowing(page: ChromePage, url: string) {
+  const actions = `document.querySelector('button[aria-label="More chat actions"]')`
+  const item = `Array.from(document.querySelectorAll("button")).find((button) => button.textContent.trim() === "Open side chat")`
+  const side = `document.querySelector('section[aria-label="Side conversation"]')`
+  const rows = `${side}?.querySelectorAll("[data-message-seq]").length`
+  const tail = `${side}?.querySelector('[data-message-seq="${seqOf(SIDE_TURNS) + 1}"]')`
+  const atWindowedTail = `${rows} > 0 && ${rows} < 80 && ${side}.scrollTop > 0 && ${inView(tail, side)}`
+
+  await openChat(page, url, TURNS)
+  await waitFor(page, actions, "chat actions")
+  await page.evaluate(`(${actions}.click(), true)`, z.boolean())
+  await waitFor(page, item, "side chat action")
+  await page.evaluate(`(${item}.click(), true)`, z.boolean())
+  await waitFor(page, atWindowedTail, "side chat tail with bounded rows")
+
+  const windowedRows = await page.evaluate(rows, z.number())
+
+  await page.evaluate("(window.__perfAccessibility(true), true)", z.boolean())
+  await waitFor(page, `${rows} === ${SIDE_TURNS * 2}`, "side chat accessible full transcript")
+  await page.evaluate("(window.__perfAccessibility(false), true)", z.boolean())
+  await waitFor(page, atWindowedTail, "side chat tail after accessibility mode")
+  report("side-chat", { windowedRows, accessibleRows: SIDE_TURNS * 2, reachedTail: true })
+}
+
 await Bun.$`bun apps/api/scripts/build-web.ts`.cwd(ROOT).quiet()
 
 const events = transcript()
 const thread = { events, fromTurn: 1 }
-const fixture = await startFixtureApi({ web: WEB, thread })
+const fixture = EXPECT_WINDOWING
+  ? await startFixtureApi({
+      web: WEB,
+      thread,
+      sideThread: {
+        events: events
+          .slice(0, SIDE_TURNS * 3)
+          .map(({ seq, turnId, event }) => record(seq, turnId, event, 3)),
+        fromTurn: 1,
+      },
+    })
+  : await startFixtureApi({ web: WEB, thread })
 const url = fixture.origin + CHAT
 
 try {
   await withChrome(async (page) => {
     await page.send("Page.addScriptToEvaluateOnNewDocument", { source: installDesktopFind })
 
-    const openMs = await openChat(page, url, TURNS)
+    const beforeOpen = fixture.requests.length
+    const openMs = await optionallyProfile(page, "open", () => openChat(page, url, TURNS))
 
     await Bun.sleep(300)
     const openStats = await stats(page)
+    const media = await coldOpenMetrics(page)
+    const apiRequests = fixture.requests
+      .slice(beforeOpen)
+      .filter((path) => path.startsWith("/api/")).length
 
     if (EXPECT_WINDOWING) assert.ok(openStats.rows < 80, "long chats should mount only nearby rows")
 
-    report("open", { openMs, ...openStats })
+    report("open", { openMs, ...openStats, ...media, apiRequests })
 
+    const beforeScroll = await stats(page)
     const scroll = await page.evaluate(
       `new Promise((resolve) => {
       const view = ${SCROLLER}
@@ -245,7 +475,28 @@ try {
     )
 
     await waitFor(page, inView(userRow(1)), "scroll to first turn")
-    report("scroll-back", { ...scroll, ...(await stats(page)) })
+    const scrollStats = await stats(page)
+    const position = await page.evaluate(
+      `(() => {
+        const box = ${COMPOSER}?.getBoundingClientRect()
+        const sequences = Array.from(${ROWS}, (row) => Number(row.dataset.messageSeq))
+
+        return {
+          composerVisible: Boolean(box && box.top >= 0 && box.bottom <= window.innerHeight + 1),
+          increasing: sequences.every((seq, index) => index === 0 || seq > sequences[index - 1]),
+        }
+      })()`,
+      z.object({ composerVisible: z.boolean(), increasing: z.boolean() }),
+    )
+
+    assert.ok(position.composerVisible, "the composer should stay visible at the start of the chat")
+    assert.ok(position.increasing, "scrolling should keep transcript rows in sequence")
+    report("scroll-back", {
+      ...scroll,
+      ...scrollStats,
+      ...position,
+      longTaskMs: scrollStats.longTaskMs - beforeScroll.longTaskMs,
+    })
 
     if (EXPECT_WINDOWING) {
       assert.equal(scroll.avatarDeferred, true, "rapid scrolling should defer decorative canvases")
@@ -274,24 +525,9 @@ try {
     report("jump", { jumpMs, ...(await stats(page)) })
 
     const anchor = await rowTop(page, middle)
-    const seq = TURNS * 3 + 1
 
-    fixture.publish([
-      record(seq, TURNS + 1, {
-        type: "user_msg",
-        text: question(TURNS + 1),
-        clientId: "perf-live",
-      }),
-    ])
+    await publishReply(fixture)
 
-    for (let index = 1; index <= 40; index++) {
-      fixture.publish([
-        record(seq + index, TURNS + 1, { type: "text", delta: `live delta ${index} ` }),
-      ])
-      await Bun.sleep(25)
-    }
-
-    fixture.publish([record(seq + 41, TURNS + 1, { type: "done" })])
     const shift = Math.abs((await rowTop(page, middle)) - anchor)
 
     assert.ok(shift <= 8, `streaming moved the reading position by ${shift}px`)
@@ -353,6 +589,24 @@ try {
       anchorPreserved: prependShift <= 8,
       ...(await stats(page)),
     })
+
+    thread.fromTurn = 1
+    await openChat(page, url, TURNS)
+    await Bun.sleep(350)
+    const idle = await optionallyProfile(page, "idle", () =>
+      measureMainThread(page, () => Bun.sleep(1000)),
+    )
+
+    report("idle", idle)
+    await optionallyProfile(page, "typing", () => typeInComposer(page))
+    await followStream(page, fixture)
+
+    if (EXPECT_WINDOWING) await sideChatWindowing(page, url)
+
+    if (CODING) {
+      thread.events = codingTranscript()
+      await codingChat(page, url)
+    }
   })
 } finally {
   await fixture.stop()
