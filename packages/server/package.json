@@ -37,6 +37,7 @@
     "./connectors/mcp/oauth-provider": "./src/connectors/mcp/oauth-provider.ts",
     "./connectors/native/tools": "./src/connectors/native/tools.ts",
     "./database/bot-agent": "./src/database/bot-agent.ts",
+    "./database/d1-capacity": "./src/database/d1-capacity.ts",
     "./database/room-agent": "./src/database/room-agent.ts",
     "./database/user-hub": "./src/database/user-hub.ts",
     "./desk/store": "./src/desk/store.ts",

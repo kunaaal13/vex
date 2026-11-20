@@ -2,6 +2,7 @@ import { execFile } from "node:child_process"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
+import { D1_CAPACITY_BYTES, D1_WARNING_BYTES } from "@vex/server/database/d1-capacity"
 import { z } from "zod"
 
 const api = join(import.meta.dirname, "..")
@@ -14,8 +15,6 @@ const Metadata = z.object({
   name: z.string(),
   database_size: z.number().int().nonnegative(),
 })
-const paidLimitBytes = 10_000_000_000
-const warningBytes = paidLimitBytes * 0.75
 
 const results = await Promise.allSettled(
   databases.map(async ({ name, config }) => {
@@ -29,7 +28,7 @@ const results = await Promise.allSettled(
 
     const bytes = metadata.database_size
 
-    return { name, bytes, needsAttention: bytes >= warningBytes }
+    return { name, bytes, needsAttention: bytes >= D1_WARNING_BYTES }
   }),
 )
 
@@ -41,7 +40,7 @@ for (const [index, result] of results.entries()) {
   }
 
   const { name, bytes, needsAttention } = result.value
-  const usage = (100 * bytes) / paidLimitBytes
+  const usage = (100 * bytes) / D1_CAPACITY_BYTES
 
   console.log(`${name}: ${bytes} bytes (${usage.toFixed(4)}% of paid D1 limit)`)
 

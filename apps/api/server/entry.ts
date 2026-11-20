@@ -1,6 +1,7 @@
 import { OAuthProvider, type OAuthProviderOptions } from "@cloudflare/workers-oauth-provider"
 import { parseAgentPath } from "@vex/core/auth/access"
 import { FIXED_CLIENT_CALLBACK_PATH } from "@vex/core/connectors/mcp/oauth-clients"
+import { reportD1Capacity } from "@vex/server/database/d1-capacity"
 import { MCP_SCOPES, READ_SCOPE } from "@vex/server/mcp/mcp-tools"
 
 import { api } from "./api/app"
@@ -117,5 +118,8 @@ export default {
     provider ??= new OAuthProvider<Env>(oauthOptions(env))
 
     return provider.fetch(request, env, ctx)
+  },
+  async scheduled(_event, env) {
+    await reportD1Capacity("vex-core", env.DB)
   },
 } satisfies ExportedHandler<Env>
