@@ -387,16 +387,17 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     entity TEXT PRIMARY KEY CHECK (entity IN ('bot', 'room')),
     last_id INTEGER NOT NULL
   )`,
+  // Workerd limits compound SELECTs, so compare the table maxima as scalar values.
   `INSERT INTO id_high_water (entity, last_id) VALUES
-    ('bot', (SELECT MAX(id) FROM (
-      SELECT IFNULL(MAX(id), 0) AS id FROM bots
-      UNION ALL SELECT IFNULL(MAX(bot_id), 0) FROM commitments
-      UNION ALL SELECT IFNULL(MAX(bot_id), 0) FROM commitment_checks
-      UNION ALL SELECT IFNULL(MAX(bot_id), 0) FROM desk_cards
-      UNION ALL SELECT IFNULL(MAX(bot_id), 0) FROM chat_link_keys
-      UNION ALL SELECT IFNULL(MAX(bot_id), 0) FROM inbox_threads
-      UNION ALL SELECT IFNULL(MAX(bot_id), 0) FROM bot_browser_sites
-    ))),
+    ('bot', MAX(
+      (SELECT IFNULL(MAX(id), 0) FROM bots),
+      (SELECT IFNULL(MAX(bot_id), 0) FROM commitments),
+      (SELECT IFNULL(MAX(bot_id), 0) FROM commitment_checks),
+      (SELECT IFNULL(MAX(bot_id), 0) FROM desk_cards),
+      (SELECT IFNULL(MAX(bot_id), 0) FROM chat_link_keys),
+      (SELECT IFNULL(MAX(bot_id), 0) FROM inbox_threads),
+      (SELECT IFNULL(MAX(bot_id), 0) FROM bot_browser_sites)
+    )),
     ('room', (SELECT IFNULL(MAX(id), 0) FROM rooms))`,
   // An insert that would take an id at or below the mark (an implicit id after the newest row was
   // deleted, or an explicit old one) fails instead of reusing it.
