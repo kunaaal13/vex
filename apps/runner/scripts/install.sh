@@ -81,6 +81,7 @@ main() {
   local origin=https://app.tryvex.cc
   local repair=false
   local manual=false
+  local pair_stdin=false
   local mode=''
   local foreground=false
   local uninstall=false
@@ -103,6 +104,7 @@ main() {
         mode=$arg
         ;;
       --pair) manual=true ;;
+      --pair-stdin) pair_stdin=true ;;
       --repair) repair=true ;;
       --foreground) foreground=true ;;
       --uninstall) uninstall=true ;;
@@ -110,6 +112,7 @@ main() {
       --help|-h)
         printf '%s\n' 'Usage: install.sh [Vex origin] [--browser|--headless] [--repair] [--foreground]' \
           'Use --pair to enter a legacy pairing token.' \
+          'Use --pair-stdin to read a pairing token from stdin without prompts.' \
           'Use --uninstall to stop the login service and clear its local pairing.'
         return
         ;;
@@ -119,6 +122,12 @@ main() {
 
   [[ $manual != true || ( -z $mode && $repair != true ) ]] ||
     fail 'Choose legacy --pair or device pairing options.'
+  if [[ $pair_stdin == true && ( $manual == true || $repair == true || -n $mode || $foreground == true || $uninstall == true || $update == true ) ]]; then
+    fail 'Use --pair-stdin on its own.'
+  fi
+  if [[ $pair_stdin == true && $origin != https://* ]]; then
+    fail 'Use HTTPS to pair from stdin.'
+  fi
   if [[ $uninstall == true && ( $manual == true || $repair == true || -n $mode || $foreground == true ) ]]; then
     fail 'Use --uninstall on its own.'
   fi
@@ -150,6 +159,9 @@ main() {
     launchctl print "gui/$uid" >/dev/null 2>&1 || service_available=false
   else
     systemctl --user show-environment >/dev/null 2>&1 || service_available=false
+  fi
+  if [[ $pair_stdin == true && $service_available != true ]]; then
+    fail 'Start a login service manager before pairing from stdin.'
   fi
 
   mkdir -p -- "$runner_home"
@@ -227,7 +239,14 @@ main() {
   fi
   if [[ -f $config ]]; then cp -- "$config" "$staging/previous-pairing"; fi
 
-  if [[ $manual == true ]]; then
+  if [[ $pair_stdin == true ]]; then
+    if [[ ! -f $config && ! -f $HOME/.kriyabot/runner.json ]]; then
+      IFS= read -r pairing_code || [[ -n $pairing_code ]] || fail 'Pass a pairing token on stdin.'
+      [[ -n $pairing_code ]] || fail 'Pass a pairing token on stdin.'
+      printf '%s\n' "$pairing_code" | bun --no-env-file "$release/main.js" pair --stdin --url "$origin"
+      unset pairing_code
+    fi
+  elif [[ $manual == true ]]; then
     printf 'Paste the pairing code from Vex: ' >&2
 
     if ( : </dev/tty ) 2>/dev/null; then
