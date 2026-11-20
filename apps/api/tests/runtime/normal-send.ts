@@ -8,6 +8,61 @@ import { z } from "zod"
 import { callSocket } from "./socket"
 import { FIXTURE } from "./worker-harness"
 
+const fixtureFile = (id: string) =>
+  JSON.stringify([{ id, name: "notes.txt", mime: "text/plain", size: 1 }])
+
+/** Checks that the real BotAgent collector keeps files awaiting delegation delivery. */
+export async function checkDelegationAttachments(mf: Miniflare, name: string) {
+  const storage = await mf.unsafeGetDurableObjectStorage(FIXTURE.worker, "BotAgent", { name })
+  const worker = await mf.getWorker("attachment-collector-fixture")
+  const url = `${FIXTURE.origin}/?name=${encodeURIComponent(name)}`
+  const waiting = "10000000-0000-4000-8000-000000000001"
+  const running = "10000000-0000-4000-8000-000000000002"
+  const held = "10000000-0000-4000-8000-000000000003"
+  const done = "10000000-0000-4000-8000-000000000004"
+  const answer = "10000000-0000-4000-8000-000000000005"
+  const relayed = "10000000-0000-4000-8000-000000000006"
+
+  await worker.fetch(`${url}&start=1`)
+
+  for (const [status, id] of [
+    ["waiting", waiting],
+    ["running", running],
+    ["held", held],
+    ["done", done],
+  ] as const) {
+    await storage.exec(
+      `INSERT INTO bot_requests (id, from_bot_id, from_name, task_id, text, attachments, hops, status, created_at)
+       VALUES (?, 2, 'fixture', ?, 'fixture', ?, 0, ?, 0)`,
+      `fixture-${status}`,
+      `fixture-${status}`,
+      fixtureFile(id),
+      status,
+    )
+  }
+
+  for (const [task, id, delivered] of [
+    ["pending", answer, null],
+    ["relayed", relayed, 1],
+  ] as const) {
+    await storage.exec(
+      `INSERT INTO delegations (task_id, thread_id, turn_id, to_bot_id, to_name, hops, background, status, files, created_at, relayed_at)
+       VALUES (?, 1, 1, 2, 'fixture', 0, 0, 'answered', ?, 0, ?)`,
+      `fixture-${task}`,
+      fixtureFile(id),
+      delivered,
+    )
+  }
+
+  const ids = z.array(z.string()).parse(await (await worker.fetch(url)).json())
+
+  for (const id of [waiting, running, held, answer]) assert.ok(ids.includes(id))
+
+  for (const id of [done, relayed]) assert.ok(!ids.includes(id))
+
+  console.log("PASS attachment collector retains pending delegation files only")
+}
+
 /** Sends a stored file on idle threads, with and without text, through the real BotAgent. */
 export async function checkNormalSend(mf: Miniflare, name: string, authorization: string) {
   const worker = await mf.getWorker(FIXTURE.worker)

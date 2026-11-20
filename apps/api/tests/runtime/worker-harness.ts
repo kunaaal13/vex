@@ -229,6 +229,31 @@ export async function startWorker(
           },
         },
       },
+      {
+        config: {
+          name: "attachment-collector-fixture",
+          compatibilityDate: "2026-11-04",
+          manifest: {
+            mainModule: "index.js",
+            modules: {
+              "index.js": {
+                type: "esm",
+                contents: `export default { async fetch(request, env) {
+                  const name = new URL(request.url).searchParams.get("name")
+                  const agent = env.BOT_AGENT.getByName(name)
+                  if (new URL(request.url).searchParams.has("start")) {
+                    await agent.fetch("https://localhost/")
+                  }
+                  return Response.json(await agent.attachmentIds())
+                } }`,
+              },
+            },
+          },
+          env: {
+            BOT_AGENT: { type: "durable-object", worker: FIXTURE.worker, exportName: "BotAgent" },
+          },
+        },
+      },
       ...modelWorkers,
     ],
   })
