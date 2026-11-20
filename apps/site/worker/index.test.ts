@@ -234,6 +234,37 @@ describe("worker.fetch access modes", () => {
   })
 })
 
+const LANDING_COOKIE = `__Secure-vex_landing=${"a".repeat(43)}`
+
+function returningVisitor() {
+  return typedRequest("https://tryvex.cc/", {
+    headers: { accept: "text/html", cookie: LANDING_COOKIE },
+  })
+}
+
+describe("worker.fetch returning visitors", () => {
+  it("sends a visitor with an active session to the app", async () => {
+    const env: SiteEnv = { ...homeEnv(), LANDING_SESSION: { isActive: async () => true } }
+    const res = await worker.fetch(returningVisitor(), env)
+
+    expect(res.status).toBe(302)
+    expect(res.headers.get("location")).toBe("https://app.tryvex.cc/")
+  })
+
+  it("serves the public page when the session check stalls", async () => {
+    const env: SiteEnv = {
+      ...homeEnv(),
+      LANDING_SESSION: { isActive: () => new Promise<boolean>(() => {}) },
+    }
+    const started = Date.now()
+    const res = await worker.fetch(returningVisitor(), env)
+
+    expect(res.status).toBe(200)
+    expect(await res.text()).toContain("data-waitlist")
+    expect(Date.now() - started).toBeLessThan(3000)
+  }, 10_000)
+})
+
 describe("retired worker redirect", () => {
   it("redirects GET on app.tryvex.cc", () => {
     const res = retiredGet("https://app.tryvex.cc/")

@@ -94,6 +94,23 @@ const CHECKOUT_HTML = `
 const HOME_LINKS =
   '</index.md>; rel="alternate"; type="text/markdown", </sitemap.xml>; rel="sitemap", </llms.txt>; rel="describedby"; type="text/plain"'
 
+/** How long the home page waits on the session check before serving the public page. */
+const SESSION_CHECK_DEADLINE_MS = 1500
+
+/** Resolves the session check, or false once the deadline passes first. */
+async function activeWithin(check: Promise<boolean>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const deadline = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms)
+  })
+
+  try {
+    return await Promise.race([check, deadline])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function signedInRedirect(request: Request, env: Env): Promise<Response | null> {
   const hint = request.headers
     .get("Cookie")
@@ -102,7 +119,7 @@ async function signedInRedirect(request: Request, env: Env): Promise<Response | 
   if (!hint || !env.LANDING_SESSION) return null
 
   try {
-    const active = await env.LANDING_SESSION.isActive(hint)
+    const active = await activeWithin(env.LANDING_SESSION.isActive(hint), SESSION_CHECK_DEADLINE_MS)
 
     if (!active) return null
 
