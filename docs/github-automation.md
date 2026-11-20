@@ -1,6 +1,6 @@
 # GitHub automation
 
-GitHub automation connects one GitHub repository to a Vex project. It posts advisory PR reviews and mirrors GitHub Actions runs in Project Settings. The production release workflow keeps its existing protected environment and deploy credentials.
+GitHub automation connects one GitHub repository to a Vex project. It posts advisory PR reviews and mirrors GitHub Actions runs in Project Settings. Production auto-deploy requires an owner-configured production environment and scoped deploy credentials.
 
 ## Install
 
@@ -16,3 +16,30 @@ GitHub automation connects one GitHub repository to a Vex project. It posts advi
 - If an upstream review or check write was unconfirmed, inspect GitHub for its matching run before retrying. Vex reconciles uncertain publishes by their markers and may show a failed run when GitHub cannot confirm receipt.
 
 The review reads commit-pinned patches and runs three tool-free specialists. The project’s GitHub connection does not grant the reviewers a shell or access to deployment credentials. GitHub Actions remains the executor for the CI shown in these runs.
+
+## Use a dedicated Linux CI computer
+
+Pair a dedicated Linux computer and make it the project’s computer. Give its runner account rootless Podman with cgroup v2 delegation. Install a trusted, local image for the project by digest, then run `vex ci --image <pinned-image>` on that computer. The image must supply an executable `/usr/local/bin/vex-ci` and the dependencies its recipe needs to run offline. Keep secrets and credentials out of the image.
+
+Enable **Run CI on this computer** in Project Settings. Vex queues same-repository PR heads, stages the pinned head archive, and binds the job lease to the selected runner. The verdict applies to that commit. GitHub Actions can verify a merge with the current base branch. The runner verifies the archive digest and executes the image without network access or host mounts. Vex keeps bounded output in the project and posts a separate terminal **Vex CI** check to GitHub. Treat that check as the verdict of the selected runner when deciding whether to require it in GitHub.
+
+Use `--once` to verify one job. Open a small PR, confirm the SHA and output in Project Settings, then verify the corresponding check on GitHub. GitHub Actions continues to own production releases.
+
+On a systemd host, put this user unit in `~/.config/systemd/user/vex-ci.service` after the first job passes. Replace the image reference with the local digest. Run it under the same unprivileged account that paired the computer.
+
+```ini
+[Unit]
+Description=Vex project CI
+
+[Service]
+ExecStart=%h/.local/bin/vex ci --image sha256:<digest>
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
+```
+
+Enable the unit with `systemctl --user daemon-reload` and `systemctl --user enable --now vex-ci.service`. On a headless host, enable linger for the runner account so the user service starts at boot. Run `journalctl --user -u vex-ci.service` for runner service logs. PR job output is in Vex.
+
+Rebuild the Vex CI image from a reviewed revision when dependency manifests, install policy, or patches change. Set the new digest in the unit and restart it between jobs.

@@ -1,5 +1,6 @@
 import { isNull } from "@vex/core/shared/guards"
 import { DEFAULT_REVIEW_MODEL, generateReviewText } from "@vex/engines/review-gen"
+import { GitHubCiStore } from "@vex/server/github-automation/ci-store"
 import { GitHubAutomation } from "@vex/server/github-automation/github"
 import { reviewPullRequest } from "@vex/server/github-automation/review"
 import {
@@ -94,7 +95,16 @@ async function processReview(
 
     if (!permitted) return
 
+    const observedAt = Date.now()
     const pr = await github.pullRequest(connection, pullNumber)
+
+    if (connection.ciRunnerId && pr.open && !pr.draft)
+      await new GitHubCiStore(env.DB).cancelSuperseded(
+        connection.id,
+        pullNumber,
+        pr.headSha,
+        observedAt,
+      )
 
     if (!pr.open || pr.draft || pr.headSha !== headSha || pr.baseSha !== baseSha) {
       if (!checkId && run.checkStartedAt) {

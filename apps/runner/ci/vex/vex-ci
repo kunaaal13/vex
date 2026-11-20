@@ -1,0 +1,111 @@
+#!/usr/bin/bash
+set -euo pipefail
+export LC_ALL=C
+
+die() {
+  printf '%s\n' "$1" >&2
+  exit 1
+}
+
+# Hash names and contents, including the install policy and nested runtime lockfile.
+manifest_hashes() {
+  find . -name node_modules -prune -o \
+    \( -name package.json -o -name bun.lock -o -name bun.lockb \
+      -o -name bunfig.toml -o -name .npmrc -o \( -path './patches/*' ! -type d \) \) -print0 |
+    sort -z | while IFS= read -r -d '' manifest; do
+      [[ -f "$manifest" && ! -L "$manifest" ]] || die 'A dependency manifest is not a regular file.'
+      sha256sum --zero -- "$manifest"
+    done
+}
+
+prepare() {
+  command -v git >/dev/null || die 'Use the full pinned Node base with Git.'
+  node -e 'if (Number(process.versions.node.split(".")[0]) < 22) process.exit(1)'
+  bun --no-env-file -e '
+    const root = await Bun.file("package.json").json()
+    const api = await Bun.file("apps/api/package.json").json()
+    if (root.packageManager !== "bun@" + Bun.version || !root.scripts?.check || !root.scripts?.build ||
+        api.name !== "@vex/api" || !api.scripts?.["test:runtime"]) {
+      throw new Error("Use the Bun version pinned by Vex and a base with its verify scripts.")
+    }
+  '
+  local cache checkout module target destination relative
+  cache=$(mktemp -d)
+  mkdir -p /out/store
+  manifest_hashes >/out/manifests
+  bun --no-env-file install --frozen-lockfile --ignore-scripts --cache-dir "$cache"
+  rm -rf -- "$cache"
+
+  checkout=$(pwd -P)
+  find . -name node_modules -type d -prune -print0 | sort -z >/out/module-paths
+
+  # Bun's workspace links must resolve to the job checkout. Package internals retain their
+  # existing relative layout in the immutable image. Unknown external links fail the build.
+  find . -type l -path '*/node_modules/*' -print0 |
+    while IFS= read -r -d '' module; do
+      target=$(readlink -- "$module")
+      [[ "$target" != /* ]] || die 'An installed dependency has an absolute link.'
+      destination=$(realpath -ms -- "$(dirname -- "$module")/$target")
+
+      case "$destination" in
+        "$checkout"/node_modules/*|"$checkout"/*/node_modules/*) ;;
+        "$checkout"/apps/*|"$checkout"/packages/*)
+          relative=${destination#"$checkout/"}
+          [[ "$relative" =~ ^(apps|packages)/[a-zA-Z0-9_-]+$ && -f "$destination/package.json" ]] ||
+            die 'An installed dependency links outside the dependency tree or a workspace root.'
+          ln -sfn -- "/work/.vex-project/$relative" "$module"
+          ;;
+        *) die 'An installed dependency links outside the checkout.' ;;
+      esac
+    done
+
+  # Move the installed trees on the same filesystem so the build layer stores one copy.
+  while IFS= read -r -d '' module; do
+    mkdir -p -- "/out/store/$(dirname -- "$module")"
+    mv -- "$module" "/out/store/$module"
+  done </out/module-paths
+}
+
+verify() {
+  local module parent destination item
+  shopt -s dotglob nullglob
+  local roots=(/work/*)
+
+  [[ ${#roots[@]} -eq 1 && -d "${roots[0]}" && ! -L "${roots[0]}" ]] ||
+    die 'CI requires one GitHub archive root directory.'
+
+  cd -P -- "${roots[0]}"
+  destination=$PWD
+  [[ -f package.json && -f bun.lock && -f apps/api/package.json ]] ||
+    die 'The CI source is missing Vex manifests.'
+  [[ ! $(find . -name node_modules -print -quit) ]] || die 'The CI source contains node_modules.'
+
+  manifest_hashes >/tmp/vex-ci-manifests
+  cmp -s /tmp/vex-ci-manifests /opt/vex-ci/manifests ||
+    die 'Dependency manifests changed. Rebuild the CI image from a trusted revision with these manifests.'
+
+  ln -s -- "$destination" /work/.vex-project
+
+  while IFS= read -r -d '' module; do
+    parent=$(dirname -- "$module")
+    [[ $(realpath -e -- "$parent") == "$(realpath -ms -- "$destination/$parent")" ]] ||
+      die 'A CI workspace directory is missing or redirected.'
+    mkdir -- "$module"
+
+    # Build tools create local caches under node_modules. The package contents still come from
+    # the read-only image, without copying the dependency graph into the job's tmpfs.
+    for item in "/opt/vex-ci/store/$module"/*; do
+      ln -s -- "$item" "$module/${item##*/}"
+    done
+  done </opt/vex-ci/module-paths
+
+  bun --no-env-file --no-install run check
+  bun --no-env-file --no-install run build
+  bun --no-env-file --no-install run --filter @vex/api test:runtime
+}
+
+if [[ ${1-} == prepare ]]; then
+  prepare
+else
+  verify
+fi

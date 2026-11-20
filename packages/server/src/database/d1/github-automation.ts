@@ -37,6 +37,7 @@ export const githubProjectConnections = sqliteTable(
     owner: text("owner").notNull(),
     name: text("name").notNull(),
     defaultBranch: text("default_branch").notNull(),
+    ciRunnerId: text("ci_runner_id"),
     createdAt: integer("created_at").notNull(),
   },
   (table) => [
@@ -99,5 +100,40 @@ export const githubWorkflowRuns = sqliteTable(
   (table) => [
     uniqueIndex("github_workflow_runs_remote_idx").on(table.connectionId, table.runId),
     index("github_workflow_runs_history_idx").on(table.connectionId, table.updatedAt),
+  ],
+)
+
+/** One exact PR head for an explicitly selected isolated CI runner. */
+export const githubCiJobs = sqliteTable(
+  "github_ci_jobs",
+  {
+    id: text("id").primaryKey(),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => githubProjectConnections.id, { onDelete: "cascade" }),
+    runnerId: text("runner_id").notNull(),
+    pullNumber: integer("pull_number").notNull(),
+    headSha: text("head_sha").notNull(),
+    status: text("status", { enum: ["queued", "running", "completed", "failed", "cancelled"] })
+      .notNull()
+      .default("queued"),
+    attempts: integer("attempts").notNull().default(0),
+    leaseId: text("lease_id"),
+    leaseUntil: integer("lease_until"),
+    exitCode: integer("exit_code"),
+    output: text("output"),
+    truncated: integer("truncated", { mode: "boolean" }).notNull().default(false),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    publishLease: text("publish_lease"),
+    publishUntil: integer("publish_until"),
+    publishIntent: integer("publish_intent"),
+    publishedAt: integer("published_at"),
+  },
+  (table) => [
+    uniqueIndex("github_ci_jobs_head_idx").on(table.connectionId, table.pullNumber, table.headSha),
+    index("github_ci_jobs_runner_idx").on(table.runnerId, table.status, table.leaseUntil),
+    index("github_ci_jobs_publisher_idx").on(table.status, table.publishedAt, table.publishUntil),
+    index("github_ci_jobs_history_idx").on(table.connectionId, table.createdAt),
   ],
 )

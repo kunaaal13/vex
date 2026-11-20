@@ -1,0 +1,20 @@
+ARG BUN_BASE
+ARG NODE_BASE
+
+FROM ${BUN_BASE} AS bun
+
+FROM scratch AS source
+COPY . /src/
+
+FROM ${NODE_BASE}
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+# Keep the checkout out of the image and commit the dependencies in a single layer.
+RUN --mount=type=bind,from=source,source=/src,target=/vex-source,ro \
+    set -eu; \
+    checkout=$(mktemp -d); \
+    cp -a /vex-source/. "$checkout/"; \
+    (cd "$checkout" && /usr/bin/bash /vex-source/apps/runner/ci/vex/vex-ci prepare); \
+    mv /out /opt/vex-ci; \
+    rm -rf -- "$checkout"; \
+    ln -s /usr/local/bin/bun /usr/local/bin/bunx; \
+    install -m 0755 /vex-source/apps/runner/ci/vex/vex-ci /usr/local/bin/vex-ci

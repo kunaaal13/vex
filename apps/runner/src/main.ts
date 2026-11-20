@@ -8,6 +8,7 @@
  *   bun run runner [--root ~/vex-workspace]
  *   bun run runner install [--root ~/vex-workspace]   # start at login (launchd / systemd)
  *   bun run runner uninstall
+ *   bun run runner ci --image <pinned-local-image> [--once]
  */
 import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
@@ -174,7 +175,16 @@ const root = flag(args, "root")
 if (command === "--version" || command === "version") {
   console.log(VERSION)
 } else if (command === "--help" || command === "-h" || command === "help") {
-  console.log("Usage: vex <start|update|upgrade|pair|install|uninstall> [options]")
+  console.log("Usage: vex <start|update|upgrade|pair|install|uninstall|ci> [options]")
+} else if (command === "ci") {
+  try {
+    const { runCiCommand } = await import("./ci")
+
+    await runCiCommand(rest)
+  } catch (cause) {
+    console.error(errorMessage(cause, "Could not run Vex CI"))
+    process.exitCode = 1
+  }
 } else if (command === "update" || command === "upgrade") {
   try {
     await updateRunner(readConfig().url, rest)

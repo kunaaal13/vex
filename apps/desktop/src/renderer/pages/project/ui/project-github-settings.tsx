@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { Project } from "@vex/core/projects/schema"
+import { useId } from "react"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
@@ -14,13 +15,17 @@ import {
   SettingsSection,
   SettingsStatus,
 } from "@/shared/ui/settings-panel"
+import { Switch } from "@/shared/ui/switch"
+import { Textarea } from "@/shared/ui/textarea"
 
 import {
   connectProjectGithub,
   disconnectProjectGithub,
   projectGithubQuery,
+  setProjectNativeCi,
   type ProjectGithubCiRun,
   type ProjectGithubRun,
+  type ProjectNativeCi,
 } from "../api/project-github"
 
 const GITHUB_ORIGIN = "https://github.com"
@@ -162,6 +167,109 @@ function WorkflowRun({ run, repositoryUrl }: { run: ProjectGithubCiRun; reposito
   )
 }
 
+function NativeCiRun({
+  run,
+  repositoryUrl,
+}: {
+  run: ProjectNativeCi["runs"][number]
+  repositoryUrl: string
+}) {
+  return (
+    <SettingsRow
+      title={
+        <a
+          className={RUN_LINK}
+          href={`${repositoryUrl}/pull/${run.pullNumber}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Pull request #{run.pullNumber}
+        </a>
+      }
+      description={run.exitCode === null ? undefined : `Exit code ${run.exitCode}`}
+      status={
+        <RunDetails status={RUN_STATUS[run.status]} timestamp={run.updatedAt} sha={run.headSha} />
+      }
+    >
+      {run.output ? (
+        <details className="mt-2 text-sm">
+          <summary className="w-fit cursor-pointer rounded-sm focus-visible:focus-ring">
+            View output
+          </summary>
+          <p className="my-2 text-xs text-muted-foreground">
+            Output may contain sensitive information.
+            {run.truncated ? " The log was truncated." : null}
+          </p>
+          <Textarea
+            aria-label="Native CI output"
+            className="max-h-60 font-mono text-xs"
+            readOnly
+            value={run.output}
+          />
+        </details>
+      ) : null}
+    </SettingsRow>
+  )
+}
+
+function NativeCiSettings({
+  ci,
+  repositoryUrl,
+  busy,
+  unavailableReason,
+  setEnabled,
+}: {
+  ci: ProjectNativeCi
+  repositoryUrl: string
+  busy: boolean
+  unavailableReason: string | null
+  setEnabled: (enabled: boolean) => void
+}) {
+  const descriptionId = useId()
+
+  const enabled = ci.runnerId !== null
+
+  return (
+    <SettingsSection title="Native CI" className="not-first:mt-0">
+      <SettingsCard>
+        <SettingsRow
+          title="Run pull request checks"
+          description={
+            <span id={descriptionId}>
+              {unavailableReason ?? (
+                <>
+                  Run <code>vex ci --image &lt;pinned-image&gt;</code> on the dedicated Linux worker
+                  for this project.
+                </>
+              )}
+            </span>
+          }
+          status={
+            <output>
+              <SettingsStatus tone={enabled ? "success" : "muted"}>
+                {enabled ? "Enabled" : "Off"}
+              </SettingsStatus>
+            </output>
+          }
+          control={
+            <Switch
+              aria-label="Run native CI"
+              aria-describedby={descriptionId}
+              checked={enabled}
+              disabled={busy || (!enabled && unavailableReason !== null)}
+              onCheckedChange={setEnabled}
+            />
+          }
+        />
+        {enabled && ci.runs.length === 0 ? <SettingsRow title="No native CI runs yet" /> : null}
+        {ci.runs.map((run) => (
+          <NativeCiRun key={run.id} run={run} repositoryUrl={repositoryUrl} />
+        ))}
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
 /** The selected GitHub repository and the pull request runs it started. */
 export function ProjectGithubSettings({
   userId,
@@ -209,6 +317,19 @@ export function ProjectGithubSettings({
     onSuccess: () => queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true }),
     errorMessage: "Could not disconnect GitHub",
   })
+  const nativeCi = useActionMutation({
+    mutationFn: (enabled: boolean) => setProjectNativeCi(project.id, enabled),
+    onSuccess: (result) => {
+      queryClient.setQueryData(query.queryKey, (current) =>
+        current
+          ? { ...current, nativeCi: { ...current.nativeCi, runnerId: result.runnerId } }
+          : current,
+      )
+
+      return queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true })
+    },
+    errorMessage: "Could not change native CI",
+  })
   const openBrowser = useActionMutation({
     mutationFn: async () => {
       if (!bridge) return
@@ -232,7 +353,12 @@ export function ProjectGithubSettings({
     if (confirmed) disconnect.mutate()
   }
 
-  return (
+  let nativeCiUnavailable: string | null = null
+
+  if (project.archived) nativeCiUnavailable = "Restore this project to enable native CI."
+  else if (!data?.available) nativeCiUnavailable = "GitHub automation is unavailable."
+
+  const github = (
     <SettingsSection title="GitHub" className="not-first:mt-0">
       {connectionResult === "failed" ? (
         <p className="text-xs text-destructive" role="alert">
@@ -280,7 +406,7 @@ export function ProjectGithubSettings({
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={disconnect.isPending}
+                  disabled={disconnect.isPending || nativeCi.isPending}
                   onClick={() => void confirmDisconnect()}
                 >
                   {disconnect.isPending ? "Disconnecting…" : "Disconnect"}
@@ -353,5 +479,20 @@ export function ProjectGithubSettings({
         </SettingsCard>
       ) : null}
     </SettingsSection>
+  )
+
+  return (
+    <>
+      {github}
+      {repositoryUrl && data?.nativeCi ? (
+        <NativeCiSettings
+          ci={data.nativeCi}
+          repositoryUrl={repositoryUrl}
+          busy={nativeCi.isPending || disconnect.isPending}
+          unavailableReason={nativeCiUnavailable}
+          setEnabled={nativeCi.mutate}
+        />
+      ) : null}
+    </>
   )
 }

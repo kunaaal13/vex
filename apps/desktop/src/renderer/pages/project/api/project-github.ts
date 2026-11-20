@@ -16,6 +16,9 @@ export type ProjectGithubRun = Awaited<ReturnType<typeof readProjectGithub>>["ru
 /** A workflow run observed in the connected GitHub repository. */
 export type ProjectGithubCiRun = Awaited<ReturnType<typeof readProjectGithub>>["ciRuns"][number]
 
+/** The dedicated computer and recent native CI runs for this project. */
+export type ProjectNativeCi = Awaited<ReturnType<typeof readProjectGithub>>["nativeCi"]
+
 /** Refreshes in the foreground while a visible run is in flight. */
 export function projectGithubQuery(userId: string, projectId: number) {
   return queryOptions({
@@ -27,8 +30,11 @@ export function projectGithubQuery(userId: string, projectId: number) {
         (run) => run.status === "queued" || run.status === "running",
       )
       const ciInFlight = state.data?.ciRuns.some((run) => run.status !== "completed")
+      const nativeCiInFlight = state.data?.nativeCi?.runs.some(
+        (run) => run.status === "queued" || run.status === "running",
+      )
 
-      return inFlight || ciInFlight ? 10_000 : false
+      return inFlight || ciInFlight || nativeCiInFlight ? 10_000 : false
     },
   })
 }
@@ -41,4 +47,9 @@ export function connectProjectGithub(projectId: number, repository: string) {
 /** Stops new runs from GitHub for this project. */
 export function disconnectProjectGithub(projectId: number) {
   return readJson(github.$delete({ param: { projectId: String(projectId) } }))
+}
+
+/** Enables or disables native CI on the project's computer. */
+export function setProjectNativeCi(projectId: number, enabled: boolean) {
+  return readJson(github.ci.$patch({ param: { projectId: String(projectId) }, json: { enabled } }))
 }

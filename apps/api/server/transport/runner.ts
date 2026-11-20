@@ -8,6 +8,7 @@ import { z } from "zod"
 
 import { runnerDeviceRequest } from "../runner-device"
 import { readBody } from "./read-body"
+import { runnerCi } from "./runner-ci"
 
 /** `POST /runner/pair`'s body. */
 const PairRunnerRequest = z.object({
@@ -71,6 +72,8 @@ async function runnerAttachment(request: Request, env: Env, id: string): Promise
  * files.
  */
 export async function runner(request: Request, env: Env, url: URL): Promise<Response> {
+  if (url.pathname.startsWith("/runner/ci/")) return runnerCi(request, env, url)
+
   if (url.pathname === "/runner/device/start" || url.pathname === "/runner/device/poll") {
     return runnerDeviceRequest(request, env, url.pathname.endsWith("/start"))
   }
