@@ -77,7 +77,9 @@ export async function runner(request: Request, env: Env, url: URL): Promise<Resp
 
   const installer = url.pathname === "/runner/install.sh"
 
-  if (installer || url.pathname === "/runner/vex-runner.tar.gz") {
+  const release = url.pathname === "/runner/release.sha256"
+
+  if (installer || release || url.pathname === "/runner/vex-runner.tar.gz") {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } })
     }
@@ -92,7 +94,7 @@ export async function runner(request: Request, env: Env, url: URL): Promise<Resp
 
     response.headers.set(
       "Content-Type",
-      installer ? "text/plain; charset=utf-8" : "application/gzip",
+      installer || release ? "text/plain; charset=utf-8" : "application/gzip",
     )
     response.headers.set("X-Content-Type-Options", "nosniff")
     response.headers.set("Cache-Control", "no-store")

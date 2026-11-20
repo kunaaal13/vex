@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -eu
+
+runner_home="$HOME/.vex/runner"
+export PATH="$HOME/.bun/bin:$PATH"
+runner_bun=${VEX_RUNNER_BUN:-bun}
+
+entry() {
+  local digest
+  digest=$(readlink "$runner_home/current")
+  [[ $digest =~ ^[0-9a-f]{64}$ ]] || return 1
+  printf '%s\n' "$runner_home/$digest/main.js"
+}
+
+script=$(entry) || { printf '%s\n' 'Vex has no installed runner release.' >&2; exit 1; }
+
+# The service manager owns restarts and signals for a login service.
+if [[ ${VEX_RUNNER_SYSTEMD:-} == 1 ]]; then
+  exec "$runner_bun" --no-env-file "$script" "$@"
+fi
+for option in "$@"; do
+  if [[ $option == --launchd ]]; then exec "$runner_bun" --no-env-file "$script" "$@"; fi
+done
+
+case "${1:-start}" in
+  start|--root|--url) ;;
+  *) exec "$runner_bun" --no-env-file "$script" "$@" ;;
+esac
+
+# A terminal runner keeps its arguments and terminal when it applies an idle update.
+child=''
+stop() {
+  if [[ -n $child ]]; then
+    kill -TERM "$child" 2>/dev/null || true
+    wait "$child" || true
+  fi
+  exit 0
+}
+trap stop INT TERM
+while :; do
+  "$runner_bun" --no-env-file "$script" "$@" &
+  child=$!
+  status=0
+  wait "$child" || status=$?
+  child=''
+  [[ $status == 75 ]] || exit "$status"
+  script=$(entry)
+done

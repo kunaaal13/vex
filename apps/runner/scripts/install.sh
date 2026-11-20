@@ -48,6 +48,35 @@ acquire_lock() {
   printf '%s\n' "$$" >"$dir/installer.pid"
 }
 
+# Swap the symlink without following it into an existing release directory.
+select_release() {
+  bun --no-env-file -e '
+    const { symlinkSync, renameSync } = require("node:fs")
+    const [, release, temporary, current] = process.argv
+    symlinkSync(release, temporary)
+    renameSync(temporary, current)
+  ' -- "$1" "$staging/current" "$runner_home/current"
+}
+
+add_command() {
+  local target=$1
+  local bin="$HOME/.local/bin"
+  if ! mkdir -p -- "$bin"; then
+    printf '%s\n' "Run $target update to update this runner."
+    return
+  fi
+  if [[ $(readlink "$bin/vex" || true) != "$target" ]]; then
+    if [[ -e $bin/vex || -L $bin/vex ]] || ! ln -s -- "$target" "$bin/vex"; then
+      printf '%s\n' "An existing vex command was kept. Run $target update to update this runner."
+      return
+    fi
+  fi
+
+  if [[ :$PATH: != *":$bin:"* ]]; then
+    printf '%s\n' 'Add ~/.local/bin to PATH to use the vex command.'
+  fi
+}
+
 main() {
   local origin=https://app.tryvex.cc
   local repair=false
@@ -55,6 +84,7 @@ main() {
   local mode=''
   local foreground=false
   local uninstall=false
+  local update=false
   local service_available=true
   local digest='VEX_RUNNER_ARCHIVE_SHA256'
   local runner_home="$HOME/.vex/runner"
@@ -76,6 +106,7 @@ main() {
       --repair) repair=true ;;
       --foreground) foreground=true ;;
       --uninstall) uninstall=true ;;
+      --update-only) update=true ;;
       --help|-h)
         printf '%s\n' 'Usage: install.sh [Vex origin] [--browser|--headless] [--repair] [--foreground]' \
           'Use --pair to enter a legacy pairing token.' \
@@ -127,15 +158,29 @@ main() {
     fail 'A Vex runner install is already in progress. If one was interrupted, check ~/.vex/runner/install.lock.d.'
   staging=$(mktemp -d "$runner_home/.install.XXXXXXXX")
 
+  if [[ $update == true ]]; then
+    digest=$(curl --proto '=https,http' -fsS --connect-timeout 10 --max-time 20 --max-filesize 256 \
+      "$origin/runner/release.sha256") || fail 'Could not check for a Vex update.'
+    [[ $digest =~ ^[0-9a-f]{64}$ ]] || fail 'Vex returned an invalid release.'
+    if [[ $(readlink "$runner_home/current" || true) == "$digest" ]]; then
+      printf '%s\n' 'Vex is up to date.'
+      return
+    fi
+    release="$runner_home/$digest"
+  fi
+
   if [[ ! -d $release ]]; then
-    curl --proto '=https,http' -fsS --retry 2 -o "$staging/runner.tar.gz" \
+    curl --proto '=https,http' -fsS --retry 2 --connect-timeout 10 --max-time 90 --max-filesize 25000000 -o "$staging/runner.tar.gz" \
       "$origin/runner/vex-runner.tar.gz"
     verify_archive "$staging" "$digest" ||
       fail 'The runner download failed its integrity check. Run the install command again.'
 
     mkdir -- "$staging/release"
     tar -xzf "$staging/runner.tar.gz" -C "$staging/release"
+    [[ -x $staging/release/vex && -f $staging/release/install.sh ]] ||
+      fail 'The runner release is incomplete.'
     (cd "$staging/release" && bun --no-env-file install --frozen-lockfile --ignore-scripts)
+    bun --no-env-file "$staging/release/main.js" --version >/dev/null
     if [[ $uninstall == true ]]; then
       release="$staging/release"
     else
@@ -145,6 +190,12 @@ main() {
 
   if [[ $uninstall == true ]]; then
     VEX_RUNNER_INSTALLER_PID=$$ bun --no-env-file "$release/main.js" uninstall
+    return
+  fi
+
+  if [[ $update == true ]]; then
+    select_release "$digest"
+    printf '%s\n' 'Vex update installed. A running CLI will switch when idle.'
     return
   fi
 
@@ -195,15 +246,26 @@ main() {
     fi
   fi
 
+  local previous_release
+  previous_release=$(readlink "$runner_home/current" || true)
+  select_release "$digest"
+
   if [[ $foreground == true || $service_available != true ]]; then
+    add_command "$runner_home/current/vex"
     cleanup
     trap - EXIT
     exec 9>&-
     printf '%s\n' 'Starting Vex Runner in this terminal. Press Ctrl+C to stop.'
-    exec bun --no-env-file "$release/main.js" start --url "$origin"
+    exec "$runner_home/current/vex" start --url "$origin"
   fi
 
   if ! VEX_RUNNER_INSTALLER_PID=$$ bun --no-env-file "$release/main.js" install --url "$origin"; then
+    if [[ $previous_release =~ ^[0-9a-f]{64}$ ]]; then
+      select_release "$previous_release"
+    else
+      rm -f -- "$runner_home/current"
+    fi
+
     local restored=false
     if [[ -f $staging/previous-pairing ]] && ! cmp -s "$staging/previous-pairing" "$config"; then
       mv -- "$staging/previous-pairing" "$config"
@@ -212,7 +274,7 @@ main() {
       rm -f -- "$config"
       restored=true
     fi
-    if [[ $restored == true && -n $active_unit ]]; then
+    if [[ -n $active_unit && ( $restored == true || -n $previous_release ) ]]; then
       if [[ $platform == darwin ]]; then
         launchctl kickstart -k "gui/$uid/$active_unit" || true
       else
@@ -221,6 +283,8 @@ main() {
     fi
     fail 'The runner install failed.'
   fi
+
+  add_command "$runner_home/current/vex"
 }
 
 main "$@"
