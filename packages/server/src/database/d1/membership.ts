@@ -20,6 +20,18 @@ export const userLimits = sqliteTable("user_limits", {
   disabled: integer("disabled", { mode: "boolean" }).default(false).notNull(),
 })
 
+/** Authoritative shard and durable transfer state for accounts moved out of core. */
+export const accountUsageRoutes = sqliteTable("account_usage_routes", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "restrict" }),
+  binding: text("binding").notNull(),
+  shardId: text("shard_id").notNull(),
+  transferId: text("transfer_id").notNull(),
+  phase: text("phase", { enum: ["copying", "sealing", "opening", "active"] }).notNull(),
+  blockedAt: integer("blocked_at"),
+})
+
 /** Each user's usage per calendar month (UTC, `YYYY-MM`): turns started and tokens used. */
 export const usageMonths = sqliteTable(
   "usage_months",
