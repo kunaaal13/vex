@@ -634,6 +634,7 @@ export class UserHub extends Agent<Env> {
     return (this.roomsInstance ??= new UserHubRooms({
       userId: this.name,
       env: this.env,
+      storage: this.ctx.storage,
       sql: this.sql.bind(this),
     }))
   }

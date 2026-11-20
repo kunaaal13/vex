@@ -1,12 +1,13 @@
 import { roomAgentName } from "@vex/core/auth/access"
 import type { CreateRoomInput, RoomIdInput, UpdateRoomInput } from "@vex/core/rooms/schema"
 import { type Room } from "@vex/core/rooms/schema"
-import { RoomRow } from "@vex/server/database/user-hub"
+import { NEXT_ROOM_ID, RoomRow } from "@vex/server/database/user-hub"
 import { getAgentByName } from "agents"
 import type { Agent } from "agents"
 
 /** Capabilities used by the rooms workflows; SQL and storage must share the hub database. */
 export interface UserHubRoomsDependencies {
+  storage: DurableObjectStorage
   sql: Agent<Env>["sql"]
   env: Pick<Env, "ROOM_AGENT">
   userId: string
@@ -26,8 +27,13 @@ export class UserHubRooms {
     const { name, botIds } = input
 
     const [row] = RoomRow.array().parse(
-      this.dependencies
-        .sql`INSERT INTO rooms (name, created_at) VALUES (${name}, ${Date.now()}) RETURNING *`,
+      this.dependencies.storage.sql
+        .exec(
+          `INSERT INTO rooms (id, name, created_at) VALUES (${NEXT_ROOM_ID}, ?, ?) RETURNING *`,
+          name,
+          Date.now(),
+        )
+        .toArray(),
     )
 
     if (!row) throw new Error("Room insert returned no row")
