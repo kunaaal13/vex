@@ -1,6 +1,6 @@
 # GitHub automation
 
-GitHub automation connects one GitHub repository to a Vex project. It posts advisory PR reviews and mirrors GitHub Actions runs in Project Settings. Production auto-deploy requires an owner-configured production environment and scoped deploy credentials.
+GitHub automation connects one GitHub repository to a Vex project. It posts advisory PR reviews and mirrors GitHub Actions runs in Project Settings.
 
 ## Install
 
@@ -16,6 +16,12 @@ GitHub automation connects one GitHub repository to a Vex project. It posts advi
 - If an upstream review or check write was unconfirmed, inspect GitHub for its matching run before retrying. Vex reconciles uncertain publishes by their markers and may show a failed run when GitHub cannot confirm receipt.
 
 The review reads commit-pinned patches and runs three tool-free specialists. The project’s GitHub connection does not grant the reviewers a shell or access to deployment credentials. GitHub Actions remains the executor for the CI shown in these runs.
+
+## Protect production releases
+
+1. As the repository owner, protect `main` with pull request reviews and the `verify` status check.
+2. Create the `production` GitHub Actions environment. Set **Deployment branches and tags** to **Protected branches only**. Add `CLOUDFLARE_ACCOUNT_ID` as an environment variable and `CLOUDFLARE_DEPLOY_TOKEN` as an environment secret scoped to the production Cloudflare resources.
+3. Set the repository variable `VEX_AUTO_DEPLOY=true` after the environment is ready. The release workflow checks the protected branch and the pre-existing environment before scheduling deployment. It checks the environment identity and main commit again before using deploy credentials.
 
 ## Use a dedicated Linux CI computer
 
