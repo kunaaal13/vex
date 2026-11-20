@@ -2,7 +2,11 @@ import { isNull } from "@vex/core/shared/guards"
 import { DEFAULT_REVIEW_MODEL, generateReviewText } from "@vex/engines/review-gen"
 import { GitHubAutomation } from "@vex/server/github-automation/github"
 import { reviewPullRequest } from "@vex/server/github-automation/review"
-import { GitHubAutomationStore, type GitHubConnection } from "@vex/server/github-automation/store"
+import {
+  GitHubAutomationStore,
+  MAX_REVIEW_ATTEMPTS,
+  type GitHubConnection,
+} from "@vex/server/github-automation/store"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
 import { z } from "zod"
 
@@ -62,46 +66,53 @@ async function processReview(
   const { headSha, baseSha, pullNumber } = run
   const request = { headSha, baseSha, pullNumber }
   const check = { runId: id, name: CHECK_NAME, headSha }
-  const ownsLease = () => store.ownsLease(id, leaseId)
   const canPublish = async () => {
     const active = await activeProject(env, connection)
 
-    return active ? ownsLease() : false
+    if (active) return store.renewLease(id, leaseId)
+
+    await store.change(id, leaseId, {
+      status: "cancelled",
+      summary: "The project is no longer available.",
+    })
+
+    return false
   }
+  let checkId = run.checkId
+  const finishCheck = (remoteId: number, conclusion: "neutral" | "cancelled", summary: string) =>
+    github.publishCheck(connection, {
+      ...check,
+      remoteId,
+      status: "completed",
+      conclusion,
+      summary,
+      beforeWrite: canPublish,
+    })
 
   try {
     const permitted = await canPublish()
 
-    if (!permitted) {
-      await store.change(id, leaseId, {
-        status: "cancelled",
-        summary: "The project is no longer available.",
-      })
-
-      return
-    }
+    if (!permitted) return
 
     const pr = await github.pullRequest(connection, pullNumber)
-    const publishedCheckId = run.checkId
 
     if (!pr.open || pr.draft || pr.headSha !== headSha || pr.baseSha !== baseSha) {
-      if (publishedCheckId) {
-        await github.publishCheck(connection, {
+      if (!checkId && run.checkStartedAt) {
+        checkId = await github.publishCheck(connection, {
           ...check,
-          remoteId: publishedCheckId,
-          status: "completed",
-          conclusion: "cancelled",
-          summary: "This head or base is no longer current.",
-          beforeWrite: canPublish,
+          status: "in_progress",
+          summary: "",
+          reconcileOnly: true,
         })
       }
+
+      if (checkId)
+        await finishCheck(checkId, "cancelled", "This head or base is no longer current.")
 
       await store.change(id, leaseId, { status: "cancelled", summary: "The pull request changed." })
 
       return
     }
-
-    let checkId = publishedCheckId
 
     if (isNull(checkId)) {
       const allowed = await canPublish()
@@ -135,14 +146,11 @@ async function processReview(
 
       if (!allowed) return
 
-      await github.publishCheck(connection, {
-        ...check,
-        remoteId: checkId,
-        status: "completed",
-        conclusion: "cancelled",
-        summary: "The pull request changed while Vex was reviewing it.",
-        beforeWrite: canPublish,
-      })
+      await finishCheck(
+        checkId,
+        "cancelled",
+        "The pull request changed while Vex was reviewing it.",
+      )
       await store.change(id, leaseId, { status: "cancelled", summary: "The pull request changed." })
 
       return
@@ -189,14 +197,11 @@ async function processReview(
 
         if (!allowedToFinish) return
 
-        await github.publishCheck(connection, {
-          ...check,
-          remoteId: checkId,
-          status: "completed",
-          conclusion: "cancelled",
-          summary: "The pull request changed while Vex was reviewing it.",
-          beforeWrite: canPublish,
-        })
+        await finishCheck(
+          checkId,
+          "cancelled",
+          "The pull request changed while Vex was reviewing it.",
+        )
         await store.change(id, leaseId, {
           status: "cancelled",
           summary: "The pull request changed.",
@@ -210,19 +215,23 @@ async function processReview(
 
     if (!allowed) return
 
-    await github.publishCheck(connection, {
-      ...check,
-      remoteId: checkId,
-      status: "completed",
-      conclusion: "neutral",
-      summary: publication.summary,
-      beforeWrite: canPublish,
-    })
+    const completed = await finishCheck(checkId, "neutral", publication.summary)
+
+    if (!completed) return
+
     await store.change(id, leaseId, {
       status: publication.failed ? "failed" : "completed",
       summary: publication.summary,
     })
   } catch {
+    if (checkId && run.attempts >= MAX_REVIEW_ATTEMPTS) {
+      await finishCheck(
+        checkId,
+        "neutral",
+        "Vex could not confirm the review. See the project run.",
+      ).catch(() => null)
+    }
+
     await store.retry(id, leaseId, run.attempts)
   }
 }
@@ -304,7 +313,7 @@ async function draftReview(
   const summary =
     result.status === "skipped"
       ? "No reviewable text changes were available."
-      : `${coverage} ${count}${removals}`.slice(0, 1000)
+      : reviewBody(`${coverage} ${count}${removals}`).slice(0, 1000)
 
   return {
     failed: result.status === "skipped",
