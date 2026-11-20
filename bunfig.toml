@@ -12,4 +12,9 @@ minimumReleaseAge = 259200
 # Packages exempt from the age gate, by name. Keep this list short and give a
 # reason beside each entry: an exception is a hole in the gate.
 #
-# minimumReleaseAgeExcludes = ["some-package"]
+minimumReleaseAgeExcludes = [
+  # Chat markdown renderer and its highlighter, adopted on their newest releases for reactive
+  # islands and math; Pierre also publishes @pierre/diffs, which the app already trusts.
+  "@pierre/words",
+  "@pierre/highlights",
+]

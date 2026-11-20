@@ -73,9 +73,6 @@ export default defineConfig({
     ws: { protocol: "ws", host, port },
   },
   build: { outDir: join(import.meta.dirname, "dist/renderer"), emptyOutDir: true },
-  // The highlighter's worker loads a grammar chunk per language; an ES module worker is what lets
-  // those chunks stay separate instead of all being inlined into one 10 MB script.
-  worker: { format: "es" },
   // Bundled up front: found mid-session, Vite re-bundles and the page loads two copies of React.
   optimizeDeps: {
     include: [
@@ -93,6 +90,8 @@ export default defineConfig({
       // page loads two copies of it.
       "metal-fx",
       "thinking-orbs",
+      // Chat markdown imports React too.
+      "@pierre/words/react",
     ],
   },
   plugins: [

@@ -21,8 +21,8 @@
 /* Geist and Bitcount licenses ship in public/licenses. */
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
-/* Math in chat replies. bun add katex@^0.16.45 (MIT). */
-@import "katex/dist/katex.min.css";
+/* Chat markdown (Words): in the base layer, so the app's own rules and utilities win over it. */
+@import "@pierre/words/styles.css" layer(base);
 @import "../../shared/ui/chat-markdown.css";
 
 /*

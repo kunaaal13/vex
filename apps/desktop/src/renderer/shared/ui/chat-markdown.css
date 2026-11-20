@@ -1,6 +1,7 @@
 /*
- * Chat markdown typography: headings, code, tables, lists and alerts in replies.
- * Imported by tokens.css so Tailwind processes the `@variant dark` blocks.
+ * Chat markdown typography: headings, code, tables, lists and alerts in replies rendered by
+ * Words (shared/ui/markdown.tsx). Words' own stylesheet sits in the base layer (index.css), so
+ * these unlayered rules win over it.
  */
 
 .chat-markdown {
@@ -63,11 +64,11 @@
 }
 
 /* GFM task lists: the checkbox takes the bullet's place in the gutter. */
-.chat-markdown li.task-list-item {
+.chat-markdown li:has(> input[type="checkbox"]) {
   list-style: none;
 }
 
-.chat-markdown li.task-list-item > input[type="checkbox"] {
+.chat-markdown li > input[type="checkbox"] {
   width: 0.95em;
   height: 0.95em;
   margin: 0 0.4em 0.1em -1.4em;
@@ -134,6 +135,18 @@
   text-decoration: none;
 }
 
+/* External links lead with their site's icon; a bare URL is a chip with a short label. */
+.chat-markdown a[data-link] {
+  color: var(--info);
+  text-underline-offset: 2px;
+}
+
+.chat-markdown a[data-link="chip"] {
+  margin-inline: 0.125rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 .chat-markdown a:hover,
 .chat-markdown a:focus-visible {
   text-decoration: underline;
@@ -145,6 +158,7 @@
   border-left: 2px solid var(--border);
   padding-left: 0.8rem;
   color: var(--muted-foreground);
+  opacity: 1;
 }
 
 /* GitHub `> [!NOTE]` alerts. */
@@ -202,35 +216,13 @@
   background: color-mix(in srgb, var(--foreground) 9%, transparent);
 }
 
-.chat-markdown--user .chat-markdown-codeblock {
+.chat-markdown--user [data-markdown="code-block"] {
   background: color-mix(in srgb, var(--foreground) 7%, transparent);
 }
 
-.chat-markdown .katex,
-.chat-markdown .katex * {
-  color: inherit;
-  word-break: normal;
-  overflow-wrap: normal;
-}
-
-.chat-markdown .katex {
+/* Math draws as SVG in the text colour; a wide formula scales down rather than spilling out. */
+.chat-markdown svg[role="img"][aria-label] {
   max-width: 100%;
-  font-size: 1em;
-  text-indent: 0;
-}
-
-.chat-markdown .katex-display {
-  max-width: 100%;
-  margin: 0.85rem 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding: 0.1rem 0 0.35rem;
-}
-
-.chat-markdown .katex-display > .katex {
-  display: inline-block;
-  min-width: max-content;
-  padding: 0 0.05rem;
 }
 
 .chat-markdown pre {
@@ -252,22 +244,25 @@
 }
 
 /* Fenced code block: header (language + wrap/copy) over the highlighted body. */
-.chat-markdown .chat-markdown-codeblock {
+.chat-markdown [data-markdown="code-block"] {
   margin: 0.65rem 0;
   overflow: hidden;
+  border: none;
   border-radius: 0.65rem;
   background: var(--chat-code-surface);
 }
 
-.chat-markdown .chat-markdown-codeblock__header {
+.chat-markdown [data-markdown="code-header"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  border: none;
   padding: 0.1rem 0.4rem 0.1rem 0.6rem;
+  font: inherit;
 }
 
-.chat-markdown .chat-markdown-codeblock__lang {
+.chat-markdown [data-markdown="code-header"] > span:first-child {
   min-width: 0;
   overflow: hidden;
   font-family: var(--font-mono-family);
@@ -280,26 +275,75 @@
   user-select: none;
 }
 
-.chat-markdown .chat-markdown-codeblock__actions {
+.chat-markdown [data-code-actions] {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
   gap: 0.125rem;
 }
 
-.chat-markdown .chat-markdown-codeblock__body pre {
+.chat-markdown [data-code-actions] button {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 0.375rem;
+  padding: 0;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.chat-markdown [data-code-actions] button:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+
+.chat-markdown [data-code-actions] button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.chat-markdown [data-code-actions] button[aria-pressed="true"] {
+  color: var(--foreground);
+}
+
+.chat-markdown [data-code-actions] svg {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.chat-markdown [data-code-actions] .code-action-done,
+.chat-markdown [data-code-actions] [data-copied] .code-action-rest {
+  display: none;
+}
+
+.chat-markdown [data-code-actions] [data-copied] .code-action-done {
+  display: block;
+}
+
+.chat-markdown [data-markdown="code-block"] pre {
+  display: block;
+  max-height: none;
   margin: 0;
   border: none;
   border-radius: 0;
   background: transparent;
+  padding: 0.5rem 0.6rem;
+  font: inherit;
+  font-family: var(--font-mono-family);
 }
 
-.chat-markdown .chat-markdown-codeblock[data-wrap="true"] .chat-markdown-codeblock__body pre {
+.chat-markdown [data-markdown="code-block"] pre code {
+  font-size: var(--app-font-size-chat-code);
+  line-height: 1.5;
+}
+
+.chat-markdown [data-markdown="code-block"][data-wrap="true"] pre {
   white-space: pre-wrap;
   overflow-x: hidden;
 }
 
-.chat-markdown .chat-markdown-codeblock[data-wrap="true"] .chat-markdown-codeblock__body code {
+.chat-markdown [data-markdown="code-block"][data-wrap="true"] code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -336,26 +380,6 @@
   height: auto;
 }
 
-/* Shiki dual-theme output: light colours inline, dark colours in --shiki-dark. */
-.chat-markdown .shiki {
-  background: transparent !important;
-  font-family: var(--font-mono-family) !important;
-}
-
-.chat-markdown .shiki * {
-  font-family: inherit !important;
-}
-
-.chat-markdown .shiki,
-.chat-markdown .shiki span {
-  @variant dark {
-    color: var(--shiki-dark) !important;
-    font-style: var(--shiki-dark-font-style) !important;
-    font-weight: var(--shiki-dark-font-weight) !important;
-    text-decoration: var(--shiki-dark-text-decoration) !important;
-  }
-}
-
 .chat-markdown .table-scroll {
   margin: 0.65rem 0;
   max-width: 100%;
@@ -363,8 +387,11 @@
 }
 
 .chat-markdown table {
+  display: table;
   width: 100%;
   border-collapse: collapse;
+  overflow: visible;
+  font-size: inherit;
 }
 
 .chat-markdown .table-scroll > table {

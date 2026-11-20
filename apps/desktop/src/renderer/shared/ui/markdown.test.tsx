@@ -1,56 +1,67 @@
 import { afterEach, expect, test } from "bun:test"
 
-import { act, cleanup, render, waitFor } from "@testing-library/react"
+import { cleanup, render } from "@testing-library/react"
 
 import { Markdown } from "./markdown"
 
 afterEach(cleanup)
 
-/** How long the lazily imported math plugin may take to load on a busy machine. */
-const MATH_PLUGIN_LOAD_MS = 10_000
+/** Words draws math as an SVG labelled with its TeX. */
+const math = (container: HTMLElement) => container.querySelector('svg[role="img"][aria-label]')
 
-test("plain markdown and literal prices retain their content without math rendering", () => {
-  const view = render(<Markdown text="**Total:** $5 to $10" />)
+test("plain markdown and literal prices keep their text without math", () => {
+  const view = render(<Markdown text="**Total:** $5 to $10, or $5-$10" />)
 
-  expect(view.container.textContent).toContain("Total: $5 to $10")
+  expect(view.container.textContent).toContain("Total: $5 to $10, or $5-$10")
   expect(view.container.querySelector("strong")?.textContent).toBe("Total:")
-  expect(view.container.querySelector(".katex")).toBeNull()
+  expect(math(view.container)).toBeNull()
 })
 
-test("authored math renders through the lazy plugin pipeline", async () => {
-  const container = document.createElement("div")
+test("authored math draws as SVG", () => {
+  const view = render(<Markdown text="Answer: $x^2$" />)
 
-  await act(async () => {
-    render(<Markdown text="Answer: $x^2$" />, { container })
-  })
-  await waitFor(() => expect(container.querySelector(".katex")).not.toBeNull(), {
-    timeout: MATH_PLUGIN_LOAD_MS,
-  })
-  expect(container.textContent).toContain("Answer:")
+  expect(math(view.container)?.getAttribute("aria-label")).toBe("x^2")
 })
 
-test("user text never interprets dollars as math", () => {
-  const view = render(<Markdown variant="user" text="$x^2$" />)
+test("user text never reads dollars as math and keeps single line breaks", () => {
+  const view = render(<Markdown variant="user" text={"$x^2$\nnext"} />)
 
-  expect(view.container.textContent).toBe("$x^2$")
-  expect(view.container.querySelector(".katex")).toBeNull()
+  expect(view.container.textContent).toContain("$x^2$")
+  expect(math(view.container)).toBeNull()
+  expect(view.container.querySelector("br")).not.toBeNull()
 })
 
-test("a streaming reply that gains a dollar upgrades to math in place without remounting", async () => {
-  const container = document.createElement("div")
-  const view = render(<Markdown streaming text={"First paragraph.\n\nSecond"} />, { container })
-  const first = container.querySelector("p")
+test("a known tag shows as a pill and an unknown one stays text", () => {
+  const view = render(
+    <Markdown text="Ask /research, not /other" tags={[{ kind: "skill", name: "research" }]} />,
+  )
 
-  await act(async () => {
-    view.rerender(<Markdown streaming text={"First paragraph.\n\nSecond $x^2$"} />)
-  })
-  await waitFor(() => expect(container.querySelector(".katex")).not.toBeNull(), {
-    timeout: MATH_PLUGIN_LOAD_MS,
-  })
-  expect(container.querySelector("p")).toBe(first)
+  expect(view.container.querySelector('[data-tag="/research"]')).not.toBeNull()
+  expect(view.container.textContent).toContain("not /other")
+})
 
-  await act(async () => {
-    view.rerender(<Markdown streaming text={"First paragraph.\n\nSecond, no math now"} />)
-  })
-  expect(container.querySelector("p")).toBe(first)
+test("a GitHub alert gets its title", () => {
+  const view = render(<Markdown text={"> [!TIP]\n> Use the cache"} />)
+  const alert = view.container.querySelector('blockquote[data-github-alert="tip"]')
+
+  expect(alert?.querySelector(".markdown-alert-title")?.textContent).toBe("Tip")
+  expect(alert?.textContent).toContain("Use the cache")
+})
+
+test("a streaming reply keeps its settled paragraph node as text arrives", () => {
+  const view = render(<Markdown streaming text={"First paragraph.\n\nSecond"} />)
+  const first = view.container.querySelector("p")
+
+  view.rerender(<Markdown streaming text={"First paragraph.\n\nSecond and more"} />)
+
+  expect(view.container.querySelector("p")).toBe(first)
+  expect(view.container.textContent).toContain("Second and more")
+})
+
+test("a code block has wrap and copy buttons in its header", () => {
+  const view = render(<Markdown text={"```ts\nconst a = 1\n```"} />)
+  const header = view.container.querySelector('[data-markdown="code-header"]')
+
+  expect(header?.querySelector('[data-vex-code="wrap"]')).not.toBeNull()
+  expect(header?.querySelector('[data-vex-code="copy"]')).not.toBeNull()
 })
