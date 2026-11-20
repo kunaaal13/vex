@@ -256,7 +256,6 @@ function githubProviderFixture() {
   let reviewRateLimited = true
   let completionRateLimited = true
   let modelAvailable = false
-  let installed = false
   let liveBaseSha = BASE_SHA
   let holdDraftRead: (() => Promise<void>) | null = null
   const reviewPath = `/repos/${REPOSITORY}/pulls/${PR_NUMBER}`
@@ -269,9 +268,6 @@ function githubProviderFixture() {
     specialists,
     checks,
     reviews,
-    setInstalled() {
-      installed = true
-    },
     setRepositoryAdmin(admin: boolean) {
       repository.permissions.admin = admin
     },
@@ -371,15 +367,6 @@ function githubProviderFixture() {
       if (url.origin !== "https://api.github.com") return null
 
       received.push(`${request.method} ${endpoint}`)
-
-      if (endpoint === `/repos/${REPOSITORY}/installation`) {
-        assert.equal(request.method, "GET")
-        assert.match(authorization ?? "", /^Bearer [\w-]+\.[\w-]+\.[\w-]+$/)
-
-        if (!installed) return new RuntimeResponse(null, { status: 404 })
-
-        return RuntimeResponse.json({ id: INSTALLATION_ID, app_id: APP_ID, suspended_at: null })
-      }
 
       if (endpoint === "/user/installations") {
         assert.equal(authorization, `Bearer ${OAUTH_TOKEN}`)
@@ -681,7 +668,7 @@ async function checkWorkflowProgress(
 }
 
 interface AuthorizationFixtureOptions {
-  installation: "new" | "existing"
+  install: boolean
   outcome: "connected" | "failed"
 }
 
@@ -689,7 +676,7 @@ async function authorizeProject(
   worker: Runtime["worker"],
   project: Awaited<ReturnType<typeof seedProject>>,
   github: ReturnType<typeof githubProviderFixture>,
-  options: AuthorizationFixtureOptions = { installation: "new", outcome: "connected" },
+  options: AuthorizationFixtureOptions = { install: true, outcome: "connected" },
 ) {
   const { headers, otherToken, projectId, token, url } = project
   const before = github.exchanges.length
@@ -697,12 +684,13 @@ async function authorizeProject(
   const started = await worker.fetch(url, {
     method: "POST",
     headers: { ...headers, "Content-Type": "application/json" },
-    body: JSON.stringify({ repository: REPOSITORY }),
+    body: JSON.stringify({ repository: REPOSITORY, install: options.install }),
     redirect: "manual",
   })
 
   assert.equal(started.status, 200)
-  assert.deepEqual(github.received.slice(firstRequest), [`GET /repos/${REPOSITORY}/installation`])
+  assert.equal(github.received.length, firstRequest)
+  assert.equal(github.exchanges.length, before)
   const start = new URL(z.object({ url: z.url() }).parse(await started.json()).url)
   const state = z.uuid().parse(start.searchParams.get("state"))
   const callback = new URL("/api/github/callback", FIXTURE.origin)
@@ -710,7 +698,7 @@ async function authorizeProject(
 
   assert.equal(start.origin, "https://github.com")
 
-  if (options.installation === "new") {
+  if (options.install) {
     assert.equal(start.pathname, `/apps/${APP_SLUG}/installations/new`)
     callback.searchParams.set("installation_id", String(INSTALLATION_ID))
     callback.searchParams.set("state", state)
@@ -749,6 +737,7 @@ async function authorizeProject(
 
   assert.equal(otherSession.status, 400)
   await otherSession.text()
+  assert.equal(github.received.length, firstRequest)
   assert.equal(github.exchanges.length, before)
   const linked = await complete(token)
 
@@ -774,7 +763,7 @@ async function authorizeProject(
       .digest("base64url"),
     challenge,
   )
-  assert.deepEqual(github.received.slice(firstRequest + 1), [
+  assert.deepEqual(github.received.slice(firstRequest), [
     "GET /user/installations",
     `GET /user/installations/${INSTALLATION_ID}/repositories`,
   ])
@@ -1009,22 +998,21 @@ async function checkConfiguredGithub(directory: string) {
     await afterRevocation.text()
     assert.deepEqual(github.reviews, [HEAD_SHA])
     console.log("PASS one GitHub review and check per PR head, recovered after a lost confirmation")
-    github.setInstalled()
     github.setRepositoryAdmin(false)
-    await authorizeProject(worker, project, github, { installation: "existing", outcome: "failed" })
+    await authorizeProject(worker, project, github, { install: false, outcome: "failed" })
     const refused = await readProject(worker, url, headers)
 
     assert.equal(refused.connection, null)
     github.setRepositoryAdmin(true)
     await authorizeProject(worker, project, github, {
-      installation: "existing",
+      install: false,
       outcome: "connected",
     })
     const reconnected = await readProject(worker, url, headers)
 
     assert.ok(reconnected.connection)
     console.log(
-      "PASS an installed GitHub App links through direct OAuth after repository admin proof",
+      "PASS direct GitHub OAuth checks repository access only after the user authorizes it",
     )
     await checkReadyDuringDraftRead(worker, project, github)
     await deleteLinkedProject(runtime, project)

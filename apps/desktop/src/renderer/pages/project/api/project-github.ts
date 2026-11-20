@@ -41,9 +41,11 @@ export function projectGithubQuery(userId: string, projectId: number) {
   })
 }
 
-/** Opens the GitHub App installation flow for this repository. */
-export function connectProjectGithub(projectId: number, repository: string) {
-  return readJson(github.$post({ param: { projectId: String(projectId) }, json: { repository } }))
+/** Starts GitHub authorization or opens the app installation flow when requested. */
+export function connectProjectGithub(projectId: number, repository: string, install: boolean) {
+  return readJson(
+    github.$post({ param: { projectId: String(projectId) }, json: { repository, install } }),
+  )
 }
 
 /** Stops new runs from GitHub for this project. */

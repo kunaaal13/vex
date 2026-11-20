@@ -1,4 +1,4 @@
-import { isNull, isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/shared/guards"
 import { GitHubCiStore } from "@vex/server/github-automation/ci-store"
 import { GitHubAutomation } from "@vex/server/github-automation/github"
 import { GitHubAutomationStore } from "@vex/server/github-automation/store"
@@ -16,6 +16,7 @@ const Repository = z.object({
     .trim()
     .max(142)
     .regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/),
+  install: z.boolean().default(true),
 })
 const Callback = z.object({
   state: z.uuid(),
@@ -111,7 +112,7 @@ export const githubProject = new Hono<ApiEnv>()
     validate("json", Repository),
     async (c) => {
       const { projectId } = c.req.valid("param")
-      const { repository } = c.req.valid("json")
+      const { repository, install } = c.req.valid("json")
       const user = c.get("user")
       const projects = await (await userHub(c.env, user)).listProjects()
 
@@ -129,19 +130,15 @@ export const githubProject = new Hono<ApiEnv>()
       if (connection)
         throw new HTTPException(409, { message: "Disconnect the current repository first." })
 
-      const github = new GitHubAutomation(settings)
-      const installationId = await github.installationFor(repository).catch(() => {
-        throw new HTTPException(502, { message: "Could not check the GitHub App installation." })
-      })
       const session = {
         userId: user.id,
         projectId,
         repository,
         sessionHash: c.get("sessionTokenHash"),
-        installationId,
+        installationId: null,
       }
 
-      if (!isNull(installationId)) {
+      if (!install) {
         const redirectUri = new URL(CALLBACK_PATH, c.env.VEX_ORIGIN).toString()
         const url = await authorizationUrl(store, session, settings.clientId, redirectUri)
 
@@ -252,7 +249,9 @@ export const githubCallback = new Hono<ApiEnv>().get(
     }
 
     try {
-      const installationId = state.installationId ?? query.installation_id
+      const installationId = state.verifier
+        ? (state.installationId ?? undefined)
+        : query.installation_id
       const repository = await new GitHubAutomation(settings).connect({
         code: query.code,
         ...(isUndefined(installationId) ? {} : { installationId }),

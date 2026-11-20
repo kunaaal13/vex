@@ -62,15 +62,18 @@ const CI_CONCLUSIONS = new Map([
   ["startup_failure", "Failed to start"],
 ])
 
-function githubConnectDestination(value: string, origin: string) {
+function githubConnectDestination(value: string, origin: string, install: boolean) {
   const url = URL.parse(value)
 
   if (url?.origin !== GITHUB_ORIGIN || url.username || url.password || url.hash) return null
 
   const params = url.searchParams
 
-  if (INSTALL_PATH.test(url.pathname)) {
-    const valid = params.size === 1 && ConnectState.safeParse(params.get("state")).success
+  if (install) {
+    const valid =
+      INSTALL_PATH.test(url.pathname) &&
+      params.size === 1 &&
+      ConnectState.safeParse(params.get("state")).success
 
     return valid ? url : null
   }
@@ -83,16 +86,23 @@ function githubConnectDestination(value: string, origin: string) {
   return query.success && query.data.redirect_uri === callback ? url : null
 }
 
+interface RepositoryConnection {
+  repository: string
+  install: boolean
+}
+
 function ConnectRepository({
   busy,
   onConnect,
 }: {
   busy: boolean
-  onConnect: (repository: string) => Promise<void>
+  onConnect: (input: RepositoryConnection) => Promise<void>
 }) {
   const form = useAppForm({
     defaultValues: { repository: "" },
-    onSubmit: ({ value }) => onConnect(value.repository.trim()),
+    onSubmitMeta: { install: false },
+    onSubmit: ({ value, meta }) =>
+      onConnect({ repository: value.repository.trim(), install: meta.install }),
   })
 
   return (
@@ -122,9 +132,19 @@ function ConnectRepository({
       </form.AppField>
       <form.Subscribe selector={(state) => [state.canSubmit, state.isDefaultValue]}>
         {([canSubmit, empty]) => (
-          <Button type="submit" disabled={busy || !canSubmit || empty}>
-            {busy ? "Opening GitHub…" : "Connect GitHub"}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={busy || !canSubmit || empty}>
+              {busy ? "Opening GitHub…" : "Connect GitHub"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || !canSubmit || empty}
+              onClick={() => void form.handleSubmit({ install: true }).catch(() => undefined)}
+            >
+              Install GitHub App
+            </Button>
+          </div>
         )}
       </form.Subscribe>
     </form>
@@ -333,9 +353,9 @@ export function ProjectGithubSettings({
   const canConnect = Boolean(data?.available && !connection && !project.archived)
 
   const connect = useActionMutation({
-    mutationFn: async (input: string) => {
-      const result = await connectProjectGithub(project.id, input)
-      const destination = githubConnectDestination(result.url, window.location.origin)
+    mutationFn: async ({ repository: selectedRepository, install }: RepositoryConnection) => {
+      const result = await connectProjectGithub(project.id, selectedRepository, install)
+      const destination = githubConnectDestination(result.url, window.location.origin, install)
 
       if (!destination) throw new Error("Vex did not receive a GitHub connection link.")
 
@@ -397,8 +417,8 @@ export function ProjectGithubSettings({
     <SettingsSection title="GitHub" className="not-first:mt-0">
       {connectionResult === "failed" ? (
         <p className="text-xs text-destructive" role="alert">
-          GitHub did not connect. Check that the Vex GitHub App has access to the repository and try
-          again.
+          GitHub did not connect. Sign in as a repository admin and use Install GitHub App to grant
+          access if needed.
         </p>
       ) : null}
       {status.error ? (
