@@ -129,7 +129,7 @@ const isAlertKind = (value: string): value is GithubAlertKind =>
 // GitHub only takes the marker alone on the first line of a blockquote: after it comes a line
 // break (soft or hard) or the end of the paragraph.
 const ALERT_MARKER =
-  /^(<blockquote\b[^>]*)>(\s*)<p([^>]*)>\[!(note|tip|important|warning|caution)\][ \t]*(\n|<br \/>\n?|<\/p>\n?)/i
+  /^(<blockquote\b[^>]*)>(\s*)<p([^>]*)>\[!(note|tip|important|warning|caution)\][ \t]*(\n|<br\b[^>]*>\n?|<\/p>\n?)/i
 
 /**
  * A blockquote that opens with `[!NOTE]` and friends becomes a GitHub alert: the marker gives way

@@ -95,6 +95,18 @@ describe("githubAlertHtml", () => {
     expect(html).toContain('<p class="title">warning</p><p data-markdown="p">Careful</p>')
   })
 
+  test("a marker ending in a hard break, as typed messages have, becomes an alert", () => {
+    const html = githubAlertHtml(
+      '<blockquote data-markdown="blockquote">\n<p data-markdown="p">[!TIP]<br data-markdown="br">\nUse the cache</p>\n</blockquote>',
+      title,
+    )
+
+    expect(html).toBe(
+      '<blockquote data-markdown="blockquote" data-github-alert="tip">\n<p class="title">tip</p>' +
+        '<p data-markdown="p">Use the cache</p>\n</blockquote>',
+    )
+  })
+
   test("a marker followed by text on the same line is a plain quote", () => {
     const html =
       '<blockquote data-markdown="blockquote">\n<p data-markdown="p">[!NOTE] hi</p>\n</blockquote>'

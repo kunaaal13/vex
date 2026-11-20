@@ -48,6 +48,14 @@ test("a GitHub alert gets its title", () => {
   expect(alert?.textContent).toContain("Use the cache")
 })
 
+test("a typed message renders a GitHub alert too", () => {
+  const view = render(<Markdown variant="user" text={"> [!NOTE]\n> Read this"} />)
+  const alert = view.container.querySelector('blockquote[data-github-alert="note"]')
+
+  expect(alert?.querySelector(".markdown-alert-title")?.textContent).toBe("Note")
+  expect(alert?.textContent).toContain("Read this")
+})
+
 test("a streaming reply keeps its settled paragraph node as text arrives", () => {
   const view = render(<Markdown streaming text={"First paragraph.\n\nSecond"} />)
   const first = view.container.querySelector("p")
