@@ -86,3 +86,24 @@ export function memberContext(storage: DurableObjectStorage, botId: number): Mem
 
   return { unseen: unseenBy(log, botId), lastId: log.at(-1)?.id ?? 0 }
 }
+
+const AttachmentCell = z.object({ attachments: z.string() })
+
+/**
+ * Every file id the room's messages refer to, in log order (the UserHub's upload sweep). Reads only
+ * the `attachments` cell of rows that hold files, through `messages_with_attachments`, and parses
+ * each cell as the whole log would, so an unreadable cell still counts for nothing.
+ */
+export function roomAttachmentIds(storage: DurableObjectStorage): string[] {
+  const rows = AttachmentCell.array().parse(
+    storage.sql
+      .exec(
+        `SELECT attachments FROM messages
+          WHERE attachments IS NOT NULL AND attachments NOT IN ('', '[]')
+          ORDER BY id`,
+      )
+      .toArray(),
+  )
+
+  return rows.flatMap((row) => storedRefs(row.attachments).map((ref) => ref.id))
+}
