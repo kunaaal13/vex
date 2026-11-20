@@ -155,6 +155,29 @@ describe("worker.fetch markdown pages", () => {
     expect(res.headers.get("vary")).toContain("Accept")
     expect(body).toContain("title: Vex")
   })
+
+  it("keeps the 404 when a negotiated markdown asset is missing", async () => {
+    const res = await worker.fetch(
+      typedRequest("https://tryvex.cc/about", { headers: { accept: "text/markdown" } }),
+      makeEnv(),
+    )
+
+    expect(res.status).toBe(404)
+    expect(res.headers.get("content-type")).toBe("text/markdown; charset=utf-8")
+    expect(await res.text()).toContain("# Page not found")
+  })
+
+  it("keeps a server error from the markdown asset without its body", async () => {
+    const env: SiteEnv = { ASSETS: assets(async () => new Response("boom", { status: 503 })) }
+    const res = await worker.fetch(
+      typedRequest("https://tryvex.cc/privacy", { headers: { accept: "text/markdown" } }),
+      env,
+    )
+
+    expect(res.status).toBe(503)
+    expect(res.headers.get("content-type")).toBe("text/markdown; charset=utf-8")
+    expect(await res.text()).not.toContain("boom")
+  })
 })
 
 const HOME_HTML = `<!doctype html><html><body><div class="access" data-access>
@@ -209,6 +232,37 @@ describe("worker.fetch access modes", () => {
     expect(paid.status).toBe(302)
     expect(paid.headers.get("location")).toBe("https://app.tryvex.cc/welcome")
   })
+})
+
+const LANDING_COOKIE = `__Secure-vex_landing=${"a".repeat(43)}`
+
+function returningVisitor() {
+  return typedRequest("https://tryvex.cc/", {
+    headers: { accept: "text/html", cookie: LANDING_COOKIE },
+  })
+}
+
+describe("worker.fetch returning visitors", () => {
+  it("sends a visitor with an active session to the app", async () => {
+    const env: SiteEnv = { ...homeEnv(), LANDING_SESSION: { isActive: async () => true } }
+    const res = await worker.fetch(returningVisitor(), env)
+
+    expect(res.status).toBe(302)
+    expect(res.headers.get("location")).toBe("https://app.tryvex.cc/")
+  })
+
+  it("serves the public page when the session check stalls", async () => {
+    const env: SiteEnv = {
+      ...homeEnv(),
+      LANDING_SESSION: { isActive: () => new Promise<boolean>(() => {}) },
+    }
+    const started = Date.now()
+    const res = await worker.fetch(returningVisitor(), env)
+
+    expect(res.status).toBe(200)
+    expect(await res.text()).toContain("data-waitlist")
+    expect(Date.now() - started).toBeLessThan(3000)
+  }, 10_000)
 })
 
 describe("retired worker redirect", () => {
