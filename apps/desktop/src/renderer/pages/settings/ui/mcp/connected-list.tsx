@@ -78,7 +78,7 @@ export function ConnectedList({
   if (servers === null) return null
 
   return (
-    <SettingsSection title="Connectors">
+    <SettingsSection title="Connected">
       {servers.length === 0 ? (
         <SettingsEmptyState>No connector connected yet.</SettingsEmptyState>
       ) : (

@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
+import { FEATURED_MCP_SERVERS } from "@vex/core/connectors/mcp/directory"
 import type { ConnectMcpServerInput, McpDirectoryEntry } from "@vex/core/connectors/mcp/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 import { useState } from "react"
@@ -6,27 +8,79 @@ import { useState } from "react"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
-import { useDebouncedValue } from "@/shared/hooks/use-debounced-value"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
-import { Plus } from "@/shared/ui/icons"
+import { Plus, Search } from "@/shared/ui/icons"
+import { Input } from "@/shared/ui/input"
 
 import { SettingsHeader } from "../settings-layout"
 import { ConnectedList } from "./connected-list"
 import { type CustomDraft, CustomServerDialog } from "./custom-server-dialog"
 import { Directory } from "./directory"
 import { ObsidianSection } from "./obsidian-vaults"
-import { PluginList } from "./plugin-list"
+import { PluginApps } from "./plugin-apps"
 
-/** MCP servers: the user's connections, a directory to add common ones, and a custom form. */
-export function McpServersPage() {
+/** Apps and custom connectors have distinct browsing and connection flows. */
+export function McpServersPage({ tab }: { tab: "apps" | "connectors" }) {
+  const [query, setQuery] = useState("")
+  const text = query.trim()
+  const searching = text !== ""
+
+  return (
+    <>
+      <SettingsHeader title="Plugins" description="Connect apps and tools your bots can use." />
+      <nav aria-label="Plugin sections" className="mb-5 flex gap-2">
+        <Button
+          variant={tab === "apps" ? "default" : "ghost"}
+          size="sm"
+          render={
+            <Link
+              to="/settings/mcp"
+              search={{}}
+              aria-current={tab === "apps" ? "page" : undefined}
+            />
+          }
+        >
+          Apps
+        </Button>
+        <Button
+          variant={tab === "connectors" ? "default" : "ghost"}
+          size="sm"
+          render={
+            <Link
+              to="/settings/mcp"
+              search={{ tab: "connectors" }}
+              aria-current={tab === "connectors" ? "page" : undefined}
+            />
+          }
+        >
+          Connectors
+        </Button>
+      </nav>
+      <div className="relative mb-5">
+        <Search
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <Input
+          type="search"
+          aria-label="Search apps and connectors"
+          placeholder="Search apps and connectors"
+          className="pl-9"
+          value={query}
+          maxLength={64}
+          onChange={(event) => setQuery(event.currentTarget.value)}
+        />
+      </div>
+      {tab === "apps" || searching ? <PluginApps query={text} /> : null}
+      {tab === "connectors" || searching ? <Connectors query={text} /> : null}
+    </>
+  )
+}
+
+function Connectors({ query }: { query: string }) {
   const { userId, actions } = useHubActions()
   const servers = useQuery(hubQueries.mcpServers(userId))
-  const plugins = useQuery(hubQueries.plugins(userId))
-  const [pluginQuery, setPluginQuery] = useState("")
-  // Composio answers the search itself, so the catalog costs one request per settled query.
-  const settledQuery = useDebouncedValue(pluginQuery.trim(), 250)
-  const pluginMatches = useQuery(hubQueries.pluginSearch(userId, settledQuery))
 
   const connection = useActionMutation({
     mutationFn: connect,
@@ -40,6 +94,14 @@ export function McpServersPage() {
   const busyId = connection.isPending ? connection.variables.name : null
   const ownServers = (servers.data ?? []).filter((server) => !server.plugin)
   const connectedUrls = new Set(servers.data?.map((server) => server.url))
+  const needle = query.toLowerCase()
+  const visible = ownServers.filter((server) => {
+    const label =
+      FEATURED_MCP_SERVERS.find((entry) => entry.url === server.url)?.title ?? server.name
+
+    return label.toLowerCase().includes(needle)
+  })
+  const showObsidian = "obsidian local vault notes markdown".includes(needle)
 
   async function connect(input: ConnectMcpServerInput) {
     const server = await actions.connectMcpServer(input)
@@ -64,52 +126,34 @@ export function McpServersPage() {
 
   return (
     <>
-      <SettingsHeader
-        title="Plugins"
-        description="Connect apps, vaults, and tools for your bots."
-      />
-      <ObsidianSection />
       {servers.error ? (
-        <p role="alert" className="text-md text-destructive">
-          {errorMessage(servers.error, "Could not load servers.")}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p role="alert" className="text-sm text-destructive">
+            {errorMessage(servers.error, "Could not load connectors.")}
+          </p>
+          <Button variant="outline" size="sm" onClick={() => void servers.refetch()}>
+            Try again
+          </Button>
+        </div>
       ) : null}
       {servers.isPending ? (
         <Delayed>
-          <p className="text-md text-muted-foreground">Loading…</p>
+          <output className="text-md text-muted-foreground">Loading connectors…</output>
         </Delayed>
       ) : null}
-      <div>
-        {plugins.error ? (
-          <p role="alert" className="text-md text-destructive">
-            {errorMessage(plugins.error, "Could not load plugins.")}
-          </p>
-        ) : null}
-        <PluginList
-          rows={plugins.data ?? []}
-          found={settledQuery === pluginQuery.trim() ? pluginMatches.data : undefined}
-          query={pluginQuery}
-          searching={settledQuery !== pluginQuery.trim() || pluginMatches.isFetching}
-          searchFailed={settledQuery === pluginQuery.trim() && pluginMatches.isError}
-          onQueryChange={setPluginQuery}
-          onConnect={actions.connectPlugin}
-          onDisconnect={actions.disconnectPlugin}
-        >
-          <ConnectedList
-            servers={servers.data ? ownServers : null}
-            onRemove={actions.disconnectMcpServer}
-          />
-        </PluginList>
-        <Directory connectedUrls={connectedUrls} busyId={busyId} onPick={onPick} />
-      </div>
-      <details className="group not-first:mt-6">
-        <summary className="flex min-h-7 cursor-pointer list-none items-center text-sm font-medium text-foreground outline-none focus-visible:focus-ring">
-          Custom connector
-        </summary>
-        <Button variant="outline" className="mt-3" onClick={() => setDraft({ name: "", url: "" })}>
-          <Plus aria-hidden="true" /> Custom connector
+      {!query || visible.length > 0 ? (
+        <ConnectedList
+          servers={servers.data ? visible : null}
+          onRemove={actions.disconnectMcpServer}
+        />
+      ) : null}
+      {showObsidian ? <ObsidianSection /> : null}
+      <Directory query={query} connectedUrls={connectedUrls} busyId={busyId} onPick={onPick} />
+      {!query ? (
+        <Button variant="outline" className="mt-4" onClick={() => setDraft({ name: "", url: "" })}>
+          <Plus aria-hidden="true" /> Add custom connector
         </Button>
-      </details>
+      ) : null}
       <CustomServerDialog
         key={draft ? `${draft.name}:${draft.url}` : "closed"}
         draft={draft}
