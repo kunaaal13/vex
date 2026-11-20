@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { describeSchedule, nextRunAt, upcomingRuns } from "./schedule"
+import { afterQuiet, describeSchedule, nextRunAt, upcomingRuns } from "./schedule"
 
 const at = (iso: string) => Date.parse(iso)
 
@@ -55,6 +55,27 @@ describe("upcomingRuns", () => {
         at("2026-10-31T00:00:00Z"),
       ),
     ).toEqual([at("2026-10-31T13:00:00Z"), at("2026-11-01T14:00:00Z"), at("2026-11-02T14:00:00Z")])
+  })
+
+  test("quiet hours end at the next end on the clock across a DST fall back", () => {
+    // 2026-11-01 New York repeats 01:00–01:59. At the second 01:15 (EST), quiet hours ending
+    // 01:30 end 15 minutes later, not a day later.
+    const quiet = { start: "22:00", end: "01:30" }
+
+    expect(afterQuiet(at("2026-11-01T06:15:00Z"), quiet, "America/New_York")).toBe(
+      at("2026-11-01T06:30:00Z"),
+    )
+    // At the first 01:15 (EDT) the first 01:30 comes next.
+    expect(afterQuiet(at("2026-11-01T05:15:00Z"), quiet, "America/New_York")).toBe(
+      at("2026-11-01T05:30:00Z"),
+    )
+  })
+
+  test("quiet hours ending inside a DST spring-forward gap end when the clock jumps", () => {
+    // 2026-03-08 New York skips 02:00–02:59; quiet hours ending 02:30 end at 03:00 EDT.
+    expect(
+      afterQuiet(at("2026-03-08T06:45:00Z"), { start: "22:00", end: "02:30" }, "America/New_York"),
+    ).toBe(at("2026-03-08T07:00:00Z"))
   })
 
   test("an unknown timezone has no runs", () => {
