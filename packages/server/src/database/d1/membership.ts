@@ -1,5 +1,6 @@
 import { ROLES } from "@vex/core/auth/roles"
-import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { sql } from "drizzle-orm"
+import { check, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core"
 
 import { user } from "./auth"
 
@@ -31,8 +32,47 @@ export const usageMonths = sqliteTable(
     inputTokens: integer("input_tokens").default(0).notNull(),
     outputTokens: integer("output_tokens").default(0).notNull(),
   },
-  (table) => [primaryKey({ columns: [table.userId, table.month] })],
+  (table) => [
+    primaryKey({ columns: [table.userId, table.month] }),
+    index("usage_months_by_month").on(table.month, table.userId),
+  ],
 )
+
+/** Write fence for each closed usage month. */
+export const archivedUsageMonths = sqliteTable("archived_usage_months", {
+  month: text("month").primaryKey(),
+})
+
+/** History databases that hold rows for a closed month. */
+export const usageArchiveCatalog = sqliteTable(
+  "usage_archive_catalog",
+  {
+    month: text("month").notNull(),
+    archiveId: text("archive_id").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.month, table.archiveId] })],
+)
+
+/** The one source range whose destination was reserved before copying. */
+export const usageArchivePending = sqliteTable(
+  "usage_archive_pending",
+  {
+    singleton: integer("singleton").primaryKey(),
+    id: text("id").notNull(),
+    month: text("month").notNull(),
+    archiveId: text("archive_id").notNull(),
+    lastUserId: text("last_user_id").notNull(),
+  },
+  (table) => [check("usage_archive_pending_singleton", sql`${table.singleton} = 1`)],
+)
+
+/** The account link for history. A core account delete also removes this link. */
+export const usageArchiveSubjects = sqliteTable("usage_archive_subjects", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  subject: text("subject").notNull().unique(),
+})
 
 /** Attempts admitted against each platform web provider pool and period. */
 export const platformWebUsage = sqliteTable(

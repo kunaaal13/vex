@@ -71,6 +71,13 @@
       "when": 1795125200118,
       "tag": "0009_platform-web-usage",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1795175194576,
+      "tag": "0010_monthly-usage-archive",
+      "breakpoints": true
     }
   ]
 }
