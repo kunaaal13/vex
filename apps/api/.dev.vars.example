@@ -18,12 +18,11 @@ MASTER_KEY=
 # MASTER_KEY_PREVIOUS=
 # Signs /gw/mcp turn tokens and runner pairing tokens. Any long random string.
 GATEWAY_SECRET=
-# Optional: the Gmail and Google Calendar connectors. A Google OAuth web client, marked
-# "Use this client for an AI-powered agent"; redirect URI: <VEX_ORIGIN>/connectors/oauth/callback.
+# Optional: the Composio project key for managed plugins, including Gmail and Google Calendar.
+# COMPOSIO_API_KEY=
+# Existing native Gmail and Google Calendar connections only. See docs/plugins.md.
 # GOOGLE_AGENT_CLIENT_ID=
 # GOOGLE_AGENT_CLIENT_SECRET=
-# Optional: Composio's project key for managed plugins.
-# COMPOSIO_API_KEY=
 # Optional: TinyFish search and page fetch, with Exa as a fallback provider.
 # TINYFISH_API_KEY=
 # EXA_API_KEY=
