@@ -76,6 +76,24 @@ import { type HubMethod, hubInvalidations, hubResyncOnReconnect } from "./hub-in
 import { HUB_RESOURCES, type HubResource, hubKeys } from "./hub-keys"
 import { reconcileHubMessage } from "./hub-realtime"
 
+const HUB_READY_TIMEOUT_MS = 10_000
+
+async function waitForHub(ready: Promise<unknown>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("Could not connect to Vex. Reload the app and try again.")),
+      HUB_READY_TIMEOUT_MS,
+    )
+  })
+
+  try {
+    await Promise.race([ready, deadline])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * Hub commands. Each resolves once the write lands; the resources it affects are invalidated in
  * the background (`hubInvalidations`), so callers never wait on refetches.
@@ -283,7 +301,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
     async <T,>(method: HubMethod, args: unknown[] = []): Promise<T> => {
       const transport = hubRef.current
 
-      await transport.ready
+      await waitForHub(transport.ready)
 
       if (!active.current) throw new Error("Sign in again to continue.")
 
