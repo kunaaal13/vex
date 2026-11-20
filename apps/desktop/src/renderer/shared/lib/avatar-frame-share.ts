@@ -78,12 +78,15 @@ export function joinAvatarFrame(key: string) {
   if (!frame) {
     return {
       paint: (
-        _canvas: HTMLCanvasElement,
+        canvas: HTMLCanvasElement,
         target: CanvasRenderingContext2D,
         pixels: number,
         _tick: number,
         draw: (context: CanvasRenderingContext2D, pixels: number) => void,
-      ) => draw(target, pixels),
+      ) => {
+        resizeAvatarCanvas(canvas, pixels)
+        draw(target, pixels)
+      },
       leave: () => undefined,
     }
   }
