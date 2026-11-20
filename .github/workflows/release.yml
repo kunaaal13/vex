@@ -28,9 +28,32 @@ jobs:
       - run: bun run build
       - run: bun run --filter @vex/api test:runtime
 
-  deploy:
-    if: github.ref == 'refs/heads/main' && vars.VEX_AUTO_DEPLOY == 'true'
+  release-preflight:
+    if: github.repository == 'kunaaal13/vex' && github.ref == 'refs/heads/main' && vars.VEX_AUTO_DEPLOY == 'true'
     needs: verify
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      environment_id: ${{ steps.production.outputs.environment_id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Verify production protection before deployment
+        id: production
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/check-production-release.sh
+
+  deploy:
+    if: needs.release-preflight.outputs.environment_id != ''
+    needs: release-preflight
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
@@ -47,7 +70,15 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run --filter @vex/api --filter @vex/site build
 
+      - name: Confirm production protection before using deploy credentials
+        id: production
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_ENVIRONMENT_ID: ${{ needs.release-preflight.outputs.environment_id }}
+        run: bash .github/scripts/check-production-release.sh
+
       - name: Check database migrations
+        if: steps.production.outputs.environment_id != ''
         shell: bash
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -64,20 +95,16 @@ jobs:
             fi
           done
 
-      - name: Check that this release is still at the tip of main
+      - name: Recheck the release and production environment before deployment
+        if: steps.production.outputs.environment_id != ''
         id: current
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
-          if [ "$main_sha" = "$GITHUB_SHA" ]; then
-            echo 'deploy=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'A newer commit is on main. Skipping this release.'
-          fi
+          EXPECTED_ENVIRONMENT_ID: ${{ needs.release-preflight.outputs.environment_id }}
+        run: bash .github/scripts/check-production-release.sh
 
       - name: Deploy app and api
-        if: steps.current.outputs.deploy == 'true'
+        if: steps.current.outputs.environment_id != ''
         working-directory: apps/api
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -85,7 +112,7 @@ jobs:
         run: bunx --no-install wrangler deploy --config dist/ssr/wrangler.json --keep-vars --containers-rollout none
 
       - name: Smoke test app and runner release
-        if: steps.current.outputs.deploy == 'true'
+        if: steps.current.outputs.environment_id != ''
         shell: bash
         run: |
           app=https://app.tryvex.cc
@@ -98,7 +125,7 @@ jobs:
           test "${checksum%% *}" = "$(cat apps/api/web/runner/release.sha256)"
 
       - name: Deploy public site
-        if: steps.current.outputs.deploy == 'true'
+        if: steps.current.outputs.environment_id != ''
         working-directory: apps/site
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -106,7 +133,7 @@ jobs:
         run: bunx --no-install wrangler deploy --keep-vars
 
       - name: Smoke test waitlist
-        if: steps.current.outputs.deploy == 'true'
+        if: steps.current.outputs.environment_id != ''
         run: |
           curl -fsS --retry 3 --max-time 15 https://tryvex.cc/ -o /dev/null
           location="$(curl -fsS -o /dev/null --max-time 15 -w '%{redirect_url}' https://tryvex.cc/welcome)"

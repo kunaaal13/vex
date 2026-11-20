@@ -1,5 +1,5 @@
 import { engineById } from "@vex/core/engines/catalog"
-import { generateText } from "ai"
+import { APICallError, generateText } from "ai"
 
 import { modelFor } from "../api/api-models"
 import type { EngineDeps } from "../api/engine-deps"
@@ -8,6 +8,11 @@ import type { EngineDeps } from "../api/engine-deps"
 export const DEFAULT_REVIEW_MODEL = "hy4-flash-free"
 
 const REVIEW_OUTPUT_TOKENS = 2400
+
+/** Only retry temporary provider errors reported by the model adapter. */
+export function isRetryableReviewError(cause: unknown): cause is APICallError {
+  return APICallError.isInstance(cause) && cause.isRetryable
+}
 
 interface ReviewGeneration {
   apiKey: string

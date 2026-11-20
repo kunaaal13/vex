@@ -1,5 +1,9 @@
 import { isNull } from "@vex/core/shared/guards"
-import { DEFAULT_REVIEW_MODEL, generateReviewText } from "@vex/engines/review-gen"
+import {
+  DEFAULT_REVIEW_MODEL,
+  generateReviewText,
+  isRetryableReviewError,
+} from "@vex/engines/review-gen"
 import { GitHubCiStore } from "@vex/server/github-automation/ci-store"
 import { GitHubAutomation } from "@vex/server/github-automation/github"
 import { reviewPullRequest } from "@vex/server/github-automation/review"
@@ -149,7 +153,22 @@ async function processReview(
     }
 
     const saved = run.result ? Publication.parse(JSON.parse(run.result)) : null
-    const publication = saved ?? (await draftReview(env, github, connection, request))
+    const drafted = saved ?? (await draftReview(env, github, connection, request))
+
+    if (drafted === "retry" && run.attempts < MAX_REVIEW_ATTEMPTS) {
+      await store.retry(id, leaseId, run.attempts)
+
+      return
+    }
+
+    const publication: Publication | null =
+      drafted === "retry"
+        ? {
+            failed: true,
+            summary: "The review provider remained unavailable after retries.",
+            comments: [],
+          }
+        : drafted
 
     if (!publication) {
       const allowed = await canPublish()
@@ -251,7 +270,7 @@ async function draftReview(
   github: GitHubAutomation,
   connection: GitHubConnection,
   request: { headSha: string; baseSha: string; pullNumber: number },
-): Promise<Publication | null> {
+): Promise<Publication | "retry" | null> {
   const apiKey = await env.USER_HUB.getByName(connection.userId).getApiKey("opencode-go")
 
   if (!apiKey)
@@ -272,6 +291,7 @@ async function draftReview(
 
   if (!context) return null
 
+  let providerUnavailable = false
   const result = await reviewPullRequest(
     {
       headSha: request.headSha,
@@ -283,16 +303,23 @@ async function draftReview(
       generateReviewText(
         { ai: env.AI },
         { apiKey, model: DEFAULT_REVIEW_MODEL, system, prompt, signal },
-      ),
+      ).catch((cause) => {
+        if (isRetryableReviewError(cause)) providerUnavailable = true
+
+        throw cause
+      }),
     AbortSignal.timeout(REVIEW_TIMEOUT),
   )
 
-  if (result.status === "failed")
+  if (result.status === "failed") {
+    if (providerUnavailable) return "retry"
+
     return {
       failed: true,
       summary: "The review model did not return a valid result.",
       comments: [],
     }
+  }
 
   const comments = result.findings
     .flatMap((finding) =>
