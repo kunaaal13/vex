@@ -13,7 +13,9 @@ import { profileMainThread } from "./cpu-profile"
 const ROOT = join(import.meta.dir, "../../../..")
 const WEB = join(ROOT, "apps/api/web")
 const TURNS = 400
+const CODING_VIEW_INTERVAL = 20
 const EXPECT_WINDOWING = Bun.argv.includes("--expect-windowing")
+const CODING = Bun.argv.includes("--coding")
 const PROFILE = Bun.argv.includes("--profile")
 const CHAT = "/bots/1?thread=1"
 const SCROLLER = "document.querySelector('[aria-label=\"Conversation\"]')"
@@ -77,7 +79,7 @@ function record(
   event: EventRecord["event"],
   threadId = 1,
 ): EventRecord {
-  return { seq, turnId, event, threadId: 1, at: 1_750_000_000_000 + seq * 1000 }
+  return { seq, turnId, event, threadId, at: 1_750_000_000_000 + seq * 1000 }
 }
 
 function transcript(): EventRecord[] {
@@ -102,6 +104,70 @@ function transcript(): EventRecord[] {
   return records
 }
 
+function codingTranscript(): EventRecord[] {
+  const records: EventRecord[] = []
+  const append = (turn: number, event: EventRecord["event"]) =>
+    records.push(record(records.length + 1, turn, event))
+
+  for (let turn = 1; turn <= TURNS; turn++) {
+    const path = `src/check-${turn}.ts`
+    const edit = `edit-${turn}`
+
+    append(turn, { type: "user_msg", text: `Update ${path}.`, clientId: `coding-${turn}` })
+    append(turn, {
+      type: "tool_start",
+      callId: edit,
+      name: "edit_file",
+      input: { path },
+      kind: "edit",
+    })
+    append(turn, {
+      type: "tool_end",
+      callId: edit,
+      output: "Updated the check.",
+      ok: true,
+      diffs: [
+        {
+          path,
+          oldText: "export const checked = false\n",
+          newText: "export const checked = true\n",
+        },
+      ],
+    })
+
+    if (turn % CODING_VIEW_INTERVAL === 0) {
+      const view = `view-${turn}`
+
+      append(turn, {
+        type: "approval",
+        cardId: view,
+        action: "render_html",
+        detail: "Show the build summary.",
+      })
+      append(turn, { type: "answer", cardId: view, decision: "allow" })
+      append(turn, { type: "tool_start", callId: view, name: "render_html", input: {} })
+      append(turn, {
+        type: "tool_end",
+        callId: view,
+        output: "Rendered the build summary.",
+        ok: true,
+        view: {
+          title: `Build summary ${turn}`,
+          html: "<p>build checks passed.</p><table><tr><th>check</th><th>status</th></tr><tr><td>types</td><td>passed</td></tr></table>",
+        },
+      })
+    }
+
+    append(turn, {
+      type: "text",
+      delta: `Coding check ${turn} is complete.\n\n\`\`\`ts\nexport const checked = true\n\`\`\``,
+    })
+    append(turn, { type: "done" })
+  }
+
+  return records
+}
+
 function headlessDiagnostic(page: ChromePage) {
   return page.evaluate("document.body?.innerText.slice(0, 450) ?? ''", z.string())
 }
@@ -120,9 +186,9 @@ async function waitFor(page: ChromePage, expression: string, label: string) {
   throw new Error(`${label} timed out. Page text: ${await headlessDiagnostic(page)}`)
 }
 
-const inView = (row: string) => `(() => {
+const inView = (row: string, scroller = SCROLLER) => `(() => {
   const item = ${row}
-  const viewport = ${SCROLLER}
+  const viewport = ${scroller}
   if (!item || !viewport) return false
   const here = item.getBoundingClientRect()
   const view = viewport.getBoundingClientRect()
@@ -252,6 +318,36 @@ async function followStream(page: ChromePage, fixture: FixtureApi) {
 
   assert.ok(frames.sampledFrames > 0, "the browser should paint frames during the stream")
   report("stream-follow", { ...frames, tailVisible: true })
+}
+
+async function codingChat(page: ChromePage, url: string) {
+  const before = performance.now()
+  const reply = `Array.from(${ROWS}).find((row) => row.textContent.includes("Coding check ${TURNS} is complete."))`
+  const frame = `document.querySelector('iframe[title="Build summary ${TURNS}"]')`
+
+  await page.send("Page.navigate", { url })
+  await waitFor(page, "document.readyState === 'complete'", "coding chat load")
+  await waitFor(page, `${frame}?.classList.contains("opacity-100")`, "sandboxed view ready")
+  await waitFor(page, inView(reply), "last coding reply in view")
+
+  const dom = await page.evaluate(
+    `({
+      nodes: ${SCROLLER}.querySelectorAll("*").length,
+      viewFrames: ${SCROLLER}.querySelectorAll('iframe').length,
+    })`,
+    z.object({ nodes: z.number(), viewFrames: z.number() }),
+  )
+
+  if (EXPECT_WINDOWING) {
+    assert.ok(dom.viewFrames <= 8, `expected at most 8 mounted view frames, got ${dom.viewFrames}`)
+  }
+
+  report("coding", {
+    openMs: Math.round(performance.now() - before),
+    finalReplyVisible: true,
+    ...dom,
+    ...(await stats(page)),
+  })
 }
 
 async function press(page: ChromePage, key: string, virtualKey: number, modifiers = 0) {
@@ -468,6 +564,11 @@ try {
     report("idle", idle)
     await optionallyProfile(page, "typing", () => typeInComposer(page))
     await followStream(page, fixture)
+
+    if (CODING) {
+      thread.events = codingTranscript()
+      await codingChat(page, url)
+    }
   })
 } finally {
   await fixture.stop()

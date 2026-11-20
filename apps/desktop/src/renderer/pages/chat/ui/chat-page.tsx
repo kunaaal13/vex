@@ -853,13 +853,7 @@ const Timeline = memo(function Timeline({
   onTogglePin: (seq: number) => void
   /** Notes side chats brought back into this chat. */
   notes: readonly ChatNote[]
-  transcript?:
-    | {
-        scroller: Parameters<typeof TranscriptRows>[0]["scroller"]
-        expanded: boolean
-        reveal: number | null
-      }
-    | undefined
+  transcript?: Omit<Parameters<typeof TranscriptRows>[0], "rows"> | undefined
 }) {
   const liveView = useLiveView(bot.id)
   const secrets = useBotSecretActions(bot.id)
@@ -1501,7 +1495,14 @@ function Conversation({
     return messages.some((message) => message.firstSeq === seq)
   }
 
-  const { scroller, content, atEnd, jump, release } = useStickToBottom(messages.length > 0)
+  const {
+    scroller,
+    content,
+    atEnd,
+    pinned: followingEnd,
+    jump,
+    release,
+  } = useStickToBottom(messages.length > 0)
   const returningToLatest = useRef(false)
   // Older pages arrive as whole turns, so the first message moves whenever earlier ones load.
   const holdScroll = useKeepScrollOnPrepend(scroller, messages[0]?.firstSeq, MESSAGE_ATTRIBUTE)
@@ -2050,6 +2051,7 @@ function Conversation({
                       nativeWindowing
                         ? {
                             scroller,
+                            followingEnd,
                             expanded: !windowing || finding,
                             reveal: at ?? revealSeq,
                           }

@@ -140,11 +140,13 @@ function originOf(scroller: HTMLElement, content: HTMLElement) {
 export function TranscriptRows({
   rows,
   scroller,
+  followingEnd,
   expanded,
   reveal,
 }: {
   rows: readonly TranscriptRow[]
   scroller: RefObject<HTMLElement | null>
+  followingEnd: RefObject<boolean>
   expanded: boolean
   reveal: number | null
 }) {
@@ -188,6 +190,10 @@ export function TranscriptRows({
     if (!element || !grid) return
 
     scheduleView.current?.()
+
+    // The outer scroller follows growth at the end. Preserving a reading anchor here could
+    // move it away from the end before its resize observer runs.
+    if (followingEnd.current) return
 
     if (virtual !== previous.virtual) {
       const key = view.anchorKey
@@ -269,6 +275,7 @@ export function TranscriptRows({
     end,
     firstKey,
     firstSeq,
+    followingEnd,
     layout,
     rapid,
     scroller,

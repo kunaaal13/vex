@@ -106,13 +106,9 @@ metric it moves.
    scenarios: the jump path gives up instead of paging back to the cut. Wire it after the jump path
    pages to a seq the projection no longer holds. Where: `shared/api/bot-thread.ts`,
    `pages/chat/ui/transcript-rows.tsx`.
-8. **The benchmark cannot see a coding chat.** Its transcript is plain text replies, so tool chips,
-   edit diffs, cards and `render_html` views — the costs that dominate a real day — are invisible to
-   it, including the one unbounded thing measured so far: a 400-turn coding transcript mounts 14
-   sandboxed view frames and 4 335 nodes. A `--coding` transcript was prototyped and dropped because
-   its turns are tall enough that "the last question is in view" no longer describes an open chat;
-   the harness needs a per-mode settle condition before it can assert mounted-frame bounds. Where:
-   `apps/desktop/scripts/perf/run.ts`, `apps/desktop/src/shots/fixture-api.ts`.
+8. **Expanded diffs need a benchmark.** The `--coding` renderer benchmark covers tool calls,
+   collapsed edits, approval cards and sandboxed views. Add a scenario that opens a large diff and
+   measures its first render and scroll. Where: `apps/desktop/scripts/perf/run.ts`.
 
 ## Rooms
 

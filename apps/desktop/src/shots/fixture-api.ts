@@ -4,6 +4,7 @@ import { createServer, type Server, type ServerResponse } from "node:http"
 import type { Socket } from "node:net"
 import { extname, join } from "node:path"
 
+import { VIEW_CSP, VIEW_FRAME_HTML, VIEW_FRAME_PATH } from "@vex/core/attachments/view-frame"
 import type { EventRecord } from "@vex/core/chat/events"
 import { HistoryInput } from "@vex/core/chat/history-schema"
 import { z } from "zod"
@@ -304,6 +305,18 @@ export async function startFixtureApi({ web, thread }: FixtureOptions = {}): Pro
     const pathname = new URL(request.url ?? "/", "http://fixture").pathname
 
     requests.push(pathname)
+
+    if (pathname === VIEW_FRAME_PATH) {
+      response.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Security-Policy": `${VIEW_CSP}; sandbox allow-scripts; frame-ancestors 'self'`,
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      })
+      response.end(VIEW_FRAME_HTML)
+
+      return
+    }
 
     if (web && !pathname.startsWith("/api/") && !pathname.startsWith("/agents/")) {
       servePage(web, pathname, response)
