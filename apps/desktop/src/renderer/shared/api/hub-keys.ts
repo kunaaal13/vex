@@ -15,6 +15,7 @@ export const HUB_RESOURCES = [
   "commitmentChecks",
   "skills",
   "runners",
+  "managedComputer",
   "runnerDirs",
   "templates",
   "publishedTemplate",

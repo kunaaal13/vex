@@ -216,6 +216,22 @@ export async function isDisabled(env: BuyerEnv, userId: string, send?: WhopSend)
   return (await accountRefusal(env, userId, Date.now(), send)) !== null
 }
 
+/** Whether the account has a paid Whop grant for a Vex-managed computer. */
+export async function hasPaidComputerAccess(env: BuyerEnv, userId: string): Promise<boolean> {
+  const [grant, limit] = await Promise.all([
+    drizzle(env.DB).select().from(whopBuyers).where(eq(whopBuyers.userId, userId)).get(),
+    drizzle(env.DB)
+      .select({ disabled: userLimits.disabled })
+      .from(userLimits)
+      .where(eq(userLimits.userId, userId))
+      .get(),
+  ])
+
+  if (!grant || limit?.disabled) return false
+
+  return (await buyerGrantLive(env, grant)) === true
+}
+
 /**
  * How long one Durable Object reuses an allowed verdict: long enough to take two D1 reads and a
  * Whop call off a streamed turn's frame path, short enough that turning an account off lands while

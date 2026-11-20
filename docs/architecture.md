@@ -47,6 +47,7 @@ Domain-independent primitives live in `packages/core/src/utils`; reusable Worker
 | Obsidian vaults | [Vault access and sync](plugins.md#obsidian), [UserHub grants](../apps/api/server/durable-objects/user-hub/obsidian.ts), [runner file actions](../packages/runner/src/obsidian.ts) |
 | Pairing and installing a computer | [Runner CLI and installers](../apps/runner/README.md), [Worker runner routes](../apps/api/server/transport/runner.ts) |
 | Private InstaBox pilot | [Pilot turn lifecycle](../apps/api/server/durable-objects/runner-hub/pilot.ts), [the machine's turn claim](../apps/api/server/durable-objects/runner-hub/reservation.ts), [InstaBox machine API](../apps/api/server/durable-objects/runner-hub/instabox.ts), [state machine and setup](../apps/runner/README.md#private-instabox-pilot) |
+| Vex cloud computer | [Subscriber machine lifecycle](../apps/api/server/durable-objects/runner-hub/managed-computer.ts), [InstaBox provisioning](../apps/api/server/durable-objects/runner-hub/managed-instabox.ts), [operator setup](../apps/runner/README.md#vex-cloud-computers) |
 | Permission model, consent and invariants | [permissions](permissions.md) |
 | Cross-process messages | [Protocol](../packages/core/docs/protocol.md) |
 | Jev decision calls or key policy | [engines](../packages/engines/README.md), [UserHub bot utilities](../apps/api/server/durable-objects/user-hub/bots.ts) |

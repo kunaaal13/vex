@@ -34,6 +34,24 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 
 ## InstaBox pilot
 
+The $29 Vex subscription is designed to include one persistent, Vex-managed cloud computer per user. The
+user's bots share that computer. Provision it on first cloud use, reuse it by user ID, and
+suspend it when idle. The operator pays the provider bill. User-owned computers and model
+credentials remain separate.
+
+Start with the smallest paid InstaBox size (2 vCPU, 4 GiB RAM, 20 GiB disk). At published
+rates, compute costs $0.017 per active hour and 20 GiB costs about $1.61 per 30.5-day month
+once it is outside the workspace's included disk allowance. The shared plan fee and egress
+are additional. Measure active time, idle time, disk, and egress per subscribed user before
+changing the size or baking an image. Confirm that the Vex workspace agreement permits the
+customer-facing service before enabling it. See [pricing](https://instabox.sh/pricing) and
+[terms](https://instabox.sh/terms).
+
+InstaBox sets the initial disk by VM size. A disk shrink needs a stop and sufficient headroom for
+the files. A grow can run online. CPU and RAM changes take a stop and restart. The managed VM
+keeps the smallest size and wakes for turns from suspension. See the [runner setup](../apps/runner/README.md#vex-cloud-computers)
+and [InstaBox machine limits](https://instabox.sh/docs/concepts).
+
 6. **Only a turn wakes the box.** Folder listing, git actions, view previews, file restore and model listing all need the runner's socket, so a paused InstaBox reads as offline for everything except a turn, in Settings too. Waking it for those needs a lease that is not a turn. Where: `runner-hub/requests.ts`, Settings → Computers.
 7. **The lease is shorter than the machine's own cap.** InstaBox allows up to 15 continuous minutes and the pilot takes a 10-minute lease with no renewal, so a long turn is killed at 10. `checkLimits` already parses `maxRunMinutes` and does not use it: either ask for that many seconds or renew halfway, once InstaBox confirms a longer TTL (or a second `PUT` on the same lease) is accepted. Where: `runner-hub/instabox.ts`.
 8. **A CLI outlives a restarted `Sandbox`.** Running turns are held in the Durable Object's memory, so after a deploy or an eviction `stopTurn` finds nothing and the cloud sandbox's CLI keeps working until it exits or the container idles out. Where: `sandbox/execution.ts`.

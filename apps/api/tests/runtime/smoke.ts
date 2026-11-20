@@ -9,6 +9,7 @@ import { z } from "zod"
 import { checkAttentionTools } from "./attention-tools"
 import { checkConnections } from "./connections"
 import { checkDeskDecisions } from "./desk-decisions"
+import { checkManagedComputer } from "./managed-computer"
 import { checkNormalSend } from "./normal-send"
 import { checkObsidian } from "./obsidian"
 import { checkPaidBuyer } from "./paid-buyer"
@@ -32,6 +33,7 @@ await checkPaidBuyer(await mkdtemp(join(directory, "buyer-")))
 await checkConnections(await mkdtemp(join(directory, "connections-")))
 await checkSecurity(await mkdtemp(join(directory, "security-")))
 await checkRunnerPairing(await mkdtemp(join(directory, "runner-pairing-")))
+await checkManagedComputer(await mkdtemp(join(directory, "managed-computer-")))
 await checkObsidian(await mkdtemp(join(directory, "obsidian-")))
 await checkDeskDecisions(await mkdtemp(join(directory, "desk-decisions-")))
 await checkAttentionTools(await mkdtemp(join(directory, "attention-tools-")))

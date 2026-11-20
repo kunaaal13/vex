@@ -88,7 +88,30 @@ Use Windows PowerShell 5.1 or later, Bun, Node.js 22 or later, and Git. Run unde
 
 Add `-Headless` to show the sign-in link and code, or `-Repair` to start a new pairing. The installer verifies the archive and saves the pairing in the Windows user profile. Keep the console open while the runner is in use. To update it, stop the runner and run the installer again.
 
+## Vex cloud computers
+
+The Computers settings page can provision one persistent VM per active Whop subscriber. Its bots
+can select the same runner in their engine settings. Provisioning requires the Worker secret
+`INSTABOX_API_KEY`, with `machines:read`, `machines:write` and `machines:delete` in a dedicated Vex
+workspace. `machines:write` covers runner setup over exec. Set `VEX_MANAGED_COMPUTERS_ENABLED=true`
+after verifying the customer-facing right to use that workspace and testing the lifecycle with a
+separate staging workspace key.
+
+Setup creates a private 2-vCPU, 4-GiB Linux VM on demand. InstaBox assigns 20 GiB at creation for
+this size and suspends after five idle minutes. A turn can hold a lease for up to 60 minutes and
+releases it after confirmed completion. Retrying setup uses the stored machine or create operation.
+Removing the computer deletes its disk and pairing after the provider completes deletion. Back up
+needed files before removal.
+
+Before enabling this for customers, verify the real VM's runner bootstrap, CLI credential setup,
+first turn, idle suspension, wake, and removal. The local provider fixture checks setup and removal
+through the real Worker.
+
 ## Private InstaBox pilot
+
+For unattended bootstrap, download the installer to a file first. Run
+`bash ./install.sh https://app.tryvex.cc --pair-stdin` and supply the one-time runner pairing token
+on stdin. The installer needs a working login service manager and keeps an existing pairing on retry.
 
 Use a dedicated Linux machine in the customer's own InstaBox workspace. Install and pair the Linux runner above, enable lingering, and verify a normal CLI turn on that computer before testing auto-pause. Keep the machine's ports and remote desktop private.
 

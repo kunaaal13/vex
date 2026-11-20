@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query"
 import { Bot } from "@vex/core/bots/schema"
 import { StandingPermission } from "@vex/core/protocol/permissions"
+import { ManagedComputerStatus } from "@vex/core/protocol/runner"
 
 import { api, readJson } from "./api-client"
 import { hubKeys } from "./hub-keys"
@@ -182,6 +183,14 @@ export const hubQueries = {
       // Pairing and removal invalidate this key, and a socket reconnect re-reads it; the poll only
       // has to notice a computer that dropped while the window sat open.
       refetchInterval: 15_000,
+    }),
+  managedComputer: (userId: string) =>
+    queryOptions({
+      queryKey: hubKeys.resource(userId, "managedComputer"),
+      queryFn: async ({ signal }) =>
+        ManagedComputerStatus.parse(
+          await readJson<unknown>(api.v1["managed-computer"].$get({}, { init: { signal } })),
+        ),
     }),
   templates: (userId: string) =>
     queryOptions({

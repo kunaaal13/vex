@@ -56,9 +56,14 @@ export function RunnersPage() {
   const alert = useAlert()
   const { userId, actions } = useHubActions()
   const list = useQuery(hubQueries.runners(userId))
+  const cloud = useQuery(hubQueries.managedComputer(userId))
   const desktop = useDesktopRunner()
 
   const runners = list.data ?? null
+  const cloudState = cloud.data?.state ?? "unavailable"
+  const cloudRunnerId = cloud.data && "runnerId" in cloud.data ? cloud.data.runnerId : null
+  const cloudRunner = runners?.find((runner) => runner.id === cloudRunnerId)
+  const pairedRunners = runners?.filter((runner) => runner.id !== cloudRunnerId)
   const thisComputerId = desktop.status?.runnerId ?? null
   const thisComputer = thisComputerId !== null
 
@@ -79,6 +84,24 @@ export function RunnersPage() {
     mutationFn: (runnerId: string) => actions.uninstallRunner(runnerId),
     successMessage: "Runner service uninstalled",
     errorMessage: "Could not uninstall the runner",
+  })
+  const provisionCloud = useActionMutation({
+    mutationFn: actions.provisionManagedComputer,
+    loadingMessage: "Setting up your cloud computer…",
+    successMessage: "Cloud computer ready",
+    errorMessage: "Could not set up the cloud computer",
+    onError: () => {
+      void cloud.refetch()
+    },
+  })
+  const removeCloud = useActionMutation({
+    mutationFn: actions.removeManagedComputer,
+    loadingMessage: "Removing your cloud computer…",
+    successMessage: "Cloud computer removed",
+    errorMessage: "Could not remove the cloud computer",
+    onError: () => {
+      void cloud.refetch()
+    },
   })
 
   const pairedOnline =
@@ -110,7 +133,19 @@ export function RunnersPage() {
     if (confirmed) uninstalling.mutate(runner.id)
   }
 
-  const empty = runners?.length === 0 && !desktop.runner
+  async function onRemoveCloud() {
+    const confirmed = await alert.confirm({
+      title: "Remove your cloud computer?",
+      description: "This permanently deletes the computer and the files stored on it.",
+      confirmLabel: "Remove",
+      destructive: true,
+    })
+
+    if (confirmed) removeCloud.mutate()
+  }
+
+  const empty = runners?.length === 0 && !desktop.runner && cloudState === "unavailable"
+  const cloudBusy = provisionCloud.isPending || removeCloud.isPending
 
   return (
     <>
@@ -129,14 +164,52 @@ export function RunnersPage() {
       />
       <div className="grid gap-3">
         <ThisComputerCard runner={desktop.runner} status={desktop.status} />
+        {cloudState !== "unavailable" || cloudBusy ? (
+          <SettingsList>
+            <li className="flex min-h-14 flex-wrap items-center gap-3 p-4">
+              <Laptop aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="font-medium">Vex cloud computer</span>
+                <span className="text-xs text-muted-foreground">
+                  {cloudRunner ? detailLine(cloudRunner) : "One computer for all your bots"}
+                </span>
+              </span>
+              {cloudState === "ready" ? (
+                <SettingsStatus tone={cloudRunner?.online ? "success" : "muted"}>
+                  {cloudRunner?.online ? "Online" : "Starts on demand"}
+                </SettingsStatus>
+              ) : null}
+              {cloudState === "available" || cloudState === "setting-up" ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={cloudBusy}
+                  onClick={() => provisionCloud.mutate()}
+                >
+                  {cloudState === "setting-up" ? "Continue setup" : "Set up"}
+                </Button>
+              ) : null}
+              {cloudRunnerId ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={cloudBusy}
+                  onClick={() => void onRemoveCloud()}
+                >
+                  {cloudState === "removing" ? "Continue removal" : "Remove"}
+                </Button>
+              ) : null}
+            </li>
+          </SettingsList>
+        ) : null}
         {runners === null && !error ? (
           <Delayed>
             <p className="text-sm text-muted-foreground">Loading…</p>
           </Delayed>
         ) : null}
-        {runners && runners.length > 0 ? (
+        {pairedRunners && pairedRunners.length > 0 ? (
           <SettingsList>
-            {runners.map((runner) => (
+            {pairedRunners.map((runner) => (
               <li
                 key={runner.id}
                 className="flex min-h-14 items-center gap-3 p-4 text-md transition-colors hover:bg-hover"

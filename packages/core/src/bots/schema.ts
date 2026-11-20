@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { EngineChoice, EngineFallbacks } from "../engines/status"
+import { RunnerEngine } from "../protocol/runner"
 import { BotLook } from "./avatars"
 
 export const BotId = z.int().positive()
@@ -79,6 +80,13 @@ export const CreateBotInput = z.object({
   role: z.string().trim().max(2000),
   avatar: BotLook.optional(),
   model: z.string().min(1).optional(),
+  /** CLI placement. Omit for the built-in Vex cloud model, which uses no VM. */
+  computer: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("cloud"), engineId: RunnerEngine }),
+      z.object({ kind: z.literal("paired"), runnerId: z.string().min(1), engineId: RunnerEngine }),
+    ])
+    .optional(),
 })
 
 export type CreateBotInput = z.infer<typeof CreateBotInput>

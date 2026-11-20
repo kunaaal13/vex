@@ -238,8 +238,11 @@ export class UserHubBots {
     return this.jevUtilities().previewAvatar(parsed)
   }
 
-  async createBot(input: CreateBotInput): Promise<Bot> {
+  async createBot(input: CreateBotInput, runnerId: string | null = null): Promise<Bot> {
     const { name, role, model, avatar } = input
+    const engine = runnerId && input.computer ? engineById(input.computer.engineId) : DEFAULT_ENGINE
+
+    if (!engine) throw new Error("Choose an engine supported by this computer.")
 
     if (avatar && "kind" in avatar && avatar.preset === "vector") {
       throw new Error("That orb is reserved for Vector")
@@ -273,8 +276,9 @@ export class UserHubBots {
     const look = JSON.stringify(selected)
 
     const [row] = BotRow.array().parse(
-      this.dependencies.sql`INSERT INTO bots (name, role, avatar, engine_id, model, created_at)
-        VALUES (${name}, ${role}, ${look}, ${DEFAULT_ENGINE.id}, ${model ?? DEFAULT_ENGINE.defaultModel}, ${Date.now()})
+      this.dependencies
+        .sql`INSERT INTO bots (name, role, avatar, engine_id, model, runner_id, created_at)
+        VALUES (${name}, ${role}, ${look}, ${engine.id}, ${model ?? engine.defaultModel}, ${runnerId}, ${Date.now()})
         RETURNING *`,
     )
 

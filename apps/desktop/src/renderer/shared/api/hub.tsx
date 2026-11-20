@@ -137,6 +137,8 @@ export interface HubActions {
   setBotSkills: (botId: number, skillIds: number[]) => Promise<void>
   testPush: () => Promise<{ sent: number; total: number }>
   createRunnerPairing: () => Promise<{ pairToken: string; expiresAt: number }>
+  provisionManagedComputer: () => Promise<void>
+  removeManagedComputer: () => Promise<void>
   deleteRunner: (runnerId: string) => Promise<void>
   uninstallRunner: (runnerId: string) => Promise<void>
   startEngineLogin: (engineId: LoginEngineId) => Promise<LoginPrompt>
@@ -410,6 +412,8 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       setBotSkills: (botId, skillIds) => call("setBotSkills", [{ botId, skillIds }]),
       testPush: () => call("testPush"),
       createRunnerPairing: () => call("createRunnerPairing"),
+      provisionManagedComputer: () => call("provisionManagedComputer"),
+      removeManagedComputer: () => call("removeManagedComputer"),
       deleteRunner: (runnerId) => call("deleteRunner", [{ runnerId }]),
       uninstallRunner: (runnerId) => call("uninstallRunner", [{ runnerId }]),
       setBrowserSiteBots: (site, botIds) => call("setBrowserSiteBots", [{ site, botIds }]),

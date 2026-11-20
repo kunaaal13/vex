@@ -95,38 +95,56 @@ export class RunnerRegistry {
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS pair_codes (code TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)",
     )
+    const pairColumns = this.sql.exec("PRAGMA table_info(pair_codes)").toArray()
+
+    if (!pairColumns.some((column) => column.name === "runner_id")) {
+      this.sql.exec("ALTER TABLE pair_codes ADD COLUMN runner_id TEXT")
+    }
   }
 
   /** A one-time code (10 minutes) to pair a Vex runner. */
-  createPairCode() {
+  createPairCode(runnerId: string | null = null) {
     const code = pairCode()
     const expiresAt = Date.now() + PAIR_TTL_MS
 
     this.sql.exec("DELETE FROM pair_codes WHERE expires_at < ?", Date.now())
-    this.sql.exec("INSERT INTO pair_codes (code, expires_at) VALUES (?, ?)", code, expiresAt)
+
+    if (runnerId) this.sql.exec("DELETE FROM pair_codes WHERE runner_id = ?", runnerId)
+
+    this.sql.exec(
+      "INSERT INTO pair_codes (code, expires_at, runner_id) VALUES (?, ?, ?)",
+      code,
+      expiresAt,
+      runnerId,
+    )
 
     return { code, expiresAt }
   }
 
   /** Spends a pairing code: registers the runner and returns its secret, shown this once. */
   async pair(code: string, name: string): Promise<{ runnerId: string; secret: string } | null> {
+    const secret = randomToken(32)
+    const tokenHash = await sha256Text(secret)
+
     const [row] = this.sql
-      .exec("SELECT expires_at FROM pair_codes WHERE code = ?", code.toUpperCase())
+      .exec("SELECT expires_at, runner_id FROM pair_codes WHERE code = ?", code.toUpperCase())
       .toArray()
 
     this.sql.exec("DELETE FROM pair_codes WHERE code = ?", code.toUpperCase())
 
     if (!row || Number(row.expires_at) < Date.now()) return null
 
-    const runnerId = randomToken(9)
-    const secret = randomToken(32)
+    const fixedId = z.string().nullable().parse(row.runner_id)
+    const runnerId = fixedId ?? randomToken(9)
 
     this.sql.exec(
-      "INSERT INTO runners (id, name, token_hash, created_at) VALUES (?, ?, ?, ?)",
+      `INSERT INTO runners (id, name, token_hash, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET token_hash = excluded.token_hash WHERE ? IS NOT NULL`,
       runnerId,
-      name,
-      await sha256Text(secret),
+      fixedId ? "Vex cloud computer" : name,
+      tokenHash,
       Date.now(),
+      fixedId,
     )
 
     return { runnerId, secret }
@@ -160,6 +178,7 @@ export class RunnerRegistry {
 
   /** Forgets a runner: its token stops working and its connection closes. */
   deleteRunner(runnerId: string): void {
+    this.sql.exec("DELETE FROM pair_codes WHERE runner_id = ?", runnerId)
     this.sql.exec("DELETE FROM runners WHERE id = ?", runnerId)
 
     for (const socket of this.sockets.getWebSockets(runnerId)) socket.close(4001, "Runner removed")

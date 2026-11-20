@@ -14,6 +14,7 @@ import {
   RUNNER_ACCOUNT_DISABLED_CLOSE,
   RUNNER_PING,
   RUNNER_PONG,
+  type ManagedComputerStatus,
   RunnerGitInput,
   RunnerRestoreInput,
   RunnerTurn,
@@ -25,10 +26,12 @@ import {
 import { hasKey, isNumber, isString } from "@vex/core/utils/guards"
 import type { AcpBridge, AcpModel } from "@vex/engines/acp-client"
 import { disconnectBlockedAccount } from "@vex/server/auth/workos"
-import { AccountAccess, isDisabled } from "@vex/server/usage/monthly-turns"
+import { AccountAccess, hasPaidComputerAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import { DurableObject } from "cloudflare:workers"
 
 import { InstaBoxPilot, type PilotMachine } from "./runner-hub/instabox"
+import { ManagedComputer } from "./runner-hub/managed-computer"
+import { ManagedInstaBox } from "./runner-hub/managed-instabox"
 import { PilotTurns, type PilotTurnResult } from "./runner-hub/pilot"
 import { RunnerRegistry } from "./runner-hub/registry"
 import { RunnerRequests } from "./runner-hub/requests"
@@ -44,6 +47,8 @@ export class RunnerHub extends DurableObject<Env> {
   private readonly requests: RunnerRequests
   private readonly turns: RunnerTurns
   private readonly pilotTurns: PilotTurns | null
+  private readonly managed: ManagedComputer
+  private managedTurns: PilotTurns | null = null
   private readonly access: AccountAccess
   /** Runners whose login service is being uninstalled: latched out of new turns and maintenance. */
   private readonly unavailable = new Set<string>()
@@ -66,6 +71,20 @@ export class RunnerHub extends DurableObject<Env> {
     this.turns = new RunnerTurns(this.registry, online, send)
     this.pilotTurns = pilot ? this.pilotTurnsFor(pilot) : null
     this.access = new AccountAccess(env, ctx.id.name)
+    const provider = env.INSTABOX_API_KEY ? new ManagedInstaBox(env.INSTABOX_API_KEY) : null
+
+    this.managed = new ManagedComputer(
+      ctx.storage,
+      this.registry,
+      provider,
+      env.VEX_ORIGIN,
+      env.GATEWAY_SECRET,
+      ctx.id.name ?? "",
+    )
+    void ctx.blockConcurrencyWhile(async () => {
+      await this.managed.load()
+      this.configureManagedTurns()
+    })
     // Keepalive pings are answered without waking the hub from hibernation.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(RUNNER_PING, RUNNER_PONG))
   }
@@ -85,11 +104,64 @@ export class RunnerHub extends DurableObject<Env> {
     return this.registry.listRunners()
   }
 
+  /** Status for this account's own Vex cloud computer. */
+  async getManagedComputer(): Promise<ManagedComputerStatus> {
+    const status = this.managed.status()
+
+    if (status.state !== "available") return status
+
+    if (this.env.VEX_MANAGED_COMPUTERS_ENABLED !== "true") return { state: "unavailable" }
+
+    const userId = this.ctx.id.name
+    const allowed = userId && (await hasPaidComputerAccess(this.env, userId))
+
+    return allowed ? status : { state: "unavailable" }
+  }
+
+  /** Creates or resumes setup for the signed-in account's one subscribed computer. */
+  async provisionManagedComputer(): Promise<string> {
+    if (this.env.VEX_MANAGED_COMPUTERS_ENABLED !== "true") {
+      throw new Error("Vex cloud computer setup is unavailable.")
+    }
+
+    const userId = this.ctx.id.name
+    const allowed = userId && (await hasPaidComputerAccess(this.env, userId))
+
+    if (!allowed) throw new Error("An active Vex subscription is required.")
+
+    await this.managed.provision()
+    this.configureManagedTurns()
+
+    if (!this.managedTurns) throw new Error("Your Vex cloud computer is not ready yet.")
+
+    return this.managedTurns.runnerId
+  }
+
+  /** Removes the paid computer, returning the runner ID so the caller can unassign its bots. */
+  async removeManagedComputer(): Promise<string | null> {
+    const removed = await this.managed.remove()
+
+    this.configureManagedTurns()
+
+    return removed
+  }
+
+  private configureManagedTurns(): void {
+    const machine = this.managed.machine()
+
+    if (machine && this.managedTurns?.runnerId === machine.runnerId) return
+
+    this.managedTurns = machine ? this.pilotTurnsFor(machine, true) : null
+  }
+
   /**
    * Forgets a runner: its token stops working and its connection closes. A removed pilot computer
    * loses its turn claim with it, so pairing it again starts clean.
    */
   async deleteRunner(runnerId: string): Promise<void> {
+    if (this.managed.owns(runnerId))
+      throw new Error("Remove this computer from its cloud settings.")
+
     const pilot = this.pilotTurns?.runnerId === runnerId ? this.pilotTurns : null
 
     pilot?.cancel()
@@ -114,7 +186,7 @@ export class RunnerHub extends DurableObject<Env> {
       throw new Error("This runner is already being uninstalled.")
     }
 
-    if (this.pilotTurns?.runnerId === runnerId) {
+    if (this.pilotTurns?.runnerId === runnerId || this.managed.owns(runnerId)) {
       throw new Error("An InstaBox computer cannot uninstall its login service here.")
     }
 
@@ -144,6 +216,7 @@ export class RunnerHub extends DurableObject<Env> {
   /** Disconnects paired runners when their account is disabled. */
   disconnectAccount(): void {
     this.pilotTurns?.cancel()
+    this.managedTurns?.cancel()
 
     this.turns.cancelAll()
 
@@ -219,7 +292,9 @@ export class RunnerHub extends DurableObject<Env> {
       this.registry.recordHello(runnerId, message)
       this.turns.hello(runnerId, message)
 
-      if (this.pilotTurns?.runnerId === runnerId && message.protocol >= MIN_RUNNER_PROTOCOL) {
+      const wakes = this.pilotTurns?.runnerId === runnerId || this.managed.owns(runnerId)
+
+      if (wakes && message.protocol >= MIN_RUNNER_PROTOCOL) {
         socket.serializeAttachment(Date.now())
       }
 
@@ -256,6 +331,17 @@ export class RunnerHub extends DurableObject<Env> {
   ): Promise<PilotTurnResult> {
     const parsed = RunnerTurn.parse(turn)
 
+    if (this.managed.owns(runnerId)) {
+      if (this.managed.machine() && this.managedTurns) {
+        return this.managedTurns.run(parsed, bridge, stopKey)
+      }
+
+      return Promise.resolve({
+        kind: "undelivered-pilot",
+        message: "Your Vex cloud computer is unavailable. Check it in Settings → Computers.",
+      })
+    }
+
     if (this.pilotTurns?.runnerId === runnerId) {
       return this.pilotTurns.run(parsed, bridge, stopKey)
     }
@@ -264,15 +350,19 @@ export class RunnerHub extends DurableObject<Env> {
   }
 
   /** Wires a pilot turn to this hub: the registry, the sockets, the turns relay and the account. */
-  private pilotTurnsFor(pilot: PilotMachine): PilotTurns {
+  private pilotTurnsFor(pilot: PilotMachine, managed = false): PilotTurns {
     return new PilotTurns(pilot, {
       storage: this.ctx.storage,
       run: (runnerId, turn, bridge, stopKey, lease) =>
         this.turns.runTurn(runnerId, turn, bridge, stopKey, lease),
-      disabled: () => {
+      disabled: async () => {
         const userId = this.ctx.id.name
 
-        return userId ? isDisabled(this.env, userId) : Promise.resolve(true)
+        if (!userId) return true
+
+        if (managed) return !(await hasPaidComputerAccess(this.env, userId))
+
+        return isDisabled(this.env, userId)
       },
       paired: (runnerId) => this.registry.rows().some((row) => row.id === runnerId),
       capable: (runnerId, capability) => this.registry.capable(runnerId, capability),
@@ -296,6 +386,7 @@ export class RunnerHub extends DurableObject<Env> {
   /** Stops a turn started with this `stopKey`: the runner cancels its prompt. */
   stopTurn(stopKey: string): void {
     this.pilotTurns?.stop(stopKey)
+    this.managedTurns?.stop(stopKey)
     this.turns.stopTurn(stopKey)
   }
 

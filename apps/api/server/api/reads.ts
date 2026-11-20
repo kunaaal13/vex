@@ -142,6 +142,9 @@ export const v1 = new Hono<ApiEnv>()
   .get("/inbox", async (c) => c.json(await (await userHub(c.env, c.get("user"))).inbox()))
   .get("/desk", async (c) => c.json(await (await userHub(c.env, c.get("user"))).desk()))
   .get("/runners", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listRunners()))
+  .get("/managed-computer", async (c) =>
+    c.json(await c.env.RUNNER_HUB.getByName(c.get("user").id).getManagedComputer()),
+  )
   .get("/plan-usage", async (c) => c.json(await (await userHub(c.env, c.get("user"))).planUsage()))
   .get("/skills", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listSkills()))
   .get("/people", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listPeople()))
