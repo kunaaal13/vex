@@ -18,6 +18,7 @@ import { checkRecovery } from "./recovery"
 import { checkRunnerPairing } from "./runner-pairing"
 import { checkSecurity } from "./security"
 import { callSocket, type RuntimeSocket } from "./socket"
+import { checkWaitlistShards } from "./waitlist-shards"
 import { checkWebPush } from "./web-push"
 import { checkWebQuotaRollover } from "./web-quota-rollover"
 import { FIXTURE, seedOwnerSession, startWorker, tokenHash } from "./worker-harness"
@@ -39,6 +40,7 @@ await checkDeskDecisions(await mkdtemp(join(directory, "desk-decisions-")))
 await checkAttentionTools(await mkdtemp(join(directory, "attention-tools-")))
 await checkWebPush(await mkdtemp(join(directory, "web-push-")))
 await checkWebQuotaRollover()
+await checkWaitlistShards()
 
 const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory)
 const sockets = new Set<RuntimeSocket>()
