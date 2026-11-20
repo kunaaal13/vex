@@ -213,17 +213,40 @@ export async function accountRefusal(
     throw cause
   }
 
-  if (live !== false) return null
+  if (live === true) return null
 
-  const latest = await db
-    .select({ paidUntil: whopBuyers.paidUntil })
-    .from(whopBuyers)
-    .where(eq(whopBuyers.userId, userId))
-    .get()
+  // The provider call can outlive a renewal, disablement, or a move to another database.
+  const authority = await accountUsageAuthority(env, userId)
+
+  if (!authority) return { reason: "disabled" }
+
+  const current = drizzle(authority)
+  const [[latest], [limit]] = await current.batch([
+    current
+      .select({ paidUntil: whopBuyers.paidUntil })
+      .from(whopBuyers)
+      .where(eq(whopBuyers.userId, userId)),
+    current
+      .select({ disabled: userLimits.disabled })
+      .from(userLimits)
+      .where(eq(userLimits.userId, userId)),
+  ])
+
+  if (env.ACCOUNT_USAGE_SHARDS) {
+    const confirmed = await accountUsageAuthority(env, userId)
+
+    if (confirmed !== authority) return { reason: "disabled" }
+  }
+
+  if (limit?.disabled || !latest) return { reason: "disabled" }
+
+  const checkedAt = Math.max(now, Date.now())
+
+  if (latest.paidUntil > checkedAt) return null
 
   // `paid_until` of 0 means Whop never recorded a paid period, so there is no end date to name.
-  const paidUntil = latest?.paidUntil ?? 0
-  const endedAt = paidUntil > 0 && paidUntil <= now ? paidUntil : null
+  const paidUntil = latest.paidUntil
+  const endedAt = paidUntil > 0 && paidUntil <= checkedAt ? paidUntil : null
 
   return { reason: "billing", endedAt }
 }
