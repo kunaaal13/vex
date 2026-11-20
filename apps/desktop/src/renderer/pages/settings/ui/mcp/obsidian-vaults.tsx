@@ -33,7 +33,7 @@ import {
 import { type BotChoice, ConnectVaultDialog, EditVaultDialog } from "./obsidian-vault-dialog"
 
 /** How a vault reads beside its name, from the runner that holds its folder. */
-type VaultStatus = "connected" | "offline" | "outdated" | "unpaired"
+type VaultStatus = "connected" | "offline" | "outdated" | "unpaired" | "unknown"
 
 interface VaultStatusLook {
   label: string
@@ -41,6 +41,7 @@ interface VaultStatusLook {
 }
 
 const STATUS = {
+  unknown: { label: "Computer status unavailable", tone: "muted" },
   connected: { label: "Connected", tone: "success" },
   offline: { label: "Computer offline", tone: "muted" },
   outdated: { label: "Runner update needed", tone: "warning" },
@@ -49,7 +50,9 @@ const STATUS = {
 
 /** A vault is usable only while its paired, online runner advertises the Obsidian capability. */
 function statusOf(vault: ObsidianVault, runners: readonly RunnerSummary[] | null): VaultStatus {
-  const runner = runners?.find((candidate) => candidate.id === vault.runnerId)
+  if (!runners) return "unknown"
+
+  const runner = runners.find((candidate) => candidate.id === vault.runnerId)
 
   if (!runner) return "unpaired"
 
@@ -65,7 +68,7 @@ function statusNote(status: VaultStatus): string | null {
 
   if (status === "outdated") return "Update the runner on that computer to use Obsidian."
 
-  if (status === "unpaired") return "Pair that computer again in Settings → Computers."
+  if (status === "unpaired") return "Pair the computer again, then connect the vault again here."
 
   return null
 }
@@ -155,7 +158,12 @@ function VaultRow({
       status={<SettingsStatus tone={STATUS[status].tone}>{STATUS[status].label}</SettingsStatus>}
       control={
         <span className="flex items-center gap-1.5">
-          <Button variant="outline" size="sm" disabled={busy} onClick={() => onEdit(vault)}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy || bots === null}
+            onClick={() => onEdit(vault)}
+          >
             Manage
           </Button>
           <Button
@@ -238,7 +246,7 @@ export function ObsidianSection() {
       action={
         <Button
           size="sm"
-          disabled={runners.isPending || eligible.length === 0}
+          disabled={bots === null || eligible.length === 0}
           onClick={() => setDraft({ kind: "connect" })}
         >
           <Plus aria-hidden="true" />
@@ -257,7 +265,18 @@ export function ObsidianSection() {
         </Delayed>
       ) : null}
       {!runners.isPending && eligible.length === 0 ? (
-        <p className="text-xs text-warning">Pair or update a computer in Settings → Computers.</p>
+        <p className="text-xs text-warning">
+          {runners.error
+            ? "Could not load computers."
+            : allRunners?.some((runner) => runner.capabilities.includes("obsidian"))
+              ? "Start a paired computer to connect a vault."
+              : "Pair or update a computer in Settings → Computers."}
+        </p>
+      ) : null}
+      {roster.error && bots === null ? (
+        <p role="alert" className="text-xs text-destructive">
+          Could not load bots.
+        </p>
       ) : null}
       {vaults.data ? (
         <VaultList
@@ -270,19 +289,19 @@ export function ObsidianSection() {
           onDisconnect={(vault) => void onDisconnect(vault)}
         />
       ) : null}
-      {draft?.kind === "connect" ? (
+      {draft?.kind === "connect" && bots !== null ? (
         <ConnectVaultDialog
           open
           runners={eligible}
-          bots={bots ?? []}
+          bots={bots}
           onClose={() => setDraft(null)}
           onConnect={onConnect}
         />
       ) : null}
-      {draft?.kind === "edit" ? (
+      {draft?.kind === "edit" && bots !== null ? (
         <EditVaultDialog
           vault={draft.vault}
-          bots={bots ?? []}
+          bots={bots}
           onClose={() => setDraft(null)}
           onSave={onSave}
         />
