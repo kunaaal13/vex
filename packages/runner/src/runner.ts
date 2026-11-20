@@ -43,6 +43,7 @@ import {
   stopAllAdapters,
   stopLeftoverAdapters,
 } from "./processes/adapter"
+import { FolderLeases, type FolderLease } from "./projects/folder-lease"
 import { runGitAction } from "./projects/git-actions"
 import { excludeVexFolder, listDirs, projectFolder } from "./projects/project"
 import { ensureWorktree, removeWorktree, worktreeFolder } from "./projects/worktree"
@@ -81,8 +82,6 @@ const UNINSTALLING = "This runner is being uninstalled and cannot start new work
 interface LiveTurn {
   /** What the turn is, for the app's quit question: its opening line and when it started. */
   summary: RunnerTurnSummary
-  /** The folder it works in (absolute): the bot's, or a project's; null until it is checked. */
-  cwd: string | null
   log: TurnLog
   stop: AbortController
   hardStop: (reason?: Error) => void
@@ -171,6 +170,8 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
   const { config, root, launch } = options
   const log = options.log ?? consoleLog
   const turns = new Map<string, LiveTurn>()
+  // Turns share a folder; a restore, git action or worktree removal holds it alone.
+  const folders = new FolderLeases()
 
   // Which turns' prompts went to a CLI, across restarts: a turn handed over again is checked first.
   const deliveries = fileDeliveryLog(join(root, ".deliveries.json"))
@@ -587,13 +588,11 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         throw new Error("This chat's worktree is not there yet. Send a message to make it.")
       }
 
-      const busy = [...turns.values()].some((turn) => turn.running && turn.cwd === cwd)
-
-      if (busy && action.kind !== "status") {
-        throw new Error("Wait for the bot's reply to finish, then try again.")
-      }
-
-      const result = await runGitAction(runGit, cwd, action)
+      const run = () => runGitAction(runGit, cwd, action)
+      // A status only reads, so it runs beside a turn.
+      const result = await (action.kind === "status"
+        ? run()
+        : folders.change(cwd, "Wait for the bot's reply to finish, then try again.", run))
 
       if (action.kind !== "status") log.info(`git ${action.kind} in ${cwd}`)
 
@@ -637,15 +636,9 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
 
       const projectDir = projectFolder(project.path)
       const dir = worktreeFolder(projectDir, project.worktree.slug)
-      const busy = [...turns.values()].some((turn) => turn.running && turn.cwd === dir)
-
-      if (busy) throw new Error("A turn is still running in this worktree")
-
-      const removed = await removeWorktree(
-        runGit,
-        projectDir,
-        project.worktree,
-        deleteBranch ? "if-merged" : "keep",
+      const { worktree } = project
+      const removed = await folders.change(dir, "A turn is still running in this worktree", () =>
+        removeWorktree(runGit, projectDir, worktree, deleteBranch ? "if-merged" : "keep"),
       )
 
       log.info(`Removed the worktree ${dir}`)
@@ -665,11 +658,9 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
 
     try {
       const cwd = workFolder(folder, project)
-      const busy = [...turns.values()].some((turn) => turn.running && turn.cwd === cwd)
-
-      if (busy) throw new Error("A turn is still running in this folder")
-
-      const result = await restoreCheckpoint(runGit, placeOf(folder, cwd, project), ref)
+      const result = await folders.change(cwd, "A turn is still running in this folder", () =>
+        restoreCheckpoint(runGit, placeOf(folder, cwd, project), ref),
+      )
 
       log.info(`Restored ${cwd} to ${ref}`)
       connection.send({ type: "files.restored", requestId, result })
@@ -706,7 +697,6 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     }
     const live: LiveTurn = {
       summary: { turnId, text: summaryText(turn.text), startedAt: Date.now() },
-      cwd: null,
       log: new TurnLog(turnId),
       stop,
       hardStop,
@@ -746,6 +736,8 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       await adapter?.stop()
     }
 
+    let lease: FolderLease | null = null
+
     try {
       checkTurn()
 
@@ -757,7 +749,8 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
 
       const cwd = workFolder(turn.folder, turn.project)
 
-      live.cwd = cwd
+      // Held until the turn ends, so no restore or git change runs under it.
+      lease = folders.enterTurn(cwd)
       log.info(`Turn ${turnId.slice(0, 8)}: ${turn.engineId} in ${cwd}`)
       place = placeOf(turn.folder, cwd, turn.project)
 
@@ -817,6 +810,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       emit(turnId, { type: "turn.failed", turnId, error: errorMessage(cause, "The turn failed") })
     } finally {
       clearTimeout(deadline)
+      lease?.release()
       // The adapter's whole process group: the CLI and anything it started.
       void adapter?.stop()
       live.running = false
