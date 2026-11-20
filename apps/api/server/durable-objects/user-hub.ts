@@ -165,6 +165,7 @@ import {
   updateStandingPermission,
 } from "@vex/server/chat/permission-store"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
+import { GitHubCiStore } from "@vex/server/github-automation/ci-store"
 import { GitHubAutomationStore } from "@vex/server/github-automation/store"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import {
@@ -1022,10 +1023,19 @@ export class UserHub extends Agent<Env> {
 
   /** Renames, pins or archives a project. */
   @callable()
-  updateProject(input: UpdateProjectInput): Project {
+  async updateProject(input: UpdateProjectInput): Promise<Project> {
     const parsed = UpdateProjectInput.parse(input)
+    const current = parsed.archived === false ? this.projects.projectFor(parsed.projectId) : null
+    const ci = new GitHubCiStore(this.env.DB)
 
-    return this.projects.updateProject(parsed)
+    if (parsed.archived === false && current?.archived)
+      await ci.revokeProjectCredentials(this.name, parsed.projectId)
+
+    const project = this.projects.updateProject(parsed)
+
+    if (parsed.archived) await ci.revokeProjectCredentials(this.name, project.id)
+
+    return project
   }
 
   /** A project's settings: the setup command its new worktrees run, and their branch prefix. */

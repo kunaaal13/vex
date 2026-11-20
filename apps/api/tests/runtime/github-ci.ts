@@ -21,6 +21,9 @@ const REPOSITORY_ID = 281
 const APP_ID = 81
 const CHECK_ID = 481
 const PULL = 12
+const SCOPED_PULL = 13
+const REVOKED_PULL = 14
+const ARCHIVED_PULL = 15
 const HEAD = "a".repeat(40)
 const BASE = "b".repeat(40)
 const SIGNING_SECRET = "fixture-ci-webhook-secret"
@@ -151,6 +154,7 @@ function githubProvider(gzip: Uint8Array<ArrayBuffer>) {
   const fetched: string[] = []
   const publication = { postAttempts: 0, rejectedReads: 0 }
   let currentBase = BASE
+  let pauseNextArchive: (() => Promise<void>) | null = null
   const repository = {
     id: REPOSITORY_ID,
     owner: { login: "fixture" },
@@ -169,6 +173,11 @@ function githubProvider(gzip: Uint8Array<ArrayBuffer>) {
       assert.equal(incoming.headers.get("X-GitHub-Api-Version"), null)
       assert.equal(incoming.headers.get("Accept"), "application/octet-stream")
       fetched.push(url.pathname)
+      const pause = pauseNextArchive
+
+      pauseNextArchive = null
+
+      if (pause) await pause()
 
       return new RuntimeResponse(gzip, { headers: { "Content-Type": "application/gzip" } })
     }
@@ -207,13 +216,17 @@ function githubProvider(gzip: Uint8Array<ArrayBuffer>) {
       return RuntimeResponse.json({ total_count: 1, repositories: [repository] })
     }
 
-    if (url.pathname === `/repos/${REPOSITORY}/pulls/${PULL}`) {
+    const pull = [PULL, SCOPED_PULL, REVOKED_PULL, ARCHIVED_PULL].find(
+      (number) => url.pathname === `/repos/${REPOSITORY}/pulls/${number}`,
+    )
+
+    if (pull) {
       assert.ok(
         authorization === `Bearer ${SOURCE_TOKEN}` || authorization === `Bearer ${PULL_TOKEN}`,
       )
 
       return RuntimeResponse.json({
-        number: PULL,
+        number: pull,
         title: "CI fixture",
         body: null,
         state: "open",
@@ -281,6 +294,19 @@ function githubProvider(gzip: Uint8Array<ArrayBuffer>) {
     retarget() {
       currentBase = "c".repeat(40)
     },
+    holdArchive() {
+      assert.equal(pauseNextArchive, null)
+      const arrived = Promise.withResolvers<void>()
+      const resume = Promise.withResolvers<void>()
+
+      pauseNextArchive = () => {
+        arrived.resolve()
+
+        return resume.promise
+      }
+
+      return { arrived: arrived.promise, release: resume.resolve }
+    },
   }
 }
 
@@ -311,15 +337,15 @@ async function allowPublicationRetry(db: Runtime["db"], jobId: string) {
 async function deliver(
   worker: Runtime["worker"],
   delivery: string,
-  headRepository = REPOSITORY_ID,
+  { headRepository = REPOSITORY_ID, pullNumber = PULL } = {},
 ) {
   const body = JSON.stringify({
     action: "synchronize",
-    number: PULL,
+    number: pullNumber,
     installation: { id: INSTALLATION_ID },
     repository: { id: REPOSITORY_ID, full_name: REPOSITORY },
     pull_request: {
-      number: PULL,
+      number: pullNumber,
       state: "open",
       draft: false,
       base: { sha: BASE, ref: "main", repo: { id: REPOSITORY_ID } },
@@ -370,6 +396,13 @@ async function claim(
 ): Promise<Lease> {
   const response = await claimRequest(worker, authorization)
 
+  return readClaim(response, archive)
+}
+
+async function readClaim(
+  response: Awaited<ReturnType<typeof claimRequest>>,
+  archive: Awaited<ReturnType<typeof makeArchive>>,
+): Promise<Lease> {
   assert.equal(response.status, 200, `CI claim returned ${response.status}`)
   const id = z.uuid().parse(response.headers.get("X-Vex-Job-Id"))
   const token = z.uuid().parse(response.headers.get("X-Vex-Job-Lease"))
@@ -387,12 +420,262 @@ function leaseStatus(worker: Runtime["worker"], authorization: string, lease: Le
   })
 }
 
-function complete(worker: Runtime["worker"], authorization: string, lease: Lease, exitCode = 0) {
+function complete(
+  worker: Runtime["worker"],
+  authorization: string,
+  lease: Lease,
+  exitCode = 0,
+  output = JOB_LOG,
+) {
   return request(worker, `/runner/ci/jobs/${lease.id}/result`, {
     method: "POST",
     headers: { Authorization: authorization },
-    body: { leaseId: lease.token, kind: "completed", exitCode, output: JOB_LOG, truncated: false },
+    body: { leaseId: lease.token, kind: "completed", exitCode, output, truncated: false },
   })
+}
+
+interface ScopedCiFixture {
+  projectId: number
+  projectPath: string
+  ownerToken: string
+  pairedAuthorization: string
+  pairedLease: Lease
+  archive: Awaited<ReturnType<typeof makeArchive>>
+  github: ReturnType<typeof githubProvider>
+}
+
+async function checkScopedCiCredentials(runtime: Runtime, fixture: ScopedCiFixture) {
+  const { worker, db } = runtime
+  const { projectId, projectPath, ownerToken, pairedAuthorization, pairedLease, archive, github } =
+    fixture
+  const owner = { Authorization: `Bearer ${ownerToken}`, Origin: FIXTURE.origin }
+  const credentialPath = (jobId: string) => `${projectPath}/ci/jobs/${jobId}/credential`
+  const queue = async (pullNumber: number) => {
+    const delivery = await deliver(worker, `native-ci-scoped-${pullNumber}`, { pullNumber })
+
+    assert.equal(delivery.status, 202)
+    await delivery.text()
+    const row = await db
+      .prepare("SELECT id FROM github_ci_jobs WHERE pull_number = ? AND status = 'queued'")
+      .bind(pullNumber)
+      .first("id")
+
+    return z.uuid().parse(row)
+  }
+  const issue = async (jobId: string) => {
+    const response = await request(worker, credentialPath(jobId), {
+      method: "POST",
+      headers: owner,
+    })
+
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store")
+    const { token, expiresAt } = z
+      .object({ token: z.string(), expiresAt: z.int() })
+      .parse(await response.json())
+
+    assert.ok(token.startsWith(`vci_${jobId}.`) && /\.[A-Za-z0-9_-]{43}$/.test(token))
+    assert.ok(expiresAt > Date.now())
+
+    return `Bearer ${token}`
+  }
+
+  const jobId = await queue(SCOPED_PULL)
+  const path = credentialPath(jobId)
+  const outsider = await seedOwnerSession(db, {
+    userId: "github_ci_fixture_outsider",
+    email: "ci-outsider@example.test",
+    token: "ci-outsider-session-never-a-live-credential",
+  })
+  const outsiderHeaders = { Authorization: `Bearer ${outsider}`, Origin: FIXTURE.origin }
+
+  assert.equal(
+    (await request(worker, path, { method: "POST", headers: { Origin: FIXTURE.origin } })).status,
+    401,
+  )
+  assert.equal(
+    (await request(worker, path, { method: "POST", headers: outsiderHeaders })).status,
+    404,
+  )
+  const previous = await issue(jobId)
+
+  await db
+    .prepare("UPDATE github_ci_jobs SET credential_expires_at = 0 WHERE id = ?")
+    .bind(jobId)
+    .run()
+
+  assert.equal((await claimRequest(worker, previous)).status, 401)
+  assert.equal((await claimRequest(worker, pairedAuthorization)).status, 204)
+  const authorization = await issue(jobId)
+
+  assert.ok(previous !== authorization, "Reissuing must rotate the credential")
+  assert.equal((await claimRequest(worker, previous)).status, 401)
+  assert.equal((await claimRequest(worker, pairedAuthorization)).status, 204)
+  assert.equal(
+    (
+      await request(worker, path, {
+        method: "POST",
+        headers: { Authorization: authorization, Origin: FIXTURE.origin },
+      })
+    ).status,
+    401,
+  )
+
+  const attachments = await request(worker, "/runner/attachments/fixture", {
+    headers: { Authorization: authorization },
+  })
+  const socket = await request(worker, "/runner/connect", {
+    headers: { Authorization: authorization, Upgrade: "websocket" },
+  })
+
+  assert.equal(attachments.status, 401)
+  assert.equal(socket.status, 401)
+  await attachments.text()
+  await socket.text()
+
+  const downloadsBefore = github.fetched.length
+  const claims = await Promise.all([
+    claimRequest(worker, authorization),
+    claimRequest(worker, authorization),
+  ])
+
+  const statuses = claims.map((response) => response.status).toSorted((a, b) => a - b)
+
+  assert.deepEqual(statuses, [200, 204])
+  const winner = claims.find((response) => response.status === 200)
+
+  assert.ok(winner)
+  const lease = await readClaim(winner, archive)
+  const wrongLease = { id: lease.id, token: crypto.randomUUID() }
+
+  assert.equal(lease.id, jobId)
+  assert.equal(github.fetched.length, downloadsBefore + 1)
+  assert.equal((await claimRequest(worker, authorization)).status, 204)
+  assert.equal((await request(worker, path, { method: "POST", headers: owner })).status, 409)
+  assert.equal((await leaseStatus(worker, authorization, lease)).status, 204)
+  assert.equal((await leaseStatus(worker, authorization, wrongLease)).status, 409)
+  assert.equal((await complete(worker, authorization, wrongLease)).status, 409)
+  assert.equal((await leaseStatus(worker, authorization, pairedLease)).status, 409)
+  assert.equal((await complete(worker, authorization, pairedLease)).status, 409)
+  assert.equal((await complete(worker, pairedAuthorization, lease)).status, 409)
+  const accidentalLog = authorization.replace(/^Bearer /, "")
+
+  assert.equal((await complete(worker, authorization, lease, 0, accidentalLog)).status, 204)
+  assert.equal((await complete(worker, authorization, lease, 0, accidentalLog)).status, 204)
+  assert.equal((await complete(worker, authorization, lease, 7, accidentalLog)).status, 409)
+  const savedOutput = await db
+    .prepare("SELECT output FROM github_ci_jobs WHERE id = ?")
+    .bind(jobId)
+    .first("output")
+
+  assert.equal(savedOutput, "[redacted]")
+
+  const expired = await db
+    .prepare("UPDATE github_ci_jobs SET credential_expires_at = 0 WHERE id = ?")
+    .bind(jobId)
+    .run()
+
+  assert.equal(expired.meta.changes, 1)
+  assert.equal((await claimRequest(worker, authorization)).status, 401)
+  assert.equal((await leaseStatus(worker, authorization, lease)).status, 401)
+  assert.equal((await complete(worker, authorization, lease)).status, 401)
+
+  const revokedJob = await queue(REVOKED_PULL)
+  const revokedAuthorization = await issue(revokedJob)
+
+  assert.equal(
+    (
+      await request(worker, credentialPath(revokedJob), {
+        method: "DELETE",
+        headers: outsiderHeaders,
+      })
+    ).status,
+    404,
+  )
+  const stagedSource = github.holdArchive()
+  const inFlight = claimRequest(worker, revokedAuthorization)
+  let revokedLease: Lease
+
+  try {
+    await Promise.race([
+      stagedSource.arrived,
+      inFlight.then(() => assert.fail("The CI claim finished before the archive was staged")),
+    ])
+    const token = z
+      .uuid()
+      .parse(
+        await db
+          .prepare("SELECT lease_id FROM github_ci_jobs WHERE id = ?")
+          .bind(revokedJob)
+          .first("lease_id"),
+      )
+
+    revokedLease = { id: revokedJob, token }
+    assert.equal((await leaseStatus(worker, revokedAuthorization, revokedLease)).status, 204)
+    const revoked = await request(worker, credentialPath(revokedJob), {
+      method: "DELETE",
+      headers: owner,
+    })
+
+    assert.equal(revoked.status, 200)
+    assert.equal(revoked.headers.get("Cache-Control"), "private, no-store")
+    assert.deepEqual(await revoked.json(), { revoked: true })
+  } finally {
+    stagedSource.release()
+  }
+
+  const withheld = await inFlight
+
+  assert.equal(withheld.status, 409)
+  assert.equal(withheld.headers.has("X-Vex-Source-Sha256"), false)
+  assert.equal(await withheld.text(), "")
+
+  assert.equal((await claimRequest(worker, revokedAuthorization)).status, 401)
+  assert.equal((await leaseStatus(worker, revokedAuthorization, revokedLease)).status, 401)
+  assert.equal((await complete(worker, revokedAuthorization, revokedLease)).status, 401)
+  const archivedJob = await queue(ARCHIVED_PULL)
+  const archivedAuthorization = await issue(archivedJob)
+
+  assert.equal((await claimRequest(worker, archivedAuthorization)).status, 204)
+  // Advance the cancelled job's grace period so the same target can claim a new job.
+  await db
+    .prepare("UPDATE github_ci_jobs SET lease_until = 0 WHERE id = ? AND status = 'cancelled'")
+    .bind(revokedJob)
+    .run()
+
+  const archivedLease = await claim(worker, archivedAuthorization, archive)
+  const connected = await request(worker, `/agents/user-hub/${USER}`, {
+    headers: { ...owner, Upgrade: "websocket" },
+  })
+  const projectSocket = connected.webSocket
+
+  assert.equal(connected.status, 101)
+  assert.ok(projectSocket)
+  projectSocket.accept()
+
+  try {
+    const archived = await callSocket(projectSocket, "ci-fixture-archive", "updateProject", [
+      { projectId, archived: true },
+    ])
+
+    assert.equal(archived.success, true, archived.error ?? "Could not archive the fixture project")
+    assert.equal((await leaseStatus(worker, archivedAuthorization, archivedLease)).status, 401)
+
+    const delivery = await deliver(worker, "native-ci-archived", { pullNumber: 16 })
+
+    assert.equal(await delivery.text(), "Ignored")
+
+    const restored = await callSocket(projectSocket, "ci-fixture-restore", "updateProject", [
+      { projectId, archived: false },
+    ])
+
+    assert.equal(restored.success, true, restored.error ?? "Could not restore the fixture project")
+    assert.equal((await complete(worker, archivedAuthorization, archivedLease)).status, 401)
+  } finally {
+    projectSocket.close()
+  }
+
+  console.log("PASS one-job CI credentials claim once, reject unrelated access, expire, and revoke")
 }
 
 /** Exercises the actual CI broker, paired-runner authorization, and GitHub check without live network access. */
@@ -472,7 +755,7 @@ export async function checkGitHubCi(directory: string) {
     assert.equal(await projectCiRunnerSeen(worker, projectPath, token), false)
     assert.equal((await claimRequest(worker, other.authorization)).status, 204)
     assert.equal(await projectCiRunnerSeen(worker, projectPath, token), false)
-    const fork = await deliver(worker, "native-ci-fork", REPOSITORY_ID + 1)
+    const fork = await deliver(worker, "native-ci-fork", { headRepository: REPOSITORY_ID + 1 })
 
     assert.equal(fork.status, 200)
     await fork.text()
@@ -583,6 +866,16 @@ export async function checkGitHubCi(directory: string) {
     assert.equal(github.checks.length, 1)
     assert.equal(github.checks[0]?.external_id, second.id)
     assert.equal(github.fetched.length, 2)
+    await checkScopedCiCredentials(runtime, {
+      projectId: project,
+      projectPath,
+      ownerToken: token,
+      pairedAuthorization: primary.authorization,
+      pairedLease: second,
+      archive,
+      github,
+    })
+
     const turnOff = await request(worker, `${projectPath}/ci`, {
       method: "PATCH",
       headers: { Authorization: `Bearer ${token}`, Origin: FIXTURE.origin },

@@ -10,6 +10,7 @@ import { githubApp } from "../../github-config"
 import { type ApiEnv, userHub, validate } from "../context"
 
 const ProjectPath = z.object({ projectId: z.coerce.number().int().positive() })
+const CiJobPath = ProjectPath.extend({ jobId: z.uuid() })
 const Repository = z.object({
   repository: z
     .string()
@@ -190,6 +191,67 @@ export const githubProject = new Hono<ApiEnv>()
       await new GitHubCiStore(c.env.DB).configure(connection, runnerId)
 
       return c.json({ runnerId })
+    },
+  )
+  .post(
+    "/projects/:projectId/github/ci/jobs/:jobId/credential",
+    validate("param", CiJobPath),
+    async (c) => {
+      const { projectId, jobId } = c.req.valid("param")
+      const user = c.get("user")
+      const projects = await (await userHub(c.env, user)).listProjects()
+      const project = projects.find((entry) => entry.id === projectId && !entry.archived)
+
+      if (!project) throw new HTTPException(404, { message: "Project not found." })
+
+      if (!githubApp(c.env))
+        throw new HTTPException(503, { message: "GitHub automation is not configured." })
+
+      const connection = await new GitHubAutomationStore(c.env.DB).connection({
+        userId: user.id,
+        projectId,
+      })
+
+      if (!connection || connection.ciRunnerId !== project.runnerId)
+        throw new HTTPException(409, { message: "Enable native CI for this project first." })
+
+      const ci = new GitHubCiStore(c.env.DB)
+      const grant = await ci.issueCredential(connection, jobId)
+
+      if (!grant) throw new HTTPException(409, { message: "Choose a queued CI job." })
+
+      const currentProjects = await (await userHub(c.env, user)).listProjects()
+      const active = currentProjects.some((entry) => entry.id === projectId && !entry.archived)
+
+      if (!active) {
+        await ci.revokeCredential(connection.id, jobId)
+
+        throw new HTTPException(409, { message: "Restore this project before issuing a CI token." })
+      }
+
+      c.header("Cache-Control", "no-store")
+
+      return c.json(grant)
+    },
+  )
+  .delete(
+    "/projects/:projectId/github/ci/jobs/:jobId/credential",
+    validate("param", CiJobPath),
+    async (c) => {
+      const { projectId, jobId } = c.req.valid("param")
+      const user = c.get("user")
+      const connection = await new GitHubAutomationStore(c.env.DB).connection({
+        userId: user.id,
+        projectId,
+      })
+
+      if (!connection) throw new HTTPException(404, { message: "Project connection not found." })
+
+      const revoked = await new GitHubCiStore(c.env.DB).revokeCredential(connection.id, jobId)
+
+      c.header("Cache-Control", "no-store")
+
+      return c.json({ revoked })
     },
   )
   .delete("/projects/:projectId/github", validate("param", ProjectPath), async (c) => {

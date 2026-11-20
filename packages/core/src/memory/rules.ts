@@ -21,6 +21,7 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /\b(?:sk|pk|rk)-(?:ant-|proj-|live-|test-)?[\w-]{16,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
   /\bgithub_pat_[\w]{20,}/g,
+  /\bvci_[a-f0-9-]{36}\.[A-Za-z0-9_-]{43}/g,
   /\bxox[abposr]-[\w-]{10,}/g,
   /\bAKIA[0-9A-Z]{16}\b/g,
   /\bAIza[\w-]{30,}/g,
