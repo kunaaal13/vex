@@ -155,14 +155,16 @@ export const pages = new Hono<{ Bindings: Env }>()
     const surface = plugin ? c.req.query("surface") : undefined
     const fallbackToDesktop = !getCookie(c, WORKOS_SESSION_COOKIE)
     const desktop = surface === "desktop" || (surface !== "web" && fallbackToDesktop)
-    const settings = desktop ? MCP_SETTINGS_LINK : "/settings/mcp"
+    const tab = plugin ? "" : "?tab=connectors"
+    const browserSettings = "/settings/mcp" + tab
+    const settings = desktop ? MCP_SETTINGS_LINK + tab : browserSettings
 
     return page(
       heading,
       `<h1>${heading}</h1>
 <p>${message}</p>
 <a class="button" href="${settings}">Open Vex</a>
-${desktop ? `<a class="link" href="/settings/mcp">Open in browser</a>${legacyLink(settings)}` : ""}`,
+${desktop ? `<a class="link" href="${browserSettings}">Open in browser</a>${legacyLink(settings)}` : ""}`,
       200,
       desktop ? settings : undefined,
     )
