@@ -44,21 +44,30 @@ export const githubProject = new Hono<ApiEnv>()
     const user = c.get("user")
     const projects = await (await userHub(c.env, user)).listProjects()
 
-    if (!projects.some((project) => project.id === projectId))
-      throw new HTTPException(404, { message: "Project not found." })
+    const project = projects.find((entry) => entry.id === projectId)
+
+    if (!project) throw new HTTPException(404, { message: "Project not found." })
 
     const store = new GitHubAutomationStore(c.env.DB)
+    const available = Boolean(githubApp(c.env))
     const connection = await store.connection({ userId: user.id, projectId })
-    const [runs, ciRuns, nativeRuns] = connection
+    const runnerId = connection?.ciRunnerId ?? null
+    const ciActive = available && !project.archived && runnerId && project.runnerId === runnerId
+    const [runs, ciRuns, nativeRuns, runnerSeen] = connection
       ? await Promise.all([
           store.history(connection.id),
           store.workflows(connection.id),
           new GitHubCiStore(c.env.DB).history(connection.id),
+          ciActive
+            ? c.env.RUNNER_HUB.getByName(user.id)
+                .hasRecentCiContact({ runnerId })
+                .catch(() => false)
+            : false,
         ])
-      : [[], [], []]
+      : [[], [], [], false]
 
     return c.json({
-      available: Boolean(githubApp(c.env)),
+      available,
       connection: connection
         ? {
             owner: connection.owner,
@@ -68,7 +77,7 @@ export const githubProject = new Hono<ApiEnv>()
         : null,
       runs,
       ciRuns,
-      nativeCi: { runnerId: connection?.ciRunnerId ?? null, runs: nativeRuns },
+      nativeCi: { runnerId, runnerSeen, runs: nativeRuns },
     })
   })
   .post(

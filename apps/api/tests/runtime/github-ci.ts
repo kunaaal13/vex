@@ -347,6 +347,17 @@ function claimRequest(worker: Runtime["worker"], authorization: string) {
   })
 }
 
+async function projectCiRunnerSeen(worker: Runtime["worker"], path: string, token: string) {
+  const response = await request(worker, path, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+
+  assert.equal(response.status, 200)
+
+  return z.object({ nativeCi: z.object({ runnerSeen: z.boolean() }) }).parse(await response.json())
+    .nativeCi.runnerSeen
+}
+
 interface Lease {
   id: string
   token: string
@@ -433,6 +444,12 @@ export async function checkGitHubCi(directory: string) {
     const invalidRunner = await claimRequest(worker, `Bearer ${USER}.${primary.id}.bad-secret`)
 
     assert.equal(invalidRunner.status, 401)
+    const missingSecret = await request(worker, "/runner/attachments/fixture", {
+      headers: { Authorization: `Bearer ${USER}.${primary.id}` },
+    })
+
+    assert.equal(missingSecret.status, 401)
+    await missingSecret.text()
     const publicProject = await request(worker, projectPath)
 
     assert.equal(publicProject.status, 401)
@@ -441,9 +458,6 @@ export async function checkGitHubCi(directory: string) {
 
     assert.equal(disabled.status, 200)
     await disabled.text()
-    const noJobs = await claimRequest(worker, primary.authorization)
-
-    assert.equal(noJobs.status, 204)
     const configured = await request(worker, `${projectPath}/ci`, {
       method: "PATCH",
       headers: { Authorization: `Bearer ${token}`, Origin: FIXTURE.origin },
@@ -455,11 +469,15 @@ export async function checkGitHubCi(directory: string) {
       z.object({ runnerId: z.string() }).parse(await configured.json()).runnerId,
       primary.id,
     )
+    assert.equal(await projectCiRunnerSeen(worker, projectPath, token), false)
+    assert.equal((await claimRequest(worker, other.authorization)).status, 204)
+    assert.equal(await projectCiRunnerSeen(worker, projectPath, token), false)
     const fork = await deliver(worker, "native-ci-fork", REPOSITORY_ID + 1)
 
     assert.equal(fork.status, 200)
     await fork.text()
     assert.equal((await claimRequest(worker, primary.authorization)).status, 204)
+    assert.equal(await projectCiRunnerSeen(worker, projectPath, token), true)
     const queued = await deliver(worker, "native-ci-primary")
     const duplicate = await deliver(worker, "native-ci-duplicate")
 
@@ -565,6 +583,15 @@ export async function checkGitHubCi(directory: string) {
     assert.equal(github.checks.length, 1)
     assert.equal(github.checks[0]?.external_id, second.id)
     assert.equal(github.fetched.length, 2)
+    const turnOff = await request(worker, `${projectPath}/ci`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}`, Origin: FIXTURE.origin },
+      body: { enabled: false },
+    })
+
+    assert.equal(turnOff.status, 200)
+    await turnOff.text()
+    assert.equal(await projectCiRunnerSeen(worker, projectPath, token), false)
     assert.deepEqual(outbound, [])
     assert.deepEqual(backgroundErrors, [])
     console.log(

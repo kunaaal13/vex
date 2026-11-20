@@ -212,6 +212,12 @@ function NativeCiRun({
   )
 }
 
+function nativeCiLabel(enabled: boolean, seen: boolean) {
+  if (!enabled) return "Off"
+
+  return seen ? "Runner seen recently" : "Waiting for runner"
+}
+
 function NativeCiSettings({
   ci,
   repositoryUrl,
@@ -228,6 +234,7 @@ function NativeCiSettings({
   const descriptionId = useId()
 
   const enabled = ci.runnerId !== null
+  const seen = enabled && !unavailableReason && ci.runnerSeen
 
   return (
     <SettingsSection title="Native CI" className="not-first:mt-0">
@@ -246,8 +253,8 @@ function NativeCiSettings({
           }
           status={
             <output>
-              <SettingsStatus tone={enabled ? "success" : "muted"}>
-                {enabled ? "Enabled" : "Off"}
+              <SettingsStatus tone={seen ? "success" : "muted"}>
+                {nativeCiLabel(enabled, seen)}
               </SettingsStatus>
             </output>
           }
@@ -322,7 +329,10 @@ export function ProjectGithubSettings({
     onSuccess: (result) => {
       queryClient.setQueryData(query.queryKey, (current) =>
         current
-          ? { ...current, nativeCi: { ...current.nativeCi, runnerId: result.runnerId } }
+          ? {
+              ...current,
+              nativeCi: { ...current.nativeCi, runnerId: result.runnerId, runnerSeen: false },
+            }
           : current,
       )
 
@@ -357,6 +367,7 @@ export function ProjectGithubSettings({
 
   if (project.archived) nativeCiUnavailable = "Restore this project to enable native CI."
   else if (!data?.available) nativeCiUnavailable = "GitHub automation is unavailable."
+  else if (status.isRefetchError) nativeCiUnavailable = "Could not check the CI runner."
 
   const github = (
     <SettingsSection title="GitHub" className="not-first:mt-0">
