@@ -125,9 +125,9 @@ async function processReview(
         summary: "Reviewing the changes for this commit.",
         reconcileOnly: !isNull(run.checkStartedAt),
         beforeWrite: async () => {
-          const allowed = await canPublish()
+          const currentLease = await canPublish()
 
-          return allowed ? store.change(id, leaseId, { checkStartedAt: Date.now() }) : false
+          return currentLease ? store.change(id, leaseId, { checkStartedAt: Date.now() }) : false
         },
       })
 
@@ -177,9 +177,9 @@ async function processReview(
         comments: publication.comments,
         reconcileOnly: !isNull(run.reviewStartedAt),
         beforeWrite: async () => {
-          const allowed = await canPublish()
+          const currentLease = await canPublish()
 
-          return allowed ? store.change(id, leaseId, { reviewStartedAt: Date.now() }) : false
+          return currentLease ? store.change(id, leaseId, { reviewStartedAt: Date.now() }) : false
         },
       })
 

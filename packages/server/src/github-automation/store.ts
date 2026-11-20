@@ -11,6 +11,7 @@ import {
 
 const STATE_LIFETIME = 10 * 60_000
 const LEASE_DURATION = 3 * 60_000
+
 /** Maximum number of leases granted to one review. */
 export const MAX_REVIEW_ATTEMPTS = 3
 
@@ -257,12 +258,14 @@ export class GitHubAutomationStore {
 
   async retry(id: string, leaseId: string, attempts: number, now = Date.now()) {
     if (attempts >= MAX_REVIEW_ATTEMPTS) {
-      return this.change(
+      await this.change(
         id,
         leaseId,
         { status: "failed", summary: "GitHub could not confirm the review." },
         now,
       )
+
+      return
     }
 
     await this.db
