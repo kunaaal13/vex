@@ -237,10 +237,22 @@ main() {
   if [[ $foreground == true && -n $active_unit ]]; then
     fail 'A Vex runner service is active. Stop it before starting a second runner in this terminal.'
   fi
+  local needs_pairing=false
+  if [[ $repair == true ]]; then
+    needs_pairing=true
+  elif [[ $manual != true ]]; then
+    local pairing_status=0
+    bun --no-env-file "$release/main.js" pairing-status --url "$origin" || pairing_status=$?
+    case "$pairing_status" in
+      0) ;;
+      10) needs_pairing=true ;;
+      *) fail 'The runner install stopped before changing the pairing.' ;;
+    esac
+  fi
   if [[ -f $config ]]; then cp -- "$config" "$staging/previous-pairing"; fi
 
   if [[ $pair_stdin == true ]]; then
-    if [[ ! -f $config && ! -f $HOME/.kriyabot/runner.json ]]; then
+    if [[ $needs_pairing == true ]]; then
       IFS= read -r pairing_code || [[ -n $pairing_code ]] || fail 'Pass a pairing token on stdin.'
       [[ -n $pairing_code ]] || fail 'Pass a pairing token on stdin.'
       printf '%s\n' "$pairing_code" | bun --no-env-file "$release/main.js" pair --stdin --url "$origin"
@@ -257,7 +269,7 @@ main() {
     fi
 
     printf '%s\n' "$pairing_code" | bun --no-env-file "$release/main.js" pair --stdin --url "$origin"
-  elif [[ $repair == true || ( ! -f $config && ! -f $HOME/.kriyabot/runner.json ) ]]; then
+  elif [[ $needs_pairing == true ]]; then
     if [[ -n $mode ]]; then
       bun --no-env-file "$release/main.js" pair --device "$mode" --url "$origin"
     else
