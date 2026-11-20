@@ -153,6 +153,22 @@ export async function checkRunnerPairing(directory: string) {
       (await listedRunners()).find((item) => item.id === runner.runnerId)?.online
 
     await hello([])
+    const createdOnRunner = await callSocket(ownerSocket, "create-on-paired-runner", "createBot", [
+      {
+        name: "Paired fixture bot",
+        role: "Test work on a paired computer",
+        computer: { kind: "paired", runnerId: runner.runnerId, engineId: "codex" },
+      },
+    ])
+
+    assert.equal(createdOnRunner.success, true, createdOnRunner.error ?? "Could not create bot")
+    const pairedBot = z
+      .object({ runnerId: z.string(), engineId: z.literal("codex") })
+      .parse(createdOnRunner.result)
+
+    assert.equal(pairedBot.runnerId, runner.runnerId)
+    console.log("PASS creates a Codex bot on the paired computer")
+
     const unsupported = await uninstall("missing-capability")
 
     assert.equal(unsupported.success, false)
