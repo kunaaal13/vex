@@ -84,6 +84,8 @@ Use a dedicated Linux machine in the customer's own InstaBox workspace. Install 
 
 To opt in, set the `VEX_INSTABOX_PILOT` Worker secret to a JSON object with `userId`, `runnerId`, `machineId`, and `apiKey`. Use the IDs of the customer and their dedicated paired computer. The key needs `machines:read` and `machines:exec` in that workspace. Keep it in the Worker secret store. Select the existing computer for a CLI chat as usual. Update and reconnect the runner after configuring the pilot so it reports support for lease deadlines and adapter cleanup.
 
+For multiple customers, set the secret to an array of up to 20 mappings. Each entry needs a unique user ID and machine ID. An invalid or duplicate entry disables the pilot. The single-object format also works.
+
 The pilot accepts at most 4 vCPUs, 8 GiB of memory, and 20 GiB of persistent disk, with auto-pause within 5 idle minutes and a continuous runtime cap of 15 minutes or less. These limits require customer-approved InstaBox plan settings. Vex wakes the computer for one turn through a 10-minute task lease without renewals. A manually stopped or paused machine has to be started from InstaBox. See [auto-pause and runtime limits](https://instabox.sh/docs/machines/auto-pause) and [InstaBox pricing](https://instabox.sh/docs/pricing).
 
 ### The life of one turn
