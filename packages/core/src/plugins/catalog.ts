@@ -88,7 +88,7 @@ export function pluginRowOf(toolkit: PluginToolkit): PluginRow {
 function pluginStateOf(
   toolkit: PluginToolkit,
   schemed: boolean,
-): Pick<PluginRow, "state" | "hint"> {
+): Pick<PluginRow, "state" | "hint" | "reconnect"> {
   const { name } = toolkit
 
   if (!toolkit.enabled) {
@@ -127,7 +127,11 @@ function pluginStateOf(
   }
 
   if (toolkit.disconnected) {
-    return { state: "reconnect", hint: `Reconnect ${name} to restore access for your bots.` }
+    return {
+      state: "connectable",
+      reconnect: true,
+      hint: `Reconnect ${name} to restore access for your bots.`,
+    }
   }
 
   if (pluginGroupOf(toolkit.authSchemes) === "subscription") {
