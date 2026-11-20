@@ -214,12 +214,12 @@ WantedBy=default.target
 `
 }
 
-function writeUnit(unit: string | Buffer): void {
-  const temporary = `${UNIT_FILE}.${randomUUID()}.tmp`
+function writeServiceFile(file: string, contents: string | Buffer): void {
+  const temporary = `${file}.${randomUUID()}.tmp`
 
   try {
-    writeFileSync(temporary, unit, { flag: "wx", mode: 0o600 })
-    renameSync(temporary, UNIT_FILE)
+    writeFileSync(temporary, contents, { flag: "wx", mode: 0o600 })
+    renameSync(temporary, file)
   } finally {
     rmSync(temporary, { force: true })
   }
@@ -282,7 +282,7 @@ export function installService(root: string): void {
     const wasActive = runningUnit(SYSTEMD_UNIT)
     const legacyActive = legacy && runningUnit(LEGACY_SYSTEMD_UNIT)
 
-    writeUnit(systemdUnit(root))
+    writeServiceFile(UNIT_FILE, systemdUnit(root))
 
     const loaded = run(["systemctl", "--user", "daemon-reload"])
     const canRestart =
@@ -294,7 +294,7 @@ export function installService(root: string): void {
       if (canRestart) run(["systemctl", "--user", "stop", SYSTEMD_UNIT])
 
       if (previous) {
-        writeUnit(previous)
+        writeServiceFile(UNIT_FILE, previous)
       } else {
         run(["systemctl", "--user", "disable", "--now", SYSTEMD_UNIT])
         rmSync(UNIT_FILE, { force: true })
@@ -325,16 +325,52 @@ export function installService(root: string): void {
 
 function installLaunchAgent(root: string): void {
   mkdirSync(dirname(PLIST_FILE), { recursive: true })
-  writeFileSync(PLIST_FILE, launchdPlist(root))
-  // Stop the pre-rename service so there is only one runner after login.
-  run(["launchctl", "bootout", launchdJob(LEGACY_LAUNCHD_LABEL)])
-  rmSync(LEGACY_PLIST_FILE, { force: true })
-  run(["launchctl", "bootout", launchdJob(LAUNCHD_LABEL)])
+  const services = [
+    { job: launchdJob(LAUNCHD_LABEL), file: PLIST_FILE },
+    { job: launchdJob(LEGACY_LAUNCHD_LABEL), file: LEGACY_PLIST_FILE },
+  ]
+  const loaded = services.filter(({ job }) => launchdLoaded(job))
+  const previous = existsSync(PLIST_FILE) ? readFileSync(PLIST_FILE) : null
+  const stopped: string[] = []
+  let replaced = false
 
-  if (!run(["launchctl", "bootstrap", launchdDomain(), PLIST_FILE])) {
-    throw new Error("Could not start the runner login service.")
+  if (loaded.some(({ file }) => !existsSync(file))) {
+    throw new Error("A runner is loaded without its login service file. Stop it before installing.")
   }
 
+  try {
+    for (const { job, file } of loaded) {
+      if (!run(["launchctl", "bootout", job])) {
+        throw new Error("Could not stop the previous runner login service.")
+      }
+
+      stopped.push(file)
+    }
+
+    writeServiceFile(PLIST_FILE, launchdPlist(root))
+    replaced = true
+
+    if (!run(["launchctl", "bootstrap", launchdDomain(), PLIST_FILE])) {
+      throw new Error("Could not start the runner login service.")
+    }
+  } catch (cause) {
+    if (replaced) {
+      if (previous) writeServiceFile(PLIST_FILE, previous)
+      else rmSync(PLIST_FILE, { force: true })
+    }
+
+    const restored = stopped.map((file) => run(["launchctl", "bootstrap", launchdDomain(), file]))
+
+    if (restored.includes(false)) {
+      throw new Error("Could not restart the previous runner login service. Check launchctl.", {
+        cause,
+      })
+    }
+
+    throw cause
+  }
+
+  rmSync(LEGACY_PLIST_FILE, { force: true })
   console.log(`Installed. It starts at login and logs to ${LOG_FILE}.`)
 }
 
@@ -396,11 +432,14 @@ export function uninstallService(): void {
   throw new Error(`No service support on ${process.platform}.`)
 }
 
+function launchdLoaded(job: string): boolean {
+  return Bun.spawnSync(["launchctl", "print", job]).exitCode === 0
+}
+
 function uninstallLaunchAgent(label: string, file: string): void {
   const job = launchdJob(label)
-  const loaded = Bun.spawnSync(["launchctl", "print", job]).exitCode === 0
 
-  if (loaded && !run(["launchctl", "bootout", job])) {
+  if (launchdLoaded(job) && !run(["launchctl", "bootout", job])) {
     throw new Error(`Could not stop ${label}. Check launchctl and try again.`)
   }
 
