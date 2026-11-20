@@ -310,7 +310,11 @@ export class UserHub extends Agent<Env> {
   }
 
   private async resumeComputerRemoval(removal: string): Promise<void> {
-    if (removal === "managed") return this.removeCloudComputer()
+    if (removal === "managed") {
+      await this.removeCloudComputer()
+
+      return
+    }
 
     const separator = removal.indexOf(":")
     const action = removal.slice(0, separator)
@@ -337,14 +341,20 @@ export class UserHub extends Agent<Env> {
     throw new Error("Could not resume the computer removal.")
   }
 
-  private async removeCloudComputer(): Promise<void> {
+  private async removeCloudComputer(): Promise<boolean> {
     const hub = this.env.RUNNER_HUB.getByName(this.name)
-    const runnerId = await hub.removeManagedComputer()
+    const removal = await hub.removeManagedComputer()
 
-    if (!runnerId) return
+    if (!removal) return true
+
+    if (removal.state === "setup-incomplete") return false
+
+    const { runnerId } = removal
 
     this.sql`UPDATE bots SET runner_id = NULL WHERE runner_id = ${runnerId}`
     await hub.finishManagedComputerRemoval(runnerId)
+
+    return true
   }
 
   private accessInstance: AccountAccess | undefined
@@ -848,7 +858,14 @@ export class UserHub extends Agent<Env> {
   /** Deletes the cloud machine and clears the bot assignments that used it. */
   @callable()
   async removeManagedComputer(): Promise<void> {
-    await this.changeComputer(() => this.removeCloudComputer(), "managed", "managed")
+    const removed = await this.changeComputer(
+      () => this.removeCloudComputer(),
+      "managed",
+      "managed",
+    )
+
+    if (!removed)
+      throw new Error("The cloud computer setup is incomplete. Retry setup before removing it.")
   }
 
   /** Completes a confirmed runner uninstall delivered by the runner hub's durable retry. */

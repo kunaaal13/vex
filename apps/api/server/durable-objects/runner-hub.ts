@@ -33,7 +33,7 @@ import { DurableObject } from "cloudflare:workers"
 import { z } from "zod"
 
 import { InstaBoxPilot, type PilotMachine } from "./runner-hub/instabox"
-import { ManagedComputer } from "./runner-hub/managed-computer"
+import { ManagedComputer, type ManagedComputerRemoval } from "./runner-hub/managed-computer"
 import { ManagedInstaBox } from "./runner-hub/managed-instabox"
 import { PilotTurns, type PilotTurnResult } from "./runner-hub/pilot"
 import { RunnerRegistry } from "./runner-hub/registry"
@@ -152,7 +152,7 @@ export class RunnerHub extends DurableObject<Env> {
   }
 
   /** Removes the paid computer, returning the runner ID so the caller can unassign its bots. */
-  async removeManagedComputer(): Promise<string | null> {
+  async removeManagedComputer(): Promise<ManagedComputerRemoval> {
     const removed = await this.managed.remove()
 
     this.configureManagedTurns()

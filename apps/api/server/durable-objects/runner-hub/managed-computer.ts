@@ -22,6 +22,12 @@ const Computer = z.object({
 
 type Computer = z.infer<typeof Computer>
 
+/** A removal receipt or a setup that must recover its create request first. */
+export type ManagedComputerRemoval =
+  | { state: "removed"; runnerId: string }
+  | { state: "setup-incomplete" }
+  | null
+
 /** The subscriber's one cloud computer. Its provider credentials stay in the Worker. */
 export class ManagedComputer {
   private computer: Computer | null = null
@@ -106,12 +112,12 @@ export class ManagedComputer {
   }
 
   /** Deletes the VM, keeping the mapping until the provider confirms removal. */
-  async remove(): Promise<string | null> {
+  async remove(): Promise<ManagedComputerRemoval> {
     const computer = this.computer
 
     if (!computer) return null
 
-    if (computer.removed) return computer.runnerId
+    if (computer.removed) return { state: "removed", runnerId: computer.runnerId }
 
     if (this.busy) throw new Error("Your cloud computer is already being updated.")
 
@@ -131,6 +137,10 @@ export class ManagedComputer {
 
       try {
         const machineId = computer.machineId ?? (await this.existingMachine(provider, computer))
+
+        // Replay the original create key via setup if InstaBox may still accept that request.
+        if (!machineId && !computer.createOperation) return { state: "setup-incomplete" }
+
         const removing = { ...computer, machineId, removeKey }
 
         await this.save(removing)
@@ -139,7 +149,7 @@ export class ManagedComputer {
         this.registry.deleteRunner(computer.runnerId)
         await this.save({ ...removing, removed: true })
 
-        return computer.runnerId
+        return { state: "removed", runnerId: computer.runnerId }
       } finally {
         await claim.release(removeKey)
       }
@@ -179,15 +189,9 @@ export class ManagedComputer {
       const operation = await this.waitForOperation(provider, computer.createOperation)
 
       if (operation.state === "succeeded" && operation.machineId) return operation.machineId
-
-      return (await provider.find(await this.ownerKey()))?.id
     }
 
-    const existing = await provider.find(await this.ownerKey())
-
-    if (existing) return existing.id
-
-    throw new Error("The cloud computer setup is incomplete. Retry setup before removing it.")
+    return (await provider.find(await this.ownerKey()))?.id
   }
 
   private async ensureMachine(provider: ManagedInstaBox, computer: Computer): Promise<string> {
