@@ -189,6 +189,8 @@ export function deferNotice(
 
 /** The newest notifications and what happened to each, for Settings; no endpoints or keys. */
 export function notificationRecords(storage: DurableObjectStorage): NotificationRecord[] {
+  // Take the newest 50 events through their created_at index first, then count only their
+  // deliveries, instead of aggregating every retained event.
   const rows = storage.sql
     .exec<{
       id: string
@@ -206,8 +208,9 @@ export function notificationRecords(storage: DurableObjectStorage): Notification
         COALESCE(SUM(d.status IN ('pending', 'sending')), 0) AS pending,
         COALESCE(SUM(d.status IN ('failed', 'gone', 'expired', 'invalid')), 0) AS failed,
         COALESCE(SUM(d.status = 'suppressed'), 0) AS suppressed
-        FROM notification_events e LEFT JOIN notification_deliveries d ON d.event_id = e.id
-        GROUP BY e.id ORDER BY e.created_at DESC LIMIT 50`,
+        FROM (SELECT * FROM notification_events ORDER BY created_at DESC LIMIT 50) e
+        LEFT JOIN notification_deliveries d ON d.event_id = e.id
+        GROUP BY e.id ORDER BY e.created_at DESC`,
     )
     .toArray()
 
