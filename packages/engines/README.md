@@ -13,6 +13,7 @@ Source folders follow execution seams: `api/` holds provider drivers and model c
 | `run-engine`                                              | Provider dispatch for API engines                                                                          |
 | `model-lists`, `models-dev`                               | Live model catalog acquisition and caching                                                                 |
 | `permission-review`                                       | Permission review: TypeSafe Jev Noul questions, Workers AI text fallback and the conversational classifier |
+| `review-gen`                                              | Bounded, tool-free OpenCode Go generation for GitHub review passes                                         |
 | `plan-usage-fetch`                                        | Vendor usage inspection without independent credential refresh                                             |
 | `orb-choice`, `greeting-context`                          | Bounded Jev avatar and contextual-greeting operations                                                      |
 | `role-gen`, `next-prompt-gen`, `title-gen`, `summary-gen` | Model-backed generation operations                                                                         |

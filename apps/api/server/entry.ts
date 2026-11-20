@@ -12,10 +12,12 @@ import { platformWebUsageShards } from "@vex/server/usage/platform-web-shards"
 import { WorkerEntrypoint } from "cloudflare:workers"
 
 import { api } from "./api/app"
+import { runGitHubReviews } from "./github-reviews"
 import { pages, pageMissed } from "./pages"
 import { agentRequest } from "./transport/agents"
 import { mcpSignInCallback } from "./transport/connector-callback"
 import { gateway } from "./transport/gateway"
+import { githubWebhook } from "./transport/github-webhook"
 import { authorize, mcpApi } from "./transport/mcp"
 import { runner } from "./transport/runner"
 import { webhook } from "./transport/webhook"
@@ -49,6 +51,8 @@ const app = {
     if (url.pathname === OAUTH_AUTHORIZE) return authorize(request, env, oauthOptions(env))
 
     if (url.pathname === `/${FIXED_CLIENT_CALLBACK_PATH}`) return mcpSignInCallback(env, url)
+
+    if (url.pathname === "/hooks/github/app") return githubWebhook(request, env)
 
     if (url.pathname.startsWith("/hooks/")) return webhook(request, env, url)
 
@@ -135,6 +139,12 @@ export default {
     return provider.fetch(request, env, ctx)
   },
   async scheduled(event, env) {
+    if (event.cron === "* * * * *") {
+      await runGitHubReviews(env)
+
+      return
+    }
+
     if (event.cron === "23 * * * *") {
       await moveShardHistory(env, event.scheduledTime)
 

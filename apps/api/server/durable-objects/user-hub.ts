@@ -165,6 +165,7 @@ import {
   updateStandingPermission,
 } from "@vex/server/chat/permission-store"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
+import { GitHubAutomationStore } from "@vex/server/github-automation/store"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import {
   RegisterWebPushInput,
@@ -1070,10 +1071,16 @@ export class UserHub extends Agent<Env> {
 
   /** Forgets a project; its folder stays as it is, and its chats can no longer send. */
   @callable()
-  deleteProject(input: ProjectIdInput): void {
+  async deleteProject(input: ProjectIdInput): Promise<void> {
     const parsed = ProjectIdInput.parse(input)
 
-    return this.projects.deleteProject(parsed)
+    if (this.env.GITHUB_APP_ID) {
+      const store = new GitHubAutomationStore(this.env.DB)
+
+      await store.disconnect({ projectId: parsed.projectId, userId: this.name })
+    }
+
+    this.projects.deleteProject(parsed)
   }
 
   /** A runner's folders, for the add-project dialog (`GET /api/v1/runners/:id/dirs`). */

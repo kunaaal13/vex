@@ -1,0 +1,357 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import type { Project } from "@vex/core/projects/schema"
+
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useAppForm } from "@/shared/hooks/use-app-form"
+import { desktopBridge } from "@/shared/lib/desktop"
+import { useAlert } from "@/shared/ui/alert"
+import { ServiceLogo } from "@/shared/ui/brand-logo"
+import { Button } from "@/shared/ui/button"
+import { Delayed } from "@/shared/ui/delayed"
+import {
+  SettingsCard,
+  SettingsRow,
+  SettingsSection,
+  SettingsStatus,
+} from "@/shared/ui/settings-panel"
+
+import {
+  connectProjectGithub,
+  disconnectProjectGithub,
+  projectGithubQuery,
+  type ProjectGithubCiRun,
+  type ProjectGithubRun,
+} from "../api/project-github"
+
+const GITHUB_ORIGIN = "https://github.com"
+const INSTALL_PATH = /^\/apps\/[a-z0-9-]+\/installations\/new$/
+const RUN_TIME = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" })
+const RUN_LINK = "rounded-sm underline underline-offset-2 focus-visible:focus-ring"
+const RUN_STATUS = {
+  queued: "Queued",
+  running: "Running",
+  completed: "Completed",
+  failed: "Failed",
+  cancelled: "Cancelled",
+} satisfies Record<ProjectGithubRun["status"], string>
+
+const CI_CONCLUSIONS = new Map([
+  ["success", "Succeeded"],
+  ["failure", "Failed"],
+  ["cancelled", "Cancelled"],
+  ["skipped", "Skipped"],
+  ["neutral", "Neutral"],
+  ["timed_out", "Timed out"],
+  ["action_required", "Action required"],
+  ["stale", "Stale"],
+  ["startup_failure", "Failed to start"],
+])
+
+function ConnectRepository({
+  busy,
+  onConnect,
+}: {
+  busy: boolean
+  onConnect: (repository: string) => Promise<void>
+}) {
+  const form = useAppForm({
+    defaultValues: { repository: "" },
+    onSubmit: ({ value }) => onConnect(value.repository.trim()),
+  })
+
+  return (
+    <form
+      className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void form.handleSubmit().catch(() => undefined)
+      }}
+    >
+      <form.AppField
+        name="repository"
+        validators={{
+          onChange: ({ value }) =>
+            /^[a-z\d-]+\/[a-z\d._-]+$/i.test(value.trim()) ? undefined : "Enter owner/name.",
+        }}
+      >
+        {(field) => (
+          <field.TextField
+            label="Repository"
+            placeholder="owner/name"
+            readOnly={busy}
+            maxLength={142}
+            required
+          />
+        )}
+      </form.AppField>
+      <form.Subscribe selector={(state) => [state.canSubmit, state.isDefaultValue]}>
+        {([canSubmit, empty]) => (
+          <Button type="submit" disabled={busy || !canSubmit || empty}>
+            {busy ? "Opening GitHub…" : "Connect GitHub"}
+          </Button>
+        )}
+      </form.Subscribe>
+    </form>
+  )
+}
+
+function RunDetails({
+  status,
+  timestamp,
+  sha,
+}: {
+  status: string
+  timestamp: number
+  sha: string
+}) {
+  const date = new Date(timestamp)
+
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <span>{status}</span>
+      <time dateTime={date.toISOString()}>{RUN_TIME.format(date)}</time>
+      <code title={sha}>{sha.slice(0, 7)}</code>
+    </span>
+  )
+}
+
+function PullRequestRun({ run, repositoryUrl }: { run: ProjectGithubRun; repositoryUrl: string }) {
+  return (
+    <SettingsRow
+      title={
+        <a
+          className={RUN_LINK}
+          href={`${repositoryUrl}/pull/${run.pullNumber}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Pull request #{run.pullNumber}
+        </a>
+      }
+      description={run.summary}
+      status={
+        <RunDetails status={RUN_STATUS[run.status]} timestamp={run.createdAt} sha={run.headSha} />
+      }
+    />
+  )
+}
+
+function ciStatus(run: ProjectGithubCiRun) {
+  if (run.status === "queued") return "Queued"
+
+  if (run.status === "in_progress") return "Running"
+
+  return CI_CONCLUSIONS.get(run.conclusion ?? "") ?? "Completed"
+}
+
+function WorkflowRun({ run, repositoryUrl }: { run: ProjectGithubCiRun; repositoryUrl: string }) {
+  return (
+    <SettingsRow
+      title={
+        <a
+          className={RUN_LINK}
+          href={`${repositoryUrl}/actions/runs/${run.runId}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {run.name}
+        </a>
+      }
+      status={<RunDetails status={ciStatus(run)} timestamp={run.updatedAt} sha={run.headSha} />}
+    />
+  )
+}
+
+/** The selected GitHub repository and the pull request runs it started. */
+export function ProjectGithubSettings({
+  userId,
+  project,
+  connectionResult,
+}: {
+  userId: string
+  project: Project
+  connectionResult: "connected" | "failed" | undefined
+}) {
+  const alert = useAlert()
+  const queryClient = useQueryClient()
+  const query = projectGithubQuery(userId, project.id)
+  const status = useQuery(query)
+
+  const bridge = desktopBridge()
+  const data = status.data
+  const connection = data?.connection
+  const repository = connection ? `${connection.owner}/${connection.name}` : null
+  const repositoryUrl = connection
+    ? `${GITHUB_ORIGIN}/${encodeURIComponent(connection.owner)}/${encodeURIComponent(connection.name)}`
+    : null
+  const canConnect = Boolean(data?.available && !connection && !project.archived)
+
+  const connect = useActionMutation({
+    mutationFn: async (input: string) => {
+      const result = await connectProjectGithub(project.id, input)
+      const destination = URL.parse(result.url)
+
+      if (
+        destination?.origin !== GITHUB_ORIGIN ||
+        !INSTALL_PATH.test(destination.pathname) ||
+        destination.username ||
+        destination.password
+      ) {
+        throw new Error("Vex did not receive a GitHub connection link.")
+      }
+
+      window.location.assign(destination.href)
+    },
+    errorMessage: "Could not start the GitHub connection",
+  })
+  const disconnect = useActionMutation({
+    mutationFn: () => disconnectProjectGithub(project.id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true }),
+    errorMessage: "Could not disconnect GitHub",
+  })
+  const openBrowser = useActionMutation({
+    mutationFn: async () => {
+      if (!bridge) return
+
+      const destination = new URL(`/projects/${project.id}?tab=settings`, bridge.apiOrigin)
+      const opened = await bridge.openExternal(destination.href)
+
+      if (!opened) throw new Error("Open Vex in your browser to connect GitHub.")
+    },
+    errorMessage: "Could not open Vex in your browser",
+  })
+
+  async function confirmDisconnect() {
+    const confirmed = await alert.confirm({
+      title: "Disconnect GitHub?",
+      description: "Vex will stop reviewing new pull requests and remove this run history.",
+      confirmLabel: "Disconnect",
+      destructive: true,
+    })
+
+    if (confirmed) disconnect.mutate()
+  }
+
+  return (
+    <SettingsSection title="GitHub" className="not-first:mt-0">
+      {connectionResult === "failed" ? (
+        <p className="text-xs text-destructive" role="alert">
+          GitHub did not connect. Check that the Vex GitHub App has access to the repository and try
+          again.
+        </p>
+      ) : null}
+      {status.error ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-destructive" role="alert">
+            Could not load the GitHub connection.
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={status.isFetching}
+            onClick={() => void status.refetch()}
+          >
+            Try again
+          </Button>
+        </div>
+      ) : null}
+      {status.isPending ? (
+        <Delayed>
+          <output className="text-xs text-muted-foreground">Loading GitHub…</output>
+        </Delayed>
+      ) : null}
+      {data ? (
+        <SettingsCard>
+          <SettingsRow
+            title={repository ?? "Pull request automation"}
+            logo={<ServiceLogo name="GitHub" />}
+            description={connection ? `Default branch: ${connection.defaultBranch}` : undefined}
+            status={
+              connection ? (
+                <SettingsStatus tone="success">Connected</SettingsStatus>
+              ) : (
+                <SettingsStatus>{data.available ? "Not connected" : "Unavailable"}</SettingsStatus>
+              )
+            }
+            control={
+              connection ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={disconnect.isPending}
+                  onClick={() => void confirmDisconnect()}
+                >
+                  {disconnect.isPending ? "Disconnecting…" : "Disconnect"}
+                </Button>
+              ) : null
+            }
+          >
+            {project.archived && data.available && !connection ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Restore this project to connect GitHub.
+              </p>
+            ) : null}
+            {canConnect && bridge ? (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => openBrowser.mutate()}
+                  disabled={openBrowser.isPending}
+                >
+                  Connect in browser
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  Sign in to Vex in your browser to connect GitHub.
+                </p>
+              </div>
+            ) : null}
+            {canConnect && !bridge ? (
+              <ConnectRepository busy={connect.isPending} onConnect={connect.mutateAsync} />
+            ) : null}
+          </SettingsRow>
+          {connection ? (
+            <SettingsRow
+              title="Recent reviews"
+              description={data.runs.length === 0 ? "No pull request runs yet." : undefined}
+              control={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={status.isFetching}
+                  onClick={() => void status.refetch()}
+                >
+                  Refresh
+                </Button>
+              }
+            />
+          ) : null}
+          {repositoryUrl
+            ? data.runs.map((run) => (
+                <PullRequestRun key={run.id} run={run} repositoryUrl={repositoryUrl} />
+              ))
+            : null}
+          {connection ? (
+            <SettingsRow
+              title="GitHub Actions"
+              description={data.ciRuns.length === 0 ? "No workflow runs yet." : undefined}
+            />
+          ) : null}
+          {repositoryUrl
+            ? data.ciRuns.map((run) => (
+                <WorkflowRun
+                  key={`${run.runId}:${run.attempt}`}
+                  run={run}
+                  repositoryUrl={repositoryUrl}
+                />
+              ))
+            : null}
+        </SettingsCard>
+      ) : null}
+    </SettingsSection>
+  )
+}

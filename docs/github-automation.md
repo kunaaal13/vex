@@ -1,0 +1,18 @@
+# GitHub automation
+
+GitHub automation connects one GitHub repository to a Vex project. It posts advisory PR reviews and mirrors GitHub Actions runs in Project Settings. The production release workflow keeps its existing protected environment and deploy credentials.
+
+## Install
+
+1. Register a [GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) with the deployment’s `/hooks/github/app` webhook, `/api/github/callback` callback and setup URLs, and a random webhook secret. Use user authorization during installation when available. The setup callback also supports a separate authorization step.
+2. Grant repository Contents read, Pull requests write, Checks write, and Actions read. Subscribe to Pull request, Workflow run, Repository, Installation, and Installation repositories events.
+3. Apply the GitHub automation migration to the core D1 database. Set `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` and `GITHUB_APP_WEBHOOK_SECRET` on the API Worker. Keep the OAuth secret, private key, and webhook secret in Worker secrets. Use a separate GitHub App for a different deployment.
+4. As a GitHub repository admin, connect the repository from a Vex project in the web app. Add an OpenCode Go key to the Vex account that owns the project. Reviewers use `hy4-flash-free`; the selected diff and trusted instructions go to that provider for review.
+
+## Verify
+
+- Open a small PR and check the GitHub review, the advisory Vex check, and the Actions run in Project Settings. Reviews normally start on the next minute’s scheduler tick.
+- Push a different commit and confirm the new review belongs to its SHA. Redeliver a webhook and confirm it did not add a second review. Disconnect the project and confirm new deliveries no longer schedule reviews.
+- If an upstream review or check write was unconfirmed, inspect GitHub for its matching run before retrying. Vex reconciles uncertain publishes by their markers and may show a failed run when GitHub cannot confirm receipt.
+
+The review reads commit-pinned patches and runs three tool-free specialists. The project’s GitHub connection does not grant the reviewers a shell or access to deployment credentials. GitHub Actions remains the executor for the CI shown in these runs.

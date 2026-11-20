@@ -49,3 +49,11 @@ POSTHOG_REPLAY_ENABLED=0
 # VAPID_PUBLIC_KEY=
 # VAPID_PRIVATE_KEY=
 # VAPID_SUBJECT=mailto:dev@example.test
+
+# Optional GitHub App for Project Settings. Use an app dedicated to this deployment.
+# GITHUB_APP_ID=
+# GITHUB_APP_SLUG=
+# GITHUB_APP_CLIENT_ID=
+# GITHUB_APP_CLIENT_SECRET=
+# GITHUB_APP_PRIVATE_KEY=
+# GITHUB_APP_WEBHOOK_SECRET=

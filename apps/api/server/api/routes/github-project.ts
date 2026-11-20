@@ -1,0 +1,195 @@
+import { isUndefined } from "@vex/core/shared/guards"
+import { GitHubAutomation } from "@vex/server/github-automation/github"
+import { GitHubAutomationStore } from "@vex/server/github-automation/store"
+import { Hono } from "hono"
+import { HTTPException } from "hono/http-exception"
+import { z } from "zod"
+
+import { githubApp } from "../../github-config"
+import { type ApiEnv, userHub, validate } from "../context"
+
+const ProjectPath = z.object({ projectId: z.coerce.number().int().positive() })
+const Repository = z.object({
+  repository: z
+    .string()
+    .trim()
+    .max(142)
+    .regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/),
+})
+const Callback = z.object({
+  state: z.uuid(),
+  code: z.string().min(1).max(256).optional(),
+  installation_id: z.coerce.number().int().positive().optional(),
+})
+
+function projectLocation(projectId: number, status: "connected" | "failed") {
+  return `/projects/${projectId}?tab=settings&github=${status}`
+}
+
+async function verifierChallenge(verifier: string) {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))
+
+  return btoa(String.fromCharCode(...new Uint8Array(hash)))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "")
+}
+
+/** Signed-in project owners can view, link, and disconnect their GitHub repository. */
+export const githubProject = new Hono<ApiEnv>()
+  .get("/projects/:projectId/github", validate("param", ProjectPath), async (c) => {
+    const { projectId } = c.req.valid("param")
+    const user = c.get("user")
+    const projects = await (await userHub(c.env, user)).listProjects()
+
+    if (!projects.some((project) => project.id === projectId))
+      throw new HTTPException(404, { message: "Project not found." })
+
+    const store = new GitHubAutomationStore(c.env.DB)
+    const connection = await store.connection({ userId: user.id, projectId })
+    const [runs, ciRuns] = connection
+      ? await Promise.all([store.history(connection.id), store.workflows(connection.id)])
+      : [[], []]
+
+    return c.json({
+      available: Boolean(githubApp(c.env)),
+      connection: connection
+        ? {
+            owner: connection.owner,
+            name: connection.name,
+            defaultBranch: connection.defaultBranch,
+          }
+        : null,
+      runs,
+      ciRuns,
+    })
+  })
+  .post(
+    "/projects/:projectId/github",
+    validate("param", ProjectPath),
+    validate("json", Repository),
+    async (c) => {
+      const { projectId } = c.req.valid("param")
+      const { repository } = c.req.valid("json")
+      const user = c.get("user")
+      const projects = await (await userHub(c.env, user)).listProjects()
+
+      if (!projects.some((project) => project.id === projectId && !project.archived))
+        throw new HTTPException(404, { message: "Project not found." })
+
+      const settings = githubApp(c.env)
+
+      if (!settings)
+        throw new HTTPException(503, { message: "GitHub automation is not configured." })
+
+      const store = new GitHubAutomationStore(c.env.DB)
+      const connection = await store.connection({ userId: user.id, projectId })
+
+      if (connection)
+        throw new HTTPException(409, { message: "Disconnect the current repository first." })
+
+      const state = await store.beginConnect({
+        userId: user.id,
+        projectId,
+        repository,
+        sessionHash: c.get("sessionTokenHash"),
+        installationId: null,
+        verifier: null,
+      })
+      const url = new URL(`https://github.com/apps/${settings.appSlug}/installations/new`)
+
+      url.searchParams.set("state", state)
+
+      return c.json({ url: url.toString() })
+    },
+  )
+  .delete("/projects/:projectId/github", validate("param", ProjectPath), async (c) => {
+    const { projectId } = c.req.valid("param")
+    const user = c.get("user")
+    const projects = await (await userHub(c.env, user)).listProjects()
+
+    if (!projects.some((project) => project.id === projectId))
+      throw new HTTPException(404, { message: "Project not found." })
+
+    const disconnected = await new GitHubAutomationStore(c.env.DB).disconnect({
+      userId: user.id,
+      projectId,
+    })
+
+    return c.json({ disconnected })
+  })
+
+/** GitHub's installation and authorization callbacks both require the session that started them. */
+export const githubCallback = new Hono<ApiEnv>().get(
+  "/github/callback",
+  validate("query", Callback),
+  async (c) => {
+    const query = c.req.valid("query")
+    const user = c.get("user")
+    const settings = githubApp(c.env)
+
+    if (!settings) return c.json({ error: "GitHub automation is not configured." }, 503)
+
+    const sessionHash = c.get("sessionTokenHash")
+    const store = new GitHubAutomationStore(c.env.DB)
+    const state = await store.takeConnect(query.state, user.id, sessionHash)
+
+    if (!state) return c.json({ error: "GitHub authorization expired. Start again in Vex." }, 400)
+
+    const projects = await (await userHub(c.env, user)).listProjects()
+
+    if (!projects.some((project) => project.id === state.projectId && !project.archived))
+      return c.json({ error: "Project not found." }, 404)
+
+    const redirectUri = new URL("/api/github/callback", c.env.VEX_ORIGIN).toString()
+
+    if (!query.code) {
+      if (state.verifier || isUndefined(query.installation_id))
+        return c.redirect(projectLocation(state.projectId, "failed"))
+
+      const verifier = crypto.randomUUID() + crypto.randomUUID()
+      const nextState = await store.beginConnect({
+        userId: user.id,
+        projectId: state.projectId,
+        repository: state.repository,
+        sessionHash,
+        installationId: query.installation_id,
+        verifier,
+      })
+      const url = new URL("https://github.com/login/oauth/authorize")
+
+      url.searchParams.set("client_id", settings.clientId)
+      url.searchParams.set("redirect_uri", redirectUri)
+      url.searchParams.set("state", nextState)
+      url.searchParams.set("code_challenge", await verifierChallenge(verifier))
+      url.searchParams.set("code_challenge_method", "S256")
+
+      return c.redirect(url.toString())
+    }
+
+    try {
+      const installationId = state.installationId ?? query.installation_id
+      const repository = await new GitHubAutomation(settings).connect({
+        code: query.code,
+        ...(isUndefined(installationId) ? {} : { installationId }),
+        repository: state.repository,
+        redirectUri,
+        ...(state.verifier ? { codeVerifier: state.verifier } : {}),
+      })
+      const latest = await (await userHub(c.env, user)).listProjects()
+
+      if (!latest.some((project) => project.id === state.projectId && !project.archived))
+        return c.redirect(projectLocation(state.projectId, "failed"))
+
+      const linked = await store.connect({
+        ...repository,
+        projectId: state.projectId,
+        userId: user.id,
+      })
+
+      return c.redirect(projectLocation(state.projectId, linked ? "connected" : "failed"))
+    } catch {
+      return c.redirect(projectLocation(state.projectId, "failed"))
+    }
+  },
+)

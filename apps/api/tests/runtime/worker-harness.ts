@@ -33,6 +33,15 @@ interface BuyerProviders {
   respond(request: RuntimeRequest): Promise<RuntimeResponse | null>
 }
 
+interface GitHubFixtureBindings {
+  GITHUB_APP_ID: string
+  GITHUB_APP_SLUG: string
+  GITHUB_APP_CLIENT_ID: string
+  GITHUB_APP_CLIENT_SECRET: string
+  GITHUB_APP_PRIVATE_KEY: string
+  GITHUB_APP_WEBHOOK_SECRET: string
+}
+
 /** Hashes a bearer token the way the Worker does, so a seeded session answers to it. */
 export async function tokenHash(token: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))
@@ -84,6 +93,7 @@ export async function startWorker(
   usageHistory = false,
   accountUsage = false,
   fastUploadSweep = false,
+  github?: GitHubFixtureBindings,
 ) {
   const built = await buildWorker(directory)
   let source = fastUploadSweep
@@ -122,6 +132,10 @@ export async function startWorker(
   const providers: NonNullable<MiniflareWorkerConfig["env"]> = {
     WHOP_API_KEY: { type: "text", value: "fixture-whop-key" },
     WHOP_PLAN_ID: { type: "text", value: buyer?.plan ?? "plan_unconfigured_fixture" },
+  }
+
+  if (github) {
+    for (const [name, value] of Object.entries(github)) providers[name] = { type: "text", value }
   }
 
   if (buyer?.composioKey) providers.COMPOSIO_API_KEY = { type: "text", value: buyer.composioKey }

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { Link, useNavigate } from "@tanstack/react-router"
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
 import type { ProjectChat } from "@vex/core/projects/schema"
 import { errorMessage } from "@vex/core/shared/errors"
@@ -19,8 +19,11 @@ import { PageHeader } from "@/shared/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { SettingsEmptyState, SettingsList } from "@/shared/ui/settings-panel"
 
+import { ProjectGithubSettings } from "./project-github-settings"
 import { ProjectSettings } from "./project-settings"
 import { ProjectTeam } from "./project-team"
+
+const projectRoute = getRouteApi("/_authed/projects/$projectId")
 
 /** "Writing" or "Needs you" beside a chat that is not idle. */
 function ChatStatus({ chat }: { chat: ProjectChat }) {
@@ -94,6 +97,7 @@ function ChatRow({
 /** A project: where it is and its team, then its chats across every bot or its settings, one at a time. */
 export function ProjectPage({ userId, projectId }: { userId: string; projectId: number }) {
   const navigate = useNavigate()
+  const { tab = "chats", github } = projectRoute.useSearch()
   const projects = useQuery(hubQueries.projects(userId))
   const runners = useQuery(hubQueries.runners(userId))
   const bots = useQuery(hubQueries.bots(userId))
@@ -102,7 +106,6 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
   const [starting, setStarting] = useState(false)
   // The team member a "New chat here" picked; undefined lets the dialog pick the first.
   const [startWith, setStartWith] = useState<number | undefined>(undefined)
-  const [tab, setTab] = useState("chats")
 
   const project = projects.data?.find((item) => item.id === projectId)
   const runner = runners.data?.find((item) => item.id === project?.runnerId)
@@ -171,7 +174,15 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
         <ProjectTeam project={project} onNewChat={(bot) => startChat(bot.id)} />
         <SegmentedControl
           value={tab}
-          onValueChange={setTab}
+          onValueChange={(value) =>
+            void navigate({
+              to: "/projects/$projectId",
+              params: { projectId },
+              search: value === "settings" ? { tab: "settings" } : {},
+              replace: true,
+              resetScroll: false,
+            })
+          }
           aria-label="Project view"
           className="mb-6"
         >
@@ -183,7 +194,12 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
           </SegmentedControlItem>
           <SegmentedControlItem value="settings">Settings</SegmentedControlItem>
         </SegmentedControl>
-        {tab === "settings" ? <ProjectSettings project={project} /> : null}
+        {tab === "settings" ? (
+          <div className="grid gap-6">
+            <ProjectSettings project={project} />
+            <ProjectGithubSettings userId={userId} project={project} connectionResult={github} />
+          </div>
+        ) : null}
         {tab === "chats" ? (
           <div className="grid gap-3">
             {chatsQuery.isPending ? (

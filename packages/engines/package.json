@@ -12,6 +12,7 @@
     "./orb-choice": "./src/jev/orb-choice.ts",
     "./permission-review": "./src/jev/permission-review.ts",
     "./plan-usage-fetch": "./src/acp/plan-usage-fetch.ts",
+    "./review-gen": "./src/generation/review-gen.ts",
     "./role-gen": "./src/generation/role-gen.ts",
     "./run-engine": "./src/api/run-engine.ts",
     "./summary-gen": "./src/generation/summary-gen.ts",

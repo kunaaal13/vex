@@ -411,6 +411,14 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     BEGIN SELECT RAISE(ABORT, 'Room ids are never reused'); END`,
   `CREATE TRIGGER rooms_high_water AFTER INSERT ON rooms
     BEGIN UPDATE id_high_water SET last_id = MAX(last_id, NEW.id) WHERE entity = 'room'; END`,
+  // External GitHub grants outlive the project. An old grant must never name a new project.
+  `CREATE TABLE project_id_high_water (last_id INTEGER NOT NULL)`,
+  `INSERT INTO project_id_high_water (last_id) SELECT IFNULL(MAX(id), 0) FROM projects`,
+  `CREATE TRIGGER projects_fresh_id BEFORE INSERT ON projects
+    WHEN NEW.id IS NULL OR NEW.id <= (SELECT last_id FROM project_id_high_water)
+    BEGIN SELECT RAISE(ABORT, 'Project ids are never reused'); END`,
+  `CREATE TRIGGER projects_high_water AFTER INSERT ON projects
+    BEGIN UPDATE project_id_high_water SET last_id = MAX(last_id, NEW.id); END`,
 ]
 
 /** SQL for a new bot's id: one past every bot id ever handed out, so a deleted bot's never returns. */
@@ -418,6 +426,9 @@ export const NEXT_BOT_ID = "(SELECT last_id + 1 FROM id_high_water WHERE entity 
 
 /** SQL for a new room's id: one past every room id ever handed out, so a deleted room's never returns. */
 export const NEXT_ROOM_ID = "(SELECT last_id + 1 FROM id_high_water WHERE entity = 'room')"
+
+/** A project never inherits a deleted project's identity or external grants. */
+export const NEXT_PROJECT_ID = "(SELECT last_id + 1 FROM project_id_high_water)"
 
 export const BotRow = z.object({
   id: z.int().positive(),

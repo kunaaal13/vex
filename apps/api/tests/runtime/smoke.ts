@@ -11,6 +11,7 @@ import { checkAttachmentGc } from "./attachment-gc"
 import { checkAttentionTools } from "./attention-tools"
 import { checkConnections } from "./connections"
 import { checkDeskDecisions } from "./desk-decisions"
+import { checkGitHubAutomation } from "./github-automation"
 import { checkManagedComputer } from "./managed-computer"
 import { checkMonthlyArchive } from "./monthly-archive"
 import { checkDelegationAttachments, checkNormalSend } from "./normal-send"
@@ -43,6 +44,7 @@ await checkManagedComputer(await mkdtemp(join(directory, "managed-computer-")))
 await checkObsidian(await mkdtemp(join(directory, "obsidian-")))
 await checkDeskDecisions(await mkdtemp(join(directory, "desk-decisions-")))
 await checkAttentionTools(await mkdtemp(join(directory, "attention-tools-")))
+await checkGitHubAutomation(await mkdtemp(join(directory, "github-automation-")))
 await checkWebPush(await mkdtemp(join(directory, "web-push-")))
 await checkWebQuotaRollover()
 await checkMonthlyArchive(await mkdtemp(join(directory, "monthly-archive-")))

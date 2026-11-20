@@ -15,6 +15,7 @@ Internal folders group `projects/` (placement, worktrees and Git), `delivery/` (
 | `packages/runner/src/processes/child-env.ts` (internal)   | `childEnvironment(parent, extra)`: the computer's environment without Node/Bun/Electron switches, Vex's own variables, vendor API keys and base URLs, plus `extra`; `ChildEnvironment`                                                                                                                                                                                                                                          | pure |
 | `@vex/runner/pair`                                        | `pairRunner({ url, pairToken, name })`: spends a one-time token at `POST /runner/pair`, returns the `RunnerConfig`                                                                                                                                                                                                                                                                                                              | I/O  |
 | `@vex/runner/adapter`                                     | `AdapterLauncher` / `AdapterCommand` (how the host starts an adapter), `findAdapterScript(engine, from)`, `findCodexBinary(adapterScript)` (the native `codex`, for `CODEX_PATH`), `scriptLauncher()` (the CLI's), `spawnAdapter` (environment from `childEnvironment`; `stop` closes stdin, then SIGTERMs the adapter, then SIGKILLs its group), `stopAllAdapters()`, `ADAPTER_PACKAGES`: adapters in their own process groups | I/O  |
+| `@vex/runner/ci`                                          | `probeCi(config)` checks a dedicated Linux account and a local pinned image. `runCi(config, input, signal)` verifies the staged archive digest and runs the fixed `/usr/local/bin/vex-ci` recipe in an offline rootless Podman container.                                                                                                                                                                                       | I/O  |
 | `packages/runner/src/delivery/connection.ts` (internal)   | `RunnerConnection`: the socket, with backoff, pings, half-open detection, `stop()`                                                                                                                                                                                                                                                                                                                                              | I/O  |
 | `packages/runner/src/processes/run-command.ts` (internal) | `runCommand(argv, limit?)`: the runner's checkpoint `Exec` — stdout of a git argv, stopping the command once stdout passes `limit.maxBytes`                                                                                                                                                                                                                                                                                     | I/O  |
 | `packages/runner/src/workspace.ts` (internal)             | `writeSkills`, `writeAttachments`: a turn's files in its working folder (a project turn gets no skills written and its files under `.vex/`)                                                                                                                                                                                                                                                                                     | I/O  |
@@ -42,3 +43,22 @@ bun run --cwd packages/runner test:acp-startup --runtime "$PWD/apps/desktop/rele
 The second command requires an unpacked desktop build; adjust the artifact path for your architecture. This local-only harness requires macOS `sandbox-exec` and refuses to launch adapters without verified file-read and network denial. It uses isolated temporary home/config directories, an allowlisted environment, blocked Mach services (including keychain access), and the real runner launcher and ACP SDK. Only `initialize` is sent; permission requests are denied, and no login, session creation or prompt is requested. Adapter processes are stopped before temporary files are removed.
 
 Success means both adapters negotiated ACP under that runtime. It does not establish live vendor execution, desktop UI behavior, signed distribution, or authentication. Electron can print a `task_name_for_pid` denial under the isolation policy even when the handshake passes.
+
+## Isolated CI executor
+
+Use a dedicated non-root Linux account with local Podman, subordinate IDs, seccomp, and delegated cgroup v2 CPU, memory, and PID controllers. Configure a private staging directory and a locally provisioned CI image pinned to its registry digest or image ID. The image contains GNU tar, `/bin/sh`, and the trusted `/usr/local/bin/vex-ci` recipe with its offline dependencies. Use a disposable VM for untrusted public workloads.
+
+The source broker stages a mode-0600 tar of the exact commit in the runner-owned mode-0700 directory, then passes only its basename and digest with the commit SHA. The executor verifies the digest and streams the bytes to private tmpfs. The job starts offline in a fresh container with capped resources, a read-only image, and no host bind mounts. The container monitor applies a 10-minute deadline independently of the runner. Treat an unconfirmed cleanup as a runner failure.
+
+### Linux CI smoke
+
+On the dedicated test account, substitute the digest of a locally provisioned Ubuntu base image in `VEX_CI_E2E_BASE`. Build the fixture and run it from the repository root.
+
+```sh
+vex_ci_fixture_id=$(mktemp)
+podman build --pull=never --network=none \
+  --build-arg BASE_IMAGE="$VEX_CI_E2E_BASE" --iidfile "$vex_ci_fixture_id" \
+  -f packages/runner/src/ci/fixture/Containerfile packages/runner/src/ci/fixture
+VEX_CI_E2E_IMAGE="$(cat "$vex_ci_fixture_id")" bun packages/runner/src/ci/smoke.ts
+unlink "$vex_ci_fixture_id"
+```
