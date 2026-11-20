@@ -147,6 +147,18 @@ function markdownResponse(request: Request, body: string, status = 200): Respons
   })
 }
 
+const NOT_FOUND_MARKDOWN =
+  "# Page not found\n\nThis page does not exist. See https://tryvex.cc/llms.txt for information about Vex.\n"
+const UNAVAILABLE_MARKDOWN =
+  "# Page unavailable\n\nThis page could not be loaded. Try again shortly, or see https://tryvex.cc/llms.txt for information about Vex.\n"
+
+/** Answers a failed markdown read with its own status and a body that never echoes the asset's. */
+function markdownFailure(request: Request, status: number): Response {
+  const body = status === 404 ? NOT_FOUND_MARKDOWN : UNAVAILABLE_MARKDOWN
+
+  return markdownResponse(request, body, status)
+}
+
 export default {
   async scheduled(event, env) {
     if (event.cron === "37 3 * * *") await reportD1Capacity("vex-waitlist", env.DB)
@@ -181,6 +193,8 @@ export default {
 
     if (mdPath !== undefined && markdown) {
       const md = await env.ASSETS.fetch(new Request(new URL(mdPath, request.url), request))
+
+      if (!md.ok) return markdownFailure(request, md.status)
 
       return markdownResponse(request, await md.text())
     }
@@ -219,13 +233,7 @@ export default {
       home && isRead ? new Request(new URL("/", request.url), { method: request.method }) : request
     const asset = await env.ASSETS.fetch(assetRequest)
 
-    if (asset.status === 404 && markdown) {
-      return markdownResponse(
-        request,
-        "# Page not found\n\nThis page does not exist. See https://tryvex.cc/llms.txt for information about Vex.\n",
-        404,
-      )
-    }
+    if (asset.status === 404 && markdown) return markdownFailure(request, 404)
 
     if (!home && asset.status !== 404 && mdPath === undefined) return asset
 
