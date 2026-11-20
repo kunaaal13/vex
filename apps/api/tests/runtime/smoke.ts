@@ -18,6 +18,7 @@ import { checkRunnerPairing } from "./runner-pairing"
 import { checkSecurity } from "./security"
 import { callSocket, type RuntimeSocket } from "./socket"
 import { checkWebPush } from "./web-push"
+import { checkWebQuotaRollover } from "./web-quota-rollover"
 import { FIXTURE, seedOwnerSession, startWorker, tokenHash } from "./worker-harness"
 
 /** How long a socket close or broadcast may take after the request that causes it. */
@@ -35,6 +36,7 @@ await checkObsidian(await mkdtemp(join(directory, "obsidian-")))
 await checkDeskDecisions(await mkdtemp(join(directory, "desk-decisions-")))
 await checkAttentionTools(await mkdtemp(join(directory, "attention-tools-")))
 await checkWebPush(await mkdtemp(join(directory, "web-push-")))
+await checkWebQuotaRollover()
 
 const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory)
 const sockets = new Set<RuntimeSocket>()

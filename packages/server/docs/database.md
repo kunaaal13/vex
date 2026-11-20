@@ -31,6 +31,14 @@ At the threshold, identify the tables driving growth. Split a growing data famil
 
 Verify a restore with an approved export and an isolated database. Confirm the schema and record counts, then exercise the relevant account or waitlist flow against the copy. Treat exports as sensitive and remove them after verification. D1 Time Travel restores the original database in place, so capture a current bookmark and get approval before using it in production. See [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) and [Time Travel and backups](https://developers.cloudflare.com/d1/reference/time-travel/).
 
+### Web provider quota rollover
+
+Run `bun --no-env-file apps/api/scripts/d1-web-rollover.ts` to plan. At 75% capacity on the active quota database, the plan selects a fresh database for the next UTC month with at least two days of rollout time. With approval, run the same command with `--apply` to provision it and verify the existing quota schema. Rerunning the command in the same planning window reuses the database with the same name. The command prints the native D1 binding and the updated `PLATFORM_WEB_USAGE_SHARDS` value. Add both to Wrangler, verify the binding and deploy before activation. The command does not deploy.
+
+The activation schedule is an ordered, comma-separated list of UTC months. Keep it append-only. Each UTC month has one database for daily TinyFish debits and monthly Exa debits, including the shared spending limits. Core owns the periods before the first activation. A missing active binding stops hosted web requests, so a second database cannot grant the same allowance again. After activation, keep the same schedule and binding in rollback builds.
+
+This procedure moves future web provider quota writes only. Existing rows remain in their original database. Core account data, monthly turn accounting, and waitlist data keep their current databases.
+
 ## Durable Objects
 
 - Each DO's schema is an append-only list of DDL strings. A migration's version is its position in the list, recorded in `schema_migrations`. Change a schema by appending an entry.
