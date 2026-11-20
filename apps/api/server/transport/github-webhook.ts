@@ -84,7 +84,6 @@ export async function githubWebhook(request: Request, env: Env) {
     await new GitHubCiStore(env.DB).enqueue(connection, {
       pullNumber: event.pullNumber,
       headSha: event.headSha,
-      baseSha: event.baseSha,
     })
   }
 

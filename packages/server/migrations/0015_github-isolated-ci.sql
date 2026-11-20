@@ -4,7 +4,6 @@ CREATE TABLE `github_ci_jobs` (
 	`runner_id` text NOT NULL,
 	`pull_number` integer NOT NULL,
 	`head_sha` text NOT NULL,
-	`base_sha` text NOT NULL,
 	`status` text DEFAULT 'queued' NOT NULL,
 	`attempts` integer DEFAULT 0 NOT NULL,
 	`lease_id` text,

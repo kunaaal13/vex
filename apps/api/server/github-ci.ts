@@ -19,14 +19,16 @@ export async function runGitHubCiPublisher(env: Env) {
 
   await Promise.allSettled(
     running.map(async (job) => {
-      const connection = await store.connection(job.connectionId)
+      try {
+        const connection = await store.connection(job.connectionId)
 
-      if (!connection) return
+        if (!connection) return
 
-      const pr = await github.pullRequest(connection, job.pullNumber)
+        const pr = await github.pullRequest(connection, job.pullNumber)
 
-      if (!pr.open || pr.draft || pr.headSha !== job.headSha || pr.baseSha !== job.baseSha) {
-        await store.closeActive(job)
+        if (!pr.open || pr.draft || pr.headSha !== job.headSha) await store.closeActive(job)
+      } finally {
+        await store.recordActiveCheck(job)
       }
     }),
   )
@@ -62,7 +64,7 @@ export async function runGitHubCiPublisher(env: Env) {
       }
 
       const pr = await github.pullRequest(connection, job.pullNumber)
-      const stale = !pr.open || pr.draft || pr.headSha !== job.headSha || pr.baseSha !== job.baseSha
+      const stale = !pr.open || pr.draft || pr.headSha !== job.headSha
       const passed = job.status === "completed" && job.exitCode === 0
       const cancelled = stale || job.status === "cancelled"
       const conclusion = cancelled ? "cancelled" : passed ? "success" : "failure"

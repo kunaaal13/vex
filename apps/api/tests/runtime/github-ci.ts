@@ -148,6 +148,7 @@ const Check = z.object({
 function githubProvider(gzip: Uint8Array<ArrayBuffer>) {
   const checks: z.infer<typeof Check>[] = []
   const fetched: string[] = []
+  let currentBase = BASE
   const repository = {
     id: REPOSITORY_ID,
     owner: { login: "fixture" },
@@ -216,7 +217,7 @@ function githubProvider(gzip: Uint8Array<ArrayBuffer>) {
         state: "open",
         draft: false,
         changed_files: 1,
-        base: { sha: BASE, ref: "main", repo: { id: REPOSITORY_ID } },
+        base: { sha: currentBase, ref: "main", repo: { id: REPOSITORY_ID } },
         head: { sha: HEAD, repo: { id: REPOSITORY_ID } },
       })
     }
@@ -250,7 +251,14 @@ function githubProvider(gzip: Uint8Array<ArrayBuffer>) {
     return null
   }
 
-  return { respond, checks, fetched }
+  return {
+    respond,
+    checks,
+    fetched,
+    retarget() {
+      currentBase = "c".repeat(40)
+    },
+  }
 }
 
 async function deliver(
@@ -415,6 +423,9 @@ export async function checkGitHubCi(directory: string) {
     assert.equal(await db.prepare("SELECT COUNT(*) AS total FROM github_ci_jobs").first("total"), 1)
     assert.equal((await claimRequest(worker, other.authorization)).status, 204)
     const first = await claim(worker, primary.authorization, archive)
+
+    github.retarget()
+    assert.equal((await worker.scheduled({ cron: "* * * * *" })).outcome, "ok")
 
     assert.equal((await leaseStatus(worker, primary.authorization, first)).status, 204)
     assert.equal((await leaseStatus(worker, other.authorization, first)).status, 409)

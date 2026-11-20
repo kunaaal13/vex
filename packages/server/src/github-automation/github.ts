@@ -421,13 +421,12 @@ function presentPull(pull: z.infer<typeof Pull>): GitHubPullRequest {
   }
 }
 
+function matchesOpenHead(pull: z.infer<typeof Pull>, headSha: string): boolean {
+  return pull.state === "open" && !pull.draft && pull.head.sha === headSha
+}
+
 function matchesPull(pull: z.infer<typeof Pull>, pin: GitHubReviewPin): boolean {
-  return (
-    pull.state === "open" &&
-    !pull.draft &&
-    pull.head.sha === pin.headSha &&
-    pull.base.sha === pin.baseSha
-  )
+  return matchesOpenHead(pull, pin.headSha) && pull.base.sha === pin.baseSha
 }
 
 function marker(runId: string): string {
@@ -703,7 +702,7 @@ export class GitHubAutomation {
   /** Stage the exact head of a still-open, same-repository PR as an uncompressed tar. */
   async sourceArchive(
     binding: GitHubRepositoryBinding,
-    input: GitHubReviewPin,
+    input: Pick<GitHubReviewPin, "pullNumber" | "headSha">,
   ): Promise<ArrayBuffer | null> {
     const session = await this.repositorySession(binding, {
       contents: "read",
@@ -711,7 +710,10 @@ export class GitHubAutomation {
     })
     const pull = await this.fetchPull(session, input.pullNumber)
 
-    if (!matchesPull(pull, input) || pull.head.repo?.id !== session.repository.repositoryId)
+    if (
+      !matchesOpenHead(pull, input.headSha) ||
+      pull.head.repo?.id !== session.repository.repositoryId
+    )
       return null
 
     const source = await this.requestGitHub(`${API}${session.path}/tarball/${pull.head.sha}`, {
@@ -741,7 +743,10 @@ export class GitHubAutomation {
     const archive = await readSourceArchive(download)
     const latest = await this.fetchPull(session, input.pullNumber)
 
-    if (!matchesPull(latest, input) || latest.head.repo?.id !== session.repository.repositoryId)
+    if (
+      !matchesOpenHead(latest, input.headSha) ||
+      latest.head.repo?.id !== session.repository.repositoryId
+    )
       return null
 
     return archive

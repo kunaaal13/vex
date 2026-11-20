@@ -114,7 +114,6 @@ export const githubCiJobs = sqliteTable(
     runnerId: text("runner_id").notNull(),
     pullNumber: integer("pull_number").notNull(),
     headSha: text("head_sha").notNull(),
-    baseSha: text("base_sha").notNull(),
     status: text("status", { enum: ["queued", "running", "completed", "failed", "cancelled"] })
       .notNull()
       .default("queued"),

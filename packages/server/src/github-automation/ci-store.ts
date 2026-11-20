@@ -16,7 +16,7 @@ const finalStatuses = ["completed", "failed", "cancelled"] as const
 /** One leased execution of a commit on the selected computer. */
 export type CiJob = typeof jobs.$inferSelect
 
-type Head = Pick<CiJob, "pullNumber" | "headSha" | "baseSha">
+type Head = Pick<CiJob, "pullNumber" | "headSha">
 type Runner = { userId: string; runnerId: string }
 type EndJob = Pick<CiJob, "exitCode" | "output" | "truncated"> & {
   status: (typeof finalStatuses)[number]
@@ -157,6 +157,15 @@ export class GitHubCiStore {
       .where(and(eq(jobs.status, "running"), gt(jobs.leaseUntil, now)))
       .orderBy(jobs.updatedAt)
       .limit(2)
+  }
+
+  async recordActiveCheck(job: CiJob, now = Date.now()) {
+    if (!job.leaseId) return
+
+    await this.db
+      .update(jobs)
+      .set({ updatedAt: now })
+      .where(and(eq(jobs.id, job.id), eq(jobs.leaseId, job.leaseId), eq(jobs.status, "running")))
   }
 
   async closeActive(job: CiJob, now = Date.now()) {
