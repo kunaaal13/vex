@@ -181,10 +181,17 @@ export function nextRunAt(
   }
 
   const [hour = 0, minute = 0] = schedule.time.split(":").map(Number)
+  const start = zoned(after, timezone)
 
   // Walk forward day by day (eight covers any weekly gap) until a matching day's time is ahead.
   for (let offset = 0; offset <= 8; offset++) {
-    const day = zoned(after + offset * DAY_MS, timezone)
+    const date = new Date(Date.UTC(start.year, start.month - 1, start.day + offset))
+    const day = {
+      year: date.getUTCFullYear(),
+      month: date.getUTCMonth() + 1,
+      day: date.getUTCDate(),
+      weekday: date.getUTCDay(),
+    }
 
     const fits =
       schedule.kind === "daily" ||

@@ -319,21 +319,44 @@ async function checkOne(rawUrl: string): Promise<UrlCheck> {
   if (url.protocol !== "https:" && url.protocol !== "http:")
     return { url: rawUrl, status: null, finalUrl: null, error: "only http and https URLs" }
 
-  const init = {
-    headers: { "User-Agent": "Vex" },
-    redirect: "follow",
-    signal: AbortSignal.timeout(10_000),
-  } satisfies RequestInit
-
   try {
-    let response = await fetch(url, { ...init, method: "HEAD" })
+    const signal = AbortSignal.timeout(10_000)
+    let current = url.href
+    let method = "HEAD"
 
-    if (response.status === 405 || response.status === 501) {
-      response = await fetch(url, { ...init, method: "GET" })
+    for (let redirects = 0; redirects <= 5; redirects++) {
+      current = await checkedUrl(current, signal)
+      const response = await fetch(current, {
+        method,
+        headers: { "User-Agent": "Vex" },
+        redirect: "manual",
+        signal,
+      })
+
+      if ([301, 302, 303, 307, 308].includes(response.status)) {
+        const location = response.headers.get("location")
+
+        await response.body?.cancel()
+
+        if (!location) throw new Error("Invalid redirect")
+
+        current = new URL(location, current).href
+        continue
+      }
+
+      if (method === "HEAD" && (response.status === 405 || response.status === 501)) {
+        await response.body?.cancel()
+        method = "GET"
+        redirects--
+        continue
+      }
+
       await response.body?.cancel()
+
+      return { url: rawUrl, status: response.status, finalUrl: current, error: null }
     }
 
-    return { url: rawUrl, status: response.status, finalUrl: response.url || rawUrl, error: null }
+    throw new Error("Too many redirects")
   } catch (error) {
     const timedOut = error instanceof Error && error.name === "TimeoutError"
 

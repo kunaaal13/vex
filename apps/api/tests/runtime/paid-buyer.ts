@@ -69,6 +69,7 @@ export async function checkPaidBuyer(directory: string) {
   let billingLookups = 0
   let cancelled = false
   let billingUnavailable = false
+  let onBillingOutage: (() => Promise<void>) | undefined
   let refundedAmount = "0.00"
   const started = Date.now() - 60_000
   const paidEnd = Date.now() + 86_400_000
@@ -105,7 +106,11 @@ export async function checkPaidBuyer(directory: string) {
       if (url.origin === "https://api.whop.com" && url.pathname === "/api/v1/memberships") {
         billingLookups += 1
 
-        if (billingUnavailable) return RuntimeResponse.json({}, { status: 503 })
+        if (billingUnavailable) {
+          await onBillingOutage?.()
+
+          return RuntimeResponse.json({}, { status: 503 })
+        }
 
         assert.equal(url.searchParams.get("member_id"), MEMBER)
         assert.equal(url.searchParams.get("variant_id"), PLAN)
@@ -390,9 +395,39 @@ export async function checkPaidBuyer(directory: string) {
 
     billingUnavailable = true
     await checkAccess(503)
+    const pairing = async (id: string) => {
+      const result = await callSocket(hub, id, "createRunnerPairing")
+
+      return z.object({ pairToken: z.string() }).parse(result.result).pairToken
+    }
+    const pair = (pairToken: string) =>
+      worker.fetch(`${FIXTURE.origin}/runner/pair`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pairToken, name: "Local runner" }),
+      })
+    const livePair = await pairing("outage-live-pair")
+    const expiredPair = await pairing("outage-expired-pair")
+    const renewedPair = await pairing("outage-renewed-pair")
+
+    assert.equal((await pair(livePair)).status, 200)
+    await db
+      .prepare("UPDATE whop_buyers SET paid_until = ?, checked_at = 0 WHERE user_id = ?")
+      .bind(Date.now() - 1000, USER)
+      .run()
+    assert.equal((await pair(expiredPair)).status, 401)
+    onBillingOutage = async () => {
+      await db
+        .prepare("UPDATE whop_buyers SET paid_until = ?, checked_at = 0 WHERE user_id = ?")
+        .bind(paidEnd, USER)
+        .run()
+    }
+
+    assert.equal((await pair(renewedPair)).status, 200)
+    onBillingOutage = undefined
     billingUnavailable = false
     await checkAccess(200)
-    console.log("PASS a Whop outage fails closed and the same session recovers")
+    console.log("PASS a Whop outage respects the latest paid boundary for runner pairing")
 
     cancelled = true
     await checkAccess(200)

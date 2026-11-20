@@ -64,6 +64,8 @@ export async function updateRunner(url: string, args: string[]): Promise<void> {
 }
 
 export function watchRunnerUpdates(runner: RunnerHandle, url: string): () => void {
+  if (process.platform === "win32") return () => {}
+
   const running = releaseId()
 
   if (!running) return () => {}

@@ -14,7 +14,7 @@ export interface Composer {
   pending: boolean
   /** Why the last send failed, in plain words. */
   error: string | null
-  /** Text or uploaded files to send, nothing uploading and no send pending. */
+  /** Text or uploaded files to send, all files uploaded and no send pending. */
   canSend: boolean
   /** Sends the draft with the uploaded files; on acceptance clears only what was sent. */
   submit: () => Promise<boolean>
@@ -38,13 +38,14 @@ export function useComposer({
 }): Composer {
   const files = useAttachments(isUndefined(accept) ? {} : { accept })
   const { draft, setDraft, pending, error, submit: sendDraft } = useMessageDraft(userId, key, send)
+  const filesReady = files.error === null && files.items.every((item) => item.status === "done")
 
   // Files belong to the conversation they were attached in: leaving it aborts their uploads and
   // frees their previews, so no send can carry them into another chat.
   useRetireOnChange(key, () => files.clear())
 
   async function submit() {
-    if (files.uploading) return false
+    if (!filesReady) return false
 
     const sent = files.items.flatMap((item) => (item.ref ? [item.key] : []))
     const accepted = await sendDraft(files.refs)
@@ -54,7 +55,7 @@ export function useComposer({
     return accepted
   }
 
-  const canSend = (draft.trim().length > 0 || files.refs.length > 0) && !files.uploading && !pending
+  const canSend = (draft.trim().length > 0 || files.refs.length > 0) && filesReady && !pending
 
   return { files, draft, setDraft, pending, error, canSend, submit }
 }

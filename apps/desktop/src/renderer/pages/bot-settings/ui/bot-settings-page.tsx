@@ -58,12 +58,27 @@ const ACTIVE_TAB = { className: "bg-secondary text-foreground" }
  * (`BotSettingsNav`); phones, without that sidebar, get them as tabs here.
  */
 export function BotSettingsLayout({ botId }: { botId: number }) {
-  const bot = useBot(botId)
+  const { userId } = useHubActions()
+  const bots = useQuery(hubQueries.bots(userId))
+  const bot = bots.data?.find((candidate) => candidate.id === botId) ?? null
+
+  if (!bots.data && bots.error) {
+    return (
+      <main className="grid flex-1 place-items-center p-8">
+        <div role="alert" className="flex items-center gap-2 text-md text-destructive">
+          <span>Could not load bot settings.</span>
+          <Button variant="ghost" size="sm" onClick={() => void bots.refetch()}>
+            Retry
+          </Button>
+        </div>
+      </main>
+    )
+  }
 
   if (!bot) {
     return (
       <main className="grid flex-1 place-items-center p-8 text-md text-muted-foreground">
-        {bot === undefined ? <Delayed>Loading…</Delayed> : "This bot no longer exists."}
+        {!bots.data ? <Delayed>Loading…</Delayed> : "This bot no longer exists."}
       </main>
     )
   }

@@ -20,12 +20,12 @@ function stubFetch(answer: (url: string, method: string) => Response): void {
 describe("url_check", () => {
   test("statuses, redirects, HEAD refusals and bad input, in order", async () => {
     stubFetch((url, method) => {
+      if (url.startsWith("https://cloudflare-dns.com/dns-query?")) {
+        return Response.json({ Answer: [{ type: 1, data: "203.0.113.1" }] })
+      }
+
       if (url.includes("moved")) {
-        const response = new Response(null, { status: 200 })
-
-        Object.defineProperty(response, "url", { value: "https://example.com/new" })
-
-        return response
+        return new Response(null, { status: 302, headers: { Location: "/new" } })
       }
 
       if (url.includes("nohead") && method === "HEAD") return new Response(null, { status: 405 })

@@ -58,8 +58,12 @@ function computerName(): string {
  * status the window shows. Keeps the computer awake while a turn is running.
  */
 export class RunnerHost {
+  private startupPending = true
+  private stopped = false
+  private pairingGeneration = 0
   private config: RunnerConfig | null = null
   private runner: RunnerHandle | null = null
+  private stoppingRunner: Promise<void> | null = null
   private runnerStatus: RunnerStatus = { online: false, activeTurns: 0, turns: [] }
   private notice: string | null = null
   private blocker: number | null = null
@@ -69,6 +73,9 @@ export class RunnerHost {
 
   /** Starts the runner if this computer was paired with the same Vex before. */
   start(): void {
+    if (!this.startupPending) return
+
+    this.startupPending = false
     const saved = readPairing(this.options.log)
 
     // A pairing made against another Vex (the app was pointed elsewhere) stays unused.
@@ -104,13 +111,22 @@ export class RunnerHost {
 
   /** Pairs this computer with a one-time token from Settings and starts the runner. */
   async pair(pairToken: string): Promise<DesktopRunnerStatus> {
+    if (this.stopped) throw new Error("Vex is quitting.")
+
+    this.startupPending = false
+    const generation = ++this.pairingGeneration
+
     await this.stopRunner()
+
+    if (generation !== this.pairingGeneration) throw new Error("Pairing was canceled.")
 
     const config = await pairRunner({
       url: this.options.appUrl,
       pairToken,
       name: computerName(),
     })
+
+    if (generation !== this.pairingGeneration) throw new Error("Pairing was canceled.")
 
     savePairing(config)
     this.notice = null
@@ -122,6 +138,8 @@ export class RunnerHost {
 
   /** Stops the runner and forgets the pairing on this computer. */
   async unpair(): Promise<DesktopRunnerStatus> {
+    this.startupPending = false
+    this.pairingGeneration++
     await this.stopRunner()
     clearPairing()
     this.config = null
@@ -132,6 +150,9 @@ export class RunnerHost {
 
   /** Ends the runner and every CLI it started: for quitting the app. */
   async stop(): Promise<void> {
+    this.startupPending = false
+    this.stopped = true
+    this.pairingGeneration++
     await this.stopRunner()
   }
 
@@ -182,11 +203,23 @@ export class RunnerHost {
   }
 
   private async stopRunner(): Promise<void> {
+    if (this.stoppingRunner) return this.stoppingRunner
+
     const runner = this.runner
 
     this.runner = null
 
-    if (runner) await runner.stop()
+    if (runner) {
+      const stopping = runner.stop()
+
+      this.stoppingRunner = stopping
+
+      try {
+        await stopping
+      } finally {
+        this.stoppingRunner = null
+      }
+    }
 
     this.runnerStatus = { online: false, activeTurns: 0, turns: [] }
     this.keepAwake(false)

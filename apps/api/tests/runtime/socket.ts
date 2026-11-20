@@ -36,6 +36,7 @@ export function callSocket(
     | "actOnDeskCard"
     | "stop"
     | "listQueue"
+    | "unqueue"
     | "resumeQueue"
     | "addStandingPermission"
     | "listModels"

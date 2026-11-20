@@ -13,6 +13,7 @@ import {
 import { transferAccountUsage } from "@vex/server/database/account-usage-transfer"
 import {
   addTokens,
+  accountRefusal,
   claimTurn,
   listPeople,
   monthOf,
@@ -227,6 +228,33 @@ export async function checkAccountUsageShards(directory: string) {
     await shard.prepare("DROP TRIGGER fixture_adjustment_delay").run()
 
     const authority = await accountUsageDatabase(env, account)
+    const billingEnv = { ...env, WHOP_API_KEY: "fixture-key", WHOP_PLAN_ID: "fixture-plan" }
+    const expiredAt = Date.now() - 1000
+
+    await shard
+      .prepare("UPDATE whop_buyers SET paid_until = ?, checked_at = 0 WHERE user_id = ?")
+      .bind(expiredAt, account)
+      .run()
+    const outage = () => Promise.reject(new Error("fixture outage"))
+
+    assert.deepEqual(await accountRefusal(billingEnv, account, Date.now(), outage), {
+      reason: "billing",
+      endedAt: expiredAt,
+    })
+    const renewDuringOutage = async () => {
+      await shard
+        .prepare("UPDATE whop_buyers SET paid_until = ?, checked_at = 0 WHERE user_id = ?")
+        .bind(now + 60 * 60 * 1000, account)
+        .run()
+
+      throw new Error("fixture outage")
+    }
+
+    assert.equal(await accountRefusal(billingEnv, account, Date.now(), renewDuringOutage), null)
+    await shard
+      .prepare("UPDATE whop_buyers SET checked_at = ? WHERE user_id = ?")
+      .bind(Date.now(), account)
+      .run()
     const claims = await Promise.all([
       claimTurn(authority, account, now),
       claimTurn(authority, account, now),
@@ -245,6 +273,13 @@ export async function checkAccountUsageShards(directory: string) {
       2,
     )
 
+    const freshGrant = () =>
+      shard
+        .prepare("UPDATE whop_buyers SET checked_at = ? WHERE user_id = ?")
+        .bind(Date.now(), account)
+        .run()
+
+    await freshGrant()
     const after = await session()
 
     assert.equal(after.status, 200)
@@ -256,6 +291,7 @@ export async function checkAccountUsageShards(directory: string) {
 
     const ticket = newHandoffSecret()
     const verifier = newHandoffSecret()
+    const ticketExpiry = Date.now() + 60_000
 
     await db
       .prepare(`INSERT INTO workos_sessions
@@ -264,10 +300,10 @@ export async function checkAccountUsageShards(directory: string) {
       .bind(
         await handoffChallenge(ticket),
         account,
-        now + 60_000,
-        now + 60_000,
+        ticketExpiry,
+        ticketExpiry,
         await handoffChallenge(verifier),
-        now + 60_000,
+        ticketExpiry,
       )
       .run()
 
@@ -277,6 +313,8 @@ export async function checkAccountUsageShards(directory: string) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ticket, verifier }),
       })
+
+    await freshGrant()
     const attempts = await Promise.all([redeem(), redeem()])
 
     assert.deepEqual(
@@ -314,6 +352,7 @@ export async function checkAccountUsageShards(directory: string) {
       1,
     )
 
+    await freshGrant()
     const hub = await worker.fetch(`${FIXTURE.origin}/agents/user-hub/${account}`, {
       headers: { Authorization: `Bearer ${token}`, Origin: FIXTURE.origin, Upgrade: "websocket" },
     })
@@ -329,7 +368,7 @@ export async function checkAccountUsageShards(directory: string) {
     socket.close(1000)
     await shard
       .prepare("UPDATE whop_buyers SET paid_until = 0, checked_at = ? WHERE user_id = ?")
-      .bind(now, account)
+      .bind(Date.now(), account)
       .run()
     const lapsed = await session()
 

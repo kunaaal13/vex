@@ -235,8 +235,8 @@ test("a Whop outage refuses on the stored term without claiming a lapse", async 
   const env = { DB: db, WHOP_API_KEY: "apik_test", WHOP_PLAN_ID: "plan_test" }
   const outage: WhopSend = () => Promise.reject(new Error("Whop is unreachable"))
 
-  // Whop cannot answer, so the pre-turn check lets the turn through, and the claim still refuses.
-  expect(await accountRefusal(env, id, now, outage)).toBeNull()
+  // Whop cannot answer, so the stored paid boundary still applies.
+  expect(await accountRefusal(env, id, now, outage)).toEqual({ reason: "billing", endedAt })
 
   const refused = await claimTurn(db, id, now)
 

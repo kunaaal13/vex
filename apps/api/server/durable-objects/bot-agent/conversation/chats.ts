@@ -404,9 +404,11 @@ export async function send(
   if (!threadExists(host.storage, threadId)) throw socketError("not_found", "No such thread")
 
   // A queued send has a client ID but no event yet, even after its predecessor was interrupted.
-  const [queued] = host.sql`SELECT 1 FROM queued WHERE client_id = ${clientId} LIMIT 1`
+  const [queue] = host.sql<{ repeated: number; waiting: number }>`
+    SELECT EXISTS (SELECT 1 FROM queued WHERE client_id = ${clientId}) AS repeated,
+      EXISTS (SELECT 1 FROM queued WHERE thread_id = ${threadId}) AS waiting`
 
-  if (queued) return { turnId: null }
+  if (queue?.repeated) return { turnId: null }
 
   if (source === "composer") {
     const answered = answerFromComposer(host, {
@@ -419,7 +421,11 @@ export async function send(
     if (answered !== null) return { turnId: answered }
   }
 
-  if (host.state.pendingClosures.has(threadId) || openTurnOf(host.storage, threadId)) {
+  if (
+    queue?.waiting ||
+    host.state.pendingClosures.has(threadId) ||
+    openTurnOf(host.storage, threadId)
+  ) {
     const files = attachments.length > 0 ? JSON.stringify(attachments) : null
 
     host.sql`INSERT OR IGNORE INTO queued (thread_id, text, client_id, position, created_at, attachments)
