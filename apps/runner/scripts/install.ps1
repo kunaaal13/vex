@@ -57,9 +57,13 @@ foreach ($Name in @('bun.exe', 'node.exe', 'git.exe', 'curl.exe', 'tar.exe')) {
     }
 }
 
-& node.exe -e 'process.exit(Number(process.versions.node.split(".")[0]) < 22 ? 1 : 0)'
+$NodeVersion = & node.exe --version
 
-if ($LASTEXITCODE -ne 0) { throw 'Install Node.js 22 or later.' }
+if ($LASTEXITCODE -ne 0 -or $NodeVersion -notmatch '^v([0-9]+)\.') {
+    throw 'Could not read the Node.js version.'
+}
+
+if ([int] $Matches[1] -lt 22) { throw 'Install Node.js 22 or later.' }
 
 New-Item -ItemType Directory -Path $RunnerHome -Force | Out-Null
 
