@@ -50,6 +50,8 @@ export async function withChrome<T>(run: (page: ChromePage) => Promise<T>): Prom
       "--remote-debugging-pipe",
       `--user-data-dir=${profile}`,
       "--disable-background-networking",
+      // A cached earlier page would share the isolate and count toward the measured JS heap.
+      "--disable-features=BackForwardCache",
       "--no-first-run",
       "--no-default-browser-check",
     ],
