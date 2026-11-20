@@ -15,6 +15,7 @@ import { SettingsHeader } from "../settings-layout"
 import { ConnectedList } from "./connected-list"
 import { type CustomDraft, CustomServerDialog } from "./custom-server-dialog"
 import { Directory } from "./directory"
+import { ObsidianSection } from "./obsidian-vaults"
 import { PluginList } from "./plugin-list"
 
 /** MCP servers: the user's connections, a directory to add common ones, and a custom form. */
@@ -65,8 +66,9 @@ export function McpServersPage() {
     <>
       <SettingsHeader
         title="Plugins"
-        description="Apps and connectors your bots can use. An app is a service you sign in to once; a connector adds one service's tools and asks for nothing else."
+        description="Connect apps, vaults, and tools for your bots."
       />
+      <ObsidianSection />
       {servers.error ? (
         <p role="alert" className="text-md text-destructive">
           {errorMessage(servers.error, "Could not load servers.")}
