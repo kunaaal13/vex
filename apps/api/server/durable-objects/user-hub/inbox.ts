@@ -30,10 +30,22 @@ interface HubInboxHost {
   defer(callback: () => void, ms: number): void
 }
 
+/** A read of one bot's items that has not answered yet; callers waiting on that bot share it. */
+interface LoadingInbox {
+  status: "loading"
+  read: Promise<void>
+}
+
+/**
+ * What the hub holds of one bot's inbox. A bot with no entry was never asked; `failed` is asked
+ * again on the next read, so an empty list always means the bot reported nothing.
+ */
+type BotInbox = LoadingInbox | { status: "loaded"; items: InboxItem[] } | { status: "failed" }
+
 /** UserHub Inbox workflows; the Durable Object retains the RPC facade. */
 export class HubInbox {
   /** Latest bot reports and working rows retained briefly after completion; never durable. */
-  private readonly inboxes = new Map<number, InboxItem[]>()
+  private readonly inboxes = new Map<number, BotInbox>()
   private readonly heldWork = new Map<string, { item: InboxItem; until: number }>()
 
   constructor(private readonly host: HubInboxHost) {}
@@ -41,7 +53,7 @@ export class HubInbox {
   /**
    * Everything across the user's bots that needs them, is running, or finished unseen, as the
    * user left it (pinned, snoozed, done). Bots push their part on every change (`setBotInbox`);
-   * a bot not heard from since this hub started is asked once.
+   * a bot not heard from since this hub started is asked until one read succeeds.
    */
   async inbox(): Promise<InboxEntry[]> {
     await this.loadInboxes()
@@ -49,18 +61,45 @@ export class HubInbox {
     return this.inboxView()
   }
 
-  /** Asks every bot not heard from since this hub started for its inbox items. */
+  /**
+   * Asks every bot not heard from since this hub started, or whose last read failed, for its inbox
+   * items, and waits for reads already under way.
+   */
   private async loadInboxes(): Promise<void> {
-    await Promise.all(
-      this.host
-        .listBots()
-        .flatMap((bot) => (this.inboxes.has(bot.id) ? [] : [this.loadInbox(bot.id)])),
-    )
+    await Promise.all(this.host.listBots().flatMap((bot) => this.loadInbox(bot.id)))
   }
 
-  /** Asks one bot for its inbox items. */
-  private async loadInbox(botId: number): Promise<void> {
-    this.inboxes.set(botId, await this.host.inboxItems(botId).catch(() => []))
+  /** The read to wait on for one bot: none once loaded, the one under way, or a new one. */
+  private loadInbox(botId: number): Promise<void>[] {
+    const current = this.inboxes.get(botId)
+
+    if (current?.status === "loaded") return []
+
+    if (current?.status === "loading") return [current.read]
+
+    const loading: LoadingInbox = { status: "loading", read: Promise.resolve() }
+
+    this.inboxes.set(botId, loading)
+    loading.read = this.readInbox(botId, loading)
+
+    return [loading.read]
+  }
+
+  /** Asks one bot for its inbox items and keeps the answer, unless a push came in meanwhile. */
+  private async readInbox(botId: number, loading: LoadingInbox): Promise<void> {
+    const items = await this.host.inboxItems(botId).catch(() => null)
+
+    // A push (`setBotInbox`) while this read was out is newer than its answer.
+    if (this.inboxes.get(botId) !== loading) return
+
+    this.inboxes.set(botId, items ? { status: "loaded", items } : { status: "failed" })
+  }
+
+  /** The items a bot last reported; none while unknown, loading or failed. */
+  private itemsOf(botId: number): InboxItem[] {
+    const current = this.inboxes.get(botId)
+
+    return current?.status === "loaded" ? current.items : []
   }
 
   /** The setup changed outside the browser (Vector): every open page refetches it. DO RPC only. */
@@ -76,7 +115,7 @@ export class HubInbox {
    */
   setBotInbox(botId: number, items: InboxItem[]): void {
     const now = this.host.now()
-    const ended = endedWork(this.inboxes.get(botId) ?? [], items)
+    const ended = endedWork(this.itemsOf(botId), items)
 
     for (const item of ended)
       this.heldWork.set(inboxThreadKey(item.botId, item.threadId), {
@@ -84,7 +123,7 @@ export class HubInbox {
         until: now + WORKING_GRACE_MS,
       })
 
-    this.inboxes.set(botId, items)
+    this.inboxes.set(botId, { status: "loaded", items })
     this.broadcastInbox()
 
     // Once the grace runs out, the held rows give way to what the bot reported.
@@ -164,7 +203,9 @@ export class HubInbox {
   private inboxView(): InboxEntry[] {
     const now = this.host.now()
     const known = new Set(this.host.listBots().map((bot) => bot.id))
-    const reported = [...this.inboxes].flatMap(([id, list]) => (known.has(id) ? list : []))
+    const reported = [...this.inboxes.keys()].flatMap((id) =>
+      known.has(id) ? this.itemsOf(id) : [],
+    )
 
     for (const [key, held] of this.heldWork) if (held.until <= now) this.heldWork.delete(key)
 
