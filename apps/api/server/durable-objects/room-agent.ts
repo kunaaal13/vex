@@ -1,5 +1,5 @@
-import { HtmlView } from "@vex/core/attachments/html-view-schema"
-import { type AttachmentRef, AttachmentRefs } from "@vex/core/attachments/schema"
+import type { HtmlView } from "@vex/core/attachments/html-view-schema"
+import type { AttachmentRef } from "@vex/core/attachments/schema"
 import { botAgentName, parseRoomAgentName } from "@vex/core/auth/access"
 import type { Bot } from "@vex/core/bots/schema"
 import { TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
@@ -11,7 +11,6 @@ import {
   MAX_BOT_TURNS,
   mentionedIn,
   roomTurn,
-  unseenBy,
 } from "@vex/core/rooms/room-turns"
 import {
   type Room,
@@ -24,6 +23,12 @@ import { errorMessage } from "@vex/core/utils/errors"
 import { disconnectBlockedAccount } from "@vex/server/auth/workos"
 import { ROOM_AGENT_MIGRATIONS } from "@vex/server/database/room-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
+import {
+  latestRoomMessages,
+  memberContext,
+  RoomMessageRow,
+  toRoomMessage,
+} from "@vex/server/rooms/room-log"
 import { AccountAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import { Agent, type Connection, type ConnectionContext, getAgentByName } from "agents"
 import { z } from "zod"
@@ -40,44 +45,6 @@ import {
 } from "../transport/agents"
 import { withAttachmentPins } from "./attachment-pins"
 import { cancelOrphanSchedules } from "./schedules"
-
-const MessageRow = z.object({
-  id: z.int().positive(),
-  bot_id: z.int().positive().nullable(),
-  name: z.string(),
-  text: z.string(),
-  at: z.int(),
-  failed: z.union([z.literal(0), z.literal(1)]),
-  attachments: z.string().nullable(),
-  views: z.string().nullable(),
-})
-
-type MessageRow = z.infer<typeof MessageRow>
-
-/** A `messages.attachments` cell → its refs (none when empty or unreadable). */
-function storedRefs(cell: string | null): AttachmentRef[] {
-  if (!cell) return []
-
-  return AttachmentRefs.safeParse(JSON.parse(cell)).data ?? []
-}
-
-/** A `messages.views` cell → its views (none when empty or unreadable). */
-function storedViews(cell: string | null): HtmlView[] {
-  if (!cell) return []
-
-  return HtmlView.array().safeParse(JSON.parse(cell)).data ?? []
-}
-
-const toMessage = (row: MessageRow): RoomMessage => ({
-  id: row.id,
-  botId: row.bot_id,
-  name: row.name,
-  text: row.text,
-  at: row.at,
-  failed: row.failed === 1,
-  attachments: storedRefs(row.attachments),
-  views: storedViews(row.views),
-})
 
 /**
  * One room (instance name = `userId:roomId`): the shared log, and the round of bot replies each
@@ -180,10 +147,13 @@ export class RoomAgent extends Agent<Env, RoomState> {
   }
 
   /** The room's latest messages, oldest first. DO RPC for the MCP tools. */
-  recent(limit: number): { name: string; text: string }[] {
-    return this.log()
-      .slice(-limit)
-      .map((message) => ({ name: message.name, text: message.text }))
+  recent(input: number): { name: string; text: string }[] {
+    const limit = z.int().positive().parse(input)
+
+    return latestRoomMessages(this.ctx.storage, limit).map((message) => ({
+      name: message.name,
+      text: message.text,
+    }))
   }
 
   /** Every file id this room's messages refer to (DO RPC for the UserHub's upload sweep). */
@@ -196,10 +166,10 @@ export class RoomAgent extends Agent<Env, RoomState> {
   messageTrail(input: { afterId: number }): RoomMessage[] {
     const { afterId } = z.object({ afterId: z.int().nonnegative() }).parse(input)
 
-    return MessageRow.array()
+    return RoomMessageRow.array()
       .parse(this.sql`SELECT id, bot_id, name, substr(text, 1, 320) AS text, at, failed,
         attachments, NULL AS views FROM messages WHERE id > ${afterId} ORDER BY id LIMIT ${TRAIL_PAGE_SIZE}`)
-      .map(toMessage)
+      .map(toRoomMessage)
   }
 
   /** One page of room messages before the given message. */
@@ -207,11 +177,11 @@ export class RoomAgent extends Agent<Env, RoomState> {
   history(input: { beforeId: number }): RoomMessage[] {
     const { beforeId } = z.object({ beforeId: z.int().positive() }).parse(input)
 
-    return MessageRow.array()
+    return RoomMessageRow.array()
       .parse(
         this.sql`SELECT * FROM messages WHERE id < ${beforeId} ORDER BY id DESC LIMIT ${LIVE_MESSAGES}`,
       )
-      .map(toMessage)
+      .map(toRoomMessage)
       .toReversed()
   }
 
@@ -220,11 +190,11 @@ export class RoomAgent extends Agent<Env, RoomState> {
   historyAfter(input: { afterId: number }): RoomMessage[] {
     const { afterId } = z.object({ afterId: z.int().nonnegative() }).parse(input)
 
-    return MessageRow.array()
+    return RoomMessageRow.array()
       .parse(
         this.sql`SELECT * FROM messages WHERE id > ${afterId} ORDER BY id LIMIT ${LIVE_MESSAGES}`,
       )
-      .map(toMessage)
+      .map(toRoomMessage)
   }
 
   /** Changes a room bookmark and broadcasts it to every open room. */
@@ -330,8 +300,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
     members: readonly Bot[],
     bot: Bot,
   ): Promise<string | null> {
-    const log = this.log()
-    const unseen = unseenBy(log, bot.id)
+    const { unseen, lastId } = memberContext(this.ctx.storage, bot.id)
 
     const turn = roomTurn({
       room: room.name,
@@ -350,7 +319,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
       const reply = await agent.roomMessage(
         { id: room.id, name: room.name },
         turn.text,
-        `room:${room.id}:${log.at(-1)?.id ?? 0}:${bot.id}`,
+        `room:${room.id}:${lastId}:${bot.id}`,
         turn.attachments,
       )
 
@@ -390,17 +359,14 @@ export class RoomAgent extends Agent<Env, RoomState> {
 
   /** The whole log, oldest first. */
   private log(): RoomMessage[] {
-    return MessageRow.array()
+    return RoomMessageRow.array()
       .parse(this.sql`SELECT * FROM messages ORDER BY id`)
-      .map(toMessage)
+      .map(toRoomMessage)
   }
 
   /** Pushes the recent log and who is answering to every open room page. */
   private publish(working: RoomState["working"]): void {
-    const recent = MessageRow.array()
-      .parse(this.sql`SELECT * FROM messages ORDER BY id DESC LIMIT ${LIVE_MESSAGES}`)
-      .map(toMessage)
-      .toReversed()
+    const recent = latestRoomMessages(this.ctx.storage, LIVE_MESSAGES)
 
     this.setState({ messages: recent, working, pinned: this.state.pinned ?? [] })
   }
