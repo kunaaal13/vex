@@ -1265,11 +1265,16 @@ function Conversation({
   const runnerId = chatRunnerId(thread.runner, bot.runnerId)
   const runners = useQuery({
     ...hubQueries.runners(user.id),
-    enabled: cliBot && !cloud && runnerId !== null,
+    enabled: cliBot && runnerId !== null,
     refetchInterval: false,
   })
-  const runnerRemoved = runners.data?.some((runner) => runner.id === runnerId) === false
-  const runnerMissing = cliBot && !cloud && (runnerId === null || runnerRemoved)
+  // Only a loaded list proving the pinned id is gone counts: a pending or failed list, an unpinned
+  // chat (cloud or this computer) and a runner that is merely offline say nothing about removal.
+  const runnerRemoved =
+    runnerId !== null &&
+    runners.isSuccess &&
+    runners.data?.some((runner) => runner.id === runnerId) === false
+  const runnerMissing = cliBot && ((!cloud && runnerId === null) || runnerRemoved)
   // Set by "Compact first" for the one send it starts.
   const compactNext = useRef(false)
   // Sending into a long, idle chat waits here for Resume, Compact first or Start fresh.
