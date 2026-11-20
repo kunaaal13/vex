@@ -117,10 +117,14 @@ export async function checkSecurity(directory: string) {
 
     const setup = `${FIXTURE.origin}/api/v1/account/onboarding`
     const profile = `${FIXTURE.origin}/api/v1/session`
-    const submit = (status: string, name?: string) =>
+    const submit = (status: string, name?: string, session: string = FIXTURE.token) =>
       worker.fetch(setup, {
         method: "PATCH",
-        headers: { ...headers, "Content-Type": "application/json" },
+        headers: {
+          ...headers,
+          Authorization: `Bearer ${session}`,
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ status, name }),
       })
 
@@ -138,7 +142,22 @@ export async function checkSecurity(directory: string) {
 
     assert.equal(person.onboarding, "complete")
     assert.equal(person.name, "Avery")
-    console.log("PASS onboarding is saved per account and stale tabs cannot undo completion")
+
+    const otherSession = await seedOwnerSession(db, {
+      userId: "vex_fixture_skip_setup",
+      email: "skip-setup@example.test",
+      token: crypto.randomUUID().replaceAll("-", ""),
+    })
+
+    assert.equal((await submit("skipped", undefined, otherSession)).status, 200)
+    assert.equal((await submit("later", "Old tab", otherSession)).status, 200)
+
+    const skipped = await worker.fetch(profile, {
+      headers: { ...headers, Authorization: `Bearer ${otherSession}` },
+    })
+
+    assert.equal(SetupProfile.parse(await skipped.json()).onboarding, "skipped")
+    console.log("PASS onboarding persists and stale tabs cannot reopen completed or skipped setup")
 
     const hint = await tokenHash(FIXTURE.token)
     const hintAsCredential = await worker.fetch(profile, {

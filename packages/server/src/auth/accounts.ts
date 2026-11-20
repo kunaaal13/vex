@@ -1,5 +1,5 @@
 import type { Role } from "@vex/core/auth/roles"
-import { and, eq, isNull, ne, or } from "drizzle-orm"
+import { and, eq, isNull, notInArray, or } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
 import { user } from "../database/d1/auth"
@@ -43,7 +43,7 @@ export async function setAccountName(
   return Boolean(updated)
 }
 
-/** Resume or close setup without allowing a second device to undo a completed setup. */
+/** Resume or close setup without allowing an older tab to reopen it. */
 export async function saveOnboarding(
   db: D1Database,
   userId: string,
@@ -53,7 +53,12 @@ export async function saveOnboarding(
   await drizzle(db)
     .update(user)
     .set({ onboarding, name })
-    .where(and(eq(user.id, userId), or(isNull(user.onboarding), ne(user.onboarding, "complete"))))
+    .where(
+      and(
+        eq(user.id, userId),
+        or(isNull(user.onboarding), notInArray(user.onboarding, ["complete", "skipped"])),
+      ),
+    )
     .run()
 }
 
