@@ -91,6 +91,7 @@ const EMPTY: ThreadView = {
   switches: [],
 }
 
+const NO_MESSAGES: readonly ChatMessage[] = []
 const EMPTY_QUEUE: ThreadQueue = { items: [], paused: false }
 const EMPTY_WINDOW: ThreadWindow = { fromTurn: 0, hasEarlier: false }
 
@@ -685,9 +686,13 @@ export function useBotThread(
     [historyView, view],
   )
 
-  const outlineMessages = useMemo(
-    () => mergeChatMessages(trailMessages, view.messages),
-    [trailMessages, view.messages],
+  const historyMessages = historyView?.view.messages ?? NO_MESSAGES
+
+  // The rail's one list: previews of the whole chat, with every message held standing in for its
+  // preview, whether it is live or on an open history page.
+  const outline = useMemo(
+    () => mergeChatMessages(mergeChatMessages(trailMessages, historyMessages), view.messages),
+    [trailMessages, historyMessages, view.messages],
   )
 
   /** A tool call's whole input and result, for a chip that opens with only previews. */
@@ -775,7 +780,8 @@ export function useBotThread(
       historyScope.abort()
       setHistoryView(null)
     },
-    trailMessages: outlineMessages,
+    /** Every message the conversation rail lists, in order; see `outline` above. */
+    outline,
     toolDetail,
     changesPatch,
     revertFiles,

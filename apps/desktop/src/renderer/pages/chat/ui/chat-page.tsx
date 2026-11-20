@@ -1212,7 +1212,7 @@ function Conversation({
     history: viewingHistory,
     cancelHistory,
     showLatest,
-    trailMessages,
+    outline,
     toolDetail,
     changes,
     switches,
@@ -1639,7 +1639,7 @@ function Conversation({
       return
     }
 
-    const target = trailMessages.find((message) => message.firstSeq === at)
+    const target = outline.find((message) => message.firstSeq === at)
 
     if (!target || loadingEarlier || (attemptedPin.current === at && !pinRetry.current)) return
 
@@ -1674,7 +1674,7 @@ function Conversation({
     failedPin,
     pinAttempt,
     messages,
-    trailMessages,
+    outline,
     loading,
     loadingEarlier,
     loadThrough,
@@ -1849,7 +1849,7 @@ function Conversation({
       <div className="flex min-h-0 min-w-0 flex-1">
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" {...files.dropProps}>
           <input {...files.inputProps} />
-          <ReplyAnnouncement messages={trailMessages} name={bot.name} turn={liveTurnTimes.at(-1)} />
+          <ReplyAnnouncement messages={outline} name={bot.name} turn={liveTurnTimes.at(-1)} />
           {files.dragging ? (
             <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-brand/60 bg-background/80 text-md font-medium backdrop-blur-sm">
               Drop files to attach them
@@ -2089,8 +2089,8 @@ function Conversation({
                 </div>
               </section>
               <ChatOutline
-                messages={messages}
-                trailMessages={trailMessages}
+                outline={outline}
+                shown={messages}
                 turnTimes={turnTimes}
                 scroller={scroller}
                 atEnd={!viewingHistory && atEnd}

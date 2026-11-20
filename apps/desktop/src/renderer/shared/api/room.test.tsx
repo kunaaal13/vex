@@ -114,7 +114,7 @@ test("room history and incoming live messages reconcile without duplicates", asy
     await loaded
   })
   expect(result.current.messages.map((item) => item.id)).toEqual([1, 2, 3, 4, 5])
-  expect(result.current.trailMessages.map((item) => item.id)).toEqual([1, 2, 3, 4, 5])
+  expect(result.current.outline.map((item) => item.id)).toEqual([1, 2, 3, 4, 5])
   expect(result.current.loadingEarlier).toBe(false)
 })
 
@@ -168,7 +168,7 @@ test("reconnect retires late outline and history responses", async () => {
     expect(await oldLoad).toBe(false)
   })
   expect(result.current.messages.map((item) => item.id)).toEqual([9, 10])
-  expect(result.current.trailMessages.some((item) => item.id === 1)).toBe(false)
+  expect(result.current.outline.some((item) => item.id === 1)).toBe(false)
   expect(result.current.historyError).toBeNull()
   expect(result.current.trailError).toBeNull()
   expect(result.current.loadingEarlier).toBe(false)
@@ -186,7 +186,7 @@ test("changing accounts closes the old room and clears its state before new stat
   act(() => room.listener.onStateUpdate(state([99])))
   await act(async () => requiredAt(room.trails, 0).resolve([message(99)]))
   expect(result.current.messages).toEqual([])
-  expect(result.current.trailMessages).toEqual([])
+  expect(result.current.outline).toEqual([])
   const current = requiredAt(connections, 1)
 
   act(() => current.listener.onStateUpdate(state([1])))
@@ -223,6 +223,27 @@ test("paging newer history rejoins the live window without duplicate messages", 
   })
   expect(result.current.history).toBe(false)
   expect(result.current.messages.map((item) => item.id)).toEqual([1, 2, 3, 4, 5, 6, 7])
+})
+
+test("the outline lists the rail's previews, an open history page and the live window once", async () => {
+  const { room, result } = harness()
+
+  act(() => room.listener.onStateUpdate(state([9, 10])))
+  await act(async () => requiredAt(room.trails, 0).resolve([message(1), message(9)]))
+  let jumped: Promise<boolean> | undefined
+
+  act(() => {
+    jumped = result.current.loadThrough(4)
+  })
+  await act(async () => {
+    requiredAt(room.earlier, 0).resolve([message(3), message(4)])
+    expect(await jumped).toBe(true)
+  })
+  expect(result.current.history).toBe(true)
+  expect(result.current.messages.map((item) => item.id)).toEqual([3, 4])
+  expect(result.current.outline.map((item) => item.id)).toEqual([1, 3, 4, 9, 10])
+  // A held message stands in for its preview.
+  expect(result.current.outline[1]).toBe(result.current.messages[0])
 })
 
 test("StrictMode retires its first connection and ignores that connection's late state", () => {

@@ -303,9 +303,11 @@ export function useRoom(
     [history, liveMessages, transport, historyScope],
   )
 
+  // The rail's one list: previews of the whole room, with every message held standing in for its
+  // preview, whether it is live or on an open history page.
   const outline = useMemo(
-    () => mergeMessages(trailMessages, liveMessages),
-    [trailMessages, liveMessages],
+    () => mergeMessages(mergeMessages(trailMessages, history ?? []), liveMessages),
+    [trailMessages, history, liveMessages],
   )
   const oldest = (history ?? liveMessages)[0]
   const firstTrail = trailMessages[0]
@@ -313,7 +315,8 @@ export function useRoom(
   return {
     state,
     messages: history ?? liveMessages,
-    trailMessages: outline,
+    /** Every message the conversation rail lists, in id order. */
+    outline,
     send,
     loadThrough,
     history: history !== null,

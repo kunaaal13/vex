@@ -546,3 +546,56 @@ test("a trim drops the turns the reader left behind, and paging still reads them
   expect(result.current.messages[0]?.turnId).toBe(10)
   expect(result.current.messages).toHaveLength(102)
 })
+
+/** The rail's short previews of `count` turns, as `messageTrail` pages them. */
+function previews(count: number, from = 1) {
+  return Array.from({ length: count }, (_, index) => {
+    const turnId = from + index
+    const seq = firstSeqOf(turnId)
+    const ask = { threadId: 1, turnId, role: "user", text: `Q${turnId}`, status: "done" }
+    const reply = { threadId: 1, turnId, role: "assistant", text: `A${turnId}`, status: "done" }
+
+    return [
+      { ...ask, firstSeq: seq, lastSeq: seq },
+      { ...reply, firstSeq: seq + 1, lastSeq: seq + 2 },
+    ]
+  }).flat()
+}
+
+test("the outline is one list: the rail's previews, an open history page and the live turns", async () => {
+  const { socket, result } = harness(true, true)
+
+  await act(async () => {
+    socket.reply("subscribe", {
+      events: turns(10, 51),
+      cursor: firstSeqOf(61) - 1,
+      window: { fromTurn: 51, hasEarlier: true },
+    })
+    socket.reply("listQueue", { items: [], paused: false })
+    socket.reply("limitState", null)
+    socket.reply("messageTrail", previews(50))
+  })
+
+  await act(async () => {
+    const jumped = result.current.loadThrough(20)
+
+    socket.reply("history", { events: turns(5, 16), fromTurn: 16, hasEarlier: true })
+    expect(await jumped).toBe(true)
+  })
+
+  expect(result.current.history).toBe(true)
+  expect(result.current.messages.map((message) => message.turnId)).toEqual(
+    [16, 17, 18, 19, 20].flatMap((turnId) => [turnId, turnId]),
+  )
+
+  const { outline } = result.current
+
+  expect(outline.map((message) => message.turnId)).toEqual(
+    Array.from({ length: 60 }, (_, index) => [index + 1, index + 1]).flat(),
+  )
+  // The page's own messages stand in for their previews, and the live turns stay listed.
+  expect(outline.find((message) => message.firstSeq === firstSeqOf(20))).toBe(
+    result.current.messages.find((message) => message.firstSeq === firstSeqOf(20)),
+  )
+  expect(outline.at(-1)?.text).toBe("A60")
+})
