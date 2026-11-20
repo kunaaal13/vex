@@ -1,4 +1,6 @@
+import { Database } from "bun:sqlite"
 import assert from "node:assert/strict"
+import { join } from "node:path"
 
 import { RUNNER_PROTOCOL } from "@vex/core/protocol/runner"
 import type { MessageEvent as RuntimeMessageEvent } from "miniflare"
@@ -139,7 +141,7 @@ export async function checkRunnerPairing(directory: string) {
       await welcome
     }
     const uninstall = (id: string) =>
-      callSocket(ownerSocket, id, "uninstallRunner", [{ runnerId: runner.runnerId }])
+      callSocket(ownerSocket, id, "uninstallRunner", [{ runnerId: runner.runnerId }], 15_000)
     const listedRunners = async () => {
       const response = await request("/api/v1/runners", { headers: cookie })
 
@@ -207,6 +209,49 @@ export async function checkRunnerPairing(directory: string) {
     assert.doesNotMatch(managed.error ?? "", /Retry the computer uninstall/)
     assert.equal(await listedOnline(), true, "A connected runner should read online in Settings")
 
+    const firstRequest = nextMessage(device.webSocket, "service.uninstall")
+    const firstTimeout = uninstall("first-late-refusal")
+    const { requestId: firstId } = await firstRequest
+
+    assert.ok(firstId)
+    assert.equal((await firstTimeout).success, false)
+    const secondRequest = nextMessage(device.webSocket, "service.uninstall")
+    const secondTimeout = uninstall("second-late-refusal")
+    const { requestId: secondId } = await secondRequest
+
+    assert.ok(secondId)
+    assert.equal((await secondTimeout).success, false)
+    device.webSocket.send(
+      JSON.stringify({ type: "service.uninstalled", requestId: firstId, error: "Not removed" }),
+    )
+    await Bun.sleep(1_500)
+    const oldRefusal = await callSocket(ownerSocket, "old-refusal-binding", "updateBot", [
+      { botId: bot.id, runnerId: runner.runnerId },
+    ])
+
+    assert.equal(oldRefusal.success, false, "An older refusal must not clear the newer fence")
+    device.webSocket.send(
+      JSON.stringify({ type: "service.uninstalled", requestId: secondId, error: "Not removed" }),
+    )
+    const refusalDeadline = Date.now() + 8_000
+    let recovered = false
+
+    while (Date.now() < refusalDeadline) {
+      const attempt = await callSocket(ownerSocket, crypto.randomUUID(), "updateBot", [
+        { botId: bot.id, runnerId: runner.runnerId },
+      ])
+
+      if (attempt.success) {
+        recovered = true
+        break
+      }
+
+      await Bun.sleep(250)
+    }
+
+    assert.equal(recovered, true, "The matching refusal must clear its fence")
+    assert.equal(await listedOnline(), true, "A refusal must leave the runner paired")
+
     const successRequest = nextMessage(device.webSocket, "service.uninstall")
     const successResult = uninstall("idle-runner")
     const { requestId } = await successRequest
@@ -229,18 +274,139 @@ export async function checkRunnerPairing(directory: string) {
     assert.equal(concurrentBot.success, false)
     assert.match(concurrentBot.error ?? "", /already being updated/)
 
+    const timedOut = await successResult
+
+    assert.equal(timedOut.success, false)
+    assert.match(timedOut.error ?? "", /did not confirm/)
+    assert.equal(await listedOnline(), true)
+    device.webSocket.send(
+      JSON.stringify({ type: "service.uninstalled", requestId: crypto.randomUUID() }),
+    )
+    await Bun.sleep(1_200)
+    assert.equal(await listedOnline(), true, "An unknown operation must not revoke the runner")
+    await mf.unsafeEvictDurableObject(FIXTURE.worker, "RunnerHub", {
+      name: userId,
+      webSockets: "hibernate",
+    })
+    const storage = await mf.unsafeGetDurableObjectStorage(FIXTURE.worker, "UserHub", {
+      name: userId,
+    })
+
+    await storage.exec(`CREATE TRIGGER fixture_uninstall_retry BEFORE UPDATE OF runner_id ON bots
+      WHEN NEW.runner_id IS NULL BEGIN SELECT RAISE(FAIL, 'fixture retry'); END`)
     device.webSocket.send(JSON.stringify({ type: "service.uninstalled", requestId }))
 
-    const removed = await successResult
+    const deadline = Date.now() + 8_000
 
-    assert.equal(removed.success, true, removed.error ?? "The runner did not uninstall")
+    while ((await listedRunners()).some((item) => item.id === runner.runnerId)) {
+      if (Date.now() >= deadline) throw new Error("Late uninstall was not reconciled")
+
+      await Bun.sleep(100)
+    }
+
+    await Bun.sleep(500)
+    const beforeRetry = await storage.exec("SELECT runner_id FROM bots WHERE id = ?", bot.id)
+
+    assert.deepEqual(beforeRetry, [{ runner_id: runner.runnerId }])
+    await storage.exec("DROP TRIGGER fixture_uninstall_retry")
+    let unassigned = false
+
+    while (Date.now() < deadline) {
+      const reply = await callSocket(ownerSocket, crypto.randomUUID(), "listBots")
+      const current = z
+        .array(z.object({ id: z.int(), runnerId: z.string().nullable() }))
+        .parse(reply.result)
+
+      if (current.find((item) => item.id === bot.id)?.runnerId === null) {
+        unassigned = true
+        break
+      }
+
+      await Bun.sleep(100)
+    }
+
+    assert.equal(unassigned, true, "Late uninstall must clear the bot assignment")
     const revoked = await request("/runner/connect", { headers: runnerHeaders })
 
     assert.equal(revoked.status, 401)
-    account.webSocket.close(1000)
-    console.log(
-      "PASS browser uninstall waits for a capable runner to confirm cleanup before revocation",
+
+    const forgetPairing = await callSocket(ownerSocket, "forget-pair", "createRunnerPairing")
+    const forgetToken = z.object({ pairToken: z.string() }).parse(forgetPairing.result).pairToken
+    const forgetResponse = await json("/runner/pair", {
+      pairToken: forgetToken,
+      name: "Forget fixture",
+    })
+    const forgetRunner = z
+      .object({ userId: z.string(), runnerId: z.string(), secret: z.string() })
+      .parse(await forgetResponse.json())
+    const forgetDevice = await request("/runner/connect", {
+      headers: {
+        Upgrade: "websocket",
+        Authorization: `Bearer ${forgetRunner.userId}.${forgetRunner.runnerId}.${forgetRunner.secret}`,
+      },
+    })
+
+    assert.ok(forgetDevice.webSocket)
+    forgetDevice.webSocket.accept()
+    const forgetWelcome = nextMessage(forgetDevice.webSocket, "welcome")
+
+    forgetDevice.webSocket.send(
+      JSON.stringify({
+        type: "hello",
+        name: "Forget fixture",
+        engines: ["codex"],
+        protocol: RUNNER_PROTOCOL,
+        version: "0.3.1",
+        capabilities: ["uninstall-service"],
+      }),
     )
+    await forgetWelcome
+    const assigned = await callSocket(ownerSocket, "forget-assign", "updateBot", [
+      { botId: bot.id, runnerId: forgetRunner.runnerId },
+    ])
+
+    assert.equal(assigned.success, true)
+    const forgetRequest = nextMessage(forgetDevice.webSocket, "service.uninstall")
+    const forgetTimeout = callSocket(
+      ownerSocket,
+      "forget-timeout",
+      "uninstallRunner",
+      [{ runnerId: forgetRunner.runnerId }],
+      15_000,
+    )
+
+    const { requestId: forgetId } = await forgetRequest
+
+    assert.ok(forgetId)
+    assert.equal((await forgetTimeout).success, false)
+    const runnerDatabases = Array.from(
+      new Bun.Glob("do/*RunnerHub/*.sqlite").scanSync({ cwd: directory, onlyFiles: true }),
+    ).filter((path) => !path.endsWith("metadata.sqlite"))
+
+    assert.equal(runnerDatabases.length, 1)
+    const runnerDb = new Database(join(directory, runnerDatabases[0] ?? ""), { readonly: true })
+
+    try {
+      const receipt = runnerDb.query("SELECT COUNT(*) AS count FROM _cf_KV WHERE key = ?")
+      const key = `uninstall-receipt:${forgetId}`
+
+      assert.deepEqual(receipt.get(key), { count: 1 }, "The unanswered operation must be recorded")
+      const forgotten = await callSocket(ownerSocket, "forget-after-timeout", "deleteRunner", [
+        { runnerId: forgetRunner.runnerId },
+      ])
+
+      assert.equal(forgotten.success, true, forgotten.error ?? "Forget was blocked")
+      assert.deepEqual(receipt.get(key), { count: 0 }, "Forget must clear the pending receipt")
+    } finally {
+      runnerDb.close()
+    }
+
+    assert.equal(
+      (await listedRunners()).some((item) => item.id === forgetRunner.runnerId),
+      false,
+    )
+    account.webSocket.close(1000)
+    console.log("PASS late uninstall confirmation revokes the runner and clears bot assignments")
 
     await db.prepare("UPDATE runner_device_pairs SET expires_at = 0").run()
 

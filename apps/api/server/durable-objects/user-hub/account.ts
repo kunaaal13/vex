@@ -407,14 +407,14 @@ export class HubAccount {
    * Asks a paired standalone runner to remove its login service. Its pairing and its bots' assignment
    * are cleared only after that exact machine confirms; a refusal or timeout changes nothing.
    */
-  async uninstallRunner(input: RunnerIdInput): Promise<string | null> {
+  async uninstallRunner(input: RunnerIdInput, requestId: string): Promise<string | null> {
     const { runnerId } = input
 
     const hub = this.deps.env.RUNNER_HUB.getByName(this.deps.name())
     const runners = await hub.listRunners()
 
     if (runners.some((runner) => runner.id === runnerId)) {
-      const refusal = await hub.uninstallService(runnerId)
+      const refusal = await hub.uninstallService(runnerId, requestId)
 
       if (refusal) return refusal
     }

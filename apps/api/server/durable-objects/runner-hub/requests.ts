@@ -58,6 +58,14 @@ const OBSIDIAN_ANSWER_MS = 30_000
 /** How long a machine has to answer a login-service uninstall before the hub gives up. */
 const UNINSTALL_ANSWER_MS = 10_000
 
+/** A dispatched uninstall may still complete after its caller stops waiting. */
+class UninstallUnresolved extends Error {}
+
+/** Recognizes a timeout whose dispatched uninstall may still finish. */
+export function isUninstallUnresolved(cause: unknown): cause is UninstallUnresolved {
+  return cause instanceof UninstallUnresolved
+}
+
 interface PendingGuard {
   resolve: (result: { ok: boolean; pDeny?: number; error?: string }) => void
 }
@@ -256,7 +264,7 @@ export class RunnerRequests {
    * Asks one runner to remove its login service and waits for that machine's confirmation. Refuses
    * when the runner is gone, offline, or too old to uninstall.
    */
-  uninstall(runnerId: string): Promise<void> {
+  uninstall(runnerId: string, requestId: string): Promise<void> {
     const row = this.registry.rows().find((candidate) => candidate.id === runnerId)
     const name = row?.name ?? "This runner"
 
@@ -270,12 +278,14 @@ export class RunnerRequests {
       return Promise.reject(new Error(tooOld(name, "remove its login service")))
     }
 
-    const requestId = crypto.randomUUID()
-
     return new Promise<void>((resolve, reject) => {
       const timeout = setTimeout(() => {
         if (this.uninstalls.delete(requestId)) {
-          reject(new Error("The machine did not confirm the uninstall; its pairing is unchanged"))
+          reject(
+            new UninstallUnresolved(
+              "The machine did not confirm the uninstall; its pairing is unchanged",
+            ),
+          )
         }
       }, UNINSTALL_ANSWER_MS)
 

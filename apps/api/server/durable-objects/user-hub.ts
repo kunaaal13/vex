@@ -287,7 +287,9 @@ export class UserHub extends Agent<Env> {
 
       if (pending && pending !== removal) {
         const replacingUninstall =
-          pending.startsWith("uninstall:") && removal === `delete:${pending.slice(10)}`
+          pending.startsWith("uninstall:") &&
+          (removal?.startsWith(`uninstall:${target.slice("runner:".length)}:`) ||
+            removal === `delete:${target.slice("runner:".length)}`)
 
         if (!replacingUninstall) {
           await this.resumeComputerRemoval(pending)
@@ -312,7 +314,11 @@ export class UserHub extends Agent<Env> {
 
     const separator = removal.indexOf(":")
     const action = removal.slice(0, separator)
-    const input = RunnerIdInput.parse({ runnerId: removal.slice(separator + 1) })
+    const value = removal.slice(separator + 1)
+    const last = value.lastIndexOf(":")
+    const input = RunnerIdInput.parse({
+      runnerId: action === "uninstall" ? value.slice(0, last) : value,
+    })
 
     if (action === "delete") return this.account.deleteRunner(input)
 
@@ -323,7 +329,7 @@ export class UserHub extends Agent<Env> {
         throw new Error("Retry the computer uninstall or remove the computer in Settings.")
       }
 
-      await this.account.uninstallRunner(input)
+      await this.account.uninstallRunner(input, value.slice(last + 1))
 
       return
     }
@@ -841,6 +847,38 @@ export class UserHub extends Agent<Env> {
     await this.changeComputer(() => this.removeCloudComputer(), "managed", "managed")
   }
 
+  /** Completes a confirmed runner uninstall delivered by the runner hub's durable retry. */
+  async finishRunnerUninstall(input: {
+    runnerId: string
+    requestId: string
+    removed: boolean
+  }): Promise<void> {
+    const { runnerId, requestId, removed } = RunnerIdInput.extend({
+      requestId: z.uuid(),
+      removed: z.boolean(),
+    }).parse(input)
+
+    if (this.computerChanging) throw new Error("Your computer is already being updated.")
+
+    this.computerChanging = true
+
+    try {
+      if (removed) this.sql`UPDATE bots SET runner_id = NULL WHERE runner_id = ${runnerId}`
+
+      const key = `computer-removal:runner:${runnerId}`
+      const pending = await this.ctx.storage.get<string>(key)
+
+      if (
+        pending === `uninstall:${runnerId}:${requestId}` ||
+        (removed && pending?.startsWith(`uninstall:${runnerId}:`))
+      ) {
+        await this.ctx.storage.delete(key)
+      }
+    } finally {
+      this.computerChanging = false
+    }
+  }
+
   /** Forgets a runner; its bots move back to the cloud sandbox. */
   @callable()
   async deleteRunner(input: RunnerIdInput): Promise<void> {
@@ -861,10 +899,11 @@ export class UserHub extends Agent<Env> {
   async uninstallRunner(input: RunnerIdInput): Promise<void> {
     const parsed = RunnerIdInput.parse(input)
 
+    const requestId = crypto.randomUUID()
     const refusal = await this.changeComputer(
-      () => this.account.uninstallRunner(parsed),
+      () => this.account.uninstallRunner(parsed, requestId),
       `runner:${parsed.runnerId}`,
-      `uninstall:${parsed.runnerId}`,
+      `uninstall:${parsed.runnerId}:${requestId}`,
     )
 
     if (refusal) throw new Error(refusal)
