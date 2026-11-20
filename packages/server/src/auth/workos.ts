@@ -1,7 +1,7 @@
 import { decideAccount } from "@vex/core/auth/account-policy"
 import { isInteger } from "@vex/core/utils/guards"
 import { WorkOS, type User } from "@workos-inc/node/worker"
-import { and, eq, gt, isNull, lt, or, sql } from "drizzle-orm"
+import { and, eq, gt, isNull, or, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 import { z } from "zod"
 
@@ -11,6 +11,11 @@ import {
   trackBuyerInvite,
   trackSignIn,
 } from "../analytics/posthog"
+import {
+  accountUsageAuthority,
+  AccountUsageBlocked,
+  AccountUsageUnavailable,
+} from "../database/account-usage-routing"
 import { user, whopBuyers, workosRevocations, workosSessions } from "../database/d1/auth"
 import { userLimits, userRoles } from "../database/d1/membership"
 import {
@@ -59,6 +64,35 @@ export interface WorkosEnv extends BuyerEnv, PosthogEnv {
 export const WORKOS_SESSION_COOKIE = "vex_session"
 export const WORKOS_SESSION_SECONDS = 7 * 24 * 60 * 60
 
+/** Frees expired credentials and old revocation markers while keeping sign-in writes short. */
+export async function pruneWorkosState(db: D1Database, now: number) {
+  const limit = 500
+  const cutoff = now - WORKOS_SESSION_SECONDS * 1000
+  const statements = [
+    db
+      .prepare(`DELETE FROM workos_sessions WHERE token_hash IN (
+        SELECT token_hash FROM workos_sessions WHERE expires_at < ? ORDER BY expires_at LIMIT ?
+      )`)
+      .bind(now, limit),
+    db
+      .prepare(`DELETE FROM workos_sessions WHERE token_hash IN (
+        SELECT token_hash FROM workos_sessions WHERE redeem_by < ? ORDER BY redeem_by LIMIT ?
+      )`)
+      .bind(now, limit),
+    db
+      .prepare(`DELETE FROM workos_revocations WHERE rowid IN (
+        SELECT rowid FROM workos_revocations WHERE revoked_at < ? ORDER BY rowid LIMIT ?
+      )`)
+      .bind(cutoff, limit),
+  ]
+
+  for (let batch = 0; batch < 30; batch++) {
+    const results = await db.batch(statements)
+
+    if (results.every(({ meta }) => meta.changes < limit)) return
+  }
+}
+
 /** A provider failure that a retry can fix. Callers keep whatever credential the client held. */
 export class WorkosUnavailable extends Error {
   constructor(message = "Sign-in is temporarily unavailable. Try again.") {
@@ -72,6 +106,42 @@ function checkedBuyerAccess(live: boolean | null): boolean {
   if (live === null) throw new WorkosUnavailable("Payment verification is unavailable. Try again.")
 
   return live
+}
+
+async function accountAuthority(env: WorkosEnv, userId: string): Promise<D1Database | null> {
+  try {
+    return await accountUsageAuthority(env, userId)
+  } catch (cause) {
+    if (cause instanceof AccountUsageUnavailable) throw new WorkosUnavailable()
+
+    throw cause
+  }
+}
+
+async function accountBillingAllowed(access: Promise<boolean | null>): Promise<boolean> {
+  try {
+    return checkedBuyerAccess(await access)
+  } catch (cause) {
+    if (cause instanceof AccountUsageBlocked) return false
+
+    if (cause instanceof AccountUsageUnavailable) throw new WorkosUnavailable()
+
+    throw cause
+  }
+}
+
+async function accountAllowed(env: WorkosEnv, userId: string, authority: D1Database | null) {
+  if (!authority) return false
+
+  const limited = await drizzle(authority)
+    .select()
+    .from(userLimits)
+    .where(eq(userLimits.userId, userId))
+    .get()
+
+  if (limited?.disabled) return false
+
+  return accountBillingAllowed(buyerAccessLive(env, userId))
 }
 
 /** The secret that seals session data and signs login state; a short one is a misconfiguration. */
@@ -359,24 +429,13 @@ export async function startWorkosSession(
   if (!userId) return null
 
   const db = drizzle(env.DB)
-  const limited = await db.select().from(userLimits).where(eq(userLimits.userId, userId)).get()
+  const authority = await accountAuthority(env, userId)
 
-  if (limited?.disabled) return null
-
-  const billingLive = await buyerAccessLive(env, userId)
-
-  if (!checkedBuyerAccess(billingLive)) return null
+  if (!(await accountAllowed(env, userId, authority))) return null
 
   const token = newHandoffSecret()
   const tokenHash = await handoffChallenge(token)
   const now = Date.now()
-
-  await db
-    .delete(workosSessions)
-    .where(or(lt(workosSessions.expiresAt, now), lt(workosSessions.redeemBy, now)))
-  await db
-    .delete(workosRevocations)
-    .where(lt(workosRevocations.revokedAt, now - WORKOS_SESSION_SECONDS * 1000))
 
   // One statement, so a revocation that landed while the code was being exchanged still wins.
   const issued = await db.run(sql`
@@ -393,6 +452,30 @@ export async function startWorkosSession(
   `)
 
   if (issued.meta.changes === 0) return null
+
+  if (env.ACCOUNT_USAGE_SHARDS) {
+    try {
+      const latest = await accountAuthority(env, userId)
+      const allowed = await accountAllowed(env, userId, latest)
+      const credential = await db
+        .select({ tokenHash: workosSessions.tokenHash })
+        .from(workosSessions)
+        .where(
+          and(eq(workosSessions.tokenHash, tokenHash), gt(workosSessions.expiresAt, Date.now())),
+        )
+        .get()
+
+      if (!allowed || !credential) {
+        await db.delete(workosSessions).where(eq(workosSessions.tokenHash, tokenHash))
+
+        return null
+      }
+    } catch (error) {
+      await db.delete(workosSessions).where(eq(workosSessions.tokenHash, tokenHash))
+
+      throw error
+    }
+  }
 
   if (!input.challenge && posthogEnabled(env)) {
     const verifiedEmail = response.user.emailVerified ? response.user.email : undefined
@@ -426,10 +509,10 @@ export async function redeemWorkosHandoff(
   const now = Date.now()
 
   const db = drizzle(env.DB)
-  const buyer = await db
-    .select({ userId: whopBuyers.userId })
+  const ticket = await db
+    .select({ userId: workosSessions.userId, buyer: whopBuyers.userId })
     .from(workosSessions)
-    .innerJoin(whopBuyers, eq(whopBuyers.userId, workosSessions.userId))
+    .leftJoin(whopBuyers, eq(whopBuyers.userId, workosSessions.userId))
     .where(
       and(
         eq(workosSessions.tokenHash, ticketHash),
@@ -440,30 +523,63 @@ export async function redeemWorkosHandoff(
     )
     .get()
 
-  if (buyer?.userId) {
-    const billingLive = await buyerAccessLive(env, buyer.userId)
+  if (!ticket) return null
 
-    if (!checkedBuyerAccess(billingLive)) return null
+  const authority = await accountAuthority(env, ticket.userId)
+
+  if (!authority) return null
+
+  if (authority !== env.DB && !(await accountAllowed(env, ticket.userId, authority))) return null
+
+  if (authority === env.DB && ticket.buyer) {
+    const billingLive = await accountBillingAllowed(buyerAccessLive(env, ticket.userId))
+
+    if (!billingLive) return null
   }
 
   const redeemedAt = Date.now()
+  const conditions = [
+    eq(workosSessions.tokenHash, ticketHash),
+    eq(workosSessions.userId, ticket.userId),
+    eq(workosSessions.challenge, challenge),
+    gt(workosSessions.redeemBy, redeemedAt),
+    gt(workosSessions.expiresAt, redeemedAt),
+  ]
+
+  if (authority === env.DB) {
+    conditions.push(
+      sql`not exists (select 1 from ${userLimits} where ${userLimits.userId} = ${workosSessions.userId} and ${userLimits.disabled} = 1)`,
+      sql`not exists (select 1 from ${whopBuyers} where ${whopBuyers.userId} = ${workosSessions.userId} and ${whopBuyers.paidUntil} <= ${redeemedAt})`,
+    )
+  }
+
   const redeemed = await db
     .update(workosSessions)
     .set({ tokenHash, challenge: null, redeemBy: null })
-    .where(
-      and(
-        eq(workosSessions.tokenHash, ticketHash),
-        eq(workosSessions.challenge, challenge),
-        gt(workosSessions.redeemBy, redeemedAt),
-        gt(workosSessions.expiresAt, redeemedAt),
-        sql`not exists (select 1 from ${userLimits} where ${userLimits.userId} = ${workosSessions.userId} and ${userLimits.disabled} = 1)`,
-        sql`not exists (select 1 from ${whopBuyers} where ${whopBuyers.userId} = ${workosSessions.userId} and ${whopBuyers.paidUntil} <= ${redeemedAt})`,
-      ),
-    )
+    .where(and(...conditions))
     .returning({ userId: workosSessions.userId })
     .get()
 
   if (!redeemed) return null
+
+  if (env.ACCOUNT_USAGE_SHARDS) {
+    try {
+      // Re-resolve after the CAS: a migration or policy change must fail closed.
+      const latest = await accountAuthority(env, redeemed.userId)
+      const allowed = await accountAllowed(env, redeemed.userId, latest)
+      const live = await accountSessionRow(env, redeemed.userId, tokenHash)
+
+      if (!allowed || !live) {
+        await db.delete(workosSessions).where(eq(workosSessions.tokenHash, tokenHash))
+
+        return null
+      }
+    } catch (error) {
+      await db.delete(workosSessions).where(eq(workosSessions.tokenHash, tokenHash))
+
+      throw error
+    }
+  }
 
   if (posthogEnabled(env)) defer?.(trackDesktopSignIn(env, redeemed.userId, redeemedAt))
 
@@ -492,7 +608,7 @@ async function tokenHashOf(request: Request): Promise<string | null> {
   return isHandoffNonce(token) ? handoffChallenge(token) : null
 }
 
-async function sessionFor(env: WorkosEnv, tokenHash: string) {
+async function coreSessionFor(env: WorkosEnv, tokenHash: string) {
   return drizzle(env.DB)
     .select({
       session: workosSessions,
@@ -515,6 +631,58 @@ async function sessionFor(env: WorkosEnv, tokenHash: string) {
       ),
     )
     .get()
+}
+
+async function sessionFor(env: WorkosEnv, tokenHash: string) {
+  if (!env.ACCOUNT_USAGE_SHARDS) return coreSessionFor(env, tokenHash)
+
+  const db = drizzle(env.DB)
+  const base = await db
+    .select({
+      session: workosSessions,
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      workosUserId: user.workosUserId,
+    })
+    .from(workosSessions)
+    .innerJoin(user, eq(user.id, workosSessions.userId))
+    .where(
+      and(
+        eq(workosSessions.tokenHash, tokenHash),
+        gt(workosSessions.expiresAt, Date.now()),
+        isNull(workosSessions.redeemBy),
+      ),
+    )
+    .get()
+
+  if (!base) return null
+
+  const authority = await accountAuthority(env, base.id)
+
+  if (!authority) return null
+
+  if (authority === env.DB) return coreSessionFor(env, tokenHash)
+
+  const policy = await drizzle(authority)
+    .select({ disabled: userLimits.disabled })
+    .from(userLimits)
+    .where(eq(userLimits.userId, base.id))
+    .get()
+
+  if (policy?.disabled) return null
+
+  const grant = await drizzle(authority)
+    .select()
+    .from(whopBuyers)
+    .where(eq(whopBuyers.userId, base.id))
+    .get()
+  // Sign-out and revocation can delete the credential while the authority is queried.
+  const stillLive = await accountSessionRow(env, base.id, tokenHash)
+
+  if (!stillLive) return null
+
+  return { ...base, grant: grant ?? null }
 }
 
 type Current = NonNullable<Awaited<ReturnType<typeof sessionFor>>>
@@ -616,9 +784,11 @@ export async function identifySession(request: Request, env: WorkosEnv) {
 
   if (!active || active.session.accessExpiresAt <= Date.now()) return null
 
-  const billingLive = active.grant ? await buyerGrantLive(env, active.grant, false) : true
+  const billingLive = active.grant
+    ? await accountBillingAllowed(buyerGrantLive(env, active.grant, false))
+    : true
 
-  if (!checkedBuyerAccess(billingLive)) {
+  if (!billingLive) {
     // This is a Worker ingress, so it can close already open Durable Object sockets safely.
     await env.USER_HUB?.getByName(active.id)
       .disconnectAccount()
@@ -627,6 +797,22 @@ export async function identifySession(request: Request, env: WorkosEnv) {
       })
 
     return null
+  }
+
+  if (env.ACCOUNT_USAGE_SHARDS) {
+    // A provider check can outlive a policy change, sign-out or revocation.
+    const authority = await accountAuthority(env, active.id)
+
+    if (!authority) return null
+
+    const limited = await drizzle(authority)
+      .select()
+      .from(userLimits)
+      .where(eq(userLimits.userId, active.id))
+      .get()
+    const live = await accountSessionRow(env, active.id, tokenHash)
+
+    if (limited?.disabled || !live || live.accessExpiresAt <= Date.now()) return null
   }
 
   const identity: Identity = { id: active.id, email: active.email, name: active.name }

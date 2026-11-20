@@ -81,6 +81,8 @@ export async function startWorker(
   buyer?: BuyerProviders,
   provider?: (request: RuntimeRequest) => Promise<RuntimeResponse | null>,
   webPush?: { publicKey: string; privateKey: string },
+  usageHistory = false,
+  accountUsage = false,
 ) {
   const source = await buildWorker(directory)
   const outbound: string[] = []
@@ -104,6 +106,20 @@ export async function startWorker(
   if (webPush) {
     providers.VAPID_PUBLIC_KEY = { type: "text", value: webPush.publicKey }
     providers.VAPID_PRIVATE_KEY = { type: "text", value: webPush.privateKey }
+  }
+
+  if (usageHistory) {
+    providers.USAGE_HISTORY_SHARDS = {
+      type: "text",
+      value: "USAGE_HISTORY_D1_B,USAGE_HISTORY_D1_A",
+    }
+    providers.USAGE_HISTORY_D1_A = { type: "d1", id: "usage-history-a" }
+    providers.USAGE_HISTORY_D1_B = { type: "d1", id: "usage-history-b" }
+  }
+
+  if (accountUsage) {
+    providers.ACCOUNT_USAGE_SHARDS = { type: "text", value: "ACCOUNT_USAGE_D1_001" }
+    providers.ACCOUNT_USAGE_D1_001 = { type: "d1", id: "account-usage-001" }
   }
 
   const flags = ["nodejs_compat", "global_fetch_strictly_public"]

@@ -11,6 +11,12 @@ routes = [
   { pattern = "www.tryvex.cc/*", zone_name = "tryvex.cc" },
 ]
 
+[observability]
+enabled = true
+
+[triggers]
+crons = ["37 3 * * *"]
+
 [assets]
 directory = "./dist"
 binding = "ASSETS"

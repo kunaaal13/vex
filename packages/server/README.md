@@ -8,11 +8,11 @@ Import explicit domain subpaths, such as `@vex/server/memory/commit`. [package.j
 
 | Domain                                          | Responsibility and entry points                                                                                                                                                                                                            |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `database`                                      | D1 schemas, DO row schemas and immutable owner-specific migration history                                                                                                                                                                  |
+| `database`                                      | D1 and Durable Object schemas, migration history, and bound D1 capacity checks (`database/d1-capacity`)                                                                                                                                    |
 | `analytics`                                     | The optional PlanetScale turn ledger (`store`, `activity`) and PostHog product events (`posthog`)                                                                                                                                          |
 | `auth`, `vault`                                 | Sessions, authorization effects, welcome rate limits (`auth/welcome-limit`), signed runner pairing tokens (`auth/pair-token`), runner device approvals (`auth/runner-device`), sealed credentials and key derivation                       |
 | `entitlement`                                   | Whop membership and payment reads, buyer invitation provenance, and access through the paid term                                                                                                                                           |
-| `usage`                                         | D1 monthly turn admission and token accounting (`monthly-turns`), shared web provider limits (`usage/platform-web`), and UTC month routing for web quota databases (`usage/platform-web-shards`)                                           |
+| `usage`                                         | D1 monthly turn accounting (`monthly-turns`), history migration (`monthly-archive`), web provider limits (`platform-web`), and database routing and fences for web quotas (`platform-web-shards`, `platform-web-fences`)                   |
 | `chat`                                          | Atomic event/projection writes (`event-store`), thread CRUD (`thread-store`), history reads (`history-store`), card reads (`card-queries`), permission consents and audits (`permission-store`), attachment cells and conversation indexes |
 | `engines`                                       | Engine-owned CLI session cursors and persona hashes (`engines/session-store`)                                                                                                                                                              |
 | `memory`                                        | Archive-aware saves and revision-checked staged commits (`commit`), history, search, staging and storage                                                                                                                                   |
@@ -29,6 +29,10 @@ Import explicit domain subpaths, such as `@vex/server/memory/commit`. [package.j
 [Domain guides](docs) document storage semantics and integration caveats. Tool dispatch and turn lifecycle share `memory/commit` without importing each other. Event insertion and message/card projections stay in one transaction; branch copying continues to use that write path rather than duplicating projection logic.
 
 ## Database migrations
+
+`database/account-usage-routing` resolves live accounting authority. `database/account-usage-transfer`
+copies frozen accounts and resumes cutover using the core route record.
+`database/account-usage-adjustments` delivers token counts and refunds to their pinned owner.
 
 [Database guide](docs/database.md) owns schema details. D1 migrations remain in [migrations](migrations); [drizzle.config.ts](drizzle.config.ts) targets only D1 schemas. Worker deployment and migration application remain in `apps/api`; its Wrangler binding points here. DO migrations remain ordered in their owning database modules; `lib/sqlite/migrations` applies pending versions atomically. Folder moves do not alter SQL, migration order or storage identities.
 

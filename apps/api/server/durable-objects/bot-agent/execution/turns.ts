@@ -101,6 +101,8 @@ import {
   legacyBlockedActionClasses,
 } from "@vex/server/chat/permission-store"
 import { backfillThreadTitles, openTurnOf, startTurn } from "@vex/server/chat/thread-store"
+import { recordAccountUsageAdjustment } from "@vex/server/database/account-usage-adjustments"
+import { accountUsageDatabase } from "@vex/server/database/account-usage-routing"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import {
   personaHashOf,
@@ -111,13 +113,7 @@ import {
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { discardStaged } from "@vex/server/memory/stage"
 import { runTurnFacts } from "@vex/server/routines/routine-store"
-import {
-  accountRefusal,
-  claimTurn,
-  isDisabled,
-  refundTurn,
-  refusalText,
-} from "@vex/server/usage/monthly-turns"
+import { accountRefusal, claimTurn, isDisabled, refusalText } from "@vex/server/usage/monthly-turns"
 import { getAgentByName } from "agents"
 
 import type { UserHub } from "../../user-hub"
@@ -786,7 +782,9 @@ export async function runTurn(
     // alongside the bot above, so deciding it here costs no round trip of its own.
     stop.signal.throwIfAborted()
     const claimedAt = Date.now()
-    const refused = blockedAtStart ?? (await claimTurn(host.env.DB, owner.userId, claimedAt))
+    const refused =
+      blockedAtStart ??
+      (await claimTurn(await accountUsageDatabase(host.env, owner.userId), owner.userId, claimedAt))
 
     if (refused) {
       append(host, threadId, turnId, {
@@ -1157,7 +1155,10 @@ export async function runTurn(
     append(host, threadId, turnId, { type: "error", message: userErrorText(presentation.error) })
   } finally {
     if (usageClaim && usage.undeliveredPilot && !usage.mayHaveRun) {
-      await refundTurn(host.env.DB, usageClaim.userId, usageClaim.at).catch(() => {
+      await recordAccountUsageAdjustment(host.env, usageClaim.userId, usageClaim.at, {
+        turnsDelta: -1,
+        id: `refund:${host.name}:${turnId}:${usageClaim.at}`,
+      }).catch(() => {
         console.warn("Could not refund a turn that never reached the InstaBox runner.")
       })
     }

@@ -203,7 +203,18 @@ async function callback(c: WorkosContext, pages: SignInPages) {
 
 /** Make the account inert after its identity was deleted at the provider; the data stays. */
 async function disableAccount(env: Env, userId: string) {
-  await setLimit(env.DB, userId, { disabled: true })
+  if (env.ACCOUNT_USAGE_SHARDS) {
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO user_limits (user_id, disabled)
+          SELECT ?1, 1 WHERE NOT EXISTS (SELECT 1 FROM account_usage_routes WHERE user_id = ?1)
+          ON CONFLICT (user_id) DO UPDATE SET disabled = 1`).bind(userId),
+      env.DB.prepare(
+        "UPDATE account_usage_routes SET blocked_at = COALESCE(blocked_at, ?) WHERE user_id = ?",
+      ).bind(Date.now(), userId),
+    ])
+  } else {
+    await setLimit(env.DB, userId, { disabled: true })
+  }
 
   const hub = env.USER_HUB.getByName(userId)
 

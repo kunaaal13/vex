@@ -8,7 +8,7 @@ import { isUndefined } from "@vex/core/utils/guards"
 import { REDACTED } from "@vex/core/vault/redact"
 import { type AdmittedTurn, admitUserTurn, appendEvent } from "@vex/server/chat/event-store"
 import { listThreads } from "@vex/server/chat/thread-store"
-import { addTokens } from "@vex/server/usage/monthly-turns"
+import { recordAccountUsageAdjustment } from "@vex/server/database/account-usage-adjustments"
 
 import { ACTIVITY_EVENTS, INBOX_EVENTS, REASONING_FLUSH_MS, TEXT_FLUSH_MS } from "../constants"
 import type { BotHost } from "../host"
@@ -255,7 +255,14 @@ export function recordTokens(host: BotHost, input: number, output: number): void
 
   if (!owner) return
 
+  const now = Date.now()
+
   host.waitUntil(
-    addTokens(host.env.DB, owner.userId, Date.now(), { input, output }).catch(() => undefined),
+    recordAccountUsageAdjustment(host.env, owner.userId, now, {
+      inputTokens: input,
+      outputTokens: output,
+    }).catch(() => {
+      console.warn("Could not record token usage.")
+    }),
   )
 }

@@ -4,9 +4,10 @@ import {
   trackWaitlistSignup,
 } from "@vex/server/analytics/posthog"
 
+import { storeWaitlistSignup, type WaitlistStorageEnv } from "./waitlist-storage"
+
 /** Storage and per-address throttling for the public signup. */
-export interface WaitlistBindings extends PosthogEnv {
-  DB?: D1Database
+export interface WaitlistBindings extends PosthogEnv, WaitlistStorageEnv {
   WAITLIST_LIMITER?: RateLimit
 }
 
@@ -163,13 +164,9 @@ async function joinWaitlist(
 
   try {
     const createdAt = Date.now()
-    const insert = await env.DB.prepare(
-      "INSERT OR IGNORE INTO waitlist (email, created_at) VALUES (?1, ?2)",
-    )
-      .bind(email, createdAt)
-      .run()
+    const joined = await storeWaitlistSignup(env.DB, env, email, createdAt)
 
-    if (insert.meta.changes > 0) {
+    if (joined) {
       const sessionId = browserAnalyticsSession(env, request, fields.analytics_session)
 
       ctx?.waitUntil(trackWaitlistSignup(env, email, createdAt, sessionId))

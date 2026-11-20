@@ -2,6 +2,14 @@ import type { Person } from "@vex/core/usage/schema"
 import { and, eq, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
+import {
+  accountUsageAuthority,
+  accountUsageBindings,
+  AccountUsageBlocked,
+  AccountUsageRoute,
+  AccountUsageUnavailable,
+  type AccountUsageEnv,
+} from "../database/account-usage-routing"
 import { user, whopBuyers } from "../database/d1/auth"
 import { usageMonths, userLimits, userRoles } from "../database/d1/membership"
 import { type BuyerEnv, buyerGrantLive } from "../entitlement/buyer-access"
@@ -178,7 +186,11 @@ export async function accountRefusal(
   now = Date.now(),
   send?: WhopSend,
 ): Promise<TurnRefusal | null> {
-  const db = drizzle(env.DB)
+  const database = await accountUsageAuthority(env, userId)
+
+  if (!database) return { reason: "disabled" }
+
+  const db = drizzle(database)
   const [[limits], [grant]] = await db.batch([
     db
       .select({ disabled: userLimits.disabled })
@@ -191,7 +203,15 @@ export async function accountRefusal(
 
   if (!grant) return null
 
-  const live = await buyerGrantLive(env, grant, false, send)
+  let live: boolean | null
+
+  try {
+    live = await buyerGrantLive(env, grant, false, send)
+  } catch (cause) {
+    if (cause instanceof AccountUsageBlocked) return { reason: "disabled" }
+
+    throw cause
+  }
 
   if (live !== false) return null
 
@@ -218,9 +238,13 @@ export async function isDisabled(env: BuyerEnv, userId: string, send?: WhopSend)
 
 /** Whether the account has a paid Whop grant for a Vex-managed computer. */
 export async function hasPaidComputerAccess(env: BuyerEnv, userId: string): Promise<boolean> {
+  const db = await accountUsageAuthority(env, userId)
+
+  if (!db) return false
+
   const [grant, limit] = await Promise.all([
-    drizzle(env.DB).select().from(whopBuyers).where(eq(whopBuyers.userId, userId)).get(),
-    drizzle(env.DB)
+    drizzle(db).select().from(whopBuyers).where(eq(whopBuyers.userId, userId)).get(),
+    drizzle(db)
       .select({ disabled: userLimits.disabled })
       .from(userLimits)
       .where(eq(userLimits.userId, userId))
@@ -229,7 +253,13 @@ export async function hasPaidComputerAccess(env: BuyerEnv, userId: string): Prom
 
   if (!grant || limit?.disabled) return false
 
-  return (await buyerGrantLive(env, grant)) === true
+  try {
+    return (await buyerGrantLive(env, grant)) === true
+  } catch (cause) {
+    if (cause instanceof AccountUsageBlocked) return false
+
+    throw cause
+  }
 }
 
 /**
@@ -256,10 +286,18 @@ export class AccountAccess {
   async disabled(now: number): Promise<boolean> {
     if (!this.userId) return true
 
-    if (now - this.allowedAt < ACCESS_CACHE_MS) return false
+    if (now - this.allowedAt < ACCESS_CACHE_MS) {
+      const authority = await accountUsageAuthority(this.env, this.userId)
+
+      return !authority
+    }
 
     // A D1 or Whop failure is not a policy answer, so it holds the account open rather than shut.
-    const disabled = await isDisabled(this.env, this.userId).catch(() => false)
+    const disabled = await isDisabled(this.env, this.userId).catch((cause: unknown) => {
+      if (cause instanceof AccountUsageUnavailable || this.env.ACCOUNT_USAGE_SHARDS) throw cause
+
+      return false
+    })
 
     if (!disabled) this.allowedAt = now
 
@@ -268,41 +306,195 @@ export class AccountAccess {
 }
 
 /** Everyone on the instance with this month's usage and their limits, oldest account first. */
-export async function listPeople(db: D1Database, now: number): Promise<Person[]> {
-  const rows = await drizzle(db)
-    .select({
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      createdAt: user.createdAt,
-      role: userRoles.role,
-      turnsPerMonth: userLimits.turnsPerMonth,
-      disabled: userLimits.disabled,
-      turns: usageMonths.turns,
-      inputTokens: usageMonths.inputTokens,
-      outputTokens: usageMonths.outputTokens,
-    })
-    .from(user)
-    .leftJoin(userRoles, eq(userRoles.userId, user.id))
-    .leftJoin(userLimits, eq(userLimits.userId, user.id))
-    .leftJoin(
-      usageMonths,
-      and(eq(usageMonths.userId, user.id), eq(usageMonths.month, monthOf(now))),
-    )
-    .orderBy(user.createdAt)
+export async function listPeople(
+  db: D1Database,
+  now: number,
+  env?: AccountUsageEnv,
+): Promise<Person[]> {
+  if (!env?.ACCOUNT_USAGE_SHARDS) {
+    const rows = await drizzle(db)
+      .select({
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        createdAt: user.createdAt,
+        role: userRoles.role,
+        turnsPerMonth: userLimits.turnsPerMonth,
+        disabled: userLimits.disabled,
+        turns: usageMonths.turns,
+        inputTokens: usageMonths.inputTokens,
+        outputTokens: usageMonths.outputTokens,
+      })
+      .from(user)
+      .leftJoin(userRoles, eq(userRoles.userId, user.id))
+      .leftJoin(userLimits, eq(userLimits.userId, user.id))
+      .leftJoin(
+        usageMonths,
+        and(eq(usageMonths.userId, user.id), eq(usageMonths.month, monthOf(now))),
+      )
+      .orderBy(user.createdAt)
 
-  return rows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    email: row.email,
-    role: row.role,
-    createdAt: row.createdAt.getTime(),
-    turnsPerMonth: row.turnsPerMonth,
-    disabled: row.disabled ?? false,
-    turns: row.turns ?? 0,
-    inputTokens: row.inputTokens ?? 0,
-    outputTokens: row.outputTokens ?? 0,
-  }))
+    const people = rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      role: row.role,
+      createdAt: row.createdAt.getTime(),
+      turnsPerMonth: row.turnsPerMonth,
+      disabled: row.disabled ?? false,
+      turns: row.turns ?? 0,
+      inputTokens: row.inputTokens ?? 0,
+      outputTokens: row.outputTokens ?? 0,
+    }))
+
+    return people
+  }
+
+  const directory = await db
+    .prepare(`
+    SELECT u.id, u.name, u.email, u.created_at, r.role,
+      l.turns_per_month, l.disabled, m.turns, m.input_tokens, m.output_tokens,
+      a.binding, a.shard_id, a.transfer_id, a.phase, a.blocked_at
+    FROM user AS u
+    LEFT JOIN user_roles AS r ON r.user_id = u.id
+    LEFT JOIN user_limits AS l ON l.user_id = u.id
+    LEFT JOIN usage_months AS m ON m.user_id = u.id AND m.month = ?
+    LEFT JOIN account_usage_routes AS a ON a.user_id = u.id
+    ORDER BY u.created_at
+  `)
+    .bind(monthOf(now))
+    .all<{
+      id: string
+      name: string
+      email: string
+      created_at: number
+      role: Person["role"]
+      turns_per_month: number | null
+      disabled: number | null
+      turns: number | null
+      input_tokens: number | null
+      output_tokens: number | null
+      binding: string | null
+      shard_id: string | null
+      transfer_id: string | null
+      phase: string | null
+      blocked_at: number | null
+    }>()
+  const configured = new Set(accountUsageBindings(env))
+  const groups = new Map<
+    string,
+    {
+      database: D1Database
+      shardId: string
+      entries: { person: Person; transferId: string; blocked: boolean }[]
+    }
+  >()
+  const people: Person[] = []
+
+  for (const row of directory.results) {
+    const person: Person = {
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      createdAt: row.created_at,
+      role: row.role,
+      turnsPerMonth: row.turns_per_month,
+      disabled: Boolean(row.disabled),
+      turns: row.turns ?? 0,
+      inputTokens: row.input_tokens ?? 0,
+      outputTokens: row.output_tokens ?? 0,
+    }
+
+    people.push(person)
+
+    if (row.binding === null) continue
+
+    const route = AccountUsageRoute.parse({
+      user_id: row.id,
+      binding: row.binding,
+      shard_id: row.shard_id,
+      transfer_id: row.transfer_id,
+      phase: row.phase,
+      blocked_at: row.blocked_at,
+    })
+
+    if (route.phase === "copying") {
+      if (route.blocked_at !== null) person.disabled = true
+
+      continue
+    }
+
+    if (route.phase !== "active") throw new AccountUsageUnavailable()
+
+    const database = env[route.binding]
+
+    if (!configured.has(route.binding) || !database) throw new AccountUsageUnavailable()
+
+    const key = JSON.stringify([route.binding, route.shard_id])
+    let group = groups.get(key)
+
+    if (!group) {
+      group = { database, shardId: route.shard_id, entries: [] }
+      groups.set(key, group)
+    }
+
+    group.entries.push({
+      person,
+      transferId: route.transfer_id,
+      blocked: route.blocked_at !== null,
+    })
+  }
+
+  await Promise.all(
+    Array.from(groups.values(), async (group) => {
+      for (let start = 0; start < group.entries.length; start += 200) {
+        const entries = group.entries.slice(start, start + 200)
+        const keys = entries.map(({ person, transferId }) => ({
+          user_id: person.id,
+          transfer_id: transferId,
+        }))
+        const result = await group.database
+          .prepare(`
+        SELECT json_extract(item.value, '$.user_id') AS user_id,
+          l.turns_per_month, l.disabled, m.turns, m.input_tokens, m.output_tokens
+        FROM json_each(?1) AS item
+        JOIN account_usage_identity AS identity ON identity.singleton = 1 AND identity.id = ?2
+        JOIN account_usage_owners AS owner
+          ON owner.user_id = json_extract(item.value, '$.user_id')
+          AND owner.transfer_id = json_extract(item.value, '$.transfer_id')
+          AND owner.phase = 'active'
+        LEFT JOIN user_limits AS l ON l.user_id = owner.user_id
+        LEFT JOIN usage_months AS m ON m.user_id = owner.user_id AND m.month = ?3
+      `)
+          .bind(JSON.stringify(keys), group.shardId, monthOf(now))
+          .all<{
+            user_id: string
+            turns_per_month: number | null
+            disabled: number | null
+            turns: number | null
+            input_tokens: number | null
+            output_tokens: number | null
+          }>()
+        const byId = new Map(result.results.map((row) => [row.user_id, row]))
+
+        if (byId.size !== entries.length) throw new AccountUsageUnavailable()
+
+        for (const entry of entries) {
+          const row = byId.get(entry.person.id)
+
+          if (!row) throw new AccountUsageUnavailable()
+
+          entry.person.turnsPerMonth = row.turns_per_month
+          entry.person.disabled = entry.blocked || Boolean(row.disabled)
+          entry.person.turns = row.turns ?? 0
+          entry.person.inputTokens = row.input_tokens ?? 0
+          entry.person.outputTokens = row.output_tokens ?? 0
+        }
+      }
+    }),
+  )
+
+  return people
 }
 
 /** Sets a user's monthly turn cap (null = none) or turns them off or on. */

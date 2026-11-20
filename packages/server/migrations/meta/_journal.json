@@ -71,6 +71,27 @@
       "when": 1795125200118,
       "tag": "0009_platform-web-usage",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1795175194576,
+      "tag": "0010_monthly-usage-archive",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1795175908151,
+      "tag": "0011_account-usage-routes",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1795177378336,
+      "tag": "0012_account-usage-adjustments",
+      "breakpoints": true
     }
   ]
 }

@@ -6,10 +6,12 @@ import { Routine } from "@vex/core/routines/schema"
 import { InstallTemplateResult, TemplateListing } from "@vex/core/templates/template-schema"
 import { z } from "zod"
 
+import { checkAccountUsageShards } from "./account-usage-shards"
 import { checkAttentionTools } from "./attention-tools"
 import { checkConnections } from "./connections"
 import { checkDeskDecisions } from "./desk-decisions"
 import { checkManagedComputer } from "./managed-computer"
+import { checkMonthlyArchive } from "./monthly-archive"
 import { checkNormalSend } from "./normal-send"
 import { checkObsidian } from "./obsidian"
 import { checkPaidBuyer } from "./paid-buyer"
@@ -18,6 +20,7 @@ import { checkRecovery } from "./recovery"
 import { checkRunnerPairing } from "./runner-pairing"
 import { checkSecurity } from "./security"
 import { callSocket, type RuntimeSocket } from "./socket"
+import { checkWaitlistShards } from "./waitlist-shards"
 import { checkWebPush } from "./web-push"
 import { checkWebQuotaRollover } from "./web-quota-rollover"
 import { FIXTURE, seedOwnerSession, startWorker, tokenHash } from "./worker-harness"
@@ -39,6 +42,9 @@ await checkDeskDecisions(await mkdtemp(join(directory, "desk-decisions-")))
 await checkAttentionTools(await mkdtemp(join(directory, "attention-tools-")))
 await checkWebPush(await mkdtemp(join(directory, "web-push-")))
 await checkWebQuotaRollover()
+await checkMonthlyArchive(await mkdtemp(join(directory, "monthly-archive-")))
+await checkAccountUsageShards(await mkdtemp(join(directory, "account-usage-")))
+await checkWaitlistShards()
 
 const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory)
 const sockets = new Set<RuntimeSocket>()
@@ -74,6 +80,34 @@ try {
     email: FIXTURE.email,
     token: FIXTURE.token,
   })
+  const cleanupAt = Date.now()
+
+  await db.batch([
+    db
+      .prepare(`INSERT INTO workos_sessions
+        (token_hash, user_id, workos_session_id, sealed_session, access_expires_at, expires_at, redeem_by)
+        VALUES ('expired', 'user_smoke_owner', 'old', 'fixture', 0, 0, NULL),
+               ('expired-ticket', 'user_smoke_owner', 'old', 'fixture', 0, ?, 0)`)
+      .bind(cleanupAt + 60_000),
+    db
+      .prepare(
+        "INSERT INTO workos_revocations VALUES ('old-revocation', 'session', 0), ('active-revocation', 'session', ?)",
+      )
+      .bind(cleanupAt),
+  ])
+  const capacity = await worker.scheduled({
+    cron: "27 3 * * *",
+    scheduledTime: new Date(cleanupAt),
+  })
+
+  assert.equal(capacity.outcome, "ok")
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM workos_sessions").first("n"), 1)
+  assert.equal(
+    await db.prepare("SELECT workos_id FROM workos_revocations").first("workos_id"),
+    "active-revocation",
+  )
+  console.log("PASS scheduled Worker checks D1 and prunes only expired WorkOS state")
+
   const headers = { Authorization: `Bearer ${token}`, Origin: FIXTURE.origin }
   const foreignSocket = await worker.fetch(`${FIXTURE.origin}/agents/user-hub/user_smoke_owner`, {
     headers: {

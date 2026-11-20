@@ -1,13 +1,12 @@
 import { and, eq, gt, isNull, or, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
+import { accountUsageDatabase, type AccountUsageEnv } from "../database/account-usage-routing"
 import { whopBuyers } from "../database/d1/auth"
 import { type WhopEnv, type WhopPurchase, type WhopSend, whopPaidUntil } from "./whop"
 
 /** Whop access is checked only for accounts with purchase provenance. */
-export interface BuyerEnv extends WhopEnv {
-  DB: D1Database
-}
+export type BuyerEnv = WhopEnv & AccountUsageEnv
 
 const REFUND_CHECK_MS = 30_000
 const LAPSED_CHECK_MS = 5_000
@@ -102,6 +101,20 @@ export async function buyerGrantLive(
   refresh = false,
   send?: WhopSend,
 ): Promise<boolean | null> {
+  const db = grant.userId ? await accountUsageDatabase(env, grant.userId) : env.DB
+
+  if (grant.userId && db !== env.DB) {
+    const routed = await drizzle(db)
+      .select()
+      .from(whopBuyers)
+      .where(eq(whopBuyers.userId, grant.userId))
+      .get()
+
+    if (!routed) return false
+
+    grant = routed
+  }
+
   const now = Date.now()
   const checkedFor = now - grant.checkedAt
 
@@ -116,7 +129,7 @@ export async function buyerGrantLive(
 
   if (current === null) return null
 
-  const checked = await drizzle(env.DB)
+  const checked = await drizzle(db)
     .update(whopBuyers)
     .set({ paidUntil: current, checkedAt: now })
     .where(and(eq(whopBuyers.email, grant.email), eq(whopBuyers.checkedAt, grant.checkedAt)))
@@ -125,7 +138,7 @@ export async function buyerGrantLive(
 
   if (checked) return checked.paidUntil > Date.now()
 
-  const latest = await buyerInvite(env.DB, grant.email)
+  const latest = await buyerInvite(db, grant.email)
 
   return Boolean(
     latest && latest.paidUntil > Date.now() && Date.now() - latest.checkedAt < REFUND_CHECK_MS,
@@ -139,7 +152,8 @@ export async function buyerAccessLive(
   refresh = false,
   send?: WhopSend,
 ): Promise<boolean | null> {
-  const grant = await drizzle(env.DB)
+  const db = await accountUsageDatabase(env, userId)
+  const grant = await drizzle(db)
     .select()
     .from(whopBuyers)
     .where(eq(whopBuyers.userId, userId))
