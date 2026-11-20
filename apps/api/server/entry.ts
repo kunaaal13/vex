@@ -1,6 +1,7 @@
 import { OAuthProvider, type OAuthProviderOptions } from "@cloudflare/workers-oauth-provider"
 import { parseAgentPath } from "@vex/core/auth/access"
 import { FIXED_CLIENT_CALLBACK_PATH } from "@vex/core/connectors/mcp/oauth-clients"
+import { pruneWorkosState } from "@vex/server/auth/workos"
 import { reportD1Capacity } from "@vex/server/database/d1-capacity"
 import { MCP_SCOPES, READ_SCOPE } from "@vex/server/mcp/mcp-tools"
 
@@ -119,7 +120,14 @@ export default {
 
     return provider.fetch(request, env, ctx)
   },
-  async scheduled(_event, env) {
-    await reportD1Capacity("vex-core", env.DB)
+  async scheduled(event, env) {
+    const results = await Promise.allSettled([
+      pruneWorkosState(env.DB, event.scheduledTime),
+      reportD1Capacity("vex-core", env.DB),
+    ])
+
+    for (const result of results) {
+      if (result.status === "rejected") throw result.reason
+    }
   },
 } satisfies ExportedHandler<Env>

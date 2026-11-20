@@ -74,6 +74,34 @@ try {
     email: FIXTURE.email,
     token: FIXTURE.token,
   })
+  const cleanupAt = Date.now()
+
+  await db.batch([
+    db
+      .prepare(`INSERT INTO workos_sessions
+        (token_hash, user_id, workos_session_id, sealed_session, access_expires_at, expires_at, redeem_by)
+        VALUES ('expired', 'user_smoke_owner', 'old', 'fixture', 0, 0, NULL),
+               ('expired-ticket', 'user_smoke_owner', 'old', 'fixture', 0, ?, 0)`)
+      .bind(cleanupAt + 60_000),
+    db
+      .prepare(
+        "INSERT INTO workos_revocations VALUES ('old-revocation', 'session', 0), ('active-revocation', 'session', ?)",
+      )
+      .bind(cleanupAt),
+  ])
+  const capacity = await worker.scheduled({
+    cron: "27 3 * * *",
+    scheduledTime: new Date(cleanupAt),
+  })
+
+  assert.equal(capacity.outcome, "ok")
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM workos_sessions").first("n"), 1)
+  assert.equal(
+    await db.prepare("SELECT workos_id FROM workos_revocations").first("workos_id"),
+    "active-revocation",
+  )
+  console.log("PASS scheduled Worker checks D1 and prunes only expired WorkOS state")
+
   const headers = { Authorization: `Bearer ${token}`, Origin: FIXTURE.origin }
   const foreignSocket = await worker.fetch(`${FIXTURE.origin}/agents/user-hub/user_smoke_owner`, {
     headers: {

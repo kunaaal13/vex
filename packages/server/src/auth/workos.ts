@@ -1,7 +1,7 @@
 import { decideAccount } from "@vex/core/auth/account-policy"
 import { isInteger } from "@vex/core/utils/guards"
 import { WorkOS, type User } from "@workos-inc/node/worker"
-import { and, eq, gt, isNull, lt, or, sql } from "drizzle-orm"
+import { and, eq, gt, isNull, or, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 import { z } from "zod"
 
@@ -58,6 +58,35 @@ export interface WorkosEnv extends BuyerEnv, PosthogEnv {
 /** The browser credential's name and longest life. */
 export const WORKOS_SESSION_COOKIE = "vex_session"
 export const WORKOS_SESSION_SECONDS = 7 * 24 * 60 * 60
+
+/** Frees expired credentials and old revocation markers while keeping sign-in writes short. */
+export async function pruneWorkosState(db: D1Database, now: number) {
+  const limit = 500
+  const cutoff = now - WORKOS_SESSION_SECONDS * 1000
+  const statements = [
+    db
+      .prepare(`DELETE FROM workos_sessions WHERE token_hash IN (
+        SELECT token_hash FROM workos_sessions WHERE expires_at < ? ORDER BY expires_at LIMIT ?
+      )`)
+      .bind(now, limit),
+    db
+      .prepare(`DELETE FROM workos_sessions WHERE token_hash IN (
+        SELECT token_hash FROM workos_sessions WHERE redeem_by < ? ORDER BY redeem_by LIMIT ?
+      )`)
+      .bind(now, limit),
+    db
+      .prepare(`DELETE FROM workos_revocations WHERE rowid IN (
+        SELECT rowid FROM workos_revocations WHERE revoked_at < ? ORDER BY rowid LIMIT ?
+      )`)
+      .bind(cutoff, limit),
+  ]
+
+  for (let batch = 0; batch < 30; batch++) {
+    const results = await db.batch(statements)
+
+    if (results.every(({ meta }) => meta.changes < limit)) return
+  }
+}
 
 /** A provider failure that a retry can fix. Callers keep whatever credential the client held. */
 export class WorkosUnavailable extends Error {
@@ -370,13 +399,6 @@ export async function startWorkosSession(
   const token = newHandoffSecret()
   const tokenHash = await handoffChallenge(token)
   const now = Date.now()
-
-  await db
-    .delete(workosSessions)
-    .where(or(lt(workosSessions.expiresAt, now), lt(workosSessions.redeemBy, now)))
-  await db
-    .delete(workosRevocations)
-    .where(lt(workosRevocations.revokedAt, now - WORKOS_SESSION_SECONDS * 1000))
 
   // One statement, so a revocation that landed while the code was being exchanged still wins.
   const issued = await db.run(sql`
