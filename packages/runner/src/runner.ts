@@ -1,7 +1,5 @@
-import { execFile } from "node:child_process"
 import { existsSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
-import { promisify } from "node:util"
 
 import type { ViewAppearance, ViewPreview } from "@vex/core/attachments/html-view-schema"
 import type { PermissionAsk } from "@vex/core/engines/acp-events"
@@ -26,6 +24,7 @@ import {
   beginCheckpoint,
   type Checkpoint,
   type CheckpointPlace,
+  type Exec,
   finishCheckpoint,
   restoreCheckpoint,
 } from "@vex/engines/checkpoints"
@@ -43,24 +42,15 @@ import {
   stopAllAdapters,
   stopLeftoverAdapters,
 } from "./processes/adapter"
+import { runCommand } from "./processes/run-command"
 import { FolderLeases, type FolderLease } from "./projects/folder-lease"
 import { runGitAction } from "./projects/git-actions"
 import { excludeVexFolder, listDirs, projectFolder } from "./projects/project"
 import { ensureWorktree, removeWorktree, worktreeFolder } from "./projects/worktree"
 import { writeAttachments, writeSkills } from "./workspace"
 
-const execFileAsync = promisify(execFile)
-
-/** Runs `git …` for checkpoints: stdout, or a rejection on a non-zero exit. Patches can be large. */
-async function runGit(argv: string[]): Promise<string> {
-  const [command = "git", ...args] = argv
-  const { stdout } = await execFileAsync(command, args, {
-    maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-  })
-
-  return stdout
-}
+/** Runs `git …` for checkpoints, projects and worktrees; a patch stops at its byte limit. */
+const runGit: Exec = runCommand
 
 /**
  * How long an ended turn's last messages wait for the hub's ack before they are dropped anyway

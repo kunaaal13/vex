@@ -16,8 +16,18 @@ import { isUndefined } from "@vex/core/utils/guards"
  * and the cloud sandbox share it.
  */
 
-/** Runs one command and resolves its stdout; rejects when it exits non-zero. */
-export type Exec = (argv: string[]) => Promise<string>
+/** A cap on how much stdout a command's caller wants. */
+export interface ExecLimit {
+  /** Past this many bytes of stdout the caller only needs to know there were more. */
+  maxBytes: number
+}
+
+/**
+ * Runs one command and resolves its stdout; rejects when it exits non-zero. With `limit`, it may
+ * stop the command once stdout passes `limit.maxBytes` and resolve what it read, which is then
+ * longer than the limit; an exec that ignores `limit` reads everything.
+ */
+export type Exec = (argv: string[], limit?: ExecLimit) => Promise<string>
 
 /** Where checkpoints live and what they capture. */
 export interface CheckpointPlace {
@@ -47,8 +57,8 @@ const EXCLUDES = [
   ".agents/skills",
 ].map((name) => `:(exclude,glob)**/${name}/**`)
 
-/** The most a patch keeps; past it the event says `truncated` and the stats still count. */
-export const MAX_PATCH_CHARS = 400_000
+/** The most a patch keeps, in UTF-8 bytes; past it the event says `truncated` and the stats still count. */
+export const MAX_PATCH_BYTES = 400_000
 
 /** Fixed identity for checkpoint commits, so no user config is needed. */
 const IDENTITY = ["-c", "user.name=Vex", "-c", "user.email=vex@localhost"]
@@ -284,12 +294,24 @@ async function diffBetween(
 
   if (files.length === 0) return { files, patch: "", truncated: false }
 
+  // An exec that cannot hold a huge patch rejects; the files above still count.
   const full = await exec(
     git(place, ["diff", "--no-color", "--no-ext-diff", "--find-renames", ...range]),
-  )
-  const truncated = full.length > MAX_PATCH_CHARS
+    { maxBytes: MAX_PATCH_BYTES },
+  ).catch(() => null)
+  const truncated = full === null || overPatchLimit(full)
 
   return { files, patch: truncated ? "" : full, truncated }
+}
+
+/** Whether `patch` takes more than {@link MAX_PATCH_BYTES} as UTF-8. */
+function overPatchLimit(patch: string): boolean {
+  // A UTF-16 unit takes one to three UTF-8 bytes, so most patches need no encoding to decide.
+  if (patch.length > MAX_PATCH_BYTES) return true
+
+  if (patch.length * 3 <= MAX_PATCH_BYTES) return false
+
+  return new TextEncoder().encode(patch).byteLength > MAX_PATCH_BYTES
 }
 
 /**
