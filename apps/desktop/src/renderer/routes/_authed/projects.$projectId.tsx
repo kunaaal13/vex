@@ -12,6 +12,13 @@ export const Route = createFileRoute("/_authed/projects/$projectId")({
       projectId: z.coerce.number().int().positive().parse(params.projectId),
     }),
   },
+  validateSearch: (search): { tab?: "settings"; github?: "connected" | "failed" } => {
+    const github = search["github"]
+
+    if (github === "connected" || github === "failed") return { tab: "settings", github }
+
+    return search["tab"] === "settings" ? { tab: "settings" } : {}
+  },
   loader: ({ context }) =>
     context.queryClient.ensureQueryData(hubQueries.projects(context.user.id)).catch(keepReadError),
   component: function ProjectRoute() {
