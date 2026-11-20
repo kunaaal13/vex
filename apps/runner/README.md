@@ -62,7 +62,7 @@ Run the same command to upgrade. This keeps the current pairing. Use `bash -s --
 
 ### Uninstall the login service
 
-For a connected Linux runner installed as a systemd user service, open its actions in **Settings → Computers** and choose **Uninstall runner service**. Update the runner with the installer if this action is absent. Vex revokes its pairing after the machine confirms cleanup.
+For a connected runner installed as a macOS login agent or a Linux systemd user service, open its actions in **Settings → Computers** and choose **Uninstall runner service**. Update the runner with the installer if this action is absent. Vex revokes its pairing after the machine confirms cleanup.
 
 On the paired machine, use the installer with `--uninstall` to stop the login service and clear its local pairing. If the runner is in the foreground, stop it with Ctrl+C first.
 

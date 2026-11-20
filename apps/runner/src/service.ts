@@ -1,4 +1,6 @@
+import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
+import { once } from "node:events"
 import {
   accessSync,
   constants,
@@ -8,6 +10,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  rmdirSync,
   writeFileSync,
 } from "node:fs"
 import { homedir } from "node:os"
@@ -35,6 +38,8 @@ const PLIST_FILE = join(homedir(), "Library", "LaunchAgents", `${LAUNCHD_LABEL}.
 const UNIT_FILE = join(homedir(), ".config", "systemd", "user", SYSTEMD_UNIT)
 const INSTALL_DIR = join(homedir(), ".vex", "runner")
 const INSTALL_LOCK = join(INSTALL_DIR, "install.lock")
+const MAC_INSTALL_LOCK = join(INSTALL_DIR, "install.lock.d")
+const UNINSTALL_TIMEOUT_MS = 8_000
 
 const LEGACY_PLIST_FILE = join(
   homedir(),
@@ -228,20 +233,7 @@ export function installService(root: string): void {
   mkdirSync(dirname(LOG_FILE), { recursive: true })
 
   if (process.platform === "darwin") {
-    mkdirSync(dirname(PLIST_FILE), { recursive: true })
-    writeFileSync(PLIST_FILE, launchdPlist(root))
-    // An install from before the rename is still loaded and would start a second runner at
-    // login: stop it and take its file away, now that the new one is written.
-    run(["launchctl", "bootout", `${launchdDomain()}/${LEGACY_LAUNCHD_LABEL}`])
-    rmSync(LEGACY_PLIST_FILE, { force: true })
-    // A previous install may still be loaded; replacing it needs a bootout first.
-    run(["launchctl", "bootout", `${launchdDomain()}/${LAUNCHD_LABEL}`])
-
-    const started = run(["launchctl", "bootstrap", launchdDomain(), PLIST_FILE])
-
-    if (!started) process.exit(1)
-
-    console.log(`Installed. It starts at login and logs to ${LOG_FILE}.`)
+    withMacInstallLock(() => installLaunchAgent(root))
 
     return
   }
@@ -299,11 +291,55 @@ export function installService(root: string): void {
   process.exit(1)
 }
 
+function installLaunchAgent(root: string): void {
+  mkdirSync(dirname(PLIST_FILE), { recursive: true })
+  writeFileSync(PLIST_FILE, launchdPlist(root))
+  // Stop the pre-rename service so there is only one runner after login.
+  run(["launchctl", "bootout", launchdJob(LEGACY_LAUNCHD_LABEL)])
+  rmSync(LEGACY_PLIST_FILE, { force: true })
+  run(["launchctl", "bootout", launchdJob(LAUNCHD_LABEL)])
+
+  if (!run(["launchctl", "bootstrap", launchdDomain(), PLIST_FILE])) {
+    throw new Error("Could not start the runner login service.")
+  }
+
+  console.log(`Installed. It starts at login and logs to ${LOG_FILE}.`)
+}
+
+function withMacInstallLock(action: () => void): void {
+  // install.sh holds the lock across pairing. Bun can run behind a wrapper, so use the lock's
+  // recorded owner rather than assuming the shell is this command's immediate parent.
+  const owner = join(MAC_INSTALL_LOCK, "installer.pid")
+  const installer = Bun.env.VEX_RUNNER_INSTALLER_PID
+
+  if (installer && existsSync(owner) && readFileSync(owner, "utf8").trim() === installer) {
+    action()
+
+    return
+  }
+
+  mkdirSync(INSTALL_DIR, { recursive: true, mode: 0o700 })
+
+  try {
+    mkdirSync(MAC_INSTALL_LOCK, { mode: 0o700 })
+  } catch {
+    throw new Error("Could not lock the runner install folder. Check the machine and try again.")
+  }
+
+  try {
+    action()
+  } finally {
+    rmdirSync(MAC_INSTALL_LOCK)
+  }
+}
+
 /** `bun run runner uninstall`: stops the login service and removes its file. */
 export function uninstallService(): void {
   if (process.platform === "darwin") {
-    uninstallLaunchAgent(LAUNCHD_LABEL, PLIST_FILE)
-    uninstallLaunchAgent(LEGACY_LAUNCHD_LABEL, LEGACY_PLIST_FILE)
+    withMacInstallLock(() => {
+      uninstallLaunchAgent(LAUNCHD_LABEL, PLIST_FILE)
+      uninstallLaunchAgent(LEGACY_LAUNCHD_LABEL, LEGACY_PLIST_FILE)
+    })
 
     return
   }
@@ -329,7 +365,7 @@ export function uninstallService(): void {
 }
 
 function uninstallLaunchAgent(label: string, file: string): void {
-  const job = `${launchdDomain()}/${label}`
+  const job = launchdJob(label)
   const loaded = Bun.spawnSync(["launchctl", "print", job]).exitCode === 0
 
   if (loaded && !run(["launchctl", "bootout", job])) {
@@ -349,8 +385,28 @@ function uninstallLinuxUnit(unit: string, file: string): boolean {
   return disabled
 }
 
-/** The bundled systemd service can take the same lock as the shell installer. */
+function launchdJob(label: string): string {
+  return `${launchdDomain()}/${label}`
+}
+
+function launchdState(label: string) {
+  return Bun.spawnSync(["/bin/launchctl", "print", launchdJob(label)], { timeout: 1_000 })
+}
+
+function isLaunchdRunner(pid: number): boolean {
+  if (pid <= 1) return false
+
+  const status = launchdState(LAUNCHD_LABEL)
+
+  return (
+    status.exitCode === 0 && Number(/^\s*pid = (\d+)$/m.exec(status.stdout.toString())?.[1]) === pid
+  )
+}
+
+/** Only a managed login service can remove itself. A foreground runner has no service to remove. */
 export function canUninstallFromVex(): boolean {
+  if (process.platform === "darwin") return isLaunchdRunner(process.pid)
+
   return (
     process.platform === "linux" &&
     Bun.env.VEX_RUNNER_SYSTEMD === "1" &&
@@ -366,28 +422,39 @@ export function requestServiceUninstall(runnerId: string): void {
   if (!script || !canUninstallFromVex())
     throw new Error("This runner service cannot be uninstalled from Vex.")
 
-  const result = Bun.spawnSync(
-    [
-      "flock",
-      "--nonblock",
-      "--no-fork",
-      INSTALL_LOCK,
-      process.execPath,
-      "--no-env-file",
-      script,
-      "uninstall-running-service",
-      runnerId,
-    ],
-    { timeout: 8_000 },
-  )
+  const command = [process.execPath, "--no-env-file", script, "uninstall-running-service", runnerId]
+
+  if (process.platform === "darwin") {
+    withMacInstallLock(() => runServiceCleanup(command))
+
+    return
+  }
+
+  runServiceCleanup(["flock", "--nonblock", "--no-fork", INSTALL_LOCK, ...command])
+}
+
+function runServiceCleanup(command: string[]): void {
+  const result = Bun.spawnSync(command, { timeout: UNINSTALL_TIMEOUT_MS })
 
   if (result.exitCode !== 0) {
     throw new Error("Could not uninstall the runner service. Check the machine and try again.")
   }
 }
 
-/** Disable the exact caller's user unit without killing it before it sends the result. */
+/** Disable the exact caller's login service without killing it before it sends the result. */
 export function disableRunningService(): void {
+  if (process.platform === "darwin") {
+    if (!isLaunchdRunner(process.ppid) || !existsSync(MAC_INSTALL_LOCK))
+      throw new Error("This command must be called by the Vex login service.")
+
+    if (existsSync(LEGACY_PLIST_FILE) || launchdState(LEGACY_LAUNCHD_LABEL).exitCode === 0)
+      throw new Error("Update the runner service before uninstalling it from Vex.")
+
+    rmSync(PLIST_FILE, { force: true })
+
+    return
+  }
+
   if (!canUninstallFromVex()) throw new Error("This runner service cannot be uninstalled from Vex.")
 
   const pid = Bun.spawnSync([
@@ -419,4 +486,41 @@ export function disableRunningService(): void {
   if (!run(["systemctl", "--user", "daemon-reload"])) {
     throw new Error("Could not reload the systemd user manager.")
   }
+}
+
+/** Finish unloading a launchd job whose service file was removed, including after a restart. */
+export async function finishLaunchdUninstall(): Promise<boolean> {
+  if (process.platform !== "darwin" || existsSync(PLIST_FILE) || !isLaunchdRunner(process.pid))
+    return false
+
+  const script = process.argv[1]
+
+  if (script && !existsSync(MAC_INSTALL_LOCK)) {
+    // The child holds the install lock while bootout stops the runner. Its own process group
+    // survives launchd reaping the runner's group, so it can release the lock afterward.
+    const child = spawn(
+      process.execPath,
+      ["--no-env-file", script, "unload-removed-launchd-service"],
+      {
+        detached: true,
+        stdio: "ignore",
+        timeout: 5_000,
+      },
+    )
+
+    await once(child, "close").catch(() => undefined)
+  }
+
+  return true
+}
+
+/** Unload only the calling launchd job, serialized with a replacement install. */
+export function unloadRemovedLaunchdService(): void {
+  if (process.platform !== "darwin") return
+
+  withMacInstallLock(() => {
+    if (existsSync(PLIST_FILE) || !isLaunchdRunner(process.ppid)) return
+
+    Bun.spawnSync(["/bin/launchctl", "bootout", launchdJob(LAUNCHD_LABEL)], { timeout: 2_000 })
+  })
 }
