@@ -32,6 +32,38 @@ export const accountUsageRoutes = sqliteTable("account_usage_routes", {
   blockedAt: integer("blocked_at"),
 })
 
+/** Account usage updates waiting for delivery to their pinned write owner. */
+export const accountUsageAdjustments = sqliteTable(
+  "account_usage_adjustments",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    at: integer("at").notNull(),
+    turnsDelta: integer("turns_delta").notNull(),
+    inputTokens: integer("input_tokens").notNull(),
+    outputTokens: integer("output_tokens").notNull(),
+    transferId: text("transfer_id"),
+    retryAt: integer("retry_at").notNull().default(0),
+  },
+  (table) => [
+    index("account_usage_adjustments_by_owner").on(table.userId, table.transferId),
+    index("account_usage_adjustments_retry").on(table.retryAt, table.at),
+  ],
+)
+
+/** Idempotency receipts for usage adjustments acknowledged across databases. */
+export const accountUsageAdjustmentsApplied = sqliteTable(
+  "account_usage_adjustments_applied",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    acknowledgedAt: integer("acknowledged_at"),
+  },
+  (table) => [index("account_usage_adjustments_ack").on(table.acknowledgedAt)],
+)
+
 /** Each user's usage per calendar month (UTC, `YYYY-MM`): turns started and tokens used. */
 export const usageMonths = sqliteTable(
   "usage_months",
