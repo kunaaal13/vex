@@ -260,7 +260,87 @@ export interface AppliedStandingRule {
 
 /** Per-user Durable Object facade: validates RPC inputs and composes owner-local workflows. */
 export class UserHub extends Agent<Env> {
-  private cloudComputerChanging = false
+  private computerChanging = false
+
+  private async changeComputer<T>(
+    change: () => Promise<T>,
+    target: string,
+    removal?: string,
+  ): Promise<T> {
+    if (this.computerChanging) throw new Error("Your computer is already being updated.")
+
+    this.computerChanging = true
+
+    try {
+      let key = `computer-removal:${target}`
+
+      if (target.startsWith("runner:")) {
+        const runnerId = target.slice("runner:".length)
+        const managed = await this.env.RUNNER_HUB.getByName(this.name).ownsManagedComputer(runnerId)
+
+        if (managed && removal) throw new Error("Remove this computer from its cloud settings.")
+
+        if (managed) key = "computer-removal:managed"
+      }
+
+      const pending = await this.ctx.storage.get<string>(key)
+
+      if (pending && pending !== removal) {
+        const replacingUninstall =
+          pending.startsWith("uninstall:") && removal === `delete:${pending.slice(10)}`
+
+        if (!replacingUninstall) {
+          await this.resumeComputerRemoval(pending)
+          await this.ctx.storage.delete(key)
+        }
+      }
+
+      if (removal) await this.ctx.storage.put(key, removal)
+
+      const result = await change()
+
+      if (removal) await this.ctx.storage.delete(key)
+
+      return result
+    } finally {
+      this.computerChanging = false
+    }
+  }
+
+  private async resumeComputerRemoval(removal: string): Promise<void> {
+    if (removal === "managed") return this.removeCloudComputer()
+
+    const separator = removal.indexOf(":")
+    const action = removal.slice(0, separator)
+    const input = RunnerIdInput.parse({ runnerId: removal.slice(separator + 1) })
+
+    if (action === "delete") return this.account.deleteRunner(input)
+
+    if (action === "uninstall") {
+      const runners = await this.account.listRunners()
+
+      if (runners.some((runner) => runner.id === input.runnerId)) {
+        throw new Error("Retry the computer uninstall or remove the computer in Settings.")
+      }
+
+      await this.account.uninstallRunner(input)
+
+      return
+    }
+
+    throw new Error("Could not resume the computer removal.")
+  }
+
+  private async removeCloudComputer(): Promise<void> {
+    const hub = this.env.RUNNER_HUB.getByName(this.name)
+    const runnerId = await hub.removeManagedComputer()
+
+    if (!runnerId) return
+
+    this.sql`UPDATE bots SET runner_id = NULL WHERE runner_id = ${runnerId}`
+    await hub.finishManagedComputerRemoval(runnerId)
+  }
+
   private accessInstance: AccountAccess | undefined
   private get access(): AccountAccess {
     return (this.accessInstance ??= new AccountAccess(this.env, this.name))
@@ -734,23 +814,15 @@ export class UserHub extends Agent<Env> {
   /** Sets up the one cloud computer shared by this account's bots. */
   @callable()
   async provisionManagedComputer(): Promise<void> {
-    await this.env.RUNNER_HUB.getByName(this.name).provisionManagedComputer()
+    await this.changeComputer(async () => {
+      await this.env.RUNNER_HUB.getByName(this.name).provisionManagedComputer()
+    }, "managed")
   }
 
   /** Deletes the cloud machine and clears the bot assignments that used it. */
   @callable()
   async removeManagedComputer(): Promise<void> {
-    if (this.cloudComputerChanging) throw new Error("Wait for the cloud computer update to finish.")
-
-    this.cloudComputerChanging = true
-
-    try {
-      const runnerId = await this.env.RUNNER_HUB.getByName(this.name).removeManagedComputer()
-
-      if (runnerId) this.sql`UPDATE bots SET runner_id = NULL WHERE runner_id = ${runnerId}`
-    } finally {
-      this.cloudComputerChanging = false
-    }
+    await this.changeComputer(() => this.removeCloudComputer(), "managed", "managed")
   }
 
   /** Forgets a runner; its bots move back to the cloud sandbox. */
@@ -758,7 +830,11 @@ export class UserHub extends Agent<Env> {
   async deleteRunner(input: RunnerIdInput): Promise<void> {
     const parsed = RunnerIdInput.parse(input)
 
-    return this.account.deleteRunner(parsed)
+    return this.changeComputer(
+      () => this.account.deleteRunner(parsed),
+      `runner:${parsed.runnerId}`,
+      `delete:${parsed.runnerId}`,
+    )
   }
 
   /**
@@ -769,7 +845,13 @@ export class UserHub extends Agent<Env> {
   async uninstallRunner(input: RunnerIdInput): Promise<void> {
     const parsed = RunnerIdInput.parse(input)
 
-    return this.account.uninstallRunner(parsed)
+    const refusal = await this.changeComputer(
+      () => this.account.uninstallRunner(parsed),
+      `runner:${parsed.runnerId}`,
+      `uninstall:${parsed.runnerId}`,
+    )
+
+    if (refusal) throw new Error(refusal)
   }
 
   private recordProductFeature(feature: ProductFeature): void {
@@ -1479,23 +1561,20 @@ export class UserHub extends Agent<Env> {
   @callable()
   async createBot(input: CreateBotInput): Promise<Bot> {
     const parsed = CreateBotInput.parse(input)
-    const cloud = parsed.computer?.kind === "cloud"
-
-    if (cloud && this.cloudComputerChanging) {
-      throw new Error("Wait for the cloud computer update to finish.")
-    }
-
-    if (cloud) this.cloudComputerChanging = true
-
-    try {
+    const create = async () => {
       const bot = await this.createPlacedBot(parsed)
 
       this.recordProductFeature("bot_created")
 
       return bot
-    } finally {
-      if (cloud) this.cloudComputerChanging = false
     }
+
+    if (!parsed.computer) return create()
+
+    const target =
+      parsed.computer.kind === "cloud" ? "managed" : `runner:${parsed.computer.runnerId}`
+
+    return this.changeComputer(create, target)
   }
 
   private async createPlacedBot(parsed: CreateBotInput): Promise<Bot> {
@@ -1538,10 +1617,19 @@ export class UserHub extends Agent<Env> {
 
   /** Patches a bot. Switching engine without a model resets the model to that engine's default. */
   @callable()
-  updateBot(input: UpdateBotInput): Bot {
+  async updateBot(input: UpdateBotInput): Promise<Bot> {
     const parsed = UpdateBotInput.parse(input)
 
-    return this.bots.updateBot(parsed)
+    if (!parsed.runnerId) return this.bots.updateBot(parsed)
+
+    return this.changeComputer(async () => {
+      const runners = await this.account.listRunners()
+      const selected = runners.find((runner) => runner.id === parsed.runnerId)
+
+      if (!selected) throw new Error("Choose a paired computer.")
+
+      return this.bots.updateBot(parsed)
+    }, `runner:${parsed.runnerId}`)
   }
 
   @callable()

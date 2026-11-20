@@ -18,6 +18,8 @@ export async function checkManagedComputer(directory: string) {
   let provisioned = 0
   let removed = 0
   let setupAttempts = 0
+  const firstRemoval = Promise.withResolvers<void>()
+  const finishRemoval = Promise.withResolvers<void>()
   const firstSetup = Promise.withResolvers<void>()
   const finishFirstSetup = Promise.withResolvers<void>()
   let pair = async (_token: string): Promise<void> => {
@@ -95,6 +97,8 @@ export async function checkManagedComputer(directory: string) {
       if (url.pathname === `/v1/machines/${MACHINE}` && request.method === "DELETE") {
         removed++
         assert.equal(request.headers.get("X-Confirm-Delete"), MACHINE)
+        firstRemoval.resolve()
+        await finishRemoval.promise
 
         return RuntimeResponse.json(Operation("remove_op"), { status: 202 })
       }
@@ -121,10 +125,12 @@ export async function checkManagedComputer(directory: string) {
     const upgraded = await worker.fetch(`${FIXTURE.origin}/agents/user-hub/${USER}`, {
       headers: { ...headers, Upgrade: "websocket" },
     })
-    const socket = upgraded.webSocket
+    const initialSocket = upgraded.webSocket
 
     assert.equal(upgraded.status, 101)
-    assert.ok(socket)
+    assert.ok(initialSocket)
+    let socket = initialSocket
+
     socket.accept()
 
     try {
@@ -195,15 +201,67 @@ export async function checkManagedComputer(directory: string) {
       assert.equal(provisioned, 1)
       assert.equal(setupAttempts, 2)
 
+      const storage = await mf.unsafeGetDurableObjectStorage(FIXTURE.worker, "UserHub", {
+        name: USER,
+      })
+
+      await storage.exec(`CREATE TRIGGER fixture_block_unassign BEFORE UPDATE OF runner_id ON bots
+        WHEN NEW.runner_id IS NULL BEGIN SELECT RAISE(FAIL, 'fixture interruption'); END`)
+      const removing = callSocket(socket, crypto.randomUUID(), "removeManagedComputer")
+
+      try {
+        await Promise.race([firstRemoval.promise, removing])
+        const concurrentSave = await callSocket(socket, crypto.randomUUID(), "updateBot", [
+          { botId: firstBot.id, runnerId: runner.id },
+        ])
+
+        assert.equal(concurrentSave.success, false)
+        assert.match(concurrentSave.error ?? "", /already being updated/)
+      } finally {
+        finishRemoval.resolve()
+      }
+
+      const interrupted = await removing
+
+      assert.equal(interrupted.success, false)
+      assert.equal(removed, 1)
+      assert.deepEqual(await state(), { state: "removing", runnerId: runner.id })
+      await storage.exec("DROP TRIGGER fixture_block_unassign")
+      socket.close()
+      await mf.unsafeEvictDurableObject(FIXTURE.worker, "UserHub", {
+        name: USER,
+        webSockets: "close",
+      })
+      const reconnected = await worker.fetch(`${FIXTURE.origin}/agents/user-hub/${USER}`, {
+        headers: { ...headers, Upgrade: "websocket" },
+      })
+
+      const nextSocket = reconnected.webSocket
+
+      assert.ok(nextSocket)
+      socket = nextSocket
+      socket.accept()
+
       const deletion = await callSocket(socket, crypto.randomUUID(), "removeManagedComputer")
 
       assert.equal(deletion.success, true, deletion.error ?? "Removal failed")
       assert.equal(removed, 1)
       assert.deepEqual(await state(), { state: "available" })
       assert.deepEqual(await read("runners"), [])
+      const bots = Bot.array().parse(
+        (await callSocket(socket, crypto.randomUUID(), "listBots")).result,
+      )
+
+      assert.equal(bots.find((bot) => bot.id === firstBot.id)?.runnerId, null)
+      const stale = await callSocket(socket, crypto.randomUUID(), "updateBot", [
+        { botId: firstBot.id, runnerId: runner.id },
+      ])
+
+      assert.equal(stale.success, false)
+      assert.match(stale.error ?? "", /paired computer/)
       assert.deepEqual(outbound, [])
     } finally {
-      socket.close()
+      if (socket.readyState === 1) socket.close()
     }
   } finally {
     await mf.dispose()

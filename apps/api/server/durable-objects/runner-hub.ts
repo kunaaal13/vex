@@ -16,6 +16,7 @@ import {
   RUNNER_PONG,
   type ManagedComputerStatus,
   RunnerGitInput,
+  RunnerIdInput,
   RunnerRestoreInput,
   RunnerTurn,
   RunnerWorktreeRemoveInput,
@@ -23,6 +24,7 @@ import {
   type SteerOutcome,
   type ToRunner,
 } from "@vex/core/protocol/runner"
+import { errorMessage } from "@vex/core/utils/errors"
 import { hasKey, isNumber, isString } from "@vex/core/utils/guards"
 import type { AcpBridge, AcpModel } from "@vex/engines/acp-client"
 import { disconnectBlockedAccount } from "@vex/server/auth/workos"
@@ -118,6 +120,11 @@ export class RunnerHub extends DurableObject<Env> {
     return allowed ? status : { state: "unavailable" }
   }
 
+  /** Whether this runner belongs to the account's managed computer. */
+  ownsManagedComputer(runnerId: string): boolean {
+    return this.managed.owns(RunnerIdInput.parse({ runnerId }).runnerId)
+  }
+
   /** Creates or resumes setup for the signed-in account's one subscribed computer. */
   async provisionManagedComputer(): Promise<string> {
     if (this.env.VEX_MANAGED_COMPUTERS_ENABLED !== "true") {
@@ -144,6 +151,11 @@ export class RunnerHub extends DurableObject<Env> {
     this.configureManagedTurns()
 
     return removed
+  }
+
+  /** Acknowledges that the removed computer no longer has bot assignments. */
+  async finishManagedComputerRemoval(runnerId: string): Promise<void> {
+    await this.managed.finishRemoval(RunnerIdInput.parse({ runnerId }).runnerId)
   }
 
   private configureManagedTurns(): void {
@@ -181,17 +193,19 @@ export class RunnerHub extends DurableObject<Env> {
    * that exact machine confirms. The runner is latched out of new turns and maintenance from here
    * until the operation resolves; a refusal or timeout leaves the server pairing untouched.
    */
-  async uninstallService(runnerId: string): Promise<void> {
+  async uninstallService(runnerId: string): Promise<string | null> {
+    RunnerIdInput.parse({ runnerId })
+
     if (this.unavailable.has(runnerId)) {
       throw new Error("This runner is already being uninstalled.")
     }
 
     if (this.pilotTurns?.runnerId === runnerId || this.managed.owns(runnerId)) {
-      throw new Error("An InstaBox computer cannot uninstall its login service here.")
+      return "An InstaBox computer cannot uninstall its login service here."
     }
 
     if (this.turns.active(runnerId)) {
-      throw new Error("Wait for this runner's current turn to finish before uninstalling.")
+      return "Wait for this runner's current turn to finish before uninstalling."
     }
 
     // The request is sent synchronously. Latch before awaiting its reply so no new work starts
@@ -201,8 +215,15 @@ export class RunnerHub extends DurableObject<Env> {
     this.unavailable.add(runnerId)
 
     try {
-      await confirmed
+      try {
+        await confirmed
+      } catch (cause) {
+        return errorMessage(cause, "The computer did not confirm the uninstall.")
+      }
+
       await this.deleteRunner(runnerId)
+
+      return null
     } finally {
       this.unavailable.delete(runnerId)
     }

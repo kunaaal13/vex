@@ -51,7 +51,8 @@ export function callSocket(
     | "disconnectPlugin"
     | "installTemplate"
     | "updateBot"
-    | "uninstallRunner",
+    | "uninstallRunner"
+    | "deleteRunner",
   args: JsonValue[] = [],
 ): Promise<z.infer<typeof Reply>> {
   return new Promise((resolve, reject) => {
