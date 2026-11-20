@@ -1,6 +1,6 @@
 import { BotTemplate } from "@vex/core/templates/template-schema"
 import { PUBLISHED_PREFIX } from "@vex/core/templates/template-snapshot"
-import { and, desc, eq } from "drizzle-orm"
+import { and, desc, eq, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
 import { user } from "../database/d1/auth"
@@ -105,7 +105,9 @@ export async function savePublishedTemplate(
   const template = BotTemplate.parse(input.build(id))
   const now = new Date()
 
-  await drizzle(db)
+  // A concurrent first publish may have inserted the row under another id. The row's id stays,
+  // and the update rewrites the JSON's id to it in the same statement.
+  const [row] = await drizzle(db)
     .insert(botTemplates)
     .values({
       id,
@@ -124,13 +126,14 @@ export async function savePublishedTemplate(
         creatorName: template.creator,
         name: template.name,
         category: template.category,
-        template: JSON.stringify(template),
+        template: sql`json_set(excluded.template, '$.id', ${botTemplates.id})`,
         updatedAt: now,
       },
     })
+    .returning({ id: botTemplates.id })
 
   return {
-    template,
+    template: { ...template, id: row?.id ?? id },
     creatorUserId: input.creatorUserId,
     sourceBotId: input.sourceBotId,
     updatedAt: now.getTime(),

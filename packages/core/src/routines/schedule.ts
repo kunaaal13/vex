@@ -85,6 +85,26 @@ function fromZoned(date: Omit<ZonedDate, "weekday">, timezone: string): number {
   return last
 }
 
+/**
+ * Every instant `timezone`'s clock shows `date`, in order: both in a fall-back overlap, otherwise
+ * the one `fromZoned` picks (the first valid minute after a spring-forward gap).
+ */
+function instantsAt(date: Omit<ZonedDate, "weekday">, timezone: string): number[] {
+  const target = Date.UTC(date.year, date.month - 1, date.day, date.hour, date.minute)
+  const offsets = new Set([
+    offsetAt(target - DAY_MS, timezone),
+    offsetAt(target + DAY_MS, timezone),
+  ])
+
+  const exact = [...offsets].flatMap((offset) => {
+    const at = target - offset
+
+    return at + offsetAt(at, timezone) === target ? [at] : []
+  })
+
+  return exact.length > 0 ? exact.toSorted((a, b) => a - b) : [fromZoned(date, timezone)]
+}
+
 /** Whether `timezone` is one `Intl` knows. */
 export function isTimezone(timezone: string): boolean {
   try {
@@ -265,11 +285,31 @@ export function isQuiet(at: number, quiet: QuietHours, timezone: string): boolea
   return start <= end ? now >= start && now < end : now >= start || now < end
 }
 
-/** `at`, or when quiet hours end if `at` falls inside them. */
+/**
+ * `at`, or when quiet hours end if `at` falls inside them: the first moment after `at` the clock
+ * shows the end time. Unlike a daily run, a repeated hour's second pass counts, so a fall back
+ * never defers work a day.
+ */
 export function afterQuiet(at: number, quiet: QuietHours | null, timezone: string): number {
   if (!quiet || !isQuiet(at, quiet, timezone)) return at
 
-  return nextRunAt({ kind: "daily", time: quiet.end }, timezone, at) ?? at
+  const [hour = 0, minute = 0] = quiet.end.split(":").map(Number)
+  const start = zoned(at, timezone)
+
+  // The end is at most a day away on the clock; a third day covers a DST shift.
+  for (let offset = 0; offset <= 2; offset++) {
+    const date = new Date(Date.UTC(start.year, start.month - 1, start.day + offset))
+    const day = {
+      year: date.getUTCFullYear(),
+      month: date.getUTCMonth() + 1,
+      day: date.getUTCDate(),
+    }
+    const end = instantsAt({ ...day, hour, minute }, timezone).find((instant) => instant > at)
+
+    if (end !== undefined) return end
+  }
+
+  return at
 }
 
 /** Why a schedule cannot run (a cron expression it cannot read), or null when it can. */
