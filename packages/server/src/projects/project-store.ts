@@ -1,7 +1,7 @@
 import { onTeam, withoutTeamMember } from "@vex/core/projects/project-team"
 import type { Project, UpdateProjectInput } from "@vex/core/projects/schema"
 import { isUndefined } from "@vex/core/utils/guards"
-import { ProjectRow, toProject } from "@vex/server/database/user-hub"
+import { NEXT_PROJECT_ID, ProjectRow, toProject } from "@vex/server/database/user-hub"
 
 /** The user's projects in the UserHub's SQLite (`projects`). */
 
@@ -44,8 +44,8 @@ export function insertProject(storage: DurableObjectStorage, project: NewProject
 
   const [row] = rowsOf(
     storage.sql.exec(
-      `INSERT INTO projects (name, runner_id, path, default_branch, branch_prefix, bot_ids, created_at)
-        VALUES (?, ?, ?, ?, ?, '[]', ?) RETURNING *`,
+      `INSERT INTO projects (id, name, runner_id, path, default_branch, branch_prefix, bot_ids, created_at)
+        VALUES (${NEXT_PROJECT_ID}, ?, ?, ?, ?, ?, '[]', ?) RETURNING *`,
       project.name,
       project.runnerId,
       project.path,
