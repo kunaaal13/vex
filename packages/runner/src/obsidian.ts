@@ -15,9 +15,10 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
+import { lstat, open, opendir, realpath } from "node:fs/promises"
 import { homedir } from "node:os"
 import {
-  basename,
+  delimiter,
   dirname,
   extname,
   isAbsolute,
@@ -30,6 +31,7 @@ import { promisify } from "node:util"
 
 import { type ObsidianAction, VaultFile } from "@vex/core/plugins/obsidian"
 import { hasKey } from "@vex/core/utils/guards"
+import { isMap, parseDocument } from "yaml"
 import { z } from "zod"
 
 import { projectFolder } from "./projects/project"
@@ -55,25 +57,31 @@ const MAX_SEARCH_FILE_BYTES = 200_000
 const MAX_SEARCH_DEPTH = 12
 const MAX_SEARCH_ENTRIES = 10_000
 const runCli = promisify(execFile)
+const activeVaultWrites = new Set<string>()
 
 function revisionOf(content: string): string {
   return createHash("sha256").update(content).digest("hex")
 }
 
-/** The minimum shape of a JSON Canvas file; a spec-valid note always passes. */
+const CanvasNode = z.object({
+  id: z.string().min(1),
+  x: z.number(),
+  y: z.number(),
+  width: z.number().positive(),
+  height: z.number().positive(),
+})
+
 const JsonCanvas = z.object({
   nodes: z
     .array(
-      z.object({
-        id: z.string().min(1),
-        type: z.string().min(1),
-        x: z.number().finite(),
-        y: z.number().finite(),
-        width: z.number().finite(),
-        height: z.number().finite(),
-      }),
+      z.discriminatedUnion("type", [
+        CanvasNode.extend({ type: z.literal("text"), text: z.string() }),
+        CanvasNode.extend({ type: z.literal("file"), file: z.string().min(1) }),
+        CanvasNode.extend({ type: z.literal("link"), url: z.url() }),
+        CanvasNode.extend({ type: z.literal("group") }),
+      ]),
     )
-    .max(5_000),
+    .optional(),
   edges: z
     .array(
       z.object({
@@ -82,24 +90,24 @@ const JsonCanvas = z.object({
         toNode: z.string().min(1),
       }),
     )
-    .max(10_000)
     .optional(),
 })
 
-/** `.md` and `.base` stay raw; `.canvas` must at least be a bounded JSON Canvas document. */
 function validateNote(path: string, content: string): void {
-  if (!/\.canvas$/i.test(path)) return
+  if (/\.base$/i.test(path)) {
+    const document = parseDocument(content)
 
-  let raw: unknown
-
-  try {
-    raw = JSON.parse(content)
-  } catch {
-    throw new Error("A canvas note must contain valid JSON Canvas JSON")
+    if (document.errors.length > 0 || !isMap(document.contents)) {
+      throw new Error("A Base file needs a valid YAML mapping.")
+    }
   }
 
-  if (!JsonCanvas.safeParse(raw).success) {
-    throw new Error("A canvas note needs nodes with ids, types and numeric geometry")
+  if (!/\.canvas$/i.test(path)) return
+
+  try {
+    JsonCanvas.parse(JSON.parse(content))
+  } catch {
+    throw new Error("A Canvas file needs valid JSON Canvas nodes and edges.")
   }
 }
 
@@ -181,7 +189,7 @@ function ensureFolders(root: string, file: string): void {
 }
 
 /** Stages the full file before publishing it. Create fails if the destination already exists. */
-function writeNote(target: string, content: string, operation: "create" | "replace"): void {
+function writeNote(target: string, content: string, expectedRevision?: string): void {
   const temporary = join(dirname(target), `.vex-note-${randomUUID()}.tmp`)
   const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL
   const file = openSync(temporary, flags, 0o600)
@@ -193,8 +201,17 @@ function writeNote(target: string, content: string, operation: "create" | "repla
       closeSync(file)
     }
 
-    if (operation === "create") linkSync(temporary, target)
-    else renameSync(temporary, target)
+    if (expectedRevision === undefined) {
+      linkSync(temporary, target)
+
+      return
+    }
+
+    if (revisionOf(readBounded(target, MAX_NOTE_BYTES)) !== expectedRevision) {
+      throw new Error("That note changed while Vex was saving it. Read it again before editing.")
+    }
+
+    renameSync(temporary, target)
   } finally {
     rmSync(temporary, { force: true })
   }
@@ -231,8 +248,30 @@ function existingNote(root: string, file: string): { target: string; content: st
   return { target, content: readBounded(target, MAX_NOTE_BYTES) }
 }
 
+/** Bounded async read keeps search off the desktop's UI thread. */
+async function readSearchText(path: string, size: number): Promise<string> {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+
+  try {
+    const info = await file.stat()
+
+    if (!info.isFile() || info.nlink !== 1 || info.size !== size) {
+      throw new Error("File changed during search.")
+    }
+
+    const content = Buffer.alloc(size + 1)
+    const { bytesRead } = await file.read(content, 0, content.length, 0)
+
+    if (bytesRead !== size) throw new Error("File changed during search.")
+
+    return new TextDecoder("utf-8", { fatal: true }).decode(content.subarray(0, bytesRead))
+  } finally {
+    await file.close()
+  }
+}
+
 /** Bounded filename and content search. The empty query lists paths without opening their files. */
-function search(root: string, needle: string): string {
+async function search(root: string, needle: string): Promise<string> {
   const matches: string[] = []
   const deadline = Date.now() + MAX_SEARCH_MS
   const wanted = needle.toLowerCase()
@@ -241,77 +280,87 @@ function search(root: string, needle: string): string {
   let entries = 0
   let truncated = false
 
-  const walk = (folder: string, depth: number): void => {
+  const walk = async (folder: string, depth: number): Promise<void> => {
     if (depth > MAX_SEARCH_DEPTH) {
       truncated = true
 
       return
     }
 
-    const dir = opendirSync(folder)
+    let dir
 
     try {
-      for (let entry = dir.readSync(); entry; entry = dir.readSync()) {
-        entries += 1
+      if ((await realpath(folder)) !== folder) {
+        truncated = true
 
-        if (
-          matches.length >= MAX_SEARCH_FILES ||
-          outputBytes >= MAX_SEARCH_OUTPUT ||
-          bytes >= MAX_SEARCH_BYTES ||
-          entries > MAX_SEARCH_ENTRIES ||
-          Date.now() > deadline
-        ) {
-          truncated = true
+        return
+      }
 
-          break
-        }
+      dir = await opendir(folder)
+    } catch {
+      truncated = true
 
-        if (entry.name.startsWith(".") || entry.isSymbolicLink()) continue
+      return
+    }
 
-        const child = join(folder, entry.name)
+    for await (const entry of dir) {
+      entries += 1
 
-        if (entry.isDirectory()) {
-          walk(child, depth + 1)
-          continue
-        }
+      if (
+        matches.length >= MAX_SEARCH_FILES ||
+        outputBytes >= MAX_SEARCH_OUTPUT ||
+        bytes >= MAX_SEARCH_BYTES ||
+        entries > MAX_SEARCH_ENTRIES ||
+        Date.now() > deadline
+      ) {
+        truncated = true
 
-        const name = relative(root, child).split(sep).join("/")
+        break
+      }
 
-        if (!entry.isFile() || !VaultFile.safeParse(name).success) continue
+      if (entry.name.startsWith(".") || entry.isSymbolicLink()) continue
 
-        const info = lstatSync(child, { throwIfNoEntry: false })
+      const child = join(folder, entry.name)
 
-        if (!info?.isFile() || info.nlink !== 1) continue
+      if (entry.isDirectory()) {
+        await walk(child, depth + 1)
+        continue
+      }
 
-        if (name.toLowerCase().includes(wanted)) {
+      const name = relative(root, child).split(sep).join("/")
+
+      if (!entry.isFile() || !VaultFile.safeParse(name).success) continue
+
+      const info = await lstat(child).catch(() => null)
+
+      if (!info?.isFile() || info.nlink !== 1) continue
+
+      if (name.toLowerCase().includes(wanted)) {
+        matches.push(name)
+        outputBytes += Buffer.byteLength(JSON.stringify(name), "utf8") + 1
+        continue
+      }
+
+      if (info.size > MAX_SEARCH_FILE_BYTES || info.size > MAX_SEARCH_BYTES - bytes) {
+        truncated = true
+        continue
+      }
+
+      bytes += Math.max(info.size, 1)
+
+      try {
+        if ((await readSearchText(child, info.size)).toLowerCase().includes(wanted)) {
           matches.push(name)
           outputBytes += Buffer.byteLength(JSON.stringify(name), "utf8") + 1
-          continue
         }
-
-        if (info.size > MAX_SEARCH_FILE_BYTES || info.size > MAX_SEARCH_BYTES - bytes) {
-          truncated = true
-          continue
-        }
-
-        bytes += Math.max(info.size, 1)
-
-        try {
-          if (readBounded(child, info.size).toLowerCase().includes(wanted)) {
-            matches.push(name)
-            outputBytes += Buffer.byteLength(JSON.stringify(name), "utf8") + 1
-          }
-        } catch {
-          // A file can change or disappear while Sync is updating the vault.
-          truncated = true
-        }
+      } catch {
+        // A file can change or disappear while Sync is updating the vault.
+        truncated = true
       }
-    } finally {
-      dir.closeSync()
     }
   }
 
-  walk(root, 0)
+  await walk(root, 0)
 
   return JSON.stringify({ paths: matches.toSorted(), truncated })
 }
@@ -362,11 +411,21 @@ async function moveInObsidian(
     existsSync("/Applications/Obsidian.app/Contents/MacOS/obsidian-cli")
       ? "/Applications/Obsidian.app/Contents/MacOS/obsidian-cli"
       : "obsidian"
-  const vault = `vault=${basename(root)}`
-  const options = { cwd: root, timeout: 8_000, maxBuffer: 16_384, windowsHide: true }
+  // A vault folder becomes the child's cwd. Resolve the CLI only from absolute PATH entries.
+  const path = process.env.PATH?.split(delimiter).filter(isAbsolute).join(delimiter)
+  const env = {
+    ...process.env,
+    PATH: path || "/usr/bin:/bin",
+    NoDefaultCurrentDirectoryInExePath: "1",
+  }
+  const options = { cwd: root, env, timeout: 8_000, maxBuffer: 16_384, windowsHide: true }
   const run = async (...args: string[]) => {
     try {
-      const { stdout } = await runCli(executable, [vault, ...args], options)
+      const command = runCli(executable, args, options)
+
+      command.child.stdin?.end()
+
+      const { stdout } = await command
 
       return stdout.trim()
     } catch {
@@ -412,7 +471,14 @@ async function moveInObsidian(
   }
 
   checkBacklinkScope(root)
-  await run("move", `path=${action.path}`, `to=${action.to}`)
+
+  try {
+    await run("move", `path=${action.path}`, `to=${action.to}`)
+  } catch {
+    throw new Error(
+      "Obsidian did not confirm the move. Check the source and destination before retrying.",
+    )
+  }
 
   if (existsSync(target) || !lstatSync(destination, { throwIfNoEntry: false })?.isFile()) {
     throw new Error(
@@ -442,22 +508,34 @@ export async function runObsidianAction(
     throw new Error("This file is too large to save through Vex.")
   }
 
+  if (action.kind === "inspect") return root
+
+  if (action.kind === "search") return search(root, action.query)
+
+  if (action.kind === "read") {
+    const { content } = existingNote(root, action.path)
+    const revision = revisionOf(content)
+
+    return JSON.stringify({ revision, content })
+  }
+
+  if (activeVaultWrites.has(root))
+    throw new Error("Another update is running in this vault. Try again when it finishes.")
+
+  activeVaultWrites.add(root)
+
+  try {
+    return await writeVaultFile(root, action)
+  } finally {
+    activeVaultWrites.delete(root)
+  }
+}
+
+async function writeVaultFile(
+  root: string,
+  action: Extract<ObsidianAction, { kind: "create" | "replace" | "move" }>,
+): Promise<string> {
   switch (action.kind) {
-    case "inspect": {
-      return root
-    }
-
-    case "search": {
-      return search(root, action.query)
-    }
-
-    case "read": {
-      const { content } = existingNote(root, action.path)
-      const revision = revisionOf(content)
-
-      return JSON.stringify({ revision, content })
-    }
-
     case "create": {
       const target = targetPath(root, action.path)
       const revision = revisionOf(action.content)
@@ -466,7 +544,7 @@ export async function runObsidianAction(
 
       validateNote(action.path, action.content)
       ensureFolders(root, target)
-      writeNote(target, action.content, "create")
+      writeNote(target, action.content)
 
       return revision
     }
@@ -482,7 +560,7 @@ export async function runObsidianAction(
       const revision = revisionOf(action.content)
 
       validateNote(action.path, action.content)
-      writeNote(target, action.content, "replace")
+      writeNote(target, action.content, action.revision)
 
       return revision
     }

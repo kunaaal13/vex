@@ -457,7 +457,13 @@ export class RunnerRequests {
     return new Promise<string>((resolve, reject) => {
       const timeout = setTimeout(() => {
         if (this.obsidianRequests.delete(requestId)) {
-          reject(new Error(`${name} did not answer the Obsidian request`))
+          const changed =
+            action.kind === "create" || action.kind === "replace" || action.kind === "move"
+          const detail = changed
+            ? " The vault may have changed. Check the files before retrying."
+            : ""
+
+          reject(new Error(`${name} did not answer the Obsidian request.${detail}`))
         }
       }, OBSIDIAN_ANSWER_MS)
 
