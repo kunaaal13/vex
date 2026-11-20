@@ -23,6 +23,7 @@ const ACCOUNT = "0123456789abcdef0123456789abcdef"
 const GATEWAY = "fixture-gateway"
 const GATEWAY_MODEL = "openai/gpt-4.1-mini"
 const WEB_PROMPT = "Run the web allowance fixture."
+const PARTIAL_USAGE_PROMPT = "Run the partial usage fixture."
 const WEB_QUERY = "fixture public source"
 
 const FIXTURE_REPLY = "Reply from the provider fixture"
@@ -154,7 +155,11 @@ function webSearchReply() {
         },
       ],
     },
-    { id: "fixture-web-search", choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] },
+    {
+      id: "fixture-web-search",
+      choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
+      usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 },
+    },
   )
 }
 
@@ -364,6 +369,15 @@ export async function checkConnections(directory: string) {
 
         assert.equal(z.object({ model: z.string() }).parse(JSON.parse(body)).model, "new-model")
         started.add("custom")
+
+        if (body.includes(PARTIAL_USAGE_PROMPT)) {
+          if (!body.includes('"role":"tool"')) return webSearchReply()
+
+          return Response.json(
+            { error: { message: "Fixture rejected the next step" } },
+            { status: 400 },
+          )
+        }
 
         if (body.includes(WEB_PROMPT) && !body.includes('"role":"tool"')) return webSearchReply()
 
@@ -838,6 +852,37 @@ export async function checkConnections(directory: string) {
 
     assert.equal(spent?.total, 10_000_000)
     console.log("PASS web research falls back once and stops at the shared Exa allowance")
+
+    const partialThread = await callSocket(chat, crypto.randomUUID(), "createThread")
+    const partialThreadId = z.object({ id: z.int().positive() }).parse(partialThread.result).id
+    const partial = await callSocket(chat, crypto.randomUUID(), "send", [
+      { threadId: partialThreadId, clientId: crypto.randomUUID(), text: PARTIAL_USAGE_PROMPT },
+    ])
+
+    assert.equal(partial.success, true, partial.error ?? "Could not start usage fixture")
+    const partialDeadline = Date.now() + 10_000
+
+    while (true) {
+      const replay = await callSocket(chat, crypto.randomUUID(), "subscribe", [
+        { threadId: partialThreadId, fromSeq: 0 },
+      ])
+      const events = ThreadReplay.parse(replay.result).events.map((record) => record.event)
+      const failure = events.findIndex((event) => event.type === "error")
+
+      if (failure >= 0) {
+        const usage = events.slice(0, failure).filter((event) => event.type === "usage")
+
+        assert.deepEqual(usage, [
+          { type: "usage", inputTokens: 7, outputTokens: 3, contextTokens: 10 },
+        ])
+        break
+      }
+
+      assert.ok(Date.now() < partialDeadline, "The usage fixture did not fail")
+      await Bun.sleep(25)
+    }
+
+    console.log("PASS completed model steps report usage even if the next step fails")
 
     const redirect = await callSocket(hub, crypto.randomUUID(), "setCustomProvider", [
       {
