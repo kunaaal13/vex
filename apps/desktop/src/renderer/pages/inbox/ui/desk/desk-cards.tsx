@@ -3,7 +3,7 @@ import type { Bot } from "@vex/core/bots/schema"
 import type { DeskAction, DeskCard } from "@vex/core/desk/schema"
 import { snoozePresets } from "@vex/core/inbox/lifecycle"
 import { cn } from "cn"
-import { type ReactNode, useRef, useState } from "react"
+import { type ReactNode, useId, useRef, useState } from "react"
 
 import { useFocusWithin } from "@/shared/hooks/use-focus-within"
 import { useHotkey } from "@/shared/hooks/use-hotkey"
@@ -71,6 +71,7 @@ export function DeskTask({
   const active = useFocusWithin(ref)
 
   const [primary, ...others] = card.actions
+  const decision = Boolean(primary?.decision)
   const drafts = card.actions.filter((action) => action.preview)
   const busy = desk.act.isPending || desk.update.isPending
   const snoozeUntil = snoozePresets(new Date(now))[0]?.until ?? now + 3 * 60 * 60_000
@@ -81,7 +82,8 @@ export function DeskTask({
 
   const keys: CardKeys = { snooze: () => snooze(snoozeUntil), dismiss, open: onOpenChat }
 
-  if (primary) keys.act = () => run(primary)
+  // A structured card acts from its own choice buttons; only a legacy card gets the implicit A.
+  if (!decision && primary) keys.act = () => run(primary)
 
   useCardKeys(active, keys)
 
@@ -105,25 +107,42 @@ export function DeskTask({
         <Draft key={action.id} action={action} />
       ))}
       <footer className="flex flex-wrap items-center gap-2">
-        {primary ? (
-          <Button {...{ [ROVING_ITEM]: "" }} size="sm" disabled={busy} onClick={() => run(primary)}>
-            {primary.label}
-            <Kbd className="ml-0.5 h-4 min-w-4 bg-primary-foreground/15 text-2xs text-primary-foreground">
-              A
-            </Kbd>
-          </Button>
-        ) : null}
-        {others.map((action) => (
-          <Button
-            key={action.id}
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() => run(action)}
-          >
-            {action.label}
-          </Button>
-        ))}
+        {decision ? (
+          <ul className="grid w-full gap-2" aria-label="Choices">
+            {card.actions.map((action) => (
+              <li key={action.id} className="min-w-0">
+                <DecisionChoice action={action} busy={busy} onChoose={run} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <>
+            {primary ? (
+              <Button
+                {...{ [ROVING_ITEM]: "" }}
+                size="sm"
+                disabled={busy}
+                onClick={() => run(primary)}
+              >
+                {primary.label}
+                <Kbd className="ml-0.5 h-4 min-w-4 bg-primary-foreground/15 text-2xs text-primary-foreground">
+                  A
+                </Kbd>
+              </Button>
+            ) : null}
+            {others.map((action) => (
+              <Button
+                key={action.id}
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => run(action)}
+              >
+                {action.label}
+              </Button>
+            ))}
+          </>
+        )}
         <KeyHints
           active={active}
           hints={[
@@ -134,6 +153,44 @@ export function DeskTask({
         />
       </footer>
     </article>
+  )
+}
+
+/** The choice, its impact, and the reason if the bot recommends it. */
+function DecisionChoice({
+  action,
+  busy,
+  onChoose,
+}: {
+  action: DeskAction
+  busy: boolean
+  onChoose: (action: DeskAction) => void
+}) {
+  const id = useId()
+  const recommendation = action.decision?.recommendation
+
+  return (
+    <Button
+      {...{ [ROVING_ITEM]: "" }}
+      variant="outline"
+      disabled={busy}
+      onClick={() => onChoose(action)}
+      aria-labelledby={`${id}-label`}
+      aria-describedby={`${id}-impact${recommendation ? ` ${id}-recommendation` : ""}`}
+      className="h-auto min-h-11 w-full flex-col items-start justify-start gap-1 rounded-xl px-3 py-2.5 text-left wrap-anywhere whitespace-normal"
+    >
+      <span id={`${id}-label`} className="text-sm font-medium">
+        {action.label}
+      </span>
+      <span id={`${id}-impact`} className="text-sm leading-snug text-muted-foreground">
+        {action.prompt}
+      </span>
+      {recommendation ? (
+        <span id={`${id}-recommendation`} className="text-xs leading-snug text-muted-foreground">
+          <span className="font-medium">Recommended.</span> {recommendation}
+        </span>
+      ) : null}
+    </Button>
   )
 }
 

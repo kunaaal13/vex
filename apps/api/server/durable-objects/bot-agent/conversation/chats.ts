@@ -374,10 +374,14 @@ export function toolCall(host: BotHost, input: ToolCallInput): ToolCallDetail {
 
 /**
  * Starts a turn answering `text` and its files, or queues it while a turn runs (it starts when
- * the thread is free). While a question card waits in the chat, the text answers it instead
- * (`answerFromComposer`). Repeating a `clientId` returns what it already did.
+ * the thread is free). A composer message can answer an open question card in that chat.
+ * Repeating a `clientId` returns what it already did.
  */
-export async function send(host: BotHost, input: SendInput): Promise<{ turnId: number | null }> {
+export async function send(
+  host: BotHost,
+  input: SendInput,
+  source: "composer" | "desk-decision" = "composer",
+): Promise<{ turnId: number | null }> {
   const parsed = SendInput.safeParse(input)
 
   if (!parsed.success)
@@ -404,14 +408,16 @@ export async function send(host: BotHost, input: SendInput): Promise<{ turnId: n
 
   if (queued) return { turnId: null }
 
-  const answered = answerFromComposer(host, {
-    threadId,
-    text,
-    clientId,
-    files: attachments.length,
-  })
+  if (source === "composer") {
+    const answered = answerFromComposer(host, {
+      threadId,
+      text,
+      clientId,
+      files: attachments.length,
+    })
 
-  if (answered !== null) return { turnId: answered }
+    if (answered !== null) return { turnId: answered }
+  }
 
   if (host.state.pendingClosures.has(threadId) || openTurnOf(host.storage, threadId)) {
     const files = attachments.length > 0 ? JSON.stringify(attachments) : null

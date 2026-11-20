@@ -7,11 +7,16 @@ import type { BotHost } from "./host"
 
 /** Cards the BotAgent posts for the bot (a background reply's fallback, a failed routine run). */
 
-/** Whether the bot called `desk_post` in this turn, so its own card stands. */
+/** Whether the bot posted a card in this turn, so a failed call leaves the fallback available. */
 export function deskPostedIn(host: BotHost, turnId: number): boolean {
   const [row] = host.sql<{ posted: number }>`SELECT EXISTS (
-      SELECT 1 FROM events WHERE turn_id = ${turnId} AND type = 'tool_start'
-        AND json_extract(payload, '$.name') = ${DESK_POST.name}) AS posted`
+      SELECT 1 FROM events AS started
+      JOIN events AS finished ON finished.turn_id = started.turn_id
+        AND finished.type = 'tool_end'
+        AND json_extract(finished.payload, '$.callId') = json_extract(started.payload, '$.callId')
+      WHERE started.turn_id = ${turnId} AND started.type = 'tool_start'
+        AND json_extract(started.payload, '$.name') = ${DESK_POST.name}
+        AND json_extract(finished.payload, '$.ok') = 1) AS posted`
 
   return row?.posted === 1
 }

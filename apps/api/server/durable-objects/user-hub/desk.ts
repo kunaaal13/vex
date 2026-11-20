@@ -1,13 +1,15 @@
 import { type Bot } from "@vex/core/bots/schema"
-import { deskRunText } from "@vex/core/desk/desk"
+import { DESK_DECISION_CLIENT_PREFIX, deskRunText } from "@vex/core/desk/desk"
 import type {
   ActOnDeskCardInput,
   BotDeskPostInput,
+  DeskRunInput,
   UpdateDeskCardInput,
 } from "@vex/core/desk/schema"
 import { type DeskCard, type DeskMessage } from "@vex/core/desk/schema"
 import type { PushNotice } from "@vex/core/notify/push-messages"
 import { deskNotice } from "@vex/core/notify/push-messages"
+import { sha256Text } from "@vex/core/utils/hash"
 import {
   dismissDeskCard,
   getDeskCard,
@@ -23,10 +25,7 @@ import {
 interface HubDeskHost {
   storage: DurableObjectStorage
   listBots(): Bot[]
-  deskRun(
-    botId: number,
-    input: { threadId: number; text: string; clientId: string; tool: string | null },
-  ): Promise<{ turnId: number | null }>
+  deskRun(botId: number, input: DeskRunInput): Promise<{ turnId: number | null }>
   queueNotice(notice: PushNotice): void
   kickNotifications(): void
   broadcast(message: string): void
@@ -93,12 +92,20 @@ export class HubDesk {
 
     this.broadcastDesk()
 
+    const decision = Boolean(action.decision)
+
     try {
+      // A retry of the same choice finds any follow-up already accepted by the bot.
+      const clientId = decision
+        ? DESK_DECISION_CLIENT_PREFIX +
+          (await sha256Text(JSON.stringify([cardId, actionId]))).slice(0, 48)
+        : `desk-${crypto.randomUUID()}`
       const { turnId } = await this.host.deskRun(card.botId, {
         threadId: card.threadId,
         text: deskRunText(card, action),
-        clientId: `desk-${crypto.randomUUID()}`,
-        tool: action.tool ?? null,
+        clientId,
+        decision,
+        tool: decision ? null : (action.tool ?? null),
       })
 
       if (turnId !== null) setActedTurn(this.host.storage, cardId, turnId)

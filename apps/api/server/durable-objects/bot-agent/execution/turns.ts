@@ -29,6 +29,7 @@ import { withTagHint } from "@vex/core/chat/tags"
 import { userErrorText } from "@vex/core/chat/user-errors"
 import { COMMITMENT_REPORT, COMMITMENT_TOOLS } from "@vex/core/commitments/tools"
 import { FALLBACK_CARD_CALL, fallbackCard, fallbackCardNeeded } from "@vex/core/desk/desk"
+import { DESK_DECISION_CLIENT_PREFIX } from "@vex/core/desk/desk"
 import { DESK_POST } from "@vex/core/desk/tools"
 import { GATEWAY_HOST } from "@vex/core/engines/acp-profiles"
 import { TURN_ATTACHMENTS } from "@vex/core/engines/attachment-parts"
@@ -992,7 +993,10 @@ export async function runTurn(
       lastActivity: Date.now(),
       lastEventType: null,
       setupNote: setupNoteText,
-      preApproved: background ? null : takeDeskAllow(host, threadId),
+      preApproved:
+        background || turnClientId?.startsWith(DESK_DECISION_CLIENT_PREFIX)
+          ? null
+          : takeDeskAllow(host, threadId),
       checkId,
       readOnly: checkId !== null || guesting,
     }
