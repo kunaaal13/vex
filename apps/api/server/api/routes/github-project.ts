@@ -1,4 +1,5 @@
 import { isUndefined } from "@vex/core/shared/guards"
+import { GitHubCiStore } from "@vex/server/github-automation/ci-store"
 import { GitHubAutomation } from "@vex/server/github-automation/github"
 import { GitHubAutomationStore } from "@vex/server/github-automation/store"
 import { Hono } from "hono"
@@ -21,6 +22,7 @@ const Callback = z.object({
   code: z.string().min(1).max(256).optional(),
   installation_id: z.coerce.number().int().positive().optional(),
 })
+const CiSelection = z.object({ enabled: z.boolean() })
 
 function projectLocation(projectId: number, status: "connected" | "failed") {
   return `/projects/${projectId}?tab=settings&github=${status}`
@@ -47,9 +49,13 @@ export const githubProject = new Hono<ApiEnv>()
 
     const store = new GitHubAutomationStore(c.env.DB)
     const connection = await store.connection({ userId: user.id, projectId })
-    const [runs, ciRuns] = connection
-      ? await Promise.all([store.history(connection.id), store.workflows(connection.id)])
-      : [[], []]
+    const [runs, ciRuns, nativeRuns] = connection
+      ? await Promise.all([
+          store.history(connection.id),
+          store.workflows(connection.id),
+          new GitHubCiStore(c.env.DB).history(connection.id),
+        ])
+      : [[], [], []]
 
     return c.json({
       available: Boolean(githubApp(c.env)),
@@ -62,6 +68,7 @@ export const githubProject = new Hono<ApiEnv>()
         : null,
       runs,
       ciRuns,
+      nativeCi: { runnerId: connection?.ciRunnerId ?? null, runs: nativeRuns },
     })
   })
   .post(
@@ -101,6 +108,45 @@ export const githubProject = new Hono<ApiEnv>()
       url.searchParams.set("state", state)
 
       return c.json({ url: url.toString() })
+    },
+  )
+  .patch(
+    "/projects/:projectId/github/ci",
+    validate("param", ProjectPath),
+    validate("json", CiSelection),
+    async (c) => {
+      const { projectId } = c.req.valid("param")
+      const { enabled } = c.req.valid("json")
+      const user = c.get("user")
+      const projects = await (await userHub(c.env, user)).listProjects()
+      const project = projects.find((entry) => entry.id === projectId)
+
+      if (!project || (enabled && project.archived))
+        throw new HTTPException(404, { message: "Project not found." })
+
+      const connection = await new GitHubAutomationStore(c.env.DB).connection({
+        userId: user.id,
+        projectId,
+      })
+
+      if (!connection)
+        throw new HTTPException(409, { message: "Connect a GitHub repository first." })
+
+      if (enabled) {
+        if (!githubApp(c.env))
+          throw new HTTPException(503, { message: "GitHub automation is not configured." })
+
+        const runners = await c.env.RUNNER_HUB.getByName(user.id).listRunners()
+
+        if (!runners.some((runner) => runner.id === project.runnerId))
+          throw new HTTPException(409, { message: "Pair the project computer before enabling CI." })
+      }
+
+      const runnerId = enabled ? project.runnerId : null
+
+      await new GitHubCiStore(c.env.DB).configure(connection, runnerId)
+
+      return c.json({ runnerId })
     },
   )
   .delete("/projects/:projectId/github", validate("param", ProjectPath), async (c) => {

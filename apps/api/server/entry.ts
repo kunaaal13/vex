@@ -12,6 +12,7 @@ import { platformWebUsageShards } from "@vex/server/usage/platform-web-shards"
 import { WorkerEntrypoint } from "cloudflare:workers"
 
 import { api } from "./api/app"
+import { runGitHubCiPublisher } from "./github-ci"
 import { runGitHubReviews } from "./github-reviews"
 import { pages, pageMissed } from "./pages"
 import { agentRequest } from "./transport/agents"
@@ -140,7 +141,7 @@ export default {
   },
   async scheduled(event, env) {
     if (event.cron === "* * * * *") {
-      await runGitHubReviews(env)
+      await Promise.all([runGitHubReviews(env), runGitHubCiPublisher(env)])
 
       return
     }

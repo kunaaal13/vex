@@ -1,3 +1,4 @@
+import { GitHubCiStore } from "@vex/server/github-automation/ci-store"
 import { parseGitHubEvent } from "@vex/server/github-automation/event"
 import { GitHubAutomationStore } from "@vex/server/github-automation/store"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
@@ -78,6 +79,14 @@ export async function githubWebhook(request: Request, env: Env) {
     headSha: event.headSha,
     baseSha: event.baseSha,
   })
+
+  if (connection.ciRunnerId && event.headRepositoryId === connection.repositoryId) {
+    await new GitHubCiStore(env.DB).enqueue(connection, {
+      pullNumber: event.pullNumber,
+      headSha: event.headSha,
+      baseSha: event.baseSha,
+    })
+  }
 
   return id ? new Response("Queued", { status: 202 }) : new Response("Already queued")
 }

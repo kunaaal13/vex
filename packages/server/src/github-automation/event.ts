@@ -23,7 +23,7 @@ const PullRequest = z.object({
   number: Id,
   pull_request: z.object({
     base: z.object({ sha: Sha, repo: Actor }),
-    head: z.object({ sha: Sha }),
+    head: z.object({ sha: Sha, repo: Actor.nullish() }),
     draft: z.boolean(),
   }),
 })
@@ -80,6 +80,7 @@ export type GitHubEvent =
       pullNumber: number
       baseSha: string
       headSha: string
+      headRepositoryId: number | null
       draft: boolean
     }
   | {
@@ -194,6 +195,7 @@ export async function parseGitHubEvent(input: GitHubEventInput): Promise<GitHubE
         pullNumber: value.number,
         baseSha: value.pull_request.base.sha,
         headSha: value.pull_request.head.sha,
+        headRepositoryId: value.pull_request.head.repo?.id ?? null,
         draft: value.pull_request.draft,
       },
     }

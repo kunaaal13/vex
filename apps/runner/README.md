@@ -66,6 +66,16 @@ Run `vex update` or `vex upgrade` to check now. To turn automatic checks off, ru
 
 If an older install has no `vex` command, run the installer again when the runner is idle. It keeps the current pairing. Use `bash -s -- --repair` after removing the old computer from Vex. Existing automation can still pass a legacy pairing token to a downloaded installer on stdin with `--pair`.
 
+### Run project CI
+
+Pair a dedicated Linux runner, [prepare a pinned local CI image](../../packages/runner/README.md#isolated-ci-executor), and enable CI for that runner in the project. Start the CI worker explicitly:
+
+```sh
+vex ci --image "$VEX_CI_IMAGE"
+```
+
+The worker uses the saved pairing to claim one job at a time. It stops the container if the job lease is revoked or cannot be confirmed. Press Ctrl+C to cancel the current job and stop polling. Add `--once` to claim at most one job and exit, including when there is no queued job.
+
 ### Uninstall the login service
 
 For a connected runner installed as a macOS login agent or a Linux systemd user service, open its actions in **Settings → Computers** and choose **Uninstall runner service**. Update the runner with the installer if this action is absent. Vex revokes its pairing after the machine confirms cleanup.

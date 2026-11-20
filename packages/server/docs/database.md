@@ -25,6 +25,8 @@ This guide covers the global D1 database and each Durable Object's SQLite tables
 
 - GitHub automation stores one-use OAuth state in `github_project_states`. `github_project_connections` assigns each numeric GitHub repository id to one Vex project. `github_automation_runs` deduplicates reviews by connection, pull number and head SHA, and stores publish intent and a time-limited lease. `github_workflow_runs` records the latest Actions attempt for each reported run. Disconnecting removes the link and its local runs.
 
+- `github_ci_jobs` stores a same-repository PR commit per connection and runner. The runner lease fences completion and the separate publication lease fences check writes. The job’s bounded output stays in D1 for seven days. Disconnecting the connection deletes its CI jobs.
+
 - `packages/server/src/database/d1/auth.ts` is hand-written Drizzle now that AuthKit owns credentials: change it with the schema.
 - After changing any D1 table, run `bunx drizzle-kit generate --name <what-changed>` here. It writes `migrations/NNNN_<name>.sql`.
 - Apply locally with `bun run db:migrate:local` from `apps/api`. For an existing remote database, follow the [WorkOS cutover steps](../../../docs/workos.md#moving-existing-accounts) to preserve rollback.

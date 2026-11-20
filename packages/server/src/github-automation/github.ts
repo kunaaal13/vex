@@ -5,12 +5,15 @@ import { toBase64Url } from "../auth/hmac"
 
 const API = "https://api.github.com"
 const OAUTH = "https://github.com/login/oauth/access_token"
+const CODELOAD = "https://codeload.github.com"
 const API_VERSION = "2026-03-10"
 const PAGE_SIZE = 100
 const LIST_PAGES = 30
 const REVIEW_PAGES = 3
 const JSON_LIMIT = 2_000_000
 const SKILL_LIMIT = 20_000
+const SOURCE_GZIP_LIMIT = 16 * 1024 * 1024
+const SOURCE_TAR_LIMIT = 32 * 1024 * 1024
 const SHA = z.string().regex(/^[a-f0-9]{40}$/)
 const ID = z.int().positive()
 const SEGMENT = z.string().regex(/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,99}$/)
@@ -36,7 +39,7 @@ const UserToken = z.object({ access_token: z.string().min(1) })
 const Pull = z.object({
   number: ID,
   base: z.object({ sha: SHA, ref: z.string().min(1).max(1024), repo: z.object({ id: ID }) }),
-  head: z.object({ sha: SHA }),
+  head: z.object({ sha: SHA, repo: z.object({ id: ID }).nullish() }),
   title: z.string(),
   body: z.string().nullable(),
   state: z.enum(["open", "closed"]),
@@ -284,6 +287,92 @@ async function readText(response: Response, limit: number): Promise<string> {
   parts.push(decoder.decode())
 
   return parts.join("")
+}
+
+function sourceArchiveUrl(location: string | null, repository: GitHubRepository, sha: string): URL {
+  if (!location) throw new Error("GitHub did not return a source archive location.")
+
+  let url: URL
+
+  try {
+    url = new URL(location)
+  } catch {
+    throw new Error("GitHub returned an invalid source archive location.")
+  }
+
+  const repo = `/${repository.owner}/${repository.name}`.toLowerCase()
+  const path = url.pathname.toLowerCase()
+  const matches = path === `${repo}/legacy.tar.gz/${sha}` || path === `${repo}/tar.gz/${sha}`
+
+  if (url.origin !== CODELOAD || url.username || url.password || url.hash || !matches)
+    throw new Error("GitHub returned a source archive outside the linked commit.")
+
+  return url
+}
+
+async function readSourceArchive(response: Response): Promise<ArrayBuffer> {
+  const body = response.body
+
+  if (!body) throw new Error("GitHub returned an empty source response.")
+
+  const declaredBytes = Number(response.headers.get("content-length"))
+
+  if (declaredBytes > SOURCE_GZIP_LIMIT) {
+    void body.cancel().catch(() => undefined)
+
+    throw new Error("The compressed GitHub source archive exceeds the size limit.")
+  }
+
+  let compressedBytes = 0
+  const boundedGzip = body.pipeThrough(
+    new TransformStream<Uint8Array, BufferSource>({
+      transform(chunk, controller) {
+        compressedBytes += chunk.byteLength
+
+        if (compressedBytes > SOURCE_GZIP_LIMIT) throw new Error("Compressed source is too large.")
+
+        controller.enqueue(new Uint8Array(chunk))
+      },
+    }),
+  )
+  const reader = boundedGzip.pipeThrough(new DecompressionStream("gzip")).getReader()
+  const chunks: Uint8Array[] = []
+  let tarBytes = 0
+
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+
+      if (done) break
+
+      tarBytes += value.byteLength
+
+      if (tarBytes > SOURCE_TAR_LIMIT) {
+        void reader.cancel().catch(() => undefined)
+
+        throw new Error("Decompressed source is too large.")
+      }
+
+      chunks.push(value)
+    }
+  } catch {
+    throw new Error("The GitHub source archive is invalid or exceeds the size limit.")
+  } finally {
+    reader.releaseLock()
+  }
+
+  if (!tarBytes) throw new Error("GitHub returned an empty source archive.")
+
+  const archive = new ArrayBuffer(tarBytes)
+  const bytes = new Uint8Array(archive)
+  let offset = 0
+
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+
+  return archive
 }
 
 async function readJson<Schema extends z.ZodType>(
@@ -609,6 +698,53 @@ export class GitHubAutomation {
     const pull = await this.fetchPull(session, number)
 
     return presentPull(pull)
+  }
+
+  /** Stage the exact head of a still-open, same-repository PR as an uncompressed tar. */
+  async sourceArchive(
+    binding: GitHubRepositoryBinding,
+    input: GitHubReviewPin,
+  ): Promise<ArrayBuffer | null> {
+    const session = await this.repositorySession(binding, {
+      contents: "read",
+      pull_requests: "read",
+    })
+    const pull = await this.fetchPull(session, input.pullNumber)
+
+    if (!matchesPull(pull, input) || pull.head.repo?.id !== session.repository.repositoryId)
+      return null
+
+    const source = await this.requestGitHub(`${API}${session.path}/tarball/${pull.head.sha}`, {
+      token: session.token,
+    })
+
+    void source.body?.cancel().catch(() => undefined)
+
+    if (source.status !== 302) throw new GitHubRequestError(source.status)
+
+    const url = sourceArchiveUrl(source.headers.get("location"), session.repository, pull.head.sha)
+    let download: Response
+
+    try {
+      // The redirect carries a temporary download credential. It does not need the App token.
+      download = await this.requestGitHub(url.toString(), { accept: "application/octet-stream" })
+    } catch {
+      throw new Error("Could not download the GitHub source archive.")
+    }
+
+    if (download.status !== 200) {
+      void download.body?.cancel().catch(() => undefined)
+
+      throw new GitHubRequestError(download.status)
+    }
+
+    const archive = await readSourceArchive(download)
+    const latest = await this.fetchPull(session, input.pullNumber)
+
+    if (!matchesPull(latest, input) || latest.head.repo?.id !== session.repository.repositoryId)
+      return null
+
+    return archive
   }
 
   private async pullFiles(
