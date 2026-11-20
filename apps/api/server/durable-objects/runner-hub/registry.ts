@@ -176,6 +176,11 @@ export class RunnerRegistry {
     })
   }
 
+  /** Gives a paired runner a new name; false when no runner has that id. */
+  renameRunner(runnerId: string, name: string): boolean {
+    return this.sql.exec("UPDATE runners SET name = ? WHERE id = ?", name, runnerId).rowsWritten > 0
+  }
+
   /** Forgets a runner: its token stops working and its connection closes. */
   deleteRunner(runnerId: string): void {
     this.sql.exec("DELETE FROM pair_codes WHERE runner_id = ?", runnerId)

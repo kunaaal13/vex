@@ -109,7 +109,7 @@ import {
   StandingRuleDraft,
   UpdateStandingPermissionInput,
 } from "@vex/core/protocol/permissions"
-import { RunnerIdInput, type RunnerSummary } from "@vex/core/protocol/runner"
+import { RenameRunnerInput, RunnerIdInput, type RunnerSummary } from "@vex/core/protocol/runner"
 import {
   CreateRoomInput,
   type Room,
@@ -898,6 +898,14 @@ export class UserHub extends Agent<Env> {
     } finally {
       this.computerChanging = false
     }
+  }
+
+  /** Renames a paired computer. */
+  @callable()
+  async renameRunner(input: RenameRunnerInput): Promise<void> {
+    const parsed = RenameRunnerInput.parse(input)
+
+    await this.account.renameRunner(parsed)
   }
 
   /** Forgets a runner; its bots move back to the cloud sandbox. */

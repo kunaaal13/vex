@@ -1,6 +1,6 @@
 import { attachmentIdOfKey } from "@vex/core/attachments/sweep"
 import { botAgentName, roomAgentName } from "@vex/core/auth/access"
-import type { RunnerIdInput } from "@vex/core/protocol/runner"
+import type { RenameRunnerInput, RunnerIdInput } from "@vex/core/protocol/runner"
 import { type RunnerSummary } from "@vex/core/protocol/runner"
 import type { SetPersonLimitInput } from "@vex/core/usage/schema"
 import { type Person } from "@vex/core/usage/schema"
@@ -393,6 +393,14 @@ export class HubAccount {
 
   listRunners(): Promise<RunnerSummary[]> {
     return this.deps.env.RUNNER_HUB.getByName(this.deps.name()).listRunners()
+  }
+
+  /** Renames a paired computer everywhere it is shown. */
+  renameRunner(input: RenameRunnerInput): Promise<void> {
+    return this.deps.env.RUNNER_HUB.getByName(this.deps.name()).renameRunner(
+      input.runnerId,
+      input.name,
+    )
   }
 
   /** Forgets a runner; its bots move back to the cloud sandbox. */
