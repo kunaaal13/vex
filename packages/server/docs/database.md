@@ -138,7 +138,12 @@ different counters, compare and repair them while the original rows are still in
 History stores random subjects. Core keeps the account-to-subject link, and the assigned live
 shard stores the same link. For full erasure, revoke access and stop active account work. Finish
 any in-progress transfer, then pause transfer, adjustment, and archive jobs and wait for their
-invocations to end. Record the route and the subject. Delete the subject's rows from every
+invocations to end. On the assigned live shard, check `usage_archive_pending.user_ids` for the
+account. If a pending batch includes it, resume the archive job until the batch completes.
+Pause the job again, wait for it to finish, and recheck pending batches before deleting the
+route. Keep the route and source rows for any unresolved batch.
+
+Record the route and the subject. Delete the subject's rows from every
 history shard. On the assigned live shard, remove the account's counters, fences, limits, linked
 grant, adjustment receipts, and subject link before removing its owner row. In a core D1
 transaction, remove the account's pending adjustments, receipts, route, and linked grant before
