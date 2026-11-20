@@ -20,7 +20,7 @@ The review reads commit-pinned patches and runs three tool-free specialists. The
 ## Protect production releases
 
 1. As the repository owner, protect `main` with pull request reviews and the `verify` status check.
-2. Create the `production` GitHub Actions environment. Set **Deployment branches and tags** to **Protected branches only**. Add `CLOUDFLARE_ACCOUNT_ID` as an environment variable and `CLOUDFLARE_DEPLOY_TOKEN` as an environment secret scoped to the production Cloudflare resources.
+2. Create the `production` GitHub Actions environment. Set **Deployment branches and tags** to **Selected branches and tags** and add one **Branch** rule for `main`. Scope `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_DEPLOY_TOKEN` to this environment. Limit the token to the production Cloudflare resources.
 3. Set the repository variable `VEX_AUTO_DEPLOY=true` after the environment is ready. The release workflow checks the protected branch and the pre-existing environment before scheduling deployment. It checks the environment identity and main commit again before using deploy credentials.
 
 ## Use a dedicated Linux CI computer

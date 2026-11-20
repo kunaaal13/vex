@@ -19,8 +19,13 @@ fi
 jq -e '.protected == true' <<<"$branch" >/dev/null || fail 'Protect main before enabling production deploys.'
 
 production=$(gh api "$repo/environments/production") || fail 'Set up the production environment before enabling deploys.'
-jq -e '.deployment_branch_policy.protected_branches == true' <<<"$production" >/dev/null ||
-  fail 'Set production deployment branches to protected branches only.'
+jq -e '.deployment_branch_policy.custom_branch_policies == true' <<<"$production" >/dev/null ||
+  fail 'Set production deployment branches to selected branches and tags.'
+
+policies=$(gh api --paginate --slurp -H 'X-GitHub-Api-Version: 2026-03-10' "$repo/environments/production/deployment-branch-policies") ||
+  fail 'Could not verify the production deployment branch policy.'
+jq -e '[.[] | .branch_policies[] | {name, type}] == [{name: "main", type: "branch"}]' <<<"$policies" >/dev/null ||
+  fail 'Allow only the main branch to deploy to production.'
 
 environment_id=$(jq -er '.id | numbers | select(. > 0)' <<<"$production") ||
   fail 'Could not verify the production environment ID.'
