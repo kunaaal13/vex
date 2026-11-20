@@ -115,12 +115,12 @@ export function StandingPermissionsPanel({
     return items
   }, [botsList.data])
 
-  const hasAssistantChoices = targetOptions.length > 1
+  const scopeReady = !!bot || !!botsList.data
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()
 
-    if (policy.trim().length < 2 || addMutation.isPending) return
+    if (policy.trim().length < 2 || addMutation.isPending || !scopeReady) return
 
     addMutation.mutate()
   }
@@ -141,7 +141,10 @@ export function StandingPermissionsPanel({
               maxLength={400}
               className="flex-1"
             />
-            <Button type="submit" disabled={policy.trim().length < 2 || addMutation.isPending}>
+            <Button
+              type="submit"
+              disabled={policy.trim().length < 2 || addMutation.isPending || !scopeReady}
+            >
               <Plus aria-hidden="true" /> Save rule
             </Button>
           </div>
@@ -166,7 +169,7 @@ export function StandingPermissionsPanel({
                 <SegmentedControlItem value="team">Everyone</SegmentedControlItem>
                 <SegmentedControlItem value="bot">Just {bot.name}</SegmentedControlItem>
               </SegmentedControl>
-            ) : hasAssistantChoices ? (
+            ) : (
               <Select value={target} onValueChange={setTarget} items={targetOptions}>
                 <SelectTrigger size="sm" aria-label="Applies to" className="w-44">
                   <SelectValue />
@@ -179,20 +182,36 @@ export function StandingPermissionsPanel({
                   ))}
                 </SelectContent>
               </Select>
-            ) : null}
+            )}
           </div>
+          {!bot && botsList.error ? (
+            <div role="alert" className="flex items-center gap-2 text-xs text-destructive">
+              <span>Could not load assistants.</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => void botsList.refetch()}
+              >
+                Retry
+              </Button>
+            </div>
+          ) : null}
           <p className="text-xs text-muted-foreground">
             One rule can name several targets, like &ldquo;{RULE_MULTI_TARGET_EXAMPLE}&rdquo;.
           </p>
         </form>
 
         {rulesList.error ? (
-          <p role="alert" className="text-xs text-destructive">
-            {errorMessage(rulesList.error, "Could not load saved rules.")}
-          </p>
+          <div role="alert" className="flex items-center gap-2 text-xs text-destructive">
+            <span>{errorMessage(rulesList.error, "Could not load saved rules.")}</span>
+            <Button variant="ghost" size="sm" onClick={() => void rulesList.refetch()}>
+              Retry
+            </Button>
+          </div>
         ) : null}
 
-        {shownRules.length === 0 && !rulesList.isPending ? (
+        {shownRules.length === 0 && rulesList.data ? (
           <SettingsEmptyState>
             No saved rules yet. Say things like &ldquo;always allow saving skills&rdquo; or
             &ldquo;never delete files&rdquo; in any chat, or add a rule above.
