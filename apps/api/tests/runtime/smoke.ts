@@ -7,6 +7,7 @@ import { InstallTemplateResult, TemplateListing } from "@vex/core/templates/temp
 import { z } from "zod"
 
 import { checkAccountUsageShards } from "./account-usage-shards"
+import { checkAttachmentGc } from "./attachment-gc"
 import { checkAttentionTools } from "./attention-tools"
 import { checkConnections } from "./connections"
 import { checkDeskDecisions } from "./desk-decisions"
@@ -33,6 +34,7 @@ const directory = process.env.VEX_RUNTIME_DIRECTORY
 
 if (!directory) throw new Error("Run this smoke test through bun run test:runtime")
 
+await checkAttachmentGc(await mkdtemp(join(directory, "attachment-gc-")))
 await checkPaidBuyer(await mkdtemp(join(directory, "buyer-")))
 await checkConnections(await mkdtemp(join(directory, "connections-")))
 await checkSecurity(await mkdtemp(join(directory, "security-")))

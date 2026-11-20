@@ -30,14 +30,21 @@ import type { AcpBridge, AcpModel } from "@vex/engines/acp-client"
 import { disconnectBlockedAccount } from "@vex/server/auth/workos"
 import { AccountAccess, hasPaidComputerAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import { DurableObject } from "cloudflare:workers"
+import { z } from "zod"
 
 import { InstaBoxPilot, type PilotMachine } from "./runner-hub/instabox"
 import { ManagedComputer } from "./runner-hub/managed-computer"
 import { ManagedInstaBox } from "./runner-hub/managed-instabox"
 import { PilotTurns, type PilotTurnResult } from "./runner-hub/pilot"
 import { RunnerRegistry } from "./runner-hub/registry"
-import { RunnerRequests } from "./runner-hub/requests"
+import { isUninstallUnresolved, RunnerRequests } from "./runner-hub/requests"
 import { RunnerTurns } from "./runner-hub/turns"
+
+const UNINSTALL_PREFIX = "uninstall-receipt:"
+const UninstallReceipt = z.object({
+  runnerId: z.string().min(1),
+  outcome: z.enum(["pending", "removed", "refused"]),
+})
 
 /**
  * One per user (instance name = userId): the user's paired local runners, their live WebSockets,
@@ -180,6 +187,21 @@ export class RunnerHub extends DurableObject<Env> {
 
     // The removal lands first: its claim expires on its own, so clearing it cannot gate it.
     this.registry.deleteRunner(runnerId)
+    await this.ctx.storage.transaction(async (txn) => {
+      const receipts = await txn.list({ prefix: UNINSTALL_PREFIX })
+
+      for (const [key, value] of receipts) {
+        const receipt = UninstallReceipt.safeParse(value)
+
+        if (
+          receipt.success &&
+          receipt.data.runnerId === runnerId &&
+          receipt.data.outcome === "pending"
+        ) {
+          await txn.delete(key)
+        }
+      }
+    })
 
     if (pilot) {
       await pilot.forget().catch(() => {
@@ -193,8 +215,9 @@ export class RunnerHub extends DurableObject<Env> {
    * that exact machine confirms. The runner is latched out of new turns and maintenance from here
    * until the operation resolves; a refusal or timeout leaves the server pairing untouched.
    */
-  async uninstallService(runnerId: string): Promise<string | null> {
+  async uninstallService(runnerId: string, requestId: string): Promise<string | null> {
     RunnerIdInput.parse({ runnerId })
+    z.uuid().parse(requestId)
 
     if (this.unavailable.has(runnerId)) {
       throw new Error("This runner is already being uninstalled.")
@@ -210,7 +233,11 @@ export class RunnerHub extends DurableObject<Env> {
 
     // The request is sent synchronously. Latch before awaiting its reply so no new work starts
     // while the runner removes its service.
-    const confirmed = this.requests.uninstall(runnerId)
+    await this.ctx.storage.put(`${UNINSTALL_PREFIX}${requestId}`, {
+      runnerId,
+      outcome: "pending",
+    })
+    const confirmed = this.requests.uninstall(runnerId, requestId)
 
     this.unavailable.add(runnerId)
 
@@ -218,6 +245,14 @@ export class RunnerHub extends DurableObject<Env> {
       try {
         await confirmed
       } catch (cause) {
+        if (isUninstallUnresolved(cause)) throw cause
+
+        const key = `${UNINSTALL_PREFIX}${requestId}`
+        const receipt = UninstallReceipt.safeParse(await this.ctx.storage.get(key))
+
+        if (receipt.success && receipt.data.outcome === "pending")
+          await this.ctx.storage.delete(key)
+
         return errorMessage(cause, "The computer did not confirm the uninstall.")
       }
 
@@ -293,11 +328,11 @@ export class RunnerHub extends DurableObject<Env> {
         return
       }
 
-      this.handleMessage(socket, data)
+      await this.handleMessage(socket, data)
     })
   }
 
-  private handleMessage(socket: WebSocket, data: string | ArrayBuffer): void {
+  private async handleMessage(socket: WebSocket, data: string | ArrayBuffer): Promise<void> {
     const [runnerId = ""] = this.ctx.getTags(socket)
     let message: FromRunner
 
@@ -328,8 +363,63 @@ export class RunnerHub extends DurableObject<Env> {
       return
     }
 
+    if (message.type === "service.uninstalled") {
+      const key = `${UNINSTALL_PREFIX}${message.requestId}`
+
+      await this.ctx.storage.transaction(async (txn) => {
+        const receipt = UninstallReceipt.safeParse(await txn.get(key))
+
+        if (
+          !receipt.success ||
+          receipt.data.runnerId !== runnerId ||
+          receipt.data.outcome !== "pending"
+        )
+          return
+
+        await txn.put(key, { runnerId, outcome: message.error ? "refused" : "removed" })
+        await txn.setAlarm(Date.now() + 1000)
+      })
+    }
+
     this.turns.handle(runnerId, message)
     this.requests.handle(message, runnerId)
+  }
+
+  /** Retries confirmed uninstall cleanup without waiting on a user hub callback inside its RPC. */
+  override async alarm(): Promise<void> {
+    const receipts = await this.ctx.storage.list({ prefix: UNINSTALL_PREFIX })
+    const pending = [...receipts].flatMap(([key, value]) => {
+      const receipt = UninstallReceipt.safeParse(value)
+
+      if (!receipt.success || receipt.data.outcome === "pending") return []
+
+      return [{ key, ...receipt.data }]
+    })
+
+    if (pending.length === 0) return
+
+    await this.ctx.storage.setAlarm(Date.now() + 5_000)
+
+    for (const receipt of pending) {
+      const userId = this.ctx.id.name
+
+      if (!userId) continue
+
+      if (receipt.outcome === "removed") this.registry.deleteRunner(receipt.runnerId)
+
+      const input = {
+        runnerId: receipt.runnerId,
+        requestId: receipt.key.slice(UNINSTALL_PREFIX.length),
+        removed: receipt.outcome === "removed",
+      }
+
+      this.ctx.waitUntil(
+        this.env.USER_HUB.getByName(userId)
+          .finishRunnerUninstall(input)
+          .then(() => this.ctx.storage.delete(receipt.key))
+          .catch(() => undefined),
+      )
+    }
   }
 
   override webSocketClose(socket: WebSocket): void {

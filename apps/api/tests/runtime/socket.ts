@@ -54,6 +54,7 @@ export function callSocket(
     | "uninstallRunner"
     | "deleteRunner",
   args: JsonValue[] = [],
+  timeoutMs = 5_000,
 ): Promise<z.infer<typeof Reply>> {
   return new Promise((resolve, reject) => {
     const cleanup = () => {
@@ -85,7 +86,7 @@ export function callSocket(
     const timer = setTimeout(() => {
       cleanup()
       reject(new Error(`No socket reply for ${method}`))
-    }, 5000)
+    }, timeoutMs)
 
     socket.addEventListener("message", onMessage)
     socket.addEventListener("close", onClose)

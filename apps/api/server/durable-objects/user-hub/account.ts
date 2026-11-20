@@ -1,10 +1,11 @@
+import { attachmentIdOfKey } from "@vex/core/attachments/sweep"
 import { botAgentName, roomAgentName } from "@vex/core/auth/access"
 import type { RunnerIdInput } from "@vex/core/protocol/runner"
 import { type RunnerSummary } from "@vex/core/protocol/runner"
 import type { SetPersonLimitInput } from "@vex/core/usage/schema"
 import { type Person } from "@vex/core/usage/schema"
 import { isUndefined } from "@vex/core/utils/guards"
-import { deleteOrphanUploads } from "@vex/server/attachments/cleanup"
+import { orphanUploadKeys } from "@vex/server/attachments/cleanup"
 import { roleOf } from "@vex/server/auth/accounts"
 import { mintPairToken } from "@vex/server/auth/pair-token"
 import { pruneCommitmentCommands } from "@vex/server/commitments/store"
@@ -35,7 +36,45 @@ const UPLOAD_SWEEP_CRON = "17 4 * * *"
 
 /** Owns account administration, runner registration and orphan-upload cleanup. */
 export class HubAccount {
+  private sweeping = false
+
   constructor(private readonly deps: AccountCapabilities) {}
+
+  /** Pins ids until admission finishes; interrupted pins remain, with at most 32 per id. */
+  pinAttachments(token: string, ids: string[]): void {
+    this.deps.storage.transactionSync(() => {
+      for (const id of new Set(ids)) {
+        const deleting = this.deps.storage.sql
+          .exec("SELECT 1 FROM attachment_deletions WHERE attachment_id = ?", id)
+          .toArray()
+        const count = this.deps.storage.sql
+          .exec<{ n: number }>(
+            "SELECT COUNT(*) AS n FROM attachment_leases WHERE attachment_id = ?",
+            id,
+          )
+          .one().n
+
+        if (deleting.length || count >= 32)
+          throw new Error("That file is temporarily unavailable. Attach it again.")
+
+        this.deps.storage.sql.exec(
+          "INSERT INTO attachment_leases (token, attachment_id) VALUES (?, ?)",
+          token,
+          id,
+        )
+      }
+
+      this.deps.storage.sql.exec("UPDATE attachment_generation SET value = value + 1 WHERE id = 1")
+    })
+  }
+
+  /** Releases only this admission's pins; a repeated release is harmless. */
+  releaseAttachments(token: string): void {
+    this.deps.storage.transactionSync(() => {
+      this.deps.storage.sql.exec("DELETE FROM attachment_leases WHERE token = ?", token)
+      this.deps.storage.sql.exec("UPDATE attachment_generation SET value = value + 1 WHERE id = 1")
+    })
+  }
 
   /**
    * Closes the sockets for one ended credential, or closes every socket after account-wide events.
@@ -144,11 +183,86 @@ export class HubAccount {
    * does not answer, the sweep throws and deletes nothing.
    */
   async sweepUploads(): Promise<void> {
+    if (this.sweeping) return
+
+    this.sweeping = true
+
+    try {
+      await this.sweepUnreferencedUploads()
+    } finally {
+      this.sweeping = false
+    }
+  }
+
+  private async attachmentKeys(id: string): Promise<string[]> {
+    const prefix = `u/${this.deps.name()}/attachments/${id}`
+    const keys: string[] = []
+    let cursor: string | undefined
+
+    do {
+      const options: R2ListOptions = { prefix }
+
+      if (cursor) options.cursor = cursor
+
+      const page = await this.deps.env.BLOBS.list(options)
+
+      keys.push(
+        ...page.objects.flatMap((object) =>
+          object.key === prefix || object.key.startsWith(`${prefix}.`) ? [object.key] : [],
+        ),
+      )
+      cursor = page.truncated ? page.cursor : undefined
+    } while (cursor)
+
+    return keys
+  }
+
+  private async sweepUnreferencedUploads(): Promise<void> {
     // The daily tick also retires old notification identities (60-day retention) and commitment
     // command results (30 days).
     pruneNotices(this.deps.storage, Date.now())
     pruneCommitmentCommands(this.deps.storage, Date.now())
 
+    // A missing original and derivatives cannot be recreated under the upload's random id.
+    const total = this.deps.storage.sql
+      .exec<{ n: number }>("SELECT COUNT(*) AS n FROM attachment_deletions")
+      .one().n
+    const offset = total ? (Math.floor(Date.now() / 86_400_000) * 50) % total : 0
+    const uncertain = this.deps.storage.sql
+      .exec<{ attachment_id: string }>(
+        "SELECT attachment_id FROM attachment_deletions ORDER BY attachment_id LIMIT 50 OFFSET ?",
+        offset,
+      )
+      .toArray()
+
+    const retry: { id: string; keys: string[] }[] = []
+    let retrySize = 0
+
+    for (const { attachment_id: id } of uncertain) {
+      const keys = await this.attachmentKeys(id)
+
+      if (retrySize + keys.length > 1000) break
+
+      retry.push({ id, keys })
+      retrySize += keys.length
+    }
+
+    try {
+      if (retrySize) await this.deps.env.BLOBS.delete(retry.flatMap((item) => item.keys))
+
+      for (const { id } of retry) {
+        const remaining = await this.attachmentKeys(id)
+
+        if (!remaining.length)
+          this.deps.storage.sql.exec("DELETE FROM attachment_deletions WHERE attachment_id = ?", id)
+      }
+    } catch {
+      console.warn("Could not finish an interrupted attachment deletion.")
+    }
+
+    const generation = this.deps.storage.sql
+      .exec<{ value: number }>("SELECT value FROM attachment_generation WHERE id = 1")
+      .one().value
     const ids = await Promise.all([
       ...this.deps
         .listBots()
@@ -166,12 +280,101 @@ export class HubAccount {
         ),
     ])
 
-    const removed = await deleteOrphanUploads(
+    const keys = await orphanUploadKeys(
       this.deps.env.BLOBS,
       this.deps.name(),
       new Set(ids.flat()),
       Date.now(),
     )
+
+    const groups = new Map<string, string[]>()
+    const pages: string[] = []
+    const attachmentPrefix = `u/${this.deps.name()}/attachments/`
+
+    for (const key of keys) {
+      if (!key.startsWith(attachmentPrefix)) {
+        pages.push(key)
+        continue
+      }
+
+      const id = attachmentIdOfKey(key)
+      const group = groups.get(id) ?? []
+
+      group.push(key)
+      groups.set(id, group)
+    }
+
+    const batches: [string, string[]][][] = []
+    let batch: [string, string[]][] = []
+    let size = 0
+
+    for (const [id, group] of groups) {
+      if (group.length > 1000) continue
+
+      if (size + group.length > 1000) {
+        batches.push(batch)
+        batch = []
+        size = 0
+      }
+
+      batch.push([id, group])
+      size += group.length
+    }
+
+    if (batch.length) batches.push(batch)
+
+    let removed = 0
+
+    for (let start = 0; start < pages.length; start += 1000) {
+      const page = pages.slice(start, start + 1000)
+
+      await this.deps.env.BLOBS.delete(page)
+      removed += page.length
+    }
+
+    for (const candidates of batches) {
+      const reserved = this.deps.storage.transactionSync(() => {
+        const current = this.deps.storage.sql
+          .exec<{ value: number }>("SELECT value FROM attachment_generation WHERE id = 1")
+          .one().value
+
+        if (current !== generation) return []
+
+        const selected: [string, string[]][] = []
+
+        for (const [id, group] of candidates) {
+          const held = this.deps.storage.sql
+            .exec("SELECT 1 FROM attachment_leases WHERE attachment_id = ?", id)
+            .toArray()
+          const pending = this.deps.storage.sql
+            .exec("SELECT 1 FROM attachment_deletions WHERE attachment_id = ?", id)
+            .toArray()
+
+          if (held.length || pending.length) continue
+
+          this.deps.storage.sql.exec(
+            "INSERT INTO attachment_deletions (attachment_id) VALUES (?)",
+            id,
+          )
+          selected.push([id, group])
+        }
+
+        return selected
+      })
+
+      if (!reserved.length) continue
+
+      const selectedKeys = reserved.flatMap(([, group]) => group)
+
+      // On an ambiguous delete, retain the reservations until a later listing confirms absence.
+      await this.deps.env.BLOBS.delete(selectedKeys)
+      this.deps.storage.transactionSync(() => {
+        for (const [id] of reserved) {
+          this.deps.storage.sql.exec("DELETE FROM attachment_deletions WHERE attachment_id = ?", id)
+        }
+      })
+      removed += selectedKeys.length
+    }
 
     if (removed > 0) console.log("deleted unreferenced uploads", { count: removed })
   }
@@ -204,14 +407,14 @@ export class HubAccount {
    * Asks a paired standalone runner to remove its login service. Its pairing and its bots' assignment
    * are cleared only after that exact machine confirms; a refusal or timeout changes nothing.
    */
-  async uninstallRunner(input: RunnerIdInput): Promise<string | null> {
+  async uninstallRunner(input: RunnerIdInput, requestId: string): Promise<string | null> {
     const { runnerId } = input
 
     const hub = this.deps.env.RUNNER_HUB.getByName(this.deps.name())
     const runners = await hub.listRunners()
 
     if (runners.some((runner) => runner.id === runnerId)) {
-      const refusal = await hub.uninstallService(runnerId)
+      const refusal = await hub.uninstallService(runnerId, requestId)
 
       if (refusal) return refusal
     }

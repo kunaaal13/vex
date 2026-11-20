@@ -69,6 +69,7 @@ import { claimPlatformWebRequest } from "@vex/server/usage/platform-web"
 import { runVectorTool } from "@vex/server/vector/run"
 import { getAgentByName } from "agents"
 
+import { withAttachmentPins } from "../../attachment-pins"
 import { saveRoutine } from "../automation/routines"
 import { askBot } from "../collaboration/delegation"
 import { append, publicCallId } from "../conversation/events"
@@ -487,34 +488,37 @@ export async function runTool(
     input: loggedInput(call.name, call.input),
   })
 
-  const finish = (outcome: ToolCallOutcome): ToolCallOutcome => {
-    const end: Extract<LogEvent, { type: "tool_end" }> = {
-      type: "tool_end",
-      callId: call.callId,
-      output: outcome.output,
-      ok: outcome.ok,
-    }
+  const finish = (outcome: ToolCallOutcome): Promise<ToolCallOutcome> =>
+    withAttachmentPins(host.env, turn.userId, outcome.files ?? [], async (files) => {
+      const end: Extract<LogEvent, { type: "tool_end" }> = {
+        type: "tool_end",
+        callId: call.callId,
+        output: outcome.output,
+        ok: outcome.ok,
+      }
 
-    if (outcome.files?.length) end.files = outcome.files
+      if (files.length) end.files = files
 
-    if (outcome.view) end.view = outcome.view
+      if (outcome.view) end.view = outcome.view
 
-    if (outcome.blocks) end.blocks = outcome.blocks
+      if (outcome.blocks) end.blocks = outcome.blocks
 
-    if (outcome.replies) end.replies = outcome.replies
+      if (outcome.replies) end.replies = outcome.replies
 
-    if (outcome.skill) end.skill = outcome.skill
+      if (outcome.skill) end.skill = outcome.skill
 
-    if (outcome.reaction) end.reaction = outcome.reaction
+      if (outcome.reaction) end.reaction = outcome.reaction
 
-    if (outcome.roleChange) end.roleChange = outcome.roleChange
+      if (outcome.roleChange) end.roleChange = outcome.roleChange
 
-    append(host, threadId, turnId, end)
+      append(host, threadId, turnId, end)
 
-    const redactor = host.state.redactions.get(turnId)?.redactor
+      const redactor = host.state.redactions.get(turnId)?.redactor
 
-    return redactor ? { ...outcome, output: redactor.text(outcome.output) } : outcome
-  }
+      const result = files.length ? { ...outcome, files } : outcome
+
+      return redactor ? { ...result, output: redactor.text(result.output) } : result
+    })
 
   // Before any effect (a handoff, question or secret card included): a stopped turn does nothing.
   if (turn.stop.signal.aborted)

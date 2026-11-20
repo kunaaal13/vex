@@ -21,6 +21,7 @@ import { openTurnOf, threadExists } from "@vex/server/chat/thread-store"
 import { BotRequestRow, DelegationRow } from "@vex/server/database/bot-agent"
 import { getAgentByName } from "agents"
 
+import { withAttachmentPins } from "../../attachment-pins"
 import { storedAttachments } from "../conversation/chats"
 import type { BotHost, ScheduledPayloads } from "../host"
 import { botPaused } from "../paused"
@@ -117,15 +118,23 @@ export async function askBot(
  */
 export async function botRequest(host: BotHost, input: BotRequestInput): Promise<void> {
   const { from, taskId, text, hops, attachments } = BotRequestInput.parse(input)
+  const owner = parseBotAgentName(host.name)
   const id = `${from.id}:${taskId}`
-  const files = attachments.length > 0 ? JSON.stringify(attachments) : null
 
-  const [added] = host.sql<{ id: string }>`INSERT OR IGNORE INTO bot_requests
+  if (!owner) throw new Error("This bot cannot take files")
+
+  if (requestOf(host, id)) return
+
+  return withAttachmentPins(host.env, owner.userId, attachments, async (stored) => {
+    const files = stored.length > 0 ? JSON.stringify(stored) : null
+
+    const [added] = host.sql<{ id: string }>`INSERT OR IGNORE INTO bot_requests
     (id, from_bot_id, from_name, task_id, text, attachments, hops, created_at)
     VALUES (${id}, ${from.id}, ${from.name}, ${taskId}, ${text}, ${files}, ${hops}, ${Date.now()})
     RETURNING id`
 
-  if (added) await host.schedule(new Date(), "runBotRequest", { id })
+    if (added) await host.schedule(new Date(), "runBotRequest", { id })
+  })
 }
 
 /** Scheduled: answers one waiting request in a background turn, or tries again when its chat is busy. */
@@ -187,14 +196,24 @@ export async function runBotRequest(host: BotHost, payload: { id: string }): Pro
  */
 export async function botAnswer(host: BotHost, input: BotAnswerInput): Promise<void> {
   const { taskId, fromBotId, outcome, text, files } = BotAnswerInput.parse(input)
+  const owner = parseBotAgentName(host.name)
 
-  const [task] = host.sql<{ turn_id: number }>`UPDATE delegations
+  if (!owner) throw new Error("This bot cannot take files")
+
+  const [pending] = host.sql`SELECT 1 FROM delegations
+    WHERE task_id = ${taskId} AND to_bot_id = ${fromBotId} AND status = 'pending'`
+
+  if (!pending) return
+
+  return withAttachmentPins(host.env, owner.userId, files, async (stored) => {
+    const [task] = host.sql<{ turn_id: number }>`UPDATE delegations
     SET status = ${outcome}, answer = ${text},
-      files = ${files.length > 0 ? JSON.stringify(files) : null}, answered_at = ${Date.now()}
+      files = ${stored.length > 0 ? JSON.stringify(stored) : null}, answered_at = ${Date.now()}
     WHERE task_id = ${taskId} AND to_bot_id = ${fromBotId} AND status = 'pending'
     RETURNING turn_id`
 
-  if (task) await host.schedule(new Date(), "relayDelegations", { turnId: task.turn_id })
+    if (task) await host.schedule(new Date(), "relayDelegations", { turnId: task.turn_id })
+  })
 }
 
 /** Scheduled: a task still unanswered at its deadline ends as blocked. */
@@ -241,50 +260,52 @@ export async function relayDelegations(host: BotHost, payload: { turnId: number 
     text: task.answer ?? "",
   }))
 
-  const files = await storedAttachments(
-    host,
-    tasks.flatMap((task) => queuedAttachments(task.files)).slice(0, MAX_ATTACHMENTS),
-  )
+  const owner = parseBotAgentName(host.name)
+  const refs = tasks.flatMap((task) => queuedAttachments(task.files)).slice(0, MAX_ATTACHMENTS)
 
-  const clientId = `relay:${payload.turnId}`
-  const answering = first.answering
+  if (!owner) throw new Error("This bot cannot take files")
 
-  host.sql`UPDATE delegations SET relayed_at = ${Date.now()} WHERE turn_id = ${payload.turnId}`
+  return withAttachmentPins(host.env, owner.userId, refs, async (files) => {
+    const clientId = `relay:${payload.turnId}`
+    const answering = first.answering
 
-  if (answering) {
-    host.sql`UPDATE bot_requests SET status = 'running', client_id = ${clientId}
+    host.sql`UPDATE delegations SET relayed_at = ${Date.now()} WHERE turn_id = ${payload.turnId}`
+
+    if (answering) {
+      host.sql`UPDATE bot_requests SET status = 'running', client_id = ${clientId}
       WHERE id = ${answering} AND status = 'held'`
-  }
+    }
 
-  const names = [...new Set(tasks.map((task) => task.to_name))].join(", ")
+    const names = [...new Set(tasks.map((task) => task.to_name))].join(", ")
 
-  const turn: BackgroundTurnInput = {
-    threadId: first.thread_id,
-    text: answersMessage(answers),
-    clientId,
-    attachments: files,
-    label: `Answer from ${names}`,
-    hops: Math.max(...tasks.map((task) => task.hops)),
-    // A chat the user was in can open approval cards; a routine's or another bot's cannot.
-    interactive: first.background === 0,
-    watched: answering !== null,
-  }
+    const turn: BackgroundTurnInput = {
+      threadId: first.thread_id,
+      text: answersMessage(answers),
+      clientId,
+      attachments: files,
+      label: `Answer from ${names}`,
+      hops: Math.max(...tasks.map((task) => task.hops)),
+      // A chat the user was in can open approval cards; a routine's or another bot's cannot.
+      interactive: first.background === 0,
+      watched: answering !== null,
+    }
 
-  if (answering) turn.quiet = () => true
+    if (answering) turn.quiet = () => true
 
-  const run = await host.backgroundTurn(turn)
+    const run = await host.backgroundTurn(turn)
 
-  if (run.status === "busy") {
-    host.sql`UPDATE delegations SET relayed_at = NULL WHERE turn_id = ${payload.turnId}`
+    if (run.status === "busy") {
+      host.sql`UPDATE delegations SET relayed_at = NULL WHERE turn_id = ${payload.turnId}`
 
-    if (answering) host.sql`UPDATE bot_requests SET status = 'held' WHERE id = ${answering}`
+      if (answering) host.sql`UPDATE bot_requests SET status = 'held' WHERE id = ${answering}`
 
-    await retryLater(host, "relayDelegations", payload)
+      await retryLater(host, "relayDelegations", payload)
 
-    return
-  }
+      return
+    }
 
-  if (answering) await settleRequest(host, answering, run)
+    if (answering) await settleRequest(host, answering, run)
+  })
 }
 
 /**

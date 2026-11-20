@@ -83,8 +83,40 @@ export async function startWorker(
   webPush?: { publicKey: string; privateKey: string },
   usageHistory = false,
   accountUsage = false,
+  fastUploadSweep = false,
 ) {
-  const source = await buildWorker(directory)
+  const built = await buildWorker(directory)
+  let source = fastUploadSweep
+    ? built.replace("var ORPHAN_AGE_MS = 24 * 60 * 60 * 1000;", "var ORPHAN_AGE_MS = 0;")
+    : built
+
+  if (fastUploadSweep && source === built) throw new Error("Could not set fixture upload age.")
+
+  if (fastUploadSweep) {
+    const marker = "    const groups = new Map;"
+    const gated = source.replace(
+      marker,
+      '    await this.deps.env.GC_FIXTURE.fetch("https://fixture/wait");\n' + marker,
+    )
+
+    if (gated === source) throw new Error("Could not install fixture sweep gate.")
+
+    const retryMarker =
+      "      if (retrySize)\n        await this.deps.env.BLOBS.delete(retry.flatMap((item) => item.keys));"
+    const withFailure = gated.replace(
+      retryMarker,
+      `      if (retrySize) {
+        const allowed = await this.deps.env.GC_FIXTURE.fetch("https://fixture/delete")
+        if (!allowed.ok) throw new Error("fixture delete failure")
+        await this.deps.env.BLOBS.delete(retry.flatMap((item) => item.keys));
+      }`,
+    )
+
+    if (withFailure === gated) throw new Error("Could not install fixture delete failure.")
+
+    source = withFailure
+  }
+
   const outbound: string[] = []
   const backgroundErrors: Error[] = []
   const providers: NonNullable<MiniflareWorkerConfig["env"]> = {
@@ -187,6 +219,7 @@ export async function startWorker(
           },
           env: {
             ...providers,
+            GC_FIXTURE: { type: "worker", worker: "attachment-gc-gate" },
             DB: { type: "d1", id: "smoke-db" },
             OAUTH_KV: { type: "kv", id: "smoke-oauth" },
             BLOBS: { type: "r2", name: "smoke-blobs" },
@@ -239,7 +272,31 @@ export async function startWorker(
               "index.js": {
                 type: "esm",
                 contents: `export default { async fetch(request, env) {
-                  const name = new URL(request.url).searchParams.get("name")
+                  const params = new URL(request.url).searchParams
+                  const name = params.get("name")
+                  if (params.has("gate")) return env.GC_FIXTURE.fetch('https://fixture/' + params.get('gate'))
+                  if (params.has("sweep")) {
+                    const hub = env.USER_HUB.getByName(name)
+                    await hub.sweepUploads()
+                    return Response.json({ ok: true })
+                  }
+                  if (params.has("pin")) {
+                    await env.USER_HUB.getByName(name).pinAttachments(await request.json())
+                    return Response.json({ ok: true })
+                  }
+                  if (params.has("release")) {
+                    await env.USER_HUB.getByName(name).releaseAttachments(await request.json())
+                    return Response.json({ ok: true })
+                  }
+                  if (params.has("upload")) {
+                    await env.BLOBS.put('u/' + name + '/attachments/' + params.get('upload'), 'fixture', {
+                      httpMetadata: { contentType: 'text/plain' }, customMetadata: { name: 'fixture.txt' }
+                    })
+                    return Response.json({ ok: true })
+                  }
+                  if (params.has("head")) {
+                    return Response.json({ exists: !!(await env.BLOBS.head('u/' + name + '/attachments/' + params.get('head'))) })
+                  }
                   const agent = env.BOT_AGENT.getByName(name)
                   if (new URL(request.url).searchParams.has("start")) {
                     await agent.fetch("https://localhost/")
@@ -251,6 +308,37 @@ export async function startWorker(
           },
           env: {
             BOT_AGENT: { type: "durable-object", worker: FIXTURE.worker, exportName: "BotAgent" },
+            USER_HUB: { type: "durable-object", worker: FIXTURE.worker, exportName: "UserHub" },
+            BLOBS: { type: "r2", name: "smoke-blobs" },
+            GC_FIXTURE: { type: "worker", worker: "attachment-gc-gate" },
+          },
+        },
+      },
+      {
+        config: {
+          name: "attachment-gc-gate",
+          compatibilityDate: "2026-11-04",
+          manifest: {
+            mainModule: "index.js",
+            modules: {
+              "index.js": {
+                type: "esm",
+                contents: `let armed = false, waiting = false, failDelete = false
+                  export default { async fetch(request) {
+                    const path = new URL(request.url).pathname
+                    if (path === '/arm') { armed = true; waiting = false }
+                    if (path === '/status') return Response.json({ waiting })
+                    if (path === '/open') armed = false
+                    if (path === '/fail-delete') failDelete = true
+                    if (path === '/delete' && failDelete) { failDelete = false; return new Response('failed', {status: 503}) }
+                    if (path === '/wait' && armed) {
+                      waiting = true
+                      while (armed) await new Promise(r => setTimeout(r, 10))
+                    }
+                    return Response.json({ ok: true })
+                  } }`,
+              },
+            },
           },
         },
       },
