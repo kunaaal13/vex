@@ -28,6 +28,7 @@ import {
   type ProjectGithubRun,
   type ProjectNativeCi,
 } from "../api/project-github"
+import { CiJobToken } from "./ci-job-token"
 
 const GITHUB_ORIGIN = "https://github.com"
 const INSTALL_PATH = /^\/apps\/[a-z0-9-]+\/installations\/new$/
@@ -221,10 +222,18 @@ function WorkflowRun({ run, repositoryUrl }: { run: ProjectGithubCiRun; reposito
 function NativeCiRun({
   run,
   repositoryUrl,
+  projectId,
+  canIssue,
+  onTokenChange,
 }: {
   run: ProjectNativeCi["runs"][number]
   repositoryUrl: string
+  projectId: number
+  canIssue: boolean
+  onTokenChange: (expiresAt: number | null) => void
 }) {
+  const active = run.status === "queued" || run.status === "running"
+
   return (
     <SettingsRow
       title={
@@ -240,6 +249,16 @@ function NativeCiRun({
       description={run.exitCode === null ? undefined : `Exit code ${run.exitCode}`}
       status={
         <RunDetails status={RUN_STATUS[run.status]} timestamp={run.updatedAt} sha={run.headSha} />
+      }
+      control={
+        active ? (
+          <CiJobToken
+            projectId={projectId}
+            job={run}
+            canIssue={canIssue}
+            onTokenChange={onTokenChange}
+          />
+        ) : null
       }
     >
       {run.output ? (
@@ -271,16 +290,20 @@ function nativeCiLabel(enabled: boolean, seen: boolean) {
 
 function NativeCiSettings({
   ci,
+  projectId,
   repositoryUrl,
   busy,
   unavailableReason,
   setEnabled,
+  onTokenChange,
 }: {
   ci: ProjectNativeCi
+  projectId: number
   repositoryUrl: string
   busy: boolean
   unavailableReason: string | null
   setEnabled: (enabled: boolean) => void
+  onTokenChange: (jobId: string, expiresAt: number | null) => void
 }) {
   const descriptionId = useId()
 
@@ -321,7 +344,14 @@ function NativeCiSettings({
         />
         {enabled && ci.runs.length === 0 ? <SettingsRow title="No native CI runs yet" /> : null}
         {ci.runs.map((run) => (
-          <NativeCiRun key={run.id} run={run} repositoryUrl={repositoryUrl} />
+          <NativeCiRun
+            key={run.id}
+            run={run}
+            repositoryUrl={repositoryUrl}
+            projectId={projectId}
+            canIssue={enabled && !unavailableReason && !busy}
+            onTokenChange={(expiresAt) => onTokenChange(run.id, expiresAt)}
+          />
         ))}
       </SettingsCard>
     </SettingsSection>
@@ -405,6 +435,19 @@ export function ProjectGithubSettings({
     })
 
     if (confirmed) disconnect.mutate()
+  }
+
+  function changeTokenExpiry(jobId: string, expiresAt: number | null) {
+    queryClient.setQueryData(query.queryKey, (current) => {
+      if (!current) return current
+
+      const runs = current.nativeCi.runs.map((run) =>
+        run.id === jobId ? { ...run, credentialExpiresAt: expiresAt } : run,
+      )
+
+      return { ...current, nativeCi: { ...current.nativeCi, runs } }
+    })
+    void queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true })
   }
 
   let nativeCiUnavailable: string | null = null
@@ -542,10 +585,12 @@ export function ProjectGithubSettings({
       {repositoryUrl && data?.nativeCi ? (
         <NativeCiSettings
           ci={data.nativeCi}
+          projectId={project.id}
           repositoryUrl={repositoryUrl}
           busy={nativeCi.isPending || disconnect.isPending}
           unavailableReason={nativeCiUnavailable}
           setEnabled={nativeCi.mutate}
+          onTokenChange={changeTokenExpiry}
         />
       ) : null}
     </>

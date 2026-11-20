@@ -57,3 +57,20 @@ export function disconnectProjectGithub(projectId: number) {
 export function setProjectNativeCi(projectId: number, enabled: boolean) {
   return readJson(github.ci.$patch({ param: { projectId: String(projectId) }, json: { enabled } }))
 }
+
+/** Issues a credential for a single queued job. Keep the result out of query and mutation caches. */
+export function createCiJobToken(projectId: number, jobId: string, signal: AbortSignal) {
+  return readJson(
+    github.ci.jobs[":jobId"].credential.$post(
+      { param: { projectId: String(projectId), jobId } },
+      { init: { cache: "no-store", signal } },
+    ),
+  )
+}
+
+/** Revokes the active credential for this job. */
+export function revokeCiJobToken(projectId: number, jobId: string) {
+  return readJson(
+    github.ci.jobs[":jobId"].credential.$delete({ param: { projectId: String(projectId), jobId } }),
+  )
+}
