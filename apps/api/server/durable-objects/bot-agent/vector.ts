@@ -214,7 +214,7 @@ export function vectorDeps(host: BotHost, userId: string): VectorDeps {
     people: async () => {
       await requireAdminFor(host, userId)
 
-      return listPeople(host.env.DB, Date.now())
+      return listPeople(host.env.DB, Date.now(), host.env)
     },
     invite: async (email) => {
       if (!(await sendWorkosInvite(host.env, userId, email)))

@@ -6,6 +6,7 @@ import { Routine } from "@vex/core/routines/schema"
 import { InstallTemplateResult, TemplateListing } from "@vex/core/templates/template-schema"
 import { z } from "zod"
 
+import { checkAccountUsageShards } from "./account-usage-shards"
 import { checkAttentionTools } from "./attention-tools"
 import { checkConnections } from "./connections"
 import { checkDeskDecisions } from "./desk-decisions"
@@ -42,6 +43,7 @@ await checkAttentionTools(await mkdtemp(join(directory, "attention-tools-")))
 await checkWebPush(await mkdtemp(join(directory, "web-push-")))
 await checkWebQuotaRollover()
 await checkMonthlyArchive(await mkdtemp(join(directory, "monthly-archive-")))
+await checkAccountUsageShards(await mkdtemp(join(directory, "account-usage-")))
 await checkWaitlistShards()
 
 const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory)

@@ -2,6 +2,9 @@ import { OAuthProvider, type OAuthProviderOptions } from "@cloudflare/workers-oa
 import { parseAgentPath } from "@vex/core/auth/access"
 import { FIXED_CLIENT_CALLBACK_PATH } from "@vex/core/connectors/mcp/oauth-clients"
 import { pruneWorkosState } from "@vex/server/auth/workos"
+import { deliverAccountUsageAdjustments } from "@vex/server/database/account-usage-adjustments"
+import { accountUsageBindings } from "@vex/server/database/account-usage-routing"
+import { transferAccountUsage } from "@vex/server/database/account-usage-transfer"
 import { reportD1Capacity } from "@vex/server/database/d1-capacity"
 import { MCP_SCOPES, READ_SCOPE } from "@vex/server/mcp/mcp-tools"
 import { archiveMonthlyUsage } from "@vex/server/usage/monthly-archive"
@@ -123,6 +126,28 @@ export default {
     return provider.fetch(request, env, ctx)
   },
   async scheduled(event, env) {
+    if (event.cron === "23 * * * *") {
+      await moveShardHistory(env, event.scheduledTime)
+
+      return
+    }
+
+    if (event.cron === "*/5 * * * *") {
+      await deliverAccountUsageAdjustments(env)
+
+      return
+    }
+
+    if (event.cron === "*/15 * * * *") {
+      for (let move = 0; move < 8; move++) {
+        const transferred = await transferAccountUsage(env)
+
+        if (!transferred) break
+      }
+
+      return
+    }
+
     const shards = platformWebUsageShards(env.PLATFORM_WEB_USAGE_SHARDS)
     const results = await Promise.allSettled([
       pruneWorkosState(env.DB, event.scheduledTime),
@@ -141,4 +166,18 @@ async function moveUsageHistory(env: Env, at: number) {
   const moved = await archiveMonthlyUsage(env.DB, env, at)
 
   if (moved > 0) console.info("d1.usage_history.archived", { rows: moved })
+}
+
+async function moveShardHistory(env: Env, at: number) {
+  if (!env.USAGE_HISTORY_SHARDS || !env.ACCOUNT_USAGE_SHARDS) return
+
+  const bindings = accountUsageBindings(env)
+  const binding = bindings[Math.floor(at / 3_600_000) % bindings.length]
+  const shard = binding ? env[binding] : undefined
+
+  if (!binding || !shard) throw new Error("The account usage history source is unavailable.")
+
+  const moved = await archiveMonthlyUsage(shard, env, at, undefined, { core: env.DB, binding })
+
+  if (moved > 0) console.info("d1.usage_history.archived", { binding, rows: moved })
 }

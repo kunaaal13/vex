@@ -30,6 +30,10 @@ Import explicit domain subpaths, such as `@vex/server/memory/commit`. [package.j
 
 ## Database migrations
 
+`database/account-usage-routing` resolves live accounting authority. `database/account-usage-transfer`
+copies frozen accounts and resumes cutover using the core route record.
+`database/account-usage-adjustments` delivers token counts and refunds to their pinned owner.
+
 [Database guide](docs/database.md) owns schema details. D1 migrations remain in [migrations](migrations); [drizzle.config.ts](drizzle.config.ts) targets only D1 schemas. Worker deployment and migration application remain in `apps/api`; its Wrangler binding points here. DO migrations remain ordered in their owning database modules; `lib/sqlite/migrations` applies pending versions atomically. Folder moves do not alter SQL, migration order or storage identities.
 
 ## Verification

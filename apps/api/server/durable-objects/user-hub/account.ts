@@ -8,6 +8,7 @@ import { deleteOrphanUploads } from "@vex/server/attachments/cleanup"
 import { roleOf } from "@vex/server/auth/accounts"
 import { mintPairToken } from "@vex/server/auth/pair-token"
 import { pruneCommitmentCommands } from "@vex/server/commitments/store"
+import { accountUsageDatabase } from "@vex/server/database/account-usage-routing"
 import { pruneNotices } from "@vex/server/notify/outbox"
 import { listPeople, setLimit } from "@vex/server/usage/monthly-turns"
 import { type Agent, type Connection, getAgentByName } from "agents"
@@ -104,7 +105,7 @@ export class HubAccount {
   async listPeople(): Promise<Person[]> {
     await this.requireAdmin()
 
-    return listPeople(this.deps.env.DB, Date.now())
+    return listPeople(this.deps.env.DB, Date.now(), this.deps.env)
   }
 
   /** Sets a person's monthly turn cap or turns them off. Owner and admins only; never yourself. */
@@ -122,7 +123,7 @@ export class HubAccount {
 
     if (!isUndefined(patch.disabled)) limit.disabled = patch.disabled
 
-    await setLimit(this.deps.env.DB, patch.userId, limit)
+    await setLimit(await accountUsageDatabase(this.deps.env, patch.userId), patch.userId, limit)
 
     if (patch.disabled) {
       const hub = await getAgentByName(this.deps.env.USER_HUB, patch.userId)
