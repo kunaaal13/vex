@@ -54,7 +54,7 @@ function defaultRoot(): string {
 }
 
 /** This runner's version, shown in Settings → Computers. */
-const VERSION = "0.3.2"
+const VERSION = "0.3.3"
 
 function saveConfig(config: RunnerConfig): void {
   const temporary = `${CONFIG_FILE}.${randomUUID()}.tmp`

@@ -46,6 +46,8 @@ import { dropBotFromTeams } from "@vex/server/projects/project-store"
 import { getAgentByName } from "agents"
 import type { Agent } from "agents"
 
+import { dropObsidianBot } from "./obsidian"
+
 /** Capabilities used by the bots workflows; SQL and storage must share the hub database. */
 export interface UserHubBotsDependencies {
   storage: DurableObjectStorage
@@ -457,7 +459,11 @@ export class UserHubBots {
     this.dependencies.sql`DELETE FROM room_members WHERE bot_id = ${botId}`
     this.dependencies.sql`DELETE FROM inbox_threads WHERE bot_id = ${botId}`
     this.dependencies.sql`DELETE FROM bot_legacy_orbs WHERE bot_id = ${botId}`
-    this.dependencies.sql`DELETE FROM bots WHERE id = ${botId}`
+    this.dependencies.storage.transactionSync(() => {
+      dropObsidianBot(this.dependencies.storage, botId)
+      this.dependencies.sql`DELETE FROM bots WHERE id = ${botId}`
+    })
+
     dropBotFromTeams(this.dependencies.storage, botId)
     dropBotLinkKeys(this.dependencies.storage, botId)
     deleteBotDeskCards(this.dependencies.storage, botId)

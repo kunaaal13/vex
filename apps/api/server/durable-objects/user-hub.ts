@@ -84,6 +84,7 @@ import {
 import { SetUserMemoryInput, WriteUserMemoryInput } from "@vex/core/memory/schema"
 import { PushNotice } from "@vex/core/notify/push-messages"
 import { type NotificationRecord, NotificationSettings } from "@vex/core/notify/schema"
+import { ConnectObsidianVault, type ObsidianVault } from "@vex/core/plugins/obsidian"
 import type { PluginRow } from "@vex/core/plugins/schema"
 import {
   CreateProjectInput,
@@ -93,6 +94,7 @@ import {
   ProjectId,
   type ProjectChat,
   ProjectIdInput,
+  ProjectPath,
   ProjectSettingsInput,
   ProjectTeamInput,
   StartProjectChatInput,
@@ -179,6 +181,7 @@ import {
   type ConnectionContext,
   getAgentByName,
 } from "agents"
+import type { z } from "zod"
 
 import {
   SocketSessionHash,
@@ -201,6 +204,15 @@ import { HubEngines } from "./user-hub/engines"
 import { HubInbox } from "./user-hub/inbox"
 import { UserHubMemory } from "./user-hub/memory"
 import { HubNotifications } from "./user-hub/notifications"
+import {
+  ChangeObsidianVault,
+  DisconnectObsidianVault,
+  ObsidianBotInput,
+  changeObsidianVault,
+  disconnectObsidianVault,
+  obsidianVaults,
+  saveObsidianVault,
+} from "./user-hub/obsidian"
 import {
   ConnectPluginInput as ConnectPluginInputSchema,
   type ConnectPluginInput,
@@ -741,6 +753,59 @@ export class UserHub extends Agent<Env> {
     if (!posthogEnabled(this.env)) return
 
     this.ctx.waitUntil(trackProductFeature(this.env, this.name, feature))
+  }
+
+  async listObsidianVaults(): Promise<ObsidianVault[]> {
+    return obsidianVaults(this.ctx.storage)
+  }
+
+  async obsidianVaultsForBot(input: { botId: number }): Promise<ObsidianVault[]> {
+    const { botId } = ObsidianBotInput.parse(input)
+    const vaults = obsidianVaults(this.ctx.storage)
+
+    return vaults.filter((vault) => vault.botIds.includes(botId))
+  }
+
+  async connectObsidianVault(input: z.infer<typeof ConnectObsidianVault>): Promise<ObsidianVault> {
+    const parsed = ConnectObsidianVault.parse(input)
+    const runner = this.env.RUNNER_HUB.getByName(this.name)
+    const inspected = await runner.obsidian({
+      runnerId: parsed.runnerId,
+      path: parsed.path,
+      action: { kind: "inspect" },
+    })
+    const path = ProjectPath.parse(inspected)
+
+    return saveObsidianVault(
+      this.ctx.storage,
+      {
+        ...parsed,
+        botIds: this.obsidianBots(parsed.botIds),
+      },
+      path,
+    )
+  }
+
+  async changeObsidianVault(input: z.infer<typeof ChangeObsidianVault>): Promise<ObsidianVault> {
+    const parsed = ChangeObsidianVault.parse(input)
+
+    return changeObsidianVault(this.ctx.storage, {
+      ...parsed,
+      botIds: this.obsidianBots(parsed.botIds),
+    })
+  }
+
+  async disconnectObsidianVault(input: { id: number }): Promise<void> {
+    const { id } = DisconnectObsidianVault.parse(input)
+
+    disconnectObsidianVault(this.ctx.storage, id)
+  }
+
+  private obsidianBots(ids: number[]): number[] {
+    if (ids.some((id) => !this.bots.hasBot(id)))
+      throw new Error("Choose bots from this Vex account.")
+
+    return [...new Set(ids)]
   }
 
   /** The user's projects, pinned first; archived ones too (the page hides them). */

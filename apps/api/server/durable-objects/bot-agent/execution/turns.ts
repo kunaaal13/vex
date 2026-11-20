@@ -46,6 +46,7 @@ import { modelFacts } from "@vex/core/engines/model-facts"
 import type { EngineChoice, EngineFailure, EngineSwitchReason } from "@vex/core/engines/status"
 import { backgroundNotice, chatNotice, type PushNotice } from "@vex/core/notify/push-messages"
 import { finalReply, turnNoticeNeeded } from "@vex/core/notify/turn-notice"
+import { obsidianTools } from "@vex/core/plugins/obsidian"
 import { StandingPermission } from "@vex/core/protocol/permissions"
 import { RunnerEngine, type RunnerTurn } from "@vex/core/protocol/runner"
 import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@vex/core/routines/routine-tools"
@@ -846,6 +847,7 @@ export async function runTurn(
       byokLookup,
       initialStanding,
       statuses,
+      obsidianVaults,
     ] = await Promise.all([
       // Vector's people tools are for the instance's owner and admins only.
       vector ? roleOf(host.env.DB, owner.userId) : null,
@@ -869,6 +871,7 @@ export async function runTurn(
       loadStanding(),
       // Only a bot with fallbacks needs the engines' state, so the others skip reading it.
       candidates.length > 1 ? hub.engineStatus().catch(() => []) : [],
+      guesting ? [] : hub.obsidianVaultsForBot({ botId: owner.botId }).catch(() => []),
     ])
 
     const others = bots.filter((other) => other.id !== owner.botId && other.kind === "bot")
@@ -959,6 +962,7 @@ export async function runTurn(
       ...(vector ? VECTOR_TOOLS : []),
       ...(vector && (role === "owner" || role === "admin") ? VECTOR_ADMIN_TOOLS : []),
       ...(others.length > 0 && hops < BOT_HOPS_MAX ? [messageBotTool(others)] : []),
+      ...obsidianTools(obsidianVaults, checkId !== null),
       ...mcpTools,
     ]
 

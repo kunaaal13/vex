@@ -1,6 +1,6 @@
 # Plugins
 
-A plugin is an app a person already uses, reached through Composio: Gmail, Slack, Linear, GitHub, and the rest of Composio's toolkit catalog. This doc is the contract for that path. It owns what a plugin is, how a call is gated, where a session lives, and what a row may promise. Schemas and copy live in code: [`plugins/schema`](../packages/core/src/plugins/schema.ts), [`plugins/catalog`](../packages/core/src/plugins/catalog.ts), [`plugins/composio`](../packages/core/src/plugins/composio.ts), the [user-hub workflow](../apps/api/server/durable-objects/user-hub/plugins.ts).
+The Plugins page connects Composio apps and Obsidian vaults. Composio provides Gmail, Slack, Linear, GitHub, and its other catalog apps. It owns what a plugin is, how a call is gated, where a session lives, and what a row may promise. Schemas and copy live in code: [`plugins/schema`](../packages/core/src/plugins/schema.ts), [`plugins/catalog`](../packages/core/src/plugins/catalog.ts), [`plugins/composio`](../packages/core/src/plugins/composio.ts), the [user-hub workflow](../apps/api/server/durable-objects/user-hub/plugins.ts).
 
 ## Why a session, not a tool list
 
@@ -102,3 +102,13 @@ The seam is a transport: `new ComposioClient({apiKey, transport})` takes any fun
 ## Treg data connector
 
 Connect Treg from **Settings → Plugins** and choose your Treg team in the OAuth screen. Enable the connection for each bot that needs SEO, social or company data. Treg uses the chosen team's credits for paid calls. The bot can search the catalog and check pricing or balance before it requests data. Vex treats requests that may spend credits as actions that need approval or a matching standing rule. Use Composio to perform actions in connected apps.
+
+## Obsidian
+
+In **Settings → Plugins → Obsidian**, connect the absolute vault folder on an online paired computer. The folder must be under that computer’s home folder and contain `.obsidian`. Choose the bots that can use it. Access starts read-only, and enabling writes still applies Vex's normal permission rules. Changes to a bot's access take effect on its next tool call. Disconnecting leaves the vault on the computer.
+
+Bots can list, search, and read Markdown notes, Bases, and Canvas files. With write access they can create and edit those files. Vex checks the revision before replacing a file. A bot can use web fetch and save a Markdown note with the source URL. Search reports when it reaches its scan limits.
+
+To move a file and update internal links, open the vault in Obsidian, enable [Obsidian CLI](https://obsidian.md/help/cli), and turn on **Automatically update internal links**. The destination folder must already exist.
+
+For sync across devices, connect a vault that Obsidian Sync already manages. On a headless computer, set up [Obsidian Headless Sync](https://obsidian.md/help/sync/headless) first and keep it running. Sign in to Sync on the computer that holds the vault. Vex uses that vault's local files and requires no Obsidian account credentials.

@@ -1,5 +1,6 @@
 import { PreviewViewInput, type ViewPreview } from "@vex/core/attachments/html-view-schema"
 import type { RestoreResult } from "@vex/core/engines/events"
+import { RunnerObsidianInput } from "@vex/core/plugins/obsidian"
 import {
   type DirListing,
   type GitResult,
@@ -375,6 +376,16 @@ export class RunnerHub extends DurableObject<Env> {
     const parsed = RunnerGitInput.parse(input)
 
     return this.requests.runGit(parsed)
+  }
+
+  /**
+   * Runs one scoped vault action on the runner named in `input` (DO RPC from the user's own hub):
+   * read, search, create, replace or inspect notes under a real Obsidian vault in the home folder.
+   */
+  async obsidian(input: RunnerObsidianInput): Promise<string> {
+    const parsed = RunnerObsidianInput.parse(input)
+
+    return this.requests.obsidian(parsed)
   }
 
   /** An online runner that can run `engineId`, if any (an outdated one still lists models). */

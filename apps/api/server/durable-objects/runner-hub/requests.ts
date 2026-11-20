@@ -1,5 +1,6 @@
 import type { PreviewViewInput, ViewPreview } from "@vex/core/attachments/html-view-schema"
 import type { RestoreResult } from "@vex/core/engines/events"
+import type { RunnerObsidianInput } from "@vex/core/plugins/obsidian"
 import type {
   DirListing,
   GitResult,
@@ -51,6 +52,9 @@ const LIST_ANSWER_MS = 15_000
 /** How long a git action (a push, a pull request) waits for the runner's answer. */
 const GIT_ANSWER_MS = 120_000
 
+/** How long a vault action waits for the runner's bounded filesystem work. */
+const OBSIDIAN_ANSWER_MS = 30_000
+
 /** How long a machine has to answer a login-service uninstall before the hub gives up. */
 const UNINSTALL_ANSWER_MS = 10_000
 
@@ -74,6 +78,14 @@ interface PendingUninstall {
   timeout: ReturnType<typeof setTimeout>
 }
 
+interface PendingObsidian {
+  /** Only the runner this was sent to may answer, and only with the same request id. */
+  runnerId: string
+  resolve: (output: string) => void
+  reject: (error: Error) => void
+  timeout: ReturnType<typeof setTimeout>
+}
+
 /** Correlates non-turn requests with runner replies and enforces capability and timeout policy. */
 export class RunnerRequests {
   private readonly modelRequests = new Map<string, PendingModels>()
@@ -87,6 +99,8 @@ export class RunnerRequests {
   private readonly requests = new Map<string, PendingRequest>()
   /** Uninstalls waiting for `service.uninstalled`, by request id. */
   private readonly uninstalls = new Map<string, PendingUninstall>()
+  /** Vault actions waiting for `obsidian.result`, by request id. */
+  private readonly obsidianRequests = new Map<string, PendingObsidian>()
 
   constructor(
     private readonly registry: Pick<RunnerRegistry, "rows" | "capable" | "listRunners">,
@@ -149,6 +163,21 @@ export class RunnerRequests {
       case "git.result": {
         this.requests.get(message.requestId)?.resolve(message)
         this.requests.delete(message.requestId)
+        break
+      }
+
+      case "obsidian.result": {
+        const request = this.obsidianRequests.get(message.requestId)
+
+        // Another runner's socket cannot answer this request, even with the same request id.
+        if (!request || request.runnerId !== runnerId) break
+
+        this.obsidianRequests.delete(message.requestId)
+        clearTimeout(request.timeout)
+
+        if (message.error) request.reject(new Error(message.error))
+        else request.resolve(message.output ?? "")
+
         break
       }
 
@@ -402,6 +431,52 @@ export class RunnerRequests {
     }
 
     return answer.result
+  }
+
+  /**
+   * Runs one scoped vault action on the named runner (DO RPC from the user's own hub) and returns
+   * its bounded plain-text/JSON answer. Only that runner can answer, and only in time.
+   */
+  obsidian(input: RunnerObsidianInput): Promise<string> {
+    const { runnerId, path, action } = input
+    const row = this.registry.rows().find((candidate) => candidate.id === runnerId)
+    const name = row?.name ?? "This runner"
+
+    if (!row) return Promise.reject(new Error("That runner was removed"))
+
+    if (!this.online(runnerId)) {
+      return Promise.reject(new Error(`${name} is offline. Start it with: bun run runner`))
+    }
+
+    if (!this.registry.capable(runnerId, "obsidian")) {
+      return Promise.reject(new Error(tooOld(name, "work with Obsidian notes")))
+    }
+
+    const requestId = crypto.randomUUID()
+
+    return new Promise<string>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        if (this.obsidianRequests.delete(requestId)) {
+          const changed =
+            action.kind === "create" || action.kind === "replace" || action.kind === "move"
+          const detail = changed
+            ? " The vault may have changed. Check the files before retrying."
+            : ""
+
+          reject(new Error(`${name} did not answer the Obsidian request.${detail}`))
+        }
+      }, OBSIDIAN_ANSWER_MS)
+
+      this.obsidianRequests.set(requestId, { runnerId, resolve, reject, timeout })
+
+      try {
+        this.send(runnerId, { type: "obsidian.call", requestId, path, action })
+      } catch {
+        this.obsidianRequests.delete(requestId)
+        clearTimeout(timeout)
+        reject(new Error("Could not reach the runner to work with Obsidian notes"))
+      }
+    })
   }
 
   /**

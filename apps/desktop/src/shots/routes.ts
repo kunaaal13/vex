@@ -374,7 +374,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
       column: column([768, 380, 132], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
-      scrolls: 3453,
+      scrolls: 3587,
     },
   },
   {

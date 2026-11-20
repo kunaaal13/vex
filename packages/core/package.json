@@ -121,6 +121,7 @@
     "./notify/outbox-policy": "./src/notify/outbox-policy.ts",
     "./plugins/catalog": "./src/plugins/catalog.ts",
     "./plugins/composio": "./src/plugins/composio.ts",
+    "./plugins/obsidian": "./src/plugins/obsidian.ts",
     "./plugins/schema": "./src/plugins/schema.ts",
     "./notify/push-messages": "./src/notify/push-messages.ts",
     "./notify/schema": "./src/notify/schema.ts",

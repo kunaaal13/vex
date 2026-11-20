@@ -10,6 +10,7 @@ import { checkAttentionTools } from "./attention-tools"
 import { checkConnections } from "./connections"
 import { checkDeskDecisions } from "./desk-decisions"
 import { checkNormalSend } from "./normal-send"
+import { checkObsidian } from "./obsidian"
 import { checkPaidBuyer } from "./paid-buyer"
 import { checkPermissionGate } from "./permission-gate"
 import { checkRecovery } from "./recovery"
@@ -30,6 +31,7 @@ await checkPaidBuyer(await mkdtemp(join(directory, "buyer-")))
 await checkConnections(await mkdtemp(join(directory, "connections-")))
 await checkSecurity(await mkdtemp(join(directory, "security-")))
 await checkRunnerPairing(await mkdtemp(join(directory, "runner-pairing-")))
+await checkObsidian(await mkdtemp(join(directory, "obsidian-")))
 await checkDeskDecisions(await mkdtemp(join(directory, "desk-decisions-")))
 await checkAttentionTools(await mkdtemp(join(directory, "attention-tools-")))
 await checkWebPush(await mkdtemp(join(directory, "web-push-")))
