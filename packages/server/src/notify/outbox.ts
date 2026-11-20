@@ -71,6 +71,7 @@ export interface NoticeDelivery {
   eventId: string
   endpoint: string
   attempt: number
+  expiresAt: number
   notice: PushNotice
 }
 
@@ -97,8 +98,10 @@ export function claimNotices(storage: DurableObjectStorage, now: number): Notice
         attempts: number
         notice: string
         version: number
+        expires_at: number
       }>(
-        `SELECT d.event_id, d.endpoint, d.attempts, e.notice, e.version FROM notification_deliveries d
+        `SELECT d.event_id, d.endpoint, d.attempts, e.notice, e.version, e.expires_at
+       FROM notification_deliveries d
        JOIN notification_events e ON e.id = d.event_id
        WHERE d.status IN ('pending', 'sending') AND d.next_at <= ? AND d.attempts < ?
        AND e.expires_at > ? ORDER BY d.next_at LIMIT 50`,
@@ -128,7 +131,15 @@ export function claimNotices(storage: DurableObjectStorage, now: number): Notice
         row.endpoint,
       )
 
-      return [{ eventId: row.event_id, endpoint: row.endpoint, attempt: row.attempts + 1, notice }]
+      return [
+        {
+          eventId: row.event_id,
+          endpoint: row.endpoint,
+          attempt: row.attempts + 1,
+          expiresAt: row.expires_at,
+          notice,
+        },
+      ]
     })
   })
 }

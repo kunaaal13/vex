@@ -7,6 +7,13 @@ import "@/app/styles/index.css"
 
 import { QuitConfirmation } from "./app/layout/quit-confirmation"
 import { getRouter } from "./router"
+import { prepareAttentionSound } from "./shared/lib/attention-sound"
+import { desktopBridge } from "./shared/lib/desktop"
+import { registerPwa } from "./shared/lib/pwa"
+
+if (!desktopBridge()) prepareAttentionSound()
+
+void registerPwa()
 
 const router = getRouter()
 const root = document.getElementById("root")

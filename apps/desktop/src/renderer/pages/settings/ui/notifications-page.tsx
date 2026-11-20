@@ -2,16 +2,19 @@ import { errorMessage } from "@vex/core/shared/errors"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
+import { desktopBridge } from "@/shared/lib/desktop"
 import { Button } from "@/shared/ui/button"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 
 import { NotificationHistoryCard } from "./notification-history-card"
 import { QuietHoursCard } from "./quiet-hours-card"
 import { SettingsHeader } from "./settings-layout"
+import { WebNotificationsRows } from "./web-notifications-card"
 
 /** Notifications: a test on this computer, when bots may interrupt, and what was sent lately. */
 export function NotificationsPage() {
-  const { actions } = useHubActions()
+  const { actions, userId } = useHubActions()
+  const web = !desktopBridge()
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
 
@@ -24,8 +27,8 @@ export function NotificationsPage() {
 
       setMessage(
         sent > 0
-          ? "Sent. If nothing showed, allow Vex in System Settings → Notifications."
-          : "Vex could not reach this computer. Check your connection and try again.",
+          ? "Sent. Check your system notification settings if you did not see it."
+          : "Vex could not deliver the test. Check your connection and try again.",
       )
     } catch (cause) {
       setMessage(errorMessage(cause, "Could not send a test"))
@@ -40,11 +43,12 @@ export function NotificationsPage() {
         title="Notifications"
         description="When bots may interrupt you, and what Vex has sent lately."
       />
-      <SettingsSection title="This computer">
+      <SettingsSection title="This device">
         <SettingsCard>
+          {web ? <WebNotificationsRows userId={userId} key={userId} /> : null}
           <SettingsRow
             title="Send a test notification"
-            description="It should appear on this computer a moment after you press it."
+            description="Send a test to your open apps and devices with notifications on."
             control={
               <Button variant="outline" size="sm" disabled={busy} onClick={() => void onTest()}>
                 {busy ? "Sending…" : "Send test"}

@@ -229,9 +229,7 @@ export async function handOver(
 
   await host.schedule(HANDOFF_SECONDS, "expireCard", { cardId })
 
-  if ([...host.getConnections()].length === 0) {
-    host.waitUntil(pushCard(host, turn.userId, cardId, action, false))
-  }
+  host.waitUntil(pushCard(host, cardId, false))
 
   // Live View's own Done / Failed closes the card. Without handoff support (local dev) the
   // card's buttons are the only way to finish.

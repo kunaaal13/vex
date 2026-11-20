@@ -154,6 +154,7 @@ import {
   type ProductFeature,
   trackProductFeature,
 } from "@vex/server/analytics/posthog"
+import { accountSessionCanNotify } from "@vex/server/auth/workos"
 import {
   deleteStandingPermission,
   revokeMatchingStandingAllow,
@@ -163,6 +164,12 @@ import {
 } from "@vex/server/chat/permission-store"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
+import {
+  RegisterWebPushInput,
+  UnregisterWebPushInput,
+  registerWebPush,
+  unregisterWebPush,
+} from "@vex/server/notify/web-push"
 import { composioClientOf } from "@vex/server/plugins/composio"
 import { AccountAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import {
@@ -249,16 +256,25 @@ export class UserHub extends Agent<Env> {
   private notificationsInstance: HubNotifications | undefined
   private get notifications(): HubNotifications {
     return (this.notificationsInstance ??= new HubNotifications({
+      env: this.env,
       storage: this.ctx.storage,
       sql: this.sql.bind(this),
       getBot: (id) => this.bots.getBot(id),
-      listBots: () => this.bots.listBots(),
+      hasBot: (id) => this.bots.hasBot(id),
       hasConnections: () => [...this.getConnections()].length > 0,
       hasOpenCard: async (botId, cardId) => {
         const bot = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, botId))
 
         return bot.hasOpenCard({ cardId })
       },
+      hasOpenPermissionRequest: async (botId, input) => {
+        const bot = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, botId))
+
+        return bot.hasOpenPermissionRequest(input)
+      },
+      sessionCanNotify: async (hash) =>
+        (await accountSessionCanNotify(this.env, this.name, hash)) &&
+        !(await this.access.disabled(Date.now())),
       broadcast: (message) => this.broadcast(message),
       waitUntil: (task) => this.ctx.waitUntil(task),
       schedule: async (when, callback) => {
@@ -961,7 +977,19 @@ export class UserHub extends Agent<Env> {
     return this.skills.skillsForBot(botId)
   }
 
-  /** Sends the test notice to this user's open apps and waits; reports whether it went out. */
+  /** Registers the current browser. Only the authenticated HTTP route calls this RPC. */
+  subscribeWebPush(input: RegisterWebPushInput): void {
+    registerWebPush(this.ctx.storage, RegisterWebPushInput.parse(input))
+  }
+
+  /** Stops delivery to the browser associated with this session. */
+  unsubscribeWebPush(input: UnregisterWebPushInput): void {
+    const { endpoint, sessionHash } = UnregisterWebPushInput.parse(input)
+
+    unregisterWebPush(this.ctx.storage, endpoint, sessionHash)
+  }
+
+  /** Waits for the test notice drain and returns the delivery counts. */
   @callable()
   async testPush(): Promise<{ sent: number; total: number }> {
     return this.notifications.testPush()

@@ -138,6 +138,7 @@ import {
   resolveConversationalPermissions,
   runApprovedCalls,
   showPermissionMessages,
+  turnDisplayedPermissionRequest,
   type ApprovedCall,
 } from "../permission-conversation"
 import { extractTrustedUserText, isSyntheticTurnClientId } from "../permissions"
@@ -302,7 +303,11 @@ async function settleBackgroundTurn(
   const { threadId, label } = input
   const facts = runTurnFacts(host.storage, turnId)
   const failed = facts.failed || facts.reportedFailure !== null
-  const silent = input.notify === false || input.quiet?.(reply) === true || isQuietReply(reply)
+  const silent =
+    input.notify === false ||
+    input.quiet?.(reply) === true ||
+    isQuietReply(reply) ||
+    turnDisplayedPermissionRequest(host, threadId, turnId)
   const waiting = delegationsOut(host, turnId)
   const interactive = input.interactive === true
 
@@ -355,6 +360,8 @@ export async function chatTurn(
 
   // Stopped before the work was done: carried on by itself, and that turn tells the user.
   if (await continueStalled(host, threadId, turnId)) return
+
+  if (turnDisplayedPermissionRequest(host, threadId, turnId)) return
 
   const failed = runTurnFacts(host.storage, turnId).failed
   const final = finalReply(threadMessages(host.storage, threadId), turnId)

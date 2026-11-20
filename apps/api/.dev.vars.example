@@ -45,3 +45,8 @@ GATEWAY_SECRET=
 # POSTHOG_IDENTITY_SECRET=
 # POSTHOG_REGION=us
 POSTHOG_REPLAY_ENABLED=0
+
+# Optional browser notifications. Use a separate P-256 key pair in each environment.
+# VAPID_PUBLIC_KEY=
+# VAPID_PRIVATE_KEY=
+# VAPID_SUBJECT=mailto:dev@example.test

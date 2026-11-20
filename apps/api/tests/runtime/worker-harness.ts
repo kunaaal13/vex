@@ -79,6 +79,7 @@ export async function startWorker(
   directory: string,
   buyer?: BuyerProviders,
   provider?: (request: RuntimeRequest) => Promise<RuntimeResponse | null>,
+  webPush?: { publicKey: string; privateKey: string },
 ) {
   const source = await buildWorker(directory)
   const outbound: string[] = []
@@ -93,6 +94,11 @@ export async function startWorker(
   if (buyer?.tinyfishKey) providers.TINYFISH_API_KEY = { type: "text", value: buyer.tinyfishKey }
 
   if (buyer?.exaKey) providers.EXA_API_KEY = { type: "text", value: buyer.exaKey }
+
+  if (webPush) {
+    providers.VAPID_PUBLIC_KEY = { type: "text", value: webPush.publicKey }
+    providers.VAPID_PRIVATE_KEY = { type: "text", value: webPush.privateKey }
+  }
 
   const flags = ["nodejs_compat", "global_fetch_strictly_public"]
   const modelWorkers: NonNullable<MiniflareOptions["workers"]> = []

@@ -65,9 +65,7 @@ export async function askUser(
       await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
       await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })
 
-      if ([...host.getConnections()].length === 0) {
-        host.waitUntil(pushCard(host, turn.userId, cardId, ASK_USER.name, false))
-      }
+      host.waitUntil(pushCard(host, cardId, false))
     },
     expire: () => settleCard(host, cardId, "expired"),
     remove: () => {

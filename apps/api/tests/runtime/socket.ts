@@ -19,6 +19,8 @@ export function callSocket(
   id: string,
   method:
     | "listBots"
+    | "testPush"
+    | "setNotificationSettings"
     | "setUserMemory"
     | "createThread"
     | "subscribe"

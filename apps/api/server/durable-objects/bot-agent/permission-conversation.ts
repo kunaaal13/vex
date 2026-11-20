@@ -2,6 +2,7 @@ import { parseBotAgentName } from "@vex/core/auth/access"
 import { MAX_MESSAGE_LENGTH } from "@vex/core/chat/events"
 import { failureReason } from "@vex/core/chat/tool-calls"
 import { readUserError } from "@vex/core/chat/user-errors"
+import { PermissionNoticeSubject, permissionNotice } from "@vex/core/notify/push-messages"
 import type {
   PendingConsent,
   PendingRuleProposal,
@@ -339,6 +340,50 @@ function writePermissionMessage(
   return append(host, threadId, turnId, { type: "text", delta: text })
 }
 
+const PermissionNoticeLookup = PermissionNoticeSubject.pick({
+  threadId: true,
+  requestId: true,
+  displayedSeq: true,
+})
+
+/** Checks that the permission notice still points to the open request a reply can answer. */
+export function hasOpenPermissionRequest(
+  host: BotHost,
+  input: { threadId: number; requestId: string; displayedSeq: number },
+): boolean {
+  const { threadId, requestId, displayedSeq } = PermissionNoticeLookup.parse(input)
+  const [latest] = host.sql<{ first_seq: number }>`SELECT first_seq FROM messages
+    WHERE thread_id = ${threadId} AND role = 'assistant' ORDER BY id DESC LIMIT 1`
+
+  if (latest?.first_seq !== displayedSeq) return false
+
+  const now = Date.now()
+  const [open] = host.sql`SELECT 1 FROM pending_consents
+    WHERE id = ${requestId} AND thread_id = ${threadId} AND displayed_seq = ${displayedSeq}
+      AND status = 'pending' AND expires_at > ${now}
+    UNION ALL SELECT 1 FROM pending_rule_proposals
+    WHERE id = ${requestId} AND thread_id = ${threadId} AND displayed_seq = ${displayedSeq}
+      AND status = 'pending' AND expires_at > ${now}
+    LIMIT 1`
+
+  return Boolean(open)
+}
+
+/** A separate attention notice covers this turn without copying the full request. */
+export function turnDisplayedPermissionRequest(
+  host: BotHost,
+  threadId: number,
+  turnId: number,
+): boolean {
+  const [shown] = host.sql`SELECT 1 FROM pending_consents
+    WHERE thread_id = ${threadId} AND turn_id = ${turnId} AND displayed_seq IS NOT NULL
+    UNION ALL SELECT 1 FROM pending_rule_proposals
+    WHERE thread_id = ${threadId} AND turn_id = ${turnId} AND displayed_seq IS NOT NULL
+    LIMIT 1`
+
+  return Boolean(shown)
+}
+
 /** Shows deterministic outcomes and binds any pending question to its own visible message. */
 export function showPermissionMessages(host: BotHost, turn: TurnTools): void {
   const { threadId, turnId, gateNote } = turn
@@ -397,6 +442,19 @@ export function showPermissionMessages(host: BotHost, turn: TurnTools): void {
 
   if (record.event.type === "text" && record.event.delta === ask) {
     recordDisplayedAsk(host.storage, { threadId, turnId, seq: record.seq })
+
+    const notice = permissionNotice(turn.botName, {
+      botId: turn.botId,
+      threadId,
+      requestId: request.id,
+      displayedSeq: record.seq,
+    })
+
+    host.waitUntil(
+      getAgentByName(host.env.USER_HUB, turn.userId)
+        .then((hub) => hub.notify(notice))
+        .catch(() => undefined),
+    )
   }
 }
 

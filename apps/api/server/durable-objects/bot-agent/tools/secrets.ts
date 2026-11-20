@@ -298,9 +298,7 @@ async function askOnCard(
   await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
   await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })
 
-  if ([...host.getConnections()].length === 0) {
-    host.waitUntil(pushCard(host, turn.userId, cardId, REQUEST_SECRET.name, false))
-  }
+  host.waitUntil(pushCard(host, cardId, false))
 
   return decision
 }

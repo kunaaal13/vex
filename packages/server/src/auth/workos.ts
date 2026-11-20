@@ -711,21 +711,33 @@ export async function accountSessionLive(
   userId: string,
   tokenHash: string,
 ): Promise<boolean> {
-  const live = await drizzle(env.DB)
-    .select({ tokenHash: workosSessions.tokenHash })
+  const live = await accountSessionRow(env, userId, tokenHash)
+
+  return Boolean(live && live.accessExpiresAt > Date.now())
+}
+
+/** A background alert can outlive the short WorkOS access token, up to local session expiry. */
+export async function accountSessionCanNotify(
+  env: WorkosEnv,
+  userId: string,
+  tokenHash: string,
+): Promise<boolean> {
+  return Boolean(await accountSessionRow(env, userId, tokenHash))
+}
+
+function accountSessionRow(env: WorkosEnv, userId: string, tokenHash: string) {
+  return drizzle(env.DB)
+    .select({ accessExpiresAt: workosSessions.accessExpiresAt })
     .from(workosSessions)
     .where(
       and(
         eq(workosSessions.tokenHash, tokenHash),
         eq(workosSessions.userId, userId),
         gt(workosSessions.expiresAt, Date.now()),
-        gt(workosSessions.accessExpiresAt, Date.now()),
         isNull(workosSessions.redeemBy),
       ),
     )
     .get()
-
-  return Boolean(live)
 }
 
 /** The Vex user a signed WorkOS event refers to, or null when this environment never linked it. */

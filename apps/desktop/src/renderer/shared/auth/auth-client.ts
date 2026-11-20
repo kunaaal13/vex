@@ -1,5 +1,8 @@
 import { z } from "zod"
 
+import { desktopBridge } from "@/shared/lib/desktop"
+import { clearWebNotifications } from "@/shared/lib/web-notifications"
+
 import { forgetSession } from "./session"
 
 /** What an auth call answers: nothing on success, else the reason. */
@@ -26,6 +29,8 @@ export async function signOut(): Promise<AuthResult> {
   if (!body.data.signedOut) return { error: { message: "That session had already ended." } }
 
   forgetSession()
+
+  if (!desktopBridge()) await clearWebNotifications().catch(() => undefined)
 
   return { error: null }
 }

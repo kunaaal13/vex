@@ -1,5 +1,8 @@
 import { NotificationMessage } from "@vex/core/notify/schema"
 
+import { toast } from "@/shared/ui/toast"
+
+import { playAttentionSound } from "./attention-sound"
 import { desktopBridge } from "./desktop"
 
 /** A chat by bot and thread. */
@@ -48,9 +51,28 @@ export function showNotification(data: unknown): void {
 
   if (!parsed.success) return
 
-  const { title, body, url, tag } = parsed.data
+  const { title, body, url, tag, kind, eventId } = parsed.data
+  const desktop = desktopBridge()
 
-  if (noticeHidden(parsed.data, document.hasFocus(), chatOnScreen)) return
+  if (desktop) {
+    if (!noticeHidden(parsed.data, document.hasFocus(), chatOnScreen)) {
+      void desktop.notify({ title, body, path: url, tag })
+    }
 
-  void desktopBridge()?.notify({ title, body, path: url, tag })
+    return
+  }
+
+  if (kind !== "needs-you" && kind !== "test") return
+
+  playAttentionSound(eventId)
+
+  if (document.hasFocus() && document.visibilityState === "visible") {
+    const destination = URL.parse(url, window.location.origin)
+    const action =
+      kind === "needs-you" && destination?.origin === window.location.origin
+        ? { label: "Open", onClick: () => window.location.assign(destination.href) }
+        : undefined
+
+    toast(title, { id: eventId, description: body, action })
+  }
 }

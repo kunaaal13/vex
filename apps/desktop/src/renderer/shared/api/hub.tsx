@@ -68,6 +68,7 @@ import { createContext, type ReactNode, use, useCallback, useEffect, useMemo, us
 import { useLatest } from "@/shared/hooks/use-latest"
 import { agentSocketTarget, desktopBridge } from "@/shared/lib/desktop"
 import { showNotification } from "@/shared/lib/notifications"
+import { refreshWebNotifications } from "@/shared/lib/web-notifications"
 
 import { discardAccountCache } from "./account-cache"
 import { botKeys } from "./bot-keys"
@@ -247,6 +248,10 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
   })
 
   const hubRef = useLatest(hub)
+
+  useEffect(() => {
+    if (!desktopBridge()) void refreshWebNotifications(userId).catch(() => undefined)
+  }, [userId])
 
   useEffect(() => {
     active.current = true

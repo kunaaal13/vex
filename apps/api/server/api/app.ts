@@ -20,6 +20,7 @@ import { icons } from "./routes/icons"
 import { invites } from "./routes/invites"
 import { notificationAnswers } from "./routes/notification-answers"
 import { voice } from "./routes/voice"
+import { webPush } from "./routes/web-push"
 
 /** The desktop app's page origin (its `app://` scheme), allowed across origins. */
 export const DESKTOP_ORIGIN = "app://vex"
@@ -98,6 +99,7 @@ export const api = new Hono<ApiEnv>()
   .route("/", icons)
   .route("/", invites)
   .route("/", notificationAnswers)
+  .route("/", webPush)
   .route("/v1", v1)
   .onError((error, c) => {
     if (error instanceof WorkosUnavailable) return c.json({ error: error.message }, 503)

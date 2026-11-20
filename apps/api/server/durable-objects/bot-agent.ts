@@ -204,6 +204,7 @@ import {
   reviewMemory,
   writeMemoryFile,
 } from "./bot-agent/memory"
+import { hasOpenPermissionRequest } from "./bot-agent/permission-conversation"
 import { listBotPermissionAudits } from "./bot-agent/permissions"
 import { liveView, onRequest, screen } from "./bot-agent/tools/browser"
 import { answer, expireCard, hasOpenCard, remindCard } from "./bot-agent/tools/cards"
@@ -999,6 +1000,11 @@ export class BotAgent extends Agent<Env> {
   /** DO-only delivery preflight: an answered/expired card must not produce a delayed push. */
   hasOpenCard(input: { cardId: string }): boolean {
     return hasOpenCard(this.host, input)
+  }
+
+  /** DO-only check that a conversational permission request can still be answered. */
+  hasOpenPermissionRequest(input: { threadId: number; requestId: string; displayedSeq: number }) {
+    return hasOpenPermissionRequest(this.host, input)
   }
 
   /** A Live View link to the chat's tab, for the handoff card. Expires unopened after 5 minutes. */

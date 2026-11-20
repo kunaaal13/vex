@@ -49,48 +49,39 @@ export function expireCard(host: BotHost, payload: { cardId: string }): void {
 
 /** Scheduled: a card still open hours later gets one more push, replacing the first. */
 export async function remindCard(host: BotHost, payload: { cardId: string }): Promise<void> {
-  const card = cardById(host.storage, payload.cardId)
-  const owner = parseBotAgentName(host.name)
-
-  if (card?.state !== "open" || !owner) return
-
-  await pushCard(host, owner.userId, card.id, card.action, true)
+  await pushCard(host, payload.cardId, true)
 }
 
-/** Sends the approval push for one card through the user's hub. Never throws. */
-export async function pushCard(
-  host: BotHost,
-  userId: string,
-  cardId: string,
-  action: string,
-  reminder: boolean,
-) {
+/** Queues a notice for one open card through the user's hub. */
+export async function pushCard(host: BotHost, cardId: string, reminder: boolean): Promise<void> {
   const owner = parseBotAgentName(host.name)
-  const hub = await getAgentByName(host.env.USER_HUB, userId)
-  const bot = owner ? await hub.getBot(owner.botId) : null
+  const card = cardById(host.storage, cardId)
 
-  if (!bot) return
+  if (!owner || card?.state !== "open") return
 
-  const question = action === ASK_USER.name ? cardById(host.storage, cardId)?.detail : undefined
+  try {
+    const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+    const bot = await hub.getBot(owner.botId)
 
-  if (!isUndefined(question)) {
-    await hub.notify(questionNotice(bot, question, cardId, reminder)).catch(() => undefined)
+    if (!bot) return
 
-    return
+    // A handoff needs the Live View and a secret needs its card.
+    const notice =
+      card.action === ASK_USER.name
+        ? questionNotice(bot, { id: card.id, threadId: card.thread_id }, reminder)
+        : approvalNotice(
+            bot,
+            toolLabel(card.action),
+            card.id,
+            reminder,
+            !isHandoffTool(card.action) && card.action !== REQUEST_SECRET.name,
+            card.thread_id,
+          )
+
+    await hub.notify(notice)
+  } catch {
+    // Unavailable notification delivery must not interrupt the waiting tool.
   }
-
-  await hub
-    .notify(
-      // A handoff needs the page (the Live View) and a secret its card, so no answer buttons.
-      approvalNotice(
-        bot,
-        toolLabel(action),
-        cardId,
-        reminder,
-        !isHandoffTool(action) && action !== REQUEST_SECRET.name,
-      ),
-    )
-    .catch(() => undefined)
 }
 
 /** DO-only delivery preflight: an answered/expired card must not produce a delayed push. */
