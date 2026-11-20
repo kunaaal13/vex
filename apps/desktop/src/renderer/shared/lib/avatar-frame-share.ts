@@ -122,7 +122,7 @@ export function joinAvatarFrame(key: string) {
     leave() {
       frame.members--
 
-      if (frame.members === 0) frames.delete(key)
+      if (frame.members === 0 && frames.get(key) === frame) frames.delete(key)
     },
   }
 }
