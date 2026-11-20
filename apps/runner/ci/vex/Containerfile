@@ -1,0 +1,17 @@
+ARG BUN_BASE
+ARG NODE_BASE
+
+FROM ${BUN_BASE} AS bun
+
+FROM ${NODE_BASE} AS runtime
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+RUN ln -s /usr/local/bin/bun /usr/local/bin/bunx
+
+FROM runtime AS dependencies
+WORKDIR /checkout
+COPY . .
+RUN /usr/bin/bash apps/runner/ci/vex/vex-ci prepare
+
+FROM runtime
+COPY --from=dependencies /out/ /opt/vex-ci/
+COPY --chmod=0755 apps/runner/ci/vex/vex-ci /usr/local/bin/vex-ci
