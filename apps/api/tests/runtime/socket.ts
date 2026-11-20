@@ -23,6 +23,7 @@ export function callSocket(
     | "setNotificationSettings"
     | "setUserMemory"
     | "createThread"
+    | "createRunnerPairing"
     | "subscribe"
     | "send"
     | "saveRoutine"

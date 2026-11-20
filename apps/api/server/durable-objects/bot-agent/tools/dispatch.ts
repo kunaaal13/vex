@@ -89,6 +89,7 @@ import {
 import type { TurnTools } from "../types"
 import { vectorDeps } from "../vector"
 import { browserArgs, runBrowserTool, runHandoff } from "./browser"
+import { runObsidianTool } from "./obsidian"
 import { notifyMe } from "./progress"
 import { askUser } from "./questions"
 import { listSecretsOutput, requestSecret, runSecretFetch } from "./secrets"
@@ -449,6 +450,8 @@ export async function dispatch(
   if (def.name === HISTORY_READ.name) {
     return { ok: true, output: readHistory(host.storage, HistoryReadInput.parse(call.input)) }
   }
+
+  if (def.actionClass === "obsidian") return runObsidianTool(host, turn, call)
 
   return runBuiltin(
     host.storage,

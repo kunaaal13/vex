@@ -143,6 +143,7 @@ import {
 } from "../permission-conversation"
 import { extractTrustedUserText, isSyntheticTurnClientId } from "../permissions"
 import { cliPermission, runTool } from "../tools/dispatch"
+import { obsidianTools } from "../tools/obsidian"
 import { secretValues } from "../tools/secrets"
 import type { BackgroundTurn, BackgroundTurnInput, GuestEngine, TurnTools } from "../types"
 import { vectorSetup } from "../vector"
@@ -846,6 +847,7 @@ export async function runTurn(
       byokLookup,
       initialStanding,
       statuses,
+      obsidianVaults,
     ] = await Promise.all([
       // Vector's people tools are for the instance's owner and admins only.
       vector ? roleOf(host.env.DB, owner.userId) : null,
@@ -869,6 +871,7 @@ export async function runTurn(
       loadStanding(),
       // Only a bot with fallbacks needs the engines' state, so the others skip reading it.
       candidates.length > 1 ? hub.engineStatus().catch(() => []) : [],
+      guesting ? [] : hub.obsidianVaultsForBot({ botId: owner.botId }).catch(() => []),
     ])
 
     const others = bots.filter((other) => other.id !== owner.botId && other.kind === "bot")
@@ -959,6 +962,7 @@ export async function runTurn(
       ...(vector ? VECTOR_TOOLS : []),
       ...(vector && (role === "owner" || role === "admin") ? VECTOR_ADMIN_TOOLS : []),
       ...(others.length > 0 && hops < BOT_HOPS_MAX ? [messageBotTool(others)] : []),
+      ...obsidianTools(obsidianVaults, checkId !== null),
       ...mcpTools,
     ]
 

@@ -19,6 +19,7 @@ import { attachments } from "./routes/attachments"
 import { icons } from "./routes/icons"
 import { invites } from "./routes/invites"
 import { notificationAnswers } from "./routes/notification-answers"
+import { obsidian } from "./routes/obsidian"
 import { voice } from "./routes/voice"
 import { webPush } from "./routes/web-push"
 
@@ -100,6 +101,7 @@ export const api = new Hono<ApiEnv>()
   .route("/", invites)
   .route("/", notificationAnswers)
   .route("/", webPush)
+  .route("/obsidian", obsidian)
   .route("/v1", v1)
   .onError((error, c) => {
     if (error instanceof WorkosUnavailable) return c.json({ error: error.message }, 503)
