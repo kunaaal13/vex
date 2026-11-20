@@ -1,4 +1,4 @@
-import { isUndefined } from "@vex/core/shared/guards"
+import { isNull, isUndefined } from "@vex/core/shared/guards"
 import { GitHubCiStore } from "@vex/server/github-automation/ci-store"
 import { GitHubAutomation } from "@vex/server/github-automation/github"
 import { GitHubAutomationStore } from "@vex/server/github-automation/store"
@@ -23,6 +23,9 @@ const Callback = z.object({
   installation_id: z.coerce.number().int().positive().optional(),
 })
 const CiSelection = z.object({ enabled: z.boolean() })
+const CALLBACK_PATH = "/api/github/callback"
+
+type AuthorizationSession = Omit<Parameters<GitHubAutomationStore["beginConnect"]>[0], "verifier">
 
 function projectLocation(projectId: number, status: "connected" | "failed") {
   return `/projects/${projectId}?tab=settings&github=${status}`
@@ -35,6 +38,28 @@ async function verifierChallenge(verifier: string) {
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=+$/, "")
+}
+
+async function authorizationUrl(
+  store: GitHubAutomationStore,
+  session: AuthorizationSession,
+  clientId: string,
+  redirectUri: string,
+) {
+  const verifier = crypto.randomUUID() + crypto.randomUUID()
+  const [state, challenge] = await Promise.all([
+    store.beginConnect({ ...session, verifier }),
+    verifierChallenge(verifier),
+  ])
+  const url = new URL("https://github.com/login/oauth/authorize")
+
+  url.searchParams.set("client_id", clientId)
+  url.searchParams.set("redirect_uri", redirectUri)
+  url.searchParams.set("state", state)
+  url.searchParams.set("code_challenge", challenge)
+  url.searchParams.set("code_challenge_method", "S256")
+
+  return url.toString()
 }
 
 /** Signed-in project owners can view, link, and disconnect their GitHub repository. */
@@ -104,14 +129,26 @@ export const githubProject = new Hono<ApiEnv>()
       if (connection)
         throw new HTTPException(409, { message: "Disconnect the current repository first." })
 
-      const state = await store.beginConnect({
+      const github = new GitHubAutomation(settings)
+      const installationId = await github.installationFor(repository).catch(() => {
+        throw new HTTPException(502, { message: "Could not check the GitHub App installation." })
+      })
+      const session = {
         userId: user.id,
         projectId,
         repository,
         sessionHash: c.get("sessionTokenHash"),
-        installationId: null,
-        verifier: null,
-      })
+        installationId,
+      }
+
+      if (!isNull(installationId)) {
+        const redirectUri = new URL(CALLBACK_PATH, c.env.VEX_ORIGIN).toString()
+        const url = await authorizationUrl(store, session, settings.clientId, redirectUri)
+
+        return c.json({ url })
+      }
+
+      const state = await store.beginConnect({ ...session, verifier: null })
       const url = new URL(`https://github.com/apps/${settings.appSlug}/installations/new`)
 
       url.searchParams.set("state", state)
@@ -196,30 +233,22 @@ export const githubCallback = new Hono<ApiEnv>().get(
     if (!projects.some((project) => project.id === state.projectId && !project.archived))
       return c.json({ error: "Project not found." }, 404)
 
-    const redirectUri = new URL("/api/github/callback", c.env.VEX_ORIGIN).toString()
+    const redirectUri = new URL(CALLBACK_PATH, c.env.VEX_ORIGIN).toString()
 
     if (!query.code) {
       if (state.verifier || isUndefined(query.installation_id))
         return c.redirect(projectLocation(state.projectId, "failed"))
 
-      const verifier = crypto.randomUUID() + crypto.randomUUID()
-      const nextState = await store.beginConnect({
+      const session = {
         userId: user.id,
         projectId: state.projectId,
         repository: state.repository,
         sessionHash,
         installationId: query.installation_id,
-        verifier,
-      })
-      const url = new URL("https://github.com/login/oauth/authorize")
+      }
+      const url = await authorizationUrl(store, session, settings.clientId, redirectUri)
 
-      url.searchParams.set("client_id", settings.clientId)
-      url.searchParams.set("redirect_uri", redirectUri)
-      url.searchParams.set("state", nextState)
-      url.searchParams.set("code_challenge", await verifierChallenge(verifier))
-      url.searchParams.set("code_challenge_method", "S256")
-
-      return c.redirect(url.toString())
+      return c.redirect(url)
     }
 
     try {

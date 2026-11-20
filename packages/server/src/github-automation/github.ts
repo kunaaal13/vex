@@ -29,9 +29,8 @@ const Repository = z.object({
 const UserRepository = Repository.extend({
   permissions: z.object({ admin: z.boolean() }).optional(),
 })
-const Installations = z.object({
-  installations: z.array(z.object({ id: ID, app_id: ID, suspended_at: z.string().nullable() })),
-})
+const Installation = z.object({ id: ID, app_id: ID, suspended_at: z.string().nullable() })
+const Installations = z.object({ installations: z.array(Installation) })
 const Repositories = z.object({ repositories: z.array(Repository) })
 const UserRepositories = z.object({ repositories: z.array(UserRepository) })
 const Token = z.object({ token: z.string().min(1) })
@@ -427,6 +426,16 @@ function qualifiedRepository(
   }
 }
 
+function repositoryName(repository: string) {
+  const parts = repository.trim().toLowerCase().split("/")
+  const [owner, repo] = parts
+
+  if (parts.length !== 2 || !SEGMENT.safeParse(owner).success || !SEGMENT.safeParse(repo).success)
+    throw new Error("Enter the GitHub repository as owner/name.")
+
+  return `${owner}/${repo}`
+}
+
 function presentPull(pull: z.infer<typeof Pull>): GitHubPullRequest {
   return {
     number: pull.number,
@@ -653,15 +662,31 @@ export class GitHubAutomation {
     return null
   }
 
+  /** Find this app's active installation for a repository before asking the user to authorize it. */
+  async installationFor(repository: string): Promise<number | null> {
+    const requested = repositoryName(repository)
+    const token = await this.appJwt()
+    const response = await this.requestGitHub(`${API}/repos/${requested}/installation`, { token })
+
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => undefined)
+
+      if (response.status === 404) return null
+
+      throw new GitHubRequestError(response.status)
+    }
+
+    const installation = await readJson(response, Installation)
+
+    if (installation.app_id !== Number(this.config.appId) || installation.suspended_at)
+      throw new Error("The GitHub App installation is unavailable.")
+
+    return installation.id
+  }
+
   /** Prove the OAuth user is a repository admin in the selected installation, then discard the user token. */
   async connect(input: GitHubConnectInput): Promise<GitHubRepository> {
-    const requested = input.repository.trim().toLowerCase()
-    const parts = requested.split("/")
-    const [owner, repo] = parts
-
-    if (parts.length !== 2 || !SEGMENT.safeParse(owner).success || !SEGMENT.safeParse(repo).success)
-      throw new Error("Enter the GitHub repository as owner/name.")
-
+    const requested = repositoryName(input.repository)
     const body: {
       client_id: string
       client_secret: string

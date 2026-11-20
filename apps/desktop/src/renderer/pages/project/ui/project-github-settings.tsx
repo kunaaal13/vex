@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { Project } from "@vex/core/projects/schema"
 import { useId } from "react"
+import { z } from "zod"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
@@ -30,6 +31,15 @@ import {
 
 const GITHUB_ORIGIN = "https://github.com"
 const INSTALL_PATH = /^\/apps\/[a-z0-9-]+\/installations\/new$/
+const AUTHORIZE_PATH = "/login/oauth/authorize"
+const ConnectState = z.uuid()
+const AuthorizeQuery = z.strictObject({
+  state: ConnectState,
+  client_id: z.string().min(1).max(128),
+  redirect_uri: z.url(),
+  code_challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  code_challenge_method: z.literal("S256"),
+})
 const RUN_TIME = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" })
 const RUN_LINK = "rounded-sm underline underline-offset-2 focus-visible:focus-ring"
 const RUN_STATUS = {
@@ -51,6 +61,27 @@ const CI_CONCLUSIONS = new Map([
   ["stale", "Stale"],
   ["startup_failure", "Failed to start"],
 ])
+
+function githubConnectDestination(value: string, origin: string) {
+  const url = URL.parse(value)
+
+  if (url?.origin !== GITHUB_ORIGIN || url.username || url.password || url.hash) return null
+
+  const params = url.searchParams
+
+  if (INSTALL_PATH.test(url.pathname)) {
+    const valid = params.size === 1 && ConnectState.safeParse(params.get("state")).success
+
+    return valid ? url : null
+  }
+
+  if (url.pathname !== AUTHORIZE_PATH || params.size !== 5) return null
+
+  const query = AuthorizeQuery.safeParse(Object.fromEntries(params))
+  const callback = new URL("/api/github/callback", origin).href
+
+  return query.success && query.data.redirect_uri === callback ? url : null
+}
 
 function ConnectRepository({
   busy,
@@ -304,16 +335,9 @@ export function ProjectGithubSettings({
   const connect = useActionMutation({
     mutationFn: async (input: string) => {
       const result = await connectProjectGithub(project.id, input)
-      const destination = URL.parse(result.url)
+      const destination = githubConnectDestination(result.url, window.location.origin)
 
-      if (
-        destination?.origin !== GITHUB_ORIGIN ||
-        !INSTALL_PATH.test(destination.pathname) ||
-        destination.username ||
-        destination.password
-      ) {
-        throw new Error("Vex did not receive a GitHub connection link.")
-      }
+      if (!destination) throw new Error("Vex did not receive a GitHub connection link.")
 
       window.location.assign(destination.href)
     },
