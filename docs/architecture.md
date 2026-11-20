@@ -45,7 +45,7 @@ Domain-independent primitives live in `packages/core/src/utils`; reusable Worker
 | Background work | [Routines](../packages/server/docs/routines.md), [triggers](../packages/server/docs/triggers.md) |
 | Cloud execution or runner/project behavior | [Sandbox runtime](../apps/api/server/durable-objects/sandbox), [RunnerHub runtime](../apps/api/server/durable-objects/runner-hub), [runner](../packages/runner/README.md), [projects](../packages/server/docs/projects.md) |
 | Obsidian vaults | [Vault access and sync](plugins.md#obsidian), [UserHub grants](../apps/api/server/durable-objects/user-hub/obsidian.ts), [runner file actions](../packages/runner/src/obsidian.ts) |
-| Pairing and installing a computer | [Runner CLI and Linux installer](../apps/runner/README.md), [Worker runner routes](../apps/api/server/transport/runner.ts) |
+| Pairing and installing a computer | [Runner CLI and installers](../apps/runner/README.md), [Worker runner routes](../apps/api/server/transport/runner.ts) |
 | Private InstaBox pilot | [Pilot turn lifecycle](../apps/api/server/durable-objects/runner-hub/pilot.ts), [the machine's turn claim](../apps/api/server/durable-objects/runner-hub/reservation.ts), [InstaBox machine API](../apps/api/server/durable-objects/runner-hub/instabox.ts), [state machine and setup](../apps/runner/README.md#private-instabox-pilot) |
 | Permission model, consent and invariants | [permissions](permissions.md) |
 | Cross-process messages | [Protocol](../packages/core/docs/protocol.md) |
