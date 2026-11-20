@@ -22,4 +22,6 @@ export const ROOM_AGENT_MIGRATIONS: Migrations = [
   `ALTER TABLE messages ADD COLUMN views TEXT`,
   // A member's last answer, where its next turn's context starts (`memberContext`).
   `CREATE INDEX messages_by_bot ON messages (bot_id, failed, id)`,
+  // The few messages with files, which the upload sweep reads (`roomAttachmentIds`).
+  `CREATE INDEX messages_with_attachments ON messages (id) WHERE attachments IS NOT NULL`,
 ]

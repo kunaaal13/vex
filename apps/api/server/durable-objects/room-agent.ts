@@ -26,6 +26,7 @@ import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import {
   latestRoomMessages,
   memberContext,
+  roomAttachmentIds,
   RoomMessageRow,
   toRoomMessage,
 } from "@vex/server/rooms/room-log"
@@ -158,7 +159,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
 
   /** Every file id this room's messages refer to (DO RPC for the UserHub's upload sweep). */
   attachmentIds(): string[] {
-    return this.log().flatMap((message) => message.attachments.map((ref) => ref.id))
+    return roomAttachmentIds(this.ctx.storage)
   }
 
   /** Short previews for the room's conversation rail. */
@@ -355,13 +356,6 @@ export class RoomAgent extends Agent<Env, RoomState> {
     this.sql`INSERT INTO messages (bot_id, name, text, at, failed, attachments, views)
       VALUES (${botId}, ${name}, ${text}, ${Date.now()}, ${failed ? 1 : 0}, ${files}, ${rendered})`
     this.publish(this.state.working)
-  }
-
-  /** The whole log, oldest first. */
-  private log(): RoomMessage[] {
-    return RoomMessageRow.array()
-      .parse(this.sql`SELECT * FROM messages ORDER BY id`)
-      .map(toRoomMessage)
   }
 
   /** Pushes the recent log and who is answering to every open room page. */

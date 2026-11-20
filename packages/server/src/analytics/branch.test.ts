@@ -29,7 +29,11 @@ afterAll(async () => {
   const sql = new SQL({ url, max: 1 })
 
   try {
-    await sql`DELETE FROM turn_ledger WHERE user_id IN ${sql([first, second, reused, other, boundary])}`
+    const users = [first, second, reused, other, boundary]
+
+    // Deleting ledger rows leaves the daily rollup as it is, so both are cleared.
+    await sql`DELETE FROM turn_ledger WHERE user_id IN ${sql(users)}`
+    await sql`DELETE FROM turn_ledger_day WHERE user_id IN ${sql(users)}`
   } finally {
     await sql.close()
   }

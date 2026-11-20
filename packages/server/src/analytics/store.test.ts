@@ -4,6 +4,8 @@ import { readdir, readFile } from "node:fs/promises"
 import { ACTIVITY_MAX_DAYS, instanceActivity } from "./activity"
 import {
   type ActivityRow,
+  activityParams,
+  ACTIVITY_SQL,
   saveTurnParams,
   SAVE_TURN_SQL,
   dayOf,
@@ -105,6 +107,7 @@ describe("instanceActivity", () => {
   test("says the ledger is off when no URL is configured", async () => {
     const report = await instanceActivity({}, { days: 7, now: NOW })
 
+    expect(report.configured).toBe(false)
     expect(report.available).toBe(false)
     expect(report.reason).toContain("ANALYTICS_DATABASE_URL")
     expect(report.days).toEqual([])
@@ -204,6 +207,7 @@ describe("instanceActivity", () => {
 
     const report = await instanceActivity({}, { days: 7, now: NOW, store: failing })
 
+    expect(report.configured).toBe(true)
     expect(report.available).toBe(false)
     expect(report.reason).toBe("The activity ledger could not be read.")
   })
@@ -251,6 +255,35 @@ describe("the ledger's seam", () => {
     )
   })
 
+  test("the report reads whole days from the rollup and scans only the partial edge days", () => {
+    const midnight = Date.UTC(2026, 10, 12)
+
+    expect(activityParams({ since: midnight - 7 * DAY + 5, until: midnight + 5 })).toEqual([
+      midnight - 7 * DAY + 5,
+      midnight + 5,
+      midnight - 6 * DAY,
+      midnight,
+    ])
+    // A window on midnights has no partial day to scan.
+    expect(activityParams({ since: midnight - 7 * DAY, until: midnight })).toEqual([
+      midnight - 7 * DAY,
+      midnight,
+      midnight - 7 * DAY,
+      midnight,
+    ])
+    // Inside one day there is no whole day, so the ledger answers the whole window.
+    expect(activityParams({ since: midnight + 1, until: midnight + 9 })).toEqual([
+      midnight + 1,
+      midnight + 9,
+      midnight + 9,
+      midnight + 9,
+    ])
+    expect(ACTIVITY_SQL).toContain("FROM turn_ledger_day")
+    expect(ACTIVITY_SQL).toContain(
+      "(settled_at >= $1 AND settled_at < $3) OR (settled_at >= $4 AND settled_at < $2)",
+    )
+  })
+
   test("the shipped migrations move the ledger's key onto the account", async () => {
     const dir = new URL("../../analytics/migrations/", import.meta.url)
     const files = (await readdir(dir)).filter((name) => name.endsWith(".sql")).toSorted()
@@ -269,9 +302,14 @@ describe("the ledger's seam", () => {
     const dir = new URL("../../analytics/migrations/", import.meta.url)
     const files = (await readdir(dir)).filter((name) => name.endsWith(".sql")).toSorted()
     const shipped = await Promise.all(files.map((name) => readFile(new URL(name, dir), "utf8")))
-    const built = shipped.flatMap((sql) =>
-      [...sql.matchAll(/PRIMARY KEY \(([^)]+)\)/g)].map((match) => match[1]),
-    )
+    // The daily rollup has its own key; only statements on the ledger itself build the ledger's.
+    const built = shipped
+      .flatMap((sql) => sql.split("--> statement-breakpoint"))
+      .flatMap((statement) =>
+        statement.includes("turn_ledger_day")
+          ? []
+          : [...statement.matchAll(/PRIMARY KEY \(([^)]+)\)/g)].map((match) => match[1]),
+      )
 
     // The last migration to name a key is the one the branch has.
     expect(built.at(-1) ?? "").toBe(TURN_LEDGER_KEY_COLUMNS)

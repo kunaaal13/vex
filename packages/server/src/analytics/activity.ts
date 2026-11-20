@@ -27,6 +27,8 @@ export interface ActivityPerson {
  * reason there are none. An unconfigured or unreachable ledger is an answer, not an error.
  */
 export interface InstanceActivity {
+  /** Whether this instance has a ledger at all; false means turns are not being recorded. */
+  configured: boolean
   available: boolean
   /** Why the report is not whole, when it is not; null when it is. */
   reason: string | null
@@ -50,8 +52,8 @@ export const ACTIVITY_MAX_DAYS = 365
 
 /**
  * Turns and tokens over the last `days` days, from the turn ledger. One query answers the whole
- * report: the rows scanned are every turn in the window and the rows returned are days × people,
- * which is the shape PlanetScale is for.
+ * report: whole days come from the daily rollup and only the window's partial first and last days
+ * are scanned, so the rows read stay near days × people however many turns the window holds.
  */
 export async function instanceActivity(
   env: AnalyticsEnv,
@@ -61,7 +63,8 @@ export async function instanceActivity(
   const until = options.now
   const since = until - days * 86_400_000
   const dropped = ledgerWriteFailures()
-  const unavailable = (reason: string): InstanceActivity => ({
+  const unavailable = (reason: string, configured = true): InstanceActivity => ({
+    configured,
     available: false,
     reason,
     since,
@@ -79,6 +82,7 @@ export async function instanceActivity(
     if (!store)
       return unavailable(
         "This instance has no activity ledger configured (ANALYTICS_DATABASE_URL).",
+        false,
       )
 
     rows = await store.activity({ since, until })
@@ -125,6 +129,7 @@ export async function instanceActivity(
   }
 
   return {
+    configured: true,
     available: true,
     reason:
       dropped > 0

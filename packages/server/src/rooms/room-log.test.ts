@@ -5,7 +5,13 @@ import { ROOM_AGENT_MIGRATIONS } from "@vex/server/database/room-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
-import { latestRoomMessages, memberContext, RoomMessageRow, toRoomMessage } from "./room-log"
+import {
+  latestRoomMessages,
+  memberContext,
+  roomAttachmentIds,
+  RoomMessageRow,
+  toRoomMessage,
+} from "./room-log"
 
 const cleanup: (() => void)[] = []
 
@@ -50,7 +56,8 @@ function room(lines: readonly Line[]) {
   ): SqlStorageCursor<T> => {
     const cursor = exec<T>(query, ...bindings)
 
-    reads.rows += cursor.toArray().length
+    // The cursor is single use: count without consuming it, or every read here comes back empty.
+    reads.rows += cursor.rowsRead
 
     return cursor
   }
@@ -69,12 +76,33 @@ function talk(count: number, botId: number | null): Line[] {
   return Array.from({ length: count }, () => ({ botId }))
 }
 
+/** A ref with a fresh id, as an upload would store it. */
+const ref = (name: string) => ({ id: crypto.randomUUID(), name, mime: "text/plain", size: 3 })
+
+/** The whole-log answer the RoomAgent gave before the narrow read. */
+const wholeLogIds = (storage: DurableObjectStorage) =>
+  wholeLog(storage).flatMap((message) => message.attachments.map((file) => file.id))
+
+/** A room of `lines` user messages whose `attachments` cells are set by message id. */
+function withFiles(lines: number, files: Record<number, string | null>) {
+  const { storage, reads } = room(talk(lines, null))
+
+  for (const [id, cell] of Object.entries(files)) {
+    storage.sql.exec("UPDATE messages SET attachments = ? WHERE id = ?", cell, Number(id))
+  }
+
+  reads.rows = 0
+
+  return { storage, reads }
+}
+
 describe("latestRoomMessages", () => {
   test("returns the newest messages oldest first, reading only those rows", () => {
     const { storage, reads } = room(talk(50, null))
     const latest = latestRoomMessages(storage, 3)
 
     expect(reads.rows).toBe(3)
+    expect(latest).toHaveLength(3)
     expect(latest).toEqual(wholeLog(storage).slice(-3))
   })
 
@@ -133,5 +161,46 @@ describe("memberContext", () => {
     memberContext(storage, ADA)
 
     expect(reads.rows).toBe(FIRST_CONTEXT)
+  })
+})
+
+describe("roomAttachmentIds", () => {
+  test("an empty room and a room with no files have none", () => {
+    expect(roomAttachmentIds(room([]).storage)).toEqual([])
+    expect(roomAttachmentIds(room(talk(12, null)).storage)).toEqual([])
+  })
+
+  test("matches the whole-log answer, in log order, over empty, unreadable and legacy cells", () => {
+    const { storage } = withFiles(30, {
+      2: JSON.stringify([ref("a.txt"), ref("b.txt")]),
+      7: JSON.stringify([]),
+      9: "",
+      14: JSON.stringify([{ id: "not-a-uuid", name: "x", mime: "x", size: 1 }]),
+      21: JSON.stringify([ref("c.txt")]),
+      29: JSON.stringify(Array.from({ length: 40 }, (_, index) => ref(`${index}.txt`))),
+    })
+
+    expect(roomAttachmentIds(storage)).toEqual(wholeLogIds(storage))
+    expect(roomAttachmentIds(storage)).toHaveLength(3)
+  })
+
+  test("reads only the rows that carry files, through their index", () => {
+    const { storage, reads } = withFiles(500, {
+      40: JSON.stringify([ref("a.txt")]),
+      400: JSON.stringify([ref("b.txt")]),
+    })
+
+    expect(roomAttachmentIds(storage)).toHaveLength(2)
+    expect(reads.rows).toBe(2)
+
+    const plan = storage.sql
+      .exec<{ detail: string }>(
+        "EXPLAIN QUERY PLAN SELECT attachments FROM messages WHERE attachments IS NOT NULL ORDER BY id",
+      )
+      .toArray()
+      .map((row) => row.detail)
+      .join("\n")
+
+    expect(plan).toContain("messages_with_attachments")
   })
 })
