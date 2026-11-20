@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+
+test "$(id -u)" -eq 65534
+test -z "${VEX_CI_TEST_HOST_SECRET:-}"
+test "$CI" = true
+test "$VEX_CI_HEAD_SHA" = "$(cat expected-sha)"
+test -w /work
+test -w /tmp
+grep -q ' /work .* - tmpfs ' /proc/self/mountinfo
+grep -qE '^CapEff:[[:space:]]+0+$' /proc/self/status
+grep -qE '^NoNewPrivs:[[:space:]]+1$' /proc/self/status
+grep -qE '^Seccomp:[[:space:]]+2$' /proc/self/status
+test "$(cat /sys/fs/cgroup/memory.max)" = 4294967296
+test "$(cat /sys/fs/cgroup/pids.max)" = 256
+
+set -- /sys/class/net/*
+test "$#" -eq 1
+test "$1" = /sys/class/net/lo
+
+if (: > /usr/local/vex-ci-write-probe) 2>/dev/null; then
+  exit 13
+fi
+
+printf '%s\n' 'Vex CI fixture started'
+
+case "$(cat scenario)" in
+  success) ;;
+  failed) exit 7 ;;
+  cancel) sleep 60 ;;
+  overflow) head -c 150000 /dev/zero | tr '\000' X ;;
+  *) exit 5 ;;
+esac

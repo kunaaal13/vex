@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./adapter": "./src/processes/adapter.ts",
+    "./ci": "./src/ci/executor.ts",
     "./config": "./src/config.ts",
     "./guard": "./src/guard.ts",
     "./guard-http": "./src/guard-http.ts",
