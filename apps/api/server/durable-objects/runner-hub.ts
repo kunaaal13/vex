@@ -173,6 +173,15 @@ export class RunnerHub extends DurableObject<Env> {
     this.managedTurns = machine ? this.pilotTurnsFor(machine, true) : null
   }
 
+  /** Renames a paired computer. The cloud computer keeps its own name. */
+  async renameRunner(runnerId: string, name: string): Promise<void> {
+    if (this.managed.owns(runnerId)) throw new Error("The cloud computer keeps its name.")
+
+    if (!this.registry.renameRunner(runnerId, name)) {
+      throw new Error("That computer is no longer paired. Refresh Settings → Computers.")
+    }
+  }
+
   /**
    * Forgets a runner: its token stops working and its connection closes. A removed pilot computer
    * loses its turn claim with it, so pairing it again starts clean.

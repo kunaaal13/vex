@@ -50,6 +50,7 @@ export type HubMethod =
   | "createRunnerPairing"
   | "provisionManagedComputer"
   | "removeManagedComputer"
+  | "renameRunner"
   | "deleteRunner"
   | "uninstallRunner"
   | "startEngineLogin"
@@ -134,6 +135,8 @@ export const hubInvalidations = {
   createRunnerPairing: [],
   provisionManagedComputer: ["runners", "managedComputer"],
   removeManagedComputer: ["runners", "managedComputer", "bots", "models"],
+  // Bots show the computer they run on by name.
+  renameRunner: ["runners", "bots"],
   deleteRunner: ["runners", "bots", "models"],
   uninstallRunner: ["runners", "bots", "models"],
   startEngineLogin: [],

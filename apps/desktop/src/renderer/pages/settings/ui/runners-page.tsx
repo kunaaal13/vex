@@ -69,6 +69,13 @@ export function RunnersPage() {
 
   const [pairing, setPairing] = useState<{ before: string[] } | null>(null)
 
+  const renaming = useActionMutation({
+    mutationFn: ({ runnerId, name }: { runnerId: string; name: string }) =>
+      actions.renameRunner(runnerId, name),
+    successMessage: "Computer renamed",
+    errorMessage: "Could not rename the computer",
+  })
+
   const deletion = useActionMutation({
     mutationFn: async (runnerId: string) => {
       // This computer's own runner stops first, so the removal does not read as an outside one.
@@ -109,6 +116,19 @@ export function RunnersPage() {
     !!runners?.some((runner) => runner.online && !pairing.before.includes(runner.id))
   const failure = list.error
   const error = failure ? errorMessage(failure, "Could not update your computers.") : null
+
+  async function onRename(runner: RunnerSummary) {
+    const name = await alert.prompt({
+      title: "Rename computer",
+      label: "Name",
+      defaultValue: runner.name,
+      confirmLabel: "Rename",
+    })
+
+    if (!name || name === runner.name) return
+
+    renaming.mutate({ runnerId: runner.id, name })
+  }
 
   async function onDelete(runner: RunnerSummary) {
     const confirmed = await alert.confirm({
@@ -235,6 +255,7 @@ export function RunnersPage() {
                 <RunnerMenu
                   name={runner.name}
                   busy={deletion.isPending || uninstalling.isPending}
+                  onRename={() => void onRename(runner)}
                   onRemove={() => void onDelete(runner)}
                   canUninstall={runner.online && runner.capabilities.includes("uninstall-service")}
                   onUninstall={() => void onUninstall(runner)}
@@ -268,12 +289,14 @@ export function RunnersPage() {
 function RunnerMenu({
   name,
   busy,
+  onRename,
   onRemove,
   canUninstall,
   onUninstall,
 }: {
   name: string
   busy: boolean
+  onRename: () => void
   onRemove: () => void
   canUninstall: boolean
   onUninstall: () => void
@@ -296,6 +319,7 @@ function RunnerMenu({
         </DropdownMenuTrigger>
       </IconTooltip>
       <DropdownMenuContent align="end" className="w-40">
+        <DropdownMenuItem onClick={onRename}>Rename</DropdownMenuItem>
         <DropdownMenuItem variant="destructive" onClick={onRemove}>
           Remove
         </DropdownMenuItem>

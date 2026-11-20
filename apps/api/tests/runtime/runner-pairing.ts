@@ -180,6 +180,28 @@ export async function checkRunnerPairing(directory: string) {
     const anotherToken = z.object({ pairToken: z.string() }).parse(pairing.result).pairToken
     const anotherResponse = await json("/runner/pair", { pairToken: anotherToken, name: "Other" })
     const another = z.object({ runnerId: z.string() }).parse(await anotherResponse.json())
+    const renamed = await callSocket(ownerSocket, "rename-another", "renameRunner", [
+      { runnerId: another.runnerId, name: "  Work laptop  " },
+    ])
+
+    assert.equal(renamed.success, true, renamed.error ?? "Rename was refused")
+    const namesResponse = await request("/api/v1/runners", { headers: cookie })
+    const names = z
+      .array(z.object({ id: z.string(), name: z.string() }))
+      .parse(await namesResponse.json())
+
+    assert.equal(names.find((item) => item.id === another.runnerId)?.name, "Work laptop")
+    const blankName = await callSocket(ownerSocket, "rename-blank", "renameRunner", [
+      { runnerId: another.runnerId, name: "   " },
+    ])
+
+    assert.equal(blankName.success, false)
+    const goneRename = await callSocket(ownerSocket, "rename-gone", "renameRunner", [
+      { runnerId: "no-such-runner", name: "Ghost" },
+    ])
+
+    assert.equal(goneRename.success, false)
+    assert.match(goneRename.error ?? "", /no longer paired/)
     const bots = await callSocket(ownerSocket, "list-bots", "listBots")
     const [bot] = z.array(z.object({ id: z.int() })).parse(bots.result)
 

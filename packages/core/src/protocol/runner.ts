@@ -499,3 +499,11 @@ export type PairRunnerInput = z.infer<typeof PairRunnerInput>
 export const RunnerIdInput = z.object({ runnerId: z.string().min(1) })
 
 export type RunnerIdInput = z.infer<typeof RunnerIdInput>
+
+/** A paired computer's new name, as Settings → Computers shows it. Same bound as the runner's own. */
+export const RenameRunnerInput = z.object({
+  runnerId: z.string().min(1),
+  name: z.string().trim().min(1).max(80),
+})
+
+export type RenameRunnerInput = z.infer<typeof RenameRunnerInput>
