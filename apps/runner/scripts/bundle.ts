@@ -9,6 +9,12 @@ const out = resolve(process.argv[2] ?? join(runner, "dist"))
 const staging = await mkdtemp(join(tmpdir(), "vex-runner-"))
 const files = ["main.js", "package.json", "bun.lock", "install.sh", "vex"]
 
+/** The installers published beside the archive: POSIX shells, and PowerShell on Windows. */
+const installers = ["install.sh", "install.ps1"]
+
+/** The token in each installer that the archive's digest replaces. */
+const digestPlaceholder = "VEX_RUNNER_ARCHIVE_SHA256"
+
 try {
   const result = await Bun.build({
     entrypoints: [join(runner, "src", "main.ts")],
@@ -39,11 +45,18 @@ try {
 
   const gzip = Bun.gzipSync(Uint8Array.from(archive.stdout))
   const sha256 = createHash("sha256").update(gzip).digest("hex")
-  const installer = await Bun.file(join(runner, "scripts", "install.sh")).text()
 
   await Bun.write(join(out, "vex-runner.tar.gz"), gzip)
   await Bun.write(join(out, "release.sha256"), `${sha256}\n`)
-  await Bun.write(join(out, "install.sh"), installer.replace("VEX_RUNNER_ARCHIVE_SHA256", sha256))
+
+  for (const installer of installers) {
+    const script = await Bun.file(join(runner, "scripts", installer)).text()
+
+    if (!script.includes(digestPlaceholder))
+      throw new Error(`Missing archive checksum in ${installer}`)
+
+    await Bun.write(join(out, installer), script.replace(digestPlaceholder, sha256))
+  }
 } finally {
   await rm(staging, { recursive: true, force: true })
 }
