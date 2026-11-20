@@ -154,6 +154,7 @@ function githubProvider(gzip: Uint8Array<ArrayBuffer>) {
   const fetched: string[] = []
   const publication = { postAttempts: 0, rejectedReads: 0 }
   let currentBase = BASE
+  let pauseNextArchive: (() => Promise<void>) | null = null
   const repository = {
     id: REPOSITORY_ID,
     owner: { login: "fixture" },
@@ -172,6 +173,11 @@ function githubProvider(gzip: Uint8Array<ArrayBuffer>) {
       assert.equal(incoming.headers.get("X-GitHub-Api-Version"), null)
       assert.equal(incoming.headers.get("Accept"), "application/octet-stream")
       fetched.push(url.pathname)
+      const pause = pauseNextArchive
+
+      pauseNextArchive = null
+
+      if (pause) await pause()
 
       return new RuntimeResponse(gzip, { headers: { "Content-Type": "application/gzip" } })
     }
@@ -287,6 +293,19 @@ function githubProvider(gzip: Uint8Array<ArrayBuffer>) {
     publication,
     retarget() {
       currentBase = "c".repeat(40)
+    },
+    holdArchive() {
+      assert.equal(pauseNextArchive, null)
+      const arrived = Promise.withResolvers<void>()
+      const resume = Promise.withResolvers<void>()
+
+      pauseNextArchive = () => {
+        arrived.resolve()
+
+        return resume.promise
+      }
+
+      return { arrived: arrived.promise, release: resume.resolve }
     },
   }
 }
@@ -563,10 +582,6 @@ async function checkScopedCiCredentials(runtime: Runtime, fixture: ScopedCiFixtu
 
   const revokedJob = await queue(REVOKED_PULL)
   const revokedAuthorization = await issue(revokedJob)
-  const revokedLease = await claim(worker, revokedAuthorization, archive)
-
-  assert.equal(revokedLease.id, revokedJob)
-  assert.equal((await leaseStatus(worker, revokedAuthorization, revokedLease)).status, 204)
 
   assert.equal(
     (
@@ -577,14 +592,44 @@ async function checkScopedCiCredentials(runtime: Runtime, fixture: ScopedCiFixtu
     ).status,
     404,
   )
-  const revoked = await request(worker, credentialPath(revokedJob), {
-    method: "DELETE",
-    headers: owner,
-  })
+  const stagedSource = github.holdArchive()
+  const inFlight = claimRequest(worker, revokedAuthorization)
+  let revokedLease: Lease
 
-  assert.equal(revoked.status, 200)
-  assert.equal(revoked.headers.get("Cache-Control"), "private, no-store")
-  assert.deepEqual(await revoked.json(), { revoked: true })
+  try {
+    await Promise.race([
+      stagedSource.arrived,
+      inFlight.then(() => assert.fail("The CI claim finished before the archive was staged")),
+    ])
+    const token = z
+      .uuid()
+      .parse(
+        await db
+          .prepare("SELECT lease_id FROM github_ci_jobs WHERE id = ?")
+          .bind(revokedJob)
+          .first("lease_id"),
+      )
+
+    revokedLease = { id: revokedJob, token }
+    assert.equal((await leaseStatus(worker, revokedAuthorization, revokedLease)).status, 204)
+    const revoked = await request(worker, credentialPath(revokedJob), {
+      method: "DELETE",
+      headers: owner,
+    })
+
+    assert.equal(revoked.status, 200)
+    assert.equal(revoked.headers.get("Cache-Control"), "private, no-store")
+    assert.deepEqual(await revoked.json(), { revoked: true })
+  } finally {
+    stagedSource.release()
+  }
+
+  const withheld = await inFlight
+
+  assert.equal(withheld.status, 409)
+  assert.equal(withheld.headers.has("X-Vex-Source-Sha256"), false)
+  assert.equal(await withheld.text(), "")
+
   assert.equal((await claimRequest(worker, revokedAuthorization)).status, 401)
   assert.equal((await leaseStatus(worker, revokedAuthorization, revokedLease)).status, 401)
   assert.equal((await complete(worker, revokedAuthorization, revokedLease)).status, 401)
