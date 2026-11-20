@@ -63,6 +63,7 @@ export const githubAutomationRuns = sqliteTable(
     summary: text("summary"),
     result: text("result"),
     attempts: integer("attempts").notNull().default(0),
+    reconsider: integer("reconsider", { mode: "boolean" }).notNull().default(false),
     checkId: integer("check_id"),
     checkStartedAt: integer("check_started_at"),
     reviewStartedAt: integer("review_started_at"),

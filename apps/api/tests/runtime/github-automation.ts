@@ -30,6 +30,8 @@ const WORKFLOW_ID = 173
 const WORKFLOW = "Verify and release"
 const HEAD_SHA = "a".repeat(40)
 const BASE_SHA = "b".repeat(40)
+const REVIEW_BASE_SHA = "c".repeat(40)
+const NEXT_BASE_SHA = "d".repeat(40)
 const DELIVERY = "runtime-github-delivery"
 const SIGNING_SECRET = "fixture-github-webhook-secret"
 const FILE = "fixture.ts"
@@ -128,9 +130,12 @@ function deliveryHeaders(body: string, delivery: string, secret: string, event: 
   }
 }
 
-function pullRequestDelivery(installationId: number) {
+function pullRequestDelivery(
+  installationId: number,
+  action: "opened" | "ready_for_review" = "opened",
+) {
   return JSON.stringify({
-    action: "opened",
+    action,
     number: PR_NUMBER,
     installation: { id: installationId },
     repository: { id: REPOSITORY_ID, full_name: REPOSITORY },
@@ -236,7 +241,11 @@ function githubProviderFixture() {
   const reviews: string[] = []
   let remoteCheck: z.infer<typeof CheckPublication> | null = null
   let publishedReview: string | null = null
+  let reviewRateLimited = true
+  let completionRateLimited = true
   let modelAvailable = false
+  let liveBaseSha = BASE_SHA
+  let holdDraftRead: (() => Promise<void>) | null = null
   const reviewPath = `/repos/${REPOSITORY}/pulls/${PR_NUMBER}`
   const reviewsPath = `${reviewPath}/reviews`
   const checksPath = `/repos/${REPOSITORY}/check-runs`
@@ -249,6 +258,20 @@ function githubProviderFixture() {
     reviews,
     restoreModel() {
       modelAvailable = true
+    },
+    advanceBase(baseSha: string) {
+      liveBaseSha = baseSha
+    },
+    delayDraftRead() {
+      const entered = Promise.withResolvers<void>()
+      const released = Promise.withResolvers<void>()
+
+      holdDraftRead = async () => {
+        entered.resolve()
+        await released.promise
+      }
+
+      return { entered: entered.promise, release: released.resolve }
     },
     async respond(request: RuntimeRequest) {
       const url = new URL(request.url)
@@ -364,14 +387,21 @@ function githubProviderFixture() {
       assert.equal(authorization, `Bearer ${INSTALLATION_TOKEN}`)
 
       if (endpoint === reviewPath) {
+        const draftRead = holdDraftRead
+        const baseSha = liveBaseSha
+
+        holdDraftRead = null
+
+        if (draftRead) await draftRead()
+
         return RuntimeResponse.json({
           number: PR_NUMBER,
           title: "Review this fixture",
           body: null,
           state: "open",
-          draft: false,
+          draft: Boolean(draftRead),
           changed_files: 1,
-          base: { sha: BASE_SHA, ref: "main", repo: { id: REPOSITORY_ID } },
+          base: { sha: baseSha, ref: "main", repo: { id: REPOSITORY_ID } },
           head: { sha: HEAD_SHA },
         })
       }
@@ -381,7 +411,7 @@ function githubProviderFixture() {
       }
 
       if (endpoint.startsWith(`/repos/${REPOSITORY}/contents/`)) {
-        assert.equal(url.searchParams.get("ref"), BASE_SHA)
+        assert.equal(url.searchParams.get("ref"), liveBaseSha)
 
         if (endpoint.endsWith("/AGENTS.md")) return new RuntimeResponse(TRUSTED_INSTRUCTIONS)
 
@@ -399,6 +429,12 @@ function githubProviderFixture() {
         const completion = z
           .object({ status: z.literal("completed"), conclusion: z.literal("neutral") })
           .parse(await request.json())
+
+        if (completionRateLimited) {
+          completionRateLimited = false
+
+          return new RuntimeResponse(null, { status: 429, headers: { "Retry-After": "300" } })
+        }
 
         checks.push(completion.status)
 
@@ -448,6 +484,13 @@ function githubProviderFixture() {
           .parse(await request.json())
 
         assert.match(review.comments[0].body, /Preserve the previous result/)
+
+        if (reviewRateLimited) {
+          reviewRateLimited = false
+
+          return new RuntimeResponse(null, { status: 403, headers: { "Retry-After": "300" } })
+        }
+
         reviews.push(review.commit_id)
         publishedReview = review.body
 
@@ -688,6 +731,54 @@ async function authorizeProject(
   assert.ok(github.received.includes(`GET /user/installations/${INSTALLATION_ID}/repositories`))
 }
 
+async function checkReadyDuringDraftRead(
+  worker: Runtime["worker"],
+  { url, headers }: Awaited<ReturnType<typeof seedProject>>,
+  github: ReturnType<typeof githubProviderFixture>,
+) {
+  const opened = await sendDelivery(
+    worker,
+    pullRequestDelivery(INSTALLATION_ID),
+    `${DELIVERY}-before-draft`,
+  )
+
+  assert.equal(opened.status, 202)
+  await opened.text()
+  const initial = await readProject(worker, url, headers)
+  const [review] = initial.runs
+
+  assert.ok(review)
+  const draftRead = github.delayDraftRead()
+  const processing = worker.scheduled({ cron: "* * * * *" })
+
+  try {
+    await Promise.race([
+      draftRead.entered,
+      processing.then(() => assert.fail("The Worker did not read the draft")),
+    ])
+    const ready = await sendDelivery(
+      worker,
+      pullRequestDelivery(INSTALLATION_ID, "ready_for_review"),
+      `${DELIVERY}-ready-during-draft-read`,
+    )
+
+    assert.equal(ready.status, 202)
+    await ready.text()
+  } finally {
+    draftRead.release()
+  }
+
+  assert.equal((await processing).outcome, "ok")
+  const recovered = await readProject(worker, url, headers)
+
+  assert.equal(recovered.runs.length, 1)
+  assert.equal(recovered.runs[0]?.id, review.id)
+  assert.equal(recovered.runs[0]?.status, "queued")
+  assert.deepEqual(github.reviews, [HEAD_SHA])
+  assert.deepEqual(github.checks, ["in_progress", "completed"])
+  console.log("PASS a ready delivery during a draft read requeues the same run")
+}
+
 async function checkConfiguredGithub(directory: string) {
   const github = githubProviderFixture()
   const { privateKey } = generateKeyPairSync("rsa", {
@@ -759,6 +850,9 @@ async function checkConfiguredGithub(directory: string) {
     assert.equal(beforeReview.runs.length, 1)
     assert.equal(beforeReview.runs[0]?.status, "queued")
     assert.deepEqual(github.reviews, [])
+
+    // The target branch moved after delivery, without changing the PR head.
+    github.advanceBase(REVIEW_BASE_SHA)
     const rateLimited = await worker.scheduled({ cron: "* * * * *" })
 
     assert.equal(rateLimited.outcome, "ok")
@@ -766,10 +860,11 @@ async function checkConfiguredGithub(directory: string) {
     const [review] = waitingForModel.runs
 
     assert.ok(review)
-    assert.equal(review.status, "queued")
+    assert.equal(review.status, "queued", "Review should use GitHub's current base")
     assert.deepEqual(github.reviews, [])
     assert.deepEqual(github.checks, ["in_progress"])
     assert.equal(github.specialists.length, 3)
+    console.log("PASS a queued review follows GitHub's current base for the same head")
     const modelRetry = await runtime.db
       .prepare(
         "UPDATE github_automation_runs SET lease_until = 0 WHERE id = ? AND status = 'queued'",
@@ -780,6 +875,19 @@ async function checkConfiguredGithub(directory: string) {
     assert.equal(modelRetry.meta.changes, 1)
     github.restoreModel()
     console.log("PASS a rate-limited model leaves the pinned review queued for retry")
+    const rejected = await worker.scheduled({ cron: "* * * * *" })
+
+    assert.equal(rejected.outcome, "ok")
+    assert.deepEqual(github.reviews, [])
+    const writeRetry = await runtime.db
+      .prepare(
+        "UPDATE github_automation_runs SET lease_until = 0 WHERE id = ? AND status = 'queued' AND review_started_at IS NULL AND lease_until > ?",
+      )
+      .bind(review.id, Date.now() + 240_000)
+      .run()
+
+    assert.equal(writeRetry.meta.changes, 1)
+    console.log("PASS a confirmed GitHub write rate limit clears only its review intent")
     const processed = await worker.scheduled({ cron: "* * * * *" })
 
     assert.equal(processed.outcome, "ok")
@@ -790,6 +898,8 @@ async function checkConfiguredGithub(directory: string) {
     assert.equal(pending?.status, "queued")
     assert.deepEqual(github.reviews, [HEAD_SHA])
     assert.ok(pending)
+
+    github.advanceBase(NEXT_BASE_SHA)
     // Advance only the fixture retry deadline. The next tick must recover the existing publication.
     const ready = await runtime.db
       .prepare(
@@ -799,6 +909,19 @@ async function checkConfiguredGithub(directory: string) {
       .run()
 
     assert.equal(ready.meta.changes, 1)
+    const delayedCompletion = await worker.scheduled({ cron: "* * * * *" })
+
+    assert.equal(delayedCompletion.outcome, "ok")
+    assert.deepEqual(github.checks, ["in_progress"])
+    assert.deepEqual(github.reviews, [HEAD_SHA])
+    const completionRetry = await runtime.db
+      .prepare(
+        "UPDATE github_automation_runs SET lease_until = 0 WHERE id = ? AND status = 'queued' AND review_started_at IS NOT NULL AND lease_until > ?",
+      )
+      .bind(pending.id, Date.now() + 240_000)
+      .run()
+
+    assert.equal(completionRetry.meta.changes, 1)
     const reconciled = await worker.scheduled({ cron: "* * * * *" })
 
     assert.equal(reconciled.outcome, "ok")
@@ -838,6 +961,7 @@ async function checkConfiguredGithub(directory: string) {
     assert.deepEqual(github.reviews, [HEAD_SHA])
     console.log("PASS one GitHub review and check per PR head, recovered after a lost confirmation")
     await authorizeProject(worker, project, github)
+    await checkReadyDuringDraftRead(worker, project, github)
     await deleteLinkedProject(runtime, project)
     assert.deepEqual(outbound, [])
     assert.deepEqual(backgroundErrors, [])

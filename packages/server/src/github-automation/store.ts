@@ -200,12 +200,28 @@ export class GitHubAutomationStore {
       })
   }
 
-  async enqueue(input: RunHead, now = Date.now()) {
-    const [row] = await this.db
+  async enqueue(input: RunHead, reconsider: boolean, now = Date.now()) {
+    const insert = this.db
       .insert(runs)
       .values({ ...input, id: crypto.randomUUID(), createdAt: now, updatedAt: now })
-      .onConflictDoNothing()
-      .returning({ id: runs.id })
+    const queue = reconsider
+      ? insert.onConflictDoUpdate({
+          target: [runs.connectionId, runs.pullNumber, runs.headSha],
+          set: {
+            reconsider: true,
+            status: sql`CASE WHEN ${runs.status} = 'cancelled' THEN 'queued' ELSE ${runs.status} END`,
+            leaseUntil: sql`CASE WHEN ${runs.status} = 'cancelled' THEN NULL ELSE ${runs.leaseUntil} END`,
+            result: sql`CASE WHEN ${runs.status} = 'cancelled' THEN NULL ELSE ${runs.result} END`,
+            updatedAt: now,
+          },
+          setWhere: sql`
+            ${runs.status} IN ('running', 'cancelled')
+            AND ${runs.reviewStartedAt} IS NULL
+            AND ${runs.attempts} < ${MAX_REVIEW_ATTEMPTS}
+          `,
+        })
+      : insert.onConflictDoNothing()
+    const [row] = await queue.returning({ id: runs.id })
 
     return row?.id ?? null
   }
@@ -228,6 +244,7 @@ export class GitHubAutomationStore {
         leaseId,
         leaseUntil: now + LEASE_DURATION,
         attempts: sql`${runs.attempts} + 1`,
+        reconsider: false,
         updatedAt: now,
       })
       .where(and(eq(runs.id, id), this.ready(now)))
@@ -248,6 +265,36 @@ export class GitHubAutomationStore {
       .update(runs)
       .set({ leaseUntil: now + LEASE_DURATION })
       .where(this.liveLease(id, leaseId, now))
+      .returning({ id: runs.id })
+
+    return Boolean(row)
+  }
+
+  async cancelStale(id: string, leaseId: string, now = Date.now()) {
+    const shouldRequeue = and(
+      eq(runs.reconsider, true),
+      isNull(runs.reviewStartedAt),
+      lt(runs.attempts, MAX_REVIEW_ATTEMPTS),
+    )
+
+    await this.db
+      .update(runs)
+      .set({
+        status: sql`CASE WHEN ${shouldRequeue} THEN 'queued' ELSE 'cancelled' END`,
+        summary: "The pull request changed.",
+        result: sql`CASE WHEN ${shouldRequeue} THEN NULL ELSE ${runs.result} END`,
+        leaseId: null,
+        leaseUntil: null,
+        updatedAt: now,
+      })
+      .where(this.liveLease(id, leaseId, now))
+  }
+
+  async refreshBase(id: string, leaseId: string, baseSha: string, now = Date.now()) {
+    const [row] = await this.db
+      .update(runs)
+      .set({ baseSha, result: null, summary: null, updatedAt: now })
+      .where(and(this.liveLease(id, leaseId, now), isNull(runs.reviewStartedAt)))
       .returning({ id: runs.id })
 
     return Boolean(row)

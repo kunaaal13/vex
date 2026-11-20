@@ -5,7 +5,7 @@ import {
   isRetryableReviewError,
 } from "@vex/engines/review-gen"
 import { GitHubCiStore } from "@vex/server/github-automation/ci-store"
-import { GitHubAutomation } from "@vex/server/github-automation/github"
+import { GitHubAutomation, type GitHubPullRequest } from "@vex/server/github-automation/github"
 import { reviewPullRequest } from "@vex/server/github-automation/review"
 import {
   GitHubAutomationStore,
@@ -107,6 +107,31 @@ async function processReview(
       onRateLimit: onRateLimit(null),
     })
 
+  const openHead = (pr: GitHubPullRequest) => pr.open && !pr.draft && pr.headSha === headSha
+  const current = (pr: GitHubPullRequest) => openHead(pr) && pr.baseSha === request.baseSha
+  const refreshBase = async (pr: GitHubPullRequest) => {
+    if (!openHead(pr) || !isNull(run.reviewStartedAt) || pr.baseSha === request.baseSha)
+      return false
+
+    const refreshed = await store.refreshBase(id, leaseId, pr.baseSha)
+
+    if (refreshed) request.baseSha = pr.baseSha
+
+    return refreshed
+  }
+  const requeueChangedBase = async (pr: GitHubPullRequest) => {
+    const refreshed = await refreshBase(pr)
+
+    if (refreshed) await store.retry(id, leaseId, run.attempts)
+
+    return refreshed
+  }
+  const cancelStale = async () => {
+    if (checkId) await finishCheck(checkId, "cancelled", "The pull request changed.")
+
+    await store.cancelStale(id, leaseId)
+  }
+
   try {
     const permitted = await canPublish()
 
@@ -123,7 +148,10 @@ async function processReview(
         observedAt,
       )
 
-    if (!pr.open || pr.draft || pr.headSha !== headSha || pr.baseSha !== baseSha) {
+    await refreshBase(pr)
+    const hasReviewIntent = !isNull(run.reviewStartedAt) && !isNull(run.result)
+
+    if (!current(pr) && !hasReviewIntent) {
       if (!checkId && run.checkStartedAt) {
         checkId = await github.publishCheck(connection, {
           ...check,
@@ -133,10 +161,7 @@ async function processReview(
         })
       }
 
-      if (checkId)
-        await finishCheck(checkId, "cancelled", "This head or base is no longer current.")
-
-      await store.change(id, leaseId, { status: "cancelled", summary: "The pull request changed." })
+      await cancelStale()
 
       return
     }
@@ -166,7 +191,8 @@ async function processReview(
       if (!recorded) return
     }
 
-    const saved = run.result ? Publication.parse(JSON.parse(run.result)) : null
+    const saved =
+      run.result && request.baseSha === baseSha ? Publication.parse(JSON.parse(run.result)) : null
     const drafted = saved ?? (await draftReview(env, github, connection, request))
 
     if (drafted === "retry" && run.attempts < MAX_REVIEW_ATTEMPTS) {
@@ -189,12 +215,10 @@ async function processReview(
 
       if (!allowed) return
 
-      await finishCheck(
-        checkId,
-        "cancelled",
-        "The pull request changed while Vex was reviewing it.",
-      )
-      await store.change(id, leaseId, { status: "cancelled", summary: "The pull request changed." })
+      const latest = await github.pullRequest(connection, pullNumber)
+      const requeued = await requeueChangedBase(latest)
+
+      if (!requeued) await cancelStale()
 
       return
     }
@@ -228,28 +252,19 @@ async function processReview(
       })
 
       if (isNull(reviewId)) {
-        const current = await github.pullRequest(connection, pullNumber)
-        const stale =
-          !current.open ||
-          current.draft ||
-          current.headSha !== headSha ||
-          current.baseSha !== baseSha
+        if (!isNull(run.reviewStartedAt)) throw new Error("Review publication was not confirmed")
 
-        if (!stale) throw new Error("Review publication was not confirmed")
+        const latest = await github.pullRequest(connection, pullNumber)
+
+        if (current(latest)) throw new Error("Review publication was not confirmed")
 
         const allowedToFinish = await canPublish()
 
         if (!allowedToFinish) return
 
-        await finishCheck(
-          checkId,
-          "cancelled",
-          "The pull request changed while Vex was reviewing it.",
-        )
-        await store.change(id, leaseId, {
-          status: "cancelled",
-          summary: "The pull request changed.",
-        })
+        const requeued = await requeueChangedBase(latest)
+
+        if (!requeued) await cancelStale()
 
         return
       }

@@ -23,7 +23,7 @@ This guide covers the global D1 database and each Durable Object's SQLite tables
 
 - `runner_device_pairs` holds 10-minute runner approvals. It stores hashes of the device code and browser code, a keyed caller hash for the start limit, the machine name, and the account and sealed grant after approval. A new start prunes expired rows.
 
-- GitHub automation stores one-use OAuth state in `github_project_states`. `github_project_connections` assigns each numeric GitHub repository id to one Vex project. `github_automation_runs` deduplicates reviews by connection, pull number and head SHA, and stores publish intent and a time-limited lease. `github_workflow_runs` records the latest Actions attempt for each reported run. Disconnecting removes the link and its local runs.
+- GitHub automation stores one-use OAuth state in `github_project_states`. `github_project_connections` assigns each numeric GitHub repository id to one Vex project. `github_automation_runs` deduplicates reviews by connection, pull number and head SHA, and stores publish intent and a time-limited lease. Its `reconsider` flag carries a reopen or edit across an active lease so stale work can return to the queue before any review is published. `github_workflow_runs` records the latest Actions attempt for each reported run. Disconnecting removes the link and its local runs.
 
 - `github_ci_jobs` stores a same-repository PR commit per connection and runner. The runner lease fences completion and the separate publication lease fences check writes. The job’s bounded output stays in D1 for seven days. Disconnecting the connection deletes its CI jobs.
 
