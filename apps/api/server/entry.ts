@@ -93,7 +93,8 @@ async function servedAsset(request: Request, env: Env): Promise<Response> {
  */
 const APP_CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  // The bundled Markdown renderer compiles WebAssembly when its chunk loads.
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
