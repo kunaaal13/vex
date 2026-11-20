@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 
 import { act, cleanup, renderHook } from "@testing-library/react"
+import { TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
 import type { ReactNode } from "react"
 
 import { TestBotSocket } from "@/tests/bot-socket"
@@ -17,7 +18,7 @@ afterEach(() => {
   for (const pool of pools.splice(0)) pool.close()
 })
 
-function harness(markSeen = true, includeTrail = false) {
+function harness(markSeen = true) {
   const sockets: TestBotSocket[] = []
   const pool = createBotSocketPool("alice", {
     connect: () => {
@@ -36,7 +37,7 @@ function harness(markSeen = true, includeTrail = false) {
     return <BotConnectionsContext value={value}>{children}</BotConnectionsContext>
   }
 
-  const hook = renderHook(() => useBotThread(1, 1, { markSeen, includeTrail }), {
+  const hook = renderHook(() => useBotThread(1, 1, { markSeen }), {
     wrapper: Wrapper,
   })
 
@@ -52,6 +53,8 @@ function text(seq: number, delta: string) {
 }
 
 const window = { fromTurn: 1, hasEarlier: false }
+/** A window the server says has older turns before it, which only the outline lists. */
+const earlierWindow = { fromTurn: 1, hasEarlier: true }
 
 test("a background subscription does not mark a completed reply seen", async () => {
   const before = document.visibilityState
@@ -173,11 +176,13 @@ test("replay, queue, and limit start together; live events drain before auxiliar
 })
 
 test("a live chat becomes ready while its outline is still loading", async () => {
-  const { socket, result } = harness(true, true)
+  const { socket, result } = harness()
 
+  // The rail opened before the chat had loaded: the outline waits for the replay, not the reverse.
+  act(() => result.current.loadOutline())
   expect(result.current.loading).toBe(true)
   await act(async () => {
-    socket.reply("subscribe", { events: [text(1, "Live")], cursor: 1, window })
+    socket.reply("subscribe", { events: [text(1, "Live")], cursor: 1, window: earlierWindow })
     socket.reply("listQueue", { items: [], paused: false })
     socket.reply("limitState", null)
   })
@@ -215,11 +220,12 @@ test("a streaming delta changes messages but keeps the settled prompts' identity
 })
 
 test("queue and limit apply while the outline is still loading", async () => {
-  const { socket, result } = harness(true, true)
+  const { socket, result } = harness()
   const limit = { engine: "codex", resetsAt: 1_000, estimated: false, autoResume: true }
 
+  act(() => result.current.loadOutline())
   await act(async () => {
-    socket.reply("subscribe", { events: [text(1, "Live")], cursor: 1, window })
+    socket.reply("subscribe", { events: [text(1, "Live")], cursor: 1, window: earlierWindow })
     socket.reply("listQueue", { items: [], paused: true })
     socket.reply("limitState", limit)
   })
@@ -563,8 +569,9 @@ function previews(count: number, from = 1) {
 }
 
 test("the outline is one list: the rail's previews, an open history page and the live turns", async () => {
-  const { socket, result } = harness(true, true)
+  const { socket, result } = harness()
 
+  act(() => result.current.loadOutline())
   await act(async () => {
     socket.reply("subscribe", {
       events: turns(10, 51),
@@ -573,8 +580,8 @@ test("the outline is one list: the rail's previews, an open history page and the
     })
     socket.reply("listQueue", { items: [], paused: false })
     socket.reply("limitState", null)
-    socket.reply("messageTrail", previews(50))
   })
+  await act(async () => socket.reply("messageTrail", previews(50)))
 
   await act(async () => {
     const jumped = result.current.loadThrough(20)
@@ -598,4 +605,118 @@ test("the outline is one list: the rail's previews, an open history page and the
     result.current.messages.find((message) => message.firstSeq === firstSeqOf(20)),
   )
   expect(outline.at(-1)?.text).toBe("A60")
+})
+
+/** Replies to the replay that opens the chat on turns 51–60 of 60. */
+async function openOnLatest(socket: TestBotSocket) {
+  await act(async () => {
+    socket.reply("subscribe", {
+      events: turns(10, 51),
+      cursor: firstSeqOf(61) - 1,
+      window: { fromTurn: 51, hasEarlier: true },
+    })
+    socket.reply("listQueue", { items: [], paused: false })
+    socket.reply("limitState", null)
+  })
+}
+
+const trailCalls = (socket: TestBotSocket) =>
+  socket.calls.filter((call) => call.method === "messageTrail")
+
+test("the outline is read only once the rail asks, and only for a chat its window cannot hold", async () => {
+  const whole = harness()
+
+  await act(async () => {
+    whole.socket.reply("subscribe", { events: turns(3), cursor: 9, window })
+    whole.socket.reply("listQueue", { items: [], paused: false })
+    whole.socket.reply("limitState", null)
+  })
+  act(() => whole.result.current.loadOutline())
+  // Every turn is already held, so the outline lists them without a read.
+  expect(trailCalls(whole.socket)).toHaveLength(0)
+  expect(whole.result.current.outline).toHaveLength(6)
+
+  const long = harness()
+
+  await openOnLatest(long.socket)
+  expect(trailCalls(long.socket)).toHaveLength(0)
+  expect(long.result.current.outline).toHaveLength(20)
+
+  act(() => long.result.current.loadOutline())
+  act(() => long.result.current.loadOutline())
+  expect(trailCalls(long.socket).map((call) => call.args)).toEqual([[{ threadId: 1, afterSeq: 0 }]])
+  await act(async () => long.socket.reply("messageTrail", previews(50)))
+  expect(long.result.current.outline).toHaveLength(120)
+})
+
+test("a reconnect keeps the outline and reads none of it again", async () => {
+  const { socket, result } = harness()
+
+  await openOnLatest(socket)
+  act(() => result.current.loadOutline())
+  await act(async () => socket.reply("messageTrail", previews(50)))
+
+  act(() => {
+    socket.close()
+    socket.open()
+  })
+  await act(async () => {
+    socket.reply("subscribe", { events: turns(1, 61), cursor: firstSeqOf(62) - 1 })
+    socket.reply("listQueue", { items: [], paused: false })
+    socket.reply("limitState", null)
+  })
+
+  expect(trailCalls(socket)).toHaveLength(0)
+  act(() => result.current.loadOutline())
+  expect(trailCalls(socket)).toHaveLength(0)
+  // The turn that arrived over the new connection joins the outline from the live view.
+  expect(result.current.outline.map((message) => message.turnId).at(-1)).toBe(61)
+  expect(result.current.outline).toHaveLength(122)
+})
+
+test("an outline cut off by a dropped socket continues after its last page", async () => {
+  const { socket, result } = harness()
+  const fullPage = Array.from({ length: TRAIL_PAGE_SIZE / 2 }, (_, index) => index + 1).flatMap(
+    (turnId) => previews(1, turnId),
+  )
+
+  await openOnLatest(socket)
+  act(() => result.current.loadOutline())
+  await act(async () => socket.reply("messageTrail", fullPage))
+  expect(trailCalls(socket).map((call) => call.args)).toEqual([
+    [{ threadId: 1, afterSeq: fullPage.at(-1)!.firstSeq }],
+  ])
+
+  act(() => {
+    socket.close()
+    socket.open()
+  })
+  await openOnLatest(socket)
+  expect(trailCalls(socket).map((call) => call.args)).toEqual([
+    [{ threadId: 1, afterSeq: fullPage.at(-1)!.firstSeq }],
+  ])
+  await act(async () => socket.reply("messageTrail", []))
+  expect(trailCalls(socket)).toHaveLength(0)
+  expect(result.current.outline).toHaveLength(fullPage.length)
+  expect(result.current.error).toBeNull()
+})
+
+test("a trim keeps a read outline whole without reading it again", async () => {
+  const { socket, result } = harness()
+
+  await act(async () => {
+    socket.reply("subscribe", { events: turns(60), cursor: 180, window })
+    socket.reply("listQueue", { items: [], paused: false })
+    socket.reply("limitState", null)
+  })
+  act(() => result.current.loadOutline())
+  act(() => result.current.trim(firstSeqOf(20)))
+  // The window held every turn until the trim, so the outline's first read starts now.
+  expect(trailCalls(socket).map((call) => call.args)).toEqual([[{ threadId: 1, afterSeq: 0 }]])
+  await act(async () => socket.reply("messageTrail", previews(60)))
+
+  act(() => result.current.trim(firstSeqOf(40)))
+  expect(result.current.messages[0]?.turnId).toBe(40)
+  expect(trailCalls(socket)).toHaveLength(0)
+  expect(result.current.outline).toHaveLength(120)
 })

@@ -1,5 +1,4 @@
 import type { AttachmentRef } from "@vex/core/attachments/schema"
-import { TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
 import type { RoomMessage, RoomState } from "@vex/core/rooms/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
@@ -7,6 +6,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import { useAbortable } from "@/shared/hooks/use-abortable"
 import { useOnChange } from "@/shared/hooks/use-on-change"
 
+import { useOutlineTrail } from "./outline-trail"
 import { connectRoom, type RoomTransport } from "./room-transport"
 
 /** Combine older pages and live updates without losing messages that leave the live window. */
@@ -20,6 +20,17 @@ function mergeMessages(
 
   return [...byId.values()].toSorted((a, b) => a.id - b.id)
 }
+
+/** How much of a message's text the outline keeps, as the room's `messageTrail` cuts it. */
+const PREVIEW_CHARS = 320
+
+/** A message as the outline keeps it: its text cut short, without its views. */
+function previewOf(message: RoomMessage): RoomMessage {
+  return { ...message, text: message.text.slice(0, PREVIEW_CHARS), views: [] }
+}
+
+/** The outline's previews are ordered by id, and a page continues after its last one. */
+const idOf = (message: RoomMessage) => message.id
 
 /** Room messages are append-only, and the trail is ordered by id. */
 function containsMessage(messages: readonly RoomMessage[], id: number): boolean {
@@ -41,7 +52,10 @@ function containsMessage(messages: readonly RoomMessage[], id: number): boolean 
   return false
 }
 
-/** One room, live, with older messages loaded only when the rail needs them. */
+/**
+ * One room, live, with older messages loaded only when the rail needs them. The outline is read
+ * once `loadOutline` asks for it, and live updates keep it current after that.
+ */
 export function useRoom(
   userId: string,
   roomId: number,
@@ -50,12 +64,10 @@ export function useRoom(
   const [state, setState] = useState<RoomState | null>(null)
   const [liveMessages, setLiveMessages] = useState<RoomMessage[]>([])
   const [history, setHistory] = useState<RoomMessage[] | null>(null)
-  const [trailMessages, setTrailMessages] = useState<RoomMessage[]>([])
   const [loadingEarlier, setLoadingEarlier] = useState(false)
   const [historyError, setHistoryError] = useState<string | null>(null)
   const [trailError, setTrailError] = useState<string | null>(null)
   const loading = useRef(false)
-  const scope = useAbortable()
   const historyScope = useAbortable()
 
   const room = useRef<RoomTransport | null>(null)
@@ -64,6 +76,31 @@ export function useRoom(
 
     return room.current
   }, [])
+  const {
+    messages: trailMessages,
+    complete: trailComplete,
+    wanted: outlineWanted,
+    load: loadTrail,
+    fold: foldTrail,
+    abort: abortTrail,
+    reset: resetTrail,
+  } = useOutlineTrail<RoomMessage>({
+    read: (afterId) => transport().trail(afterId),
+    cursorOf: idOf,
+    merge: mergeMessages,
+    preview: previewOf,
+  })
+
+  /** Reads what the outline is missing; a complete one reads nothing. */
+  const refreshTrail = useCallback(async () => {
+    const loaded = await loadTrail()
+
+    setTrailError(loaded ? null : "Could not load the room outline")
+  }, [loadTrail])
+
+  /** The rail opened: read the room's outline, once. */
+  const loadOutline = useCallback(() => void refreshTrail(), [refreshTrail])
+
   const onStateUpdate = useEffectEvent((next: RoomState) => {
     const pins = next.pinned ?? []
 
@@ -77,17 +114,8 @@ export function useRoom(
 
       return { ...next, pinned: pins }
     })
-    setTrailMessages((current) => {
-      if (next.messages.every((message) => containsMessage(current, message.id))) return current
-
-      const previews = next.messages.map((message) => ({
-        ...message,
-        text: message.text.slice(0, 320),
-        views: [],
-      }))
-
-      return mergeMessages(current, previews)
-    })
+    // Messages leave the live window as new ones arrive; a read outline keeps them.
+    foldTrail(next.messages.filter((message) => !containsMessage(trailMessages, message.id)))
     setLiveMessages((current) => {
       const offset = current.length - next.messages.length
 
@@ -109,10 +137,11 @@ export function useRoom(
     })
   })
   const onOpen = useEffectEvent(() => {
-    void refreshTrail()
+    // A read the last connection cut off continues; a complete outline reads nothing again.
+    if (outlineWanted()) void refreshTrail()
   })
   const onClose = useEffectEvent(() => {
-    scope.abort()
+    abortTrail()
     historyScope.abort()
     loading.current = false
     setLoadingEarlier(false)
@@ -122,7 +151,6 @@ export function useRoom(
     setState(null)
     setLiveMessages([])
     setHistory(null)
-    setTrailMessages([])
     setHistoryError(null)
     setTrailError(null)
     setLoadingEarlier(false)
@@ -149,36 +177,11 @@ export function useRoom(
     return () => {
       active = false
       room.current = null
-      scope.abort()
+      resetTrail()
       historyScope.abort()
       connection.close()
     }
-  }, [connect, userId, roomId, scope, historyScope])
-
-  async function refreshTrail() {
-    const signal = scope.restart()
-
-    try {
-      const trail: RoomMessage[] = []
-      let afterId = 0
-      let count = TRAIL_PAGE_SIZE
-
-      while (count === TRAIL_PAGE_SIZE) {
-        const page = await transport().trail(afterId)
-
-        if (signal.aborted) return
-
-        trail.push(...page)
-        count = page.length
-        afterId = page.at(-1)?.id ?? afterId
-      }
-
-      setTrailMessages((current) => mergeMessages(trail, current))
-      setTrailError(null)
-    } catch (cause) {
-      if (!signal.aborted) setTrailError(errorMessage(cause, "Could not load the room outline"))
-    }
-  }
+  }, [connect, userId, roomId, historyScope, resetTrail])
 
   /** Posts a message; rejects on failure, which the composer (`useMessageDraft`) shows. */
   const send = useCallback(
@@ -310,7 +313,9 @@ export function useRoom(
     [trailMessages, history, liveMessages],
   )
   const oldest = (history ?? liveMessages)[0]
-  const firstTrail = trailMessages[0]
+  // Room ids count up from 1 and messages are never deleted, so until the outline has read the
+  // room's first id, 1 stands in for it.
+  const firstId = trailComplete ? (trailMessages[0]?.id ?? 1) : 1
 
   return {
     state,
@@ -320,7 +325,7 @@ export function useRoom(
     send,
     loadThrough,
     history: history !== null,
-    hasEarlier: !!oldest && !!firstTrail && oldest.id > firstTrail.id,
+    hasEarlier: !!oldest && oldest.id > firstId,
     loadEarlier: () => loadAdjacent("earlier"),
     loadNewer: () => loadAdjacent("newer"),
     cancelHistory,
@@ -332,6 +337,7 @@ export function useRoom(
     historyError,
     trailError,
     retryTrail: refreshTrail,
+    loadOutline,
     setPinned,
   }
 }

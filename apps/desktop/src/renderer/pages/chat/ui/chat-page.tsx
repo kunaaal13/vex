@@ -1213,6 +1213,7 @@ function Conversation({
     cancelHistory,
     showLatest,
     outline,
+    loadOutline,
     toolDetail,
     changes,
     switches,
@@ -1220,7 +1221,7 @@ function Conversation({
     revertFiles,
     undoRevertFiles,
     notes,
-  } = useBotThread(botId, thread.id, { includeTrail: true })
+  } = useBotThread(botId, thread.id)
 
   const navigate = useNavigate()
   const facts = useModelFacts(bot.engineId, bot.model)
@@ -1641,6 +1642,9 @@ function Conversation({
 
     const target = outline.find((message) => message.firstSeq === at)
 
+    // A pin outside the window needs the outline to find its turn; this runs again once it loads.
+    if (!target) loadOutline()
+
     if (!target || loadingEarlier || (attemptedPin.current === at && !pinRetry.current)) return
 
     const retrying = pinRetry.current
@@ -1675,6 +1679,7 @@ function Conversation({
     pinAttempt,
     messages,
     outline,
+    loadOutline,
     loading,
     loadingEarlier,
     loadThrough,
@@ -2100,6 +2105,7 @@ function Conversation({
                 onJump={release}
                 onLoadThrough={loadThrough}
                 onReveal={revealTurn}
+                onOpen={loadOutline}
                 revealSeq={revealSeq}
                 observeWindow={nativeWindowing}
               />

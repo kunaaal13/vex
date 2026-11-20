@@ -11,7 +11,7 @@ import {
   type ThreadWindow,
   type ToolCallDetail,
 } from "@vex/core/chat/history-schema"
-import { type ChatMessage, reduce, TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
+import { type ChatMessage, reduce } from "@vex/core/chat/messages"
 import { type PlanView, reducePlans } from "@vex/core/chat/plans"
 import { type ThreadQueue } from "@vex/core/chat/queue-schema"
 import { type SendInput } from "@vex/core/chat/schema"
@@ -38,6 +38,7 @@ import {
   transitionThreadReplay,
   type ThreadReplayAction,
 } from "./bot-thread-replay"
+import { useOutlineTrail } from "./outline-trail"
 
 /** Everything the chat shows, folded from the same events the server stores. */
 export interface ThreadView {
@@ -92,6 +93,21 @@ const EMPTY: ThreadView = {
 }
 
 const NO_MESSAGES: readonly ChatMessage[] = []
+const DETAILS_FAILED = "Chat loaded, but some details could not load. Retry to refresh them."
+
+/** How much of a message's text the outline keeps, as the server's `messageTrail` cuts it. */
+const PREVIEW_CHARS = 320
+
+/** A message as the outline keeps it once the projection lets it go. */
+function previewOf(message: ChatMessage): ChatMessage {
+  if (message.text.length <= PREVIEW_CHARS) return message
+
+  return { ...message, text: message.text.slice(0, PREVIEW_CHARS) }
+}
+
+/** The outline's previews are ordered by `firstSeq`, and a page continues after its last one. */
+const firstSeqOf = (message: ChatMessage) => message.firstSeq
+
 const EMPTY_QUEUE: ThreadQueue = { items: [], paused: false }
 const EMPTY_WINDOW: ThreadWindow = { fromTurn: 0, hasEarlier: false }
 
@@ -252,12 +268,13 @@ function nextReasoning(reasoning: string, record: EventRecord): string {
  * One bot thread, live. It opens on the chat's latest turns (`loadEarlier` pages older ones). On
  * every reconnect it replays events after the last one it applied, buffering live broadcasts until
  * the replay lands, so nothing is missed or applied twice. Tool chips carry previews;
- * `toolDetail` fetches a call's whole input and result.
+ * `toolDetail` fetches a call's whole input and result. The outline of turns outside the window is
+ * read only once `loadOutline` asks for it.
  */
 export function useBotThread(
   botId: number,
   threadId: number,
-  { markSeen = true, includeTrail = false }: { markSeen?: boolean; includeTrail?: boolean } = {},
+  { markSeen = true }: { markSeen?: boolean } = {},
 ) {
   const { pool } = useBotAccount()
 
@@ -269,7 +286,6 @@ export function useBotThread(
   const [loadingEarlier, setLoadingEarlier] = useState(false)
   const [ready, setReady] = useState(false)
   const [connection, setConnection] = useState<ConnectionState>("open")
-  const [trailMessages, setTrailMessages] = useState<readonly ChatMessage[]>([])
   const [historyView, setHistoryView] = useState<HistoryView | null>(null)
   const replayState = useRef(initialThreadReplay())
   const loadingPages = useRef(false)
@@ -278,6 +294,13 @@ export function useBotThread(
 
   /** The oldest turn shown; events of older turns (a late answer to an old card) are skipped. */
   const floorTurn = useRef(0)
+  /** `paging.hasEarlier` as of the latest move, for reads that run before the next render. */
+  const earlier = useRef(false)
+
+  const movePaging = useCallback((next: ThreadWindow) => {
+    earlier.current = next.hasEarlier
+    setPaging(next)
+  }, [])
 
   /** The model owns replay bookkeeping; React owns the event projections it releases. */
   const advanceReplay = useCallback((action: ThreadReplayAction) => {
@@ -344,15 +367,53 @@ export function useBotThread(
     onClose: (close) => {
       replays.abort()
       historyScope.abort()
+      abortTrail()
       advanceReplay({ type: "disconnect" })
       setReady(false)
       setConnection(close)
     },
   })
 
+  const {
+    messages: trailMessages,
+    wanted: outlineWanted,
+    want: wantOutline,
+    load: loadTrail,
+    fold: foldTrail,
+    stale: staleTrail,
+    abort: abortTrail,
+    reset: resetTrail,
+  } = useOutlineTrail<ChatMessage>({
+    read: (afterSeq) => bot.call<ChatMessage[]>("messageTrail", [{ threadId, afterSeq }]),
+    cursorOf: firstSeqOf,
+    merge: mergeChatMessages,
+    preview: previewOf,
+  })
+
+  /**
+   * Reads what the outline is missing, once something wants it and the chat runs past the window:
+   * while every turn is held, the outline lists them without a read.
+   */
+  const readOutline = useCallback(async () => {
+    if (!outlineWanted() || replayState.current.replaying || !earlier.current) return
+
+    const loaded = await loadTrail()
+
+    if (!loaded) setError(DETAILS_FAILED)
+  }, [outlineWanted, loadTrail])
+
+  /** The rail opened, or a jump needs a turn's place: read the outline, once. */
+  const loadOutline = useCallback(() => {
+    wantOutline()
+    void readOutline()
+  }, [wantOutline, readOutline])
+
   async function replayThread() {
     const signal = replays.restart()
     const before = { ...revisions.current }
+
+    // A replay after a failed one reloads the window whole, which can skip past the outline's end.
+    if (replayState.current.gap) staleTrail()
 
     advanceReplay({ type: "begin" })
     setReady(false)
@@ -362,32 +423,8 @@ export function useBotThread(
       { threadId, fromSeq: replayState.current.cursor },
     ])
 
-    async function readTrail() {
-      const trail: ChatMessage[] = []
-      let afterSeq = 0
-      let count = TRAIL_PAGE_SIZE
-
-      while (count === TRAIL_PAGE_SIZE) {
-        const page = await bot.call<ChatMessage[]>("messageTrail", [{ threadId, afterSeq }])
-
-        if (signal.aborted) return null
-
-        trail.push(...page)
-        count = page.length
-        afterSeq = page.at(-1)?.firstSeq ?? afterSeq
-
-        if (count === TRAIL_PAGE_SIZE) {
-          const loaded = trail.slice()
-
-          setTrailMessages((current) => (current.length >= loaded.length ? current : loaded))
-        }
-      }
-
-      return trail
-    }
-
-    // Each read lands as soon as it answers, so a slow outline cannot hold back the queue or
-    // limit. Resolves whether the read loaded.
+    // Each read lands as soon as it answers, so a slow one cannot hold back the other. Resolves
+    // whether the read loaded.
     async function applyWhenLoaded<T>(read: Promise<T>, apply: (value: T) => void) {
       try {
         const value = await read
@@ -407,9 +444,6 @@ export function useBotThread(
       applyWhenLoaded(bot.call<UsageLimit | null>("limitState", [{ threadId }]), (limited) => {
         if (revisions.current.limit === before.limit) setLimit(limited)
       }),
-      applyWhenLoaded(includeTrail ? readTrail() : Promise.resolve(null), (trail) => {
-        if (trail) setTrailMessages(trail)
-      }),
     ])
 
     try {
@@ -419,21 +453,20 @@ export function useBotThread(
 
       if (result.window) {
         floorTurn.current = result.window.fromTurn
-        setPaging(result.window)
+        movePaging(result.window)
       }
 
       advanceReplay({ type: "succeed", records: result.events, cursor: result.cursor })
       setError(null)
-      // The conversation is usable now; a slow outline must not hold it in loading state.
+      // The conversation is usable now; auxiliary reads and the outline land on their own.
       setReady(true)
+      void readOutline()
 
       const loaded = await auxiliary
 
       if (signal.aborted) return
 
-      if (loaded.includes(false)) {
-        setError("Chat loaded, but some details could not load. Retry to refresh them.")
-      }
+      if (loaded.includes(false)) setError(DETAILS_FAILED)
     } catch (cause) {
       if (signal.aborted) return
 
@@ -462,9 +495,11 @@ export function useBotThread(
 
     replays.abort()
     historyScope.abort()
+    resetTrail()
 
     replayState.current = initialThreadReplay()
     floorTurn.current = 0
+    earlier.current = false
     loadingPages.current = false
     pageEpoch.current += 1
     setReady(false)
@@ -476,11 +511,10 @@ export function useBotThread(
     setLimit(null)
     setPaging(EMPTY_WINDOW)
     setLoadingEarlier(false)
-    setTrailMessages([])
     setHistoryView(null)
 
     void replayThreadRef.current()
-  }, [threadId, historyScope, replays])
+  }, [threadId, historyScope, replays, resetTrail])
 
   /**
    * Sends the user's text and any uploaded files (`AttachmentRef`s from `useAttachments`); with
@@ -555,7 +589,7 @@ export function useBotThread(
         )
       } else {
         floorTurn.current = page.fromTurn
-        setPaging({ fromTurn: page.fromTurn, hasEarlier: page.hasEarlier })
+        movePaging({ fromTurn: page.fromTurn, hasEarlier: page.hasEarlier })
         setView((current) => prepend(older, current))
       }
     } catch (cause) {
@@ -567,7 +601,7 @@ export function useBotThread(
         setLoadingEarlier(false)
       }
     }
-  }, [bot, threadId, paging, historyView, historyScope])
+  }, [bot, threadId, paging, historyView, historyScope, movePaging])
 
   /** Loads the pages needed to reach an older turn selected from the conversation rail. */
   const loadThrough = useCallback(
@@ -643,7 +677,7 @@ export function useBotThread(
 
       if (!page.hasLater || page.throughTurn >= liveFrom) {
         floorTurn.current = historyView.fromTurn
-        setPaging({ fromTurn: historyView.fromTurn, hasEarlier: historyView.hasEarlier })
+        movePaging({ fromTurn: historyView.fromTurn, hasEarlier: historyView.hasEarlier })
         setView((current) => prepend(older, current))
         setHistoryView(null)
       } else
@@ -659,7 +693,7 @@ export function useBotThread(
         setLoadingEarlier(false)
       }
     }
-  }, [bot, threadId, historyView, historyScope])
+  }, [bot, threadId, historyView, historyScope, movePaging])
 
   /**
    * Drops every turn older than the row at `beforeSeq` from the projection. The scroll layer asks
@@ -680,10 +714,14 @@ export function useBotThread(
       if (view.cards.some((card) => card.state === "open" && card.turnId < cut)) return
 
       floorTurn.current = cut
+      // A wanted outline keeps the dropped turns, so it never reads them again.
+      foldTrail(view.messages.filter((message) => message.turnId < cut))
       setView((latest) => trimView(latest, cut))
+      earlier.current = true
       setPaging((window) => (window.fromTurn >= cut ? window : { fromTurn: cut, hasEarlier: true }))
+      void readOutline()
     },
-    [historyView, view],
+    [historyView, view, foldTrail, readOutline],
   )
 
   const historyMessages = historyView?.view.messages ?? NO_MESSAGES
@@ -782,6 +820,7 @@ export function useBotThread(
     },
     /** Every message the conversation rail lists, in order; see `outline` above. */
     outline,
+    loadOutline,
     toolDetail,
     changesPatch,
     revertFiles,

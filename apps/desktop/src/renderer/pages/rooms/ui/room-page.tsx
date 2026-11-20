@@ -128,6 +128,7 @@ function RoomChat({
     historyError,
     trailError,
     retryTrail,
+    loadOutline,
     setPinned,
   } = useRoom(userId, room.id)
   // Members run different models; each reads what its model can and gets a note for the rest.
@@ -334,6 +335,7 @@ function RoomChat({
             onTogglePin={togglePin}
             onJump={release}
             onLoadThrough={loadThrough}
+            onOpen={loadOutline}
           />
           <JumpToLatest
             visible={history || !atEnd}

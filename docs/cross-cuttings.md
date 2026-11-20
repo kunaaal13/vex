@@ -81,33 +81,30 @@ metric it moves.
    Bucketing the ink into one path per shade measured 3.5x faster, but composites overlapping dots
    once and so is not pixel-identical: it needs a visual check before it lands. Where:
    `thinking-orbs`' `paint`, `shared/hooks/use-avatar-renderer.ts`.
-2. **The transcript outline ships the chat's text on every open.** `messageTrail` pages 500 rows at
-   a time and the rail is usually collapsed, so a long chat pays ~300 KB of text to draw a list of
-   jumps. Fetch it when the rail opens. Where: `shared/api/bot-thread.ts`, `features/chat-outline`.
-3. **Home repaints a full-surface shader at 30fps while idle.** The dotted ambient background is the
+2. **Home repaints a full-surface shader at 30fps while idle.** The dotted ambient background is the
    default style and animates whether or not anything on the page changed. Demote it to a still
    frame after a few seconds without input, as the avatar scheduler already does for scroll.
    Where: `features/ambient-background`, `shared/lib/use-background-style.ts`.
-4. **The nightly upload sweep wakes every bot and room.** `sweepUploads` runs per user hub and each
+3. **The nightly upload sweep wakes every bot and room.** `sweepUploads` runs per user hub and each
    bot answers with a scan of `messages` plus a `json_extract` over every `tool_end`. Move the
    reference counts to a table written when an attachment is used. Where: `user-hub/account.ts`,
    `bot-agent/conversation/chats.ts`.
-5. **Run context is rebuilt from the whole thread on every tool call.** `threadToolEvents` parses
+4. **Run context is rebuilt from the whole thread on every tool call.** `threadToolEvents` parses
    every tool event of the thread to answer a question about the last 24; the read that remains is
    bounded, the permission base is not. Build it once per turn and append. Where:
    `bot-agent/permissions.ts`, `packages/server/src/chat/history-store.ts`.
-6. **Checkpoint capture sits in front of the first token.** `beginCheckpoint` runs 8 git
+5. **Checkpoint capture sits in front of the first token.** `beginCheckpoint` runs 8 git
    invocations and is awaited before the CLI is spawned, though its deadline is a second or more
    away. Hand it to `runAcpTurn` as a promise started before the prompt. Where:
    `packages/runner/src/projects/checkpoints.ts`, `runner/runner.ts`.
-7. **The live projection grows for the life of a chat.** `useBotThread` only ever folds into one
+6. **The live projection grows for the life of a chat.** `useBotThread` only ever folds into one
    `ThreadView`; the windowing above it stops the DOM growing but not the model. `trim`, `trimView`
    and `cutTurnOf` are implemented and tested there, and the scroll layer can request a cut, but
    wiring it up breaks `?at=` jumps to a trimmed message and the transcript's jump and stream-hold
    scenarios: the jump path gives up instead of paging back to the cut. Wire it after the jump path
    pages to a seq the projection no longer holds. Where: `shared/api/bot-thread.ts`,
    `pages/chat/ui/transcript-rows.tsx`.
-8. **Expanded diffs need a benchmark.** The `--coding` renderer benchmark covers tool calls,
+7. **Expanded diffs need a benchmark.** The `--coding` renderer benchmark covers tool calls,
    collapsed edits, approval cards and sandboxed views. Add a scenario that opens a large diff and
    measures its first render and scroll. Where: `apps/desktop/scripts/perf/run.ts`.
 
