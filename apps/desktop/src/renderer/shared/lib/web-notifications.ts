@@ -27,11 +27,11 @@ function rememberOwner(userId: string | null): void {
   }
 }
 
-function optedIn(userId: string): boolean {
+function subscriptionOwner(): string | null {
   try {
-    return localStorage.getItem(OWNER) === userId
+    return localStorage.getItem(OWNER)
   } catch {
-    return false
+    return null
   }
 }
 
@@ -47,7 +47,8 @@ export async function webNotificationSettings(userId: string) {
 
   return {
     publicKey,
-    enabled: Notification.permission === "granted" && optedIn(userId) && !!subscription,
+    enabled:
+      Notification.permission === "granted" && subscriptionOwner() === userId && !!subscription,
   }
 }
 
@@ -84,6 +85,10 @@ export async function enableWebNotifications(publicKey: string, userId: string):
   if (!registration) throw new Error("Could not start the app’s notification service.")
 
   const active = await navigator.serviceWorker.ready
+  const previous = await active.pushManager.getSubscription()
+
+  if (previous && subscriptionOwner() !== userId) await previous.unsubscribe()
+
   const options = { userVisibleOnly: true, applicationServerKey: pushKey(publicKey) }
   const subscription = await active.pushManager.subscribe(options)
 
@@ -113,13 +118,27 @@ export async function disableWebNotifications(): Promise<void> {
 
 /** Refreshes opted-in push for a renewed session on the same account. */
 export async function refreshWebNotifications(userId: string): Promise<void> {
-  if (!supportsWebNotifications() || !optedIn(userId) || Notification.permission !== "granted")
-    return
+  if (!supportsWebNotifications() || Notification.permission !== "granted") return
+
+  const owner = subscriptionOwner()
+
+  if (!owner) return
 
   const registration = await navigator.serviceWorker.getRegistration()
   const subscription = await registration?.pushManager.getSubscription()
 
-  if (subscription) await saveSubscription(subscription)
+  if (subscriptionOwner() !== owner) return
+
+  if (owner === userId) {
+    if (subscription) await saveSubscription(subscription)
+
+    return
+  }
+
+  // An account can change after expiry without going through Vex sign-out.
+  if (subscription) await subscription.unsubscribe()
+
+  if (subscriptionOwner() === owner) rememberOwner(null)
 }
 
 /** Clears this browser's subscription when its authenticated session ends. */
