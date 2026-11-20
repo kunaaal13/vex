@@ -10,6 +10,7 @@ import { checkAttentionTools } from "./attention-tools"
 import { checkConnections } from "./connections"
 import { checkDeskDecisions } from "./desk-decisions"
 import { checkManagedComputer } from "./managed-computer"
+import { checkMonthlyArchive } from "./monthly-archive"
 import { checkNormalSend } from "./normal-send"
 import { checkObsidian } from "./obsidian"
 import { checkPaidBuyer } from "./paid-buyer"
@@ -40,6 +41,7 @@ await checkDeskDecisions(await mkdtemp(join(directory, "desk-decisions-")))
 await checkAttentionTools(await mkdtemp(join(directory, "attention-tools-")))
 await checkWebPush(await mkdtemp(join(directory, "web-push-")))
 await checkWebQuotaRollover()
+await checkMonthlyArchive(await mkdtemp(join(directory, "monthly-archive-")))
 await checkWaitlistShards()
 
 const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory)

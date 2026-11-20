@@ -4,6 +4,7 @@ import { FIXED_CLIENT_CALLBACK_PATH } from "@vex/core/connectors/mcp/oauth-clien
 import { pruneWorkosState } from "@vex/server/auth/workos"
 import { reportD1Capacity } from "@vex/server/database/d1-capacity"
 import { MCP_SCOPES, READ_SCOPE } from "@vex/server/mcp/mcp-tools"
+import { archiveMonthlyUsage } from "@vex/server/usage/monthly-archive"
 import { platformWebUsageShards } from "@vex/server/usage/platform-web-shards"
 
 import { api } from "./api/app"
@@ -125,6 +126,7 @@ export default {
     const shards = platformWebUsageShards(env.PLATFORM_WEB_USAGE_SHARDS)
     const results = await Promise.allSettled([
       pruneWorkosState(env.DB, event.scheduledTime),
+      moveUsageHistory(env, event.scheduledTime),
       reportD1Capacity("vex-core", env.DB),
       ...shards.map(({ binding }) => reportD1Capacity(binding, env[binding])),
     ])
@@ -134,3 +136,9 @@ export default {
     }
   },
 } satisfies ExportedHandler<Env>
+
+async function moveUsageHistory(env: Env, at: number) {
+  const moved = await archiveMonthlyUsage(env.DB, env, at)
+
+  if (moved > 0) console.info("d1.usage_history.archived", { rows: moved })
+}
