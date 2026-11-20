@@ -49,14 +49,17 @@ export class RunnerHub extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
-    this.registry = new RunnerRegistry(ctx.storage.sql, ctx)
     const secret = hasKey(env, "VEX_INSTABOX_PILOT") ? env.VEX_INSTABOX_PILOT : null
 
     const pilot = isString(secret) ? InstaBoxPilot.forUser(secret, ctx.id.name) : null
+    // One definition of "online" for Settings and for turn/request routing: a socket that is still
+    // open and not latched out by an in-flight uninstall.
     const online = (runnerId: string) =>
       !this.unavailable.has(runnerId) &&
       ctx.getWebSockets(runnerId).some((socket) => socket.readyState === WebSocket.OPEN)
     const send = (runnerId: string, message: ToRunner) => this.send(runnerId, message)
+
+    this.registry = new RunnerRegistry(ctx.storage.sql, ctx, online)
 
     this.requests = new RunnerRequests(this.registry, online, send)
     this.turns = new RunnerTurns(this.registry, online, send)
