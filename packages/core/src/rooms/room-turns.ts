@@ -6,7 +6,7 @@ import type { RoomMessage } from "@vex/core/rooms/schema"
 export const MAX_BOT_TURNS = 6
 
 /** How much of the room a bot sees the first time it speaks there. */
-const FIRST_CONTEXT = 20
+export const FIRST_CONTEXT = 20
 
 /** How many messages a RoomAgent keeps in its live state (the full log stays in SQLite). */
 export const LIVE_MESSAGES = 200

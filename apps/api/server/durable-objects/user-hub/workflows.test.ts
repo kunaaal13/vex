@@ -202,3 +202,76 @@ test("inbox retains ended work only through the grace timer and keeps pushed rep
 
   expect((await inbox.inbox())[0]?.kind).toBe("unread")
 })
+
+/** One read of a bot's inbox items that the test answers. */
+interface PendingRead {
+  resolve: (items: InboxItem[]) => void
+  reject: (cause: Error) => void
+}
+
+/** An inbox whose reads from the bot answer when the test says. */
+function pendingReads() {
+  const { storage, sql, listBots, broadcast, schedule } = setup()
+  const reads: PendingRead[] = []
+  const inbox = new HubInbox({
+    storage,
+    sql,
+    listBots,
+    broadcast,
+    schedule,
+    now: () => 1000,
+    defer: () => {},
+    inboxItems: async () =>
+      new Promise<InboxItem[]>((resolve, reject) => {
+        reads.push({ resolve, reject })
+      }),
+  })
+
+  return { inbox, reads }
+}
+
+const unread: InboxItem = {
+  botId: 1,
+  threadId: 2,
+  threadTitle: "Task",
+  kind: "unread",
+  text: "Done",
+  at: 900,
+}
+
+test("inbox asks a bot again after a failed read", async () => {
+  const { inbox, reads } = pendingReads()
+  const first = inbox.inbox()
+
+  reads[0]?.reject(new Error("bot asleep"))
+  expect(await first).toEqual([])
+
+  const second = inbox.inbox()
+
+  expect(reads).toHaveLength(2)
+  reads[1]?.resolve([unread])
+  expect((await second).map((entry) => entry.text)).toEqual(["Done"])
+})
+
+test("inbox shares one read between callers waiting on the same bot", async () => {
+  const { inbox, reads } = pendingReads()
+  const first = inbox.inbox()
+  const second = inbox.inbox()
+
+  expect(reads).toHaveLength(1)
+  reads[0]?.resolve([unread])
+  expect((await first).map((entry) => entry.text)).toEqual(["Done"])
+  expect((await second).map((entry) => entry.text)).toEqual(["Done"])
+})
+
+test("a read that answers after a pushed update does not replace it", async () => {
+  const { inbox, reads } = pendingReads()
+  const pending = inbox.inbox()
+
+  inbox.setBotInbox(1, [{ ...unread, text: "Newer", at: 950 }])
+  reads[0]?.resolve([unread])
+
+  expect((await pending).map((entry) => entry.text)).toEqual(["Newer"])
+  expect((await inbox.inbox()).map((entry) => entry.text)).toEqual(["Newer"])
+  expect(reads).toHaveLength(1)
+})

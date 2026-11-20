@@ -1,4 +1,4 @@
-import { botAgentName } from "@vex/core/auth/access"
+import { botAgentName, roomAgentName } from "@vex/core/auth/access"
 import { type AvatarSource, type OrbLook } from "@vex/core/bots/avatars"
 import { BotId } from "@vex/core/bots/schema"
 import {
@@ -632,9 +632,13 @@ export class UserHub extends Agent<Env> {
   private roomsInstance: UserHubRooms | undefined
   private get rooms(): UserHubRooms {
     return (this.roomsInstance ??= new UserHubRooms({
-      userId: this.name,
-      env: this.env,
+      storage: this.ctx.storage,
       sql: this.sql.bind(this),
+      destroyRoom: async (roomId) => {
+        const room = await getAgentByName(this.env.ROOM_AGENT, roomAgentName(this.name, roomId))
+
+        await room.destroy()
+      },
     }))
   }
 

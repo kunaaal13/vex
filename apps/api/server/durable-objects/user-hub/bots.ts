@@ -38,7 +38,7 @@ import { classifyGreetingContext } from "@vex/engines/greeting-context"
 import { chooseOrb } from "@vex/engines/orb-choice"
 import { generateRole } from "@vex/engines/role-gen"
 import { dropBotLinkKeys } from "@vex/server/chat/chat-link-index"
-import { BotRow, toBot } from "@vex/server/database/user-hub"
+import { BotRow, NEXT_BOT_ID, toBot } from "@vex/server/database/user-hub"
 import { deleteBotDeskCards } from "@vex/server/desk/store"
 import { claimUtilityAllowance } from "@vex/server/jev/budget-store"
 import { JevUtilities } from "@vex/server/jev/utilities"
@@ -106,10 +106,16 @@ export class UserHubBots {
     const engineId = usual?.engineId ?? DEFAULT_ENGINE.id
     const model = usual?.model ?? VECTOR_FREE_MODEL
 
-    this.dependencies
-      .sql`INSERT INTO bots (name, role, avatar, engine_id, model, created_at, starter_prompts, kind)
-      VALUES (${VECTOR_NAME}, '', ${VECTOR_AVATAR}, ${engineId}, ${model}, ${Date.now()},
-        ${JSON.stringify(VECTOR_STARTERS)}, 'vector')`
+    this.dependencies.storage.sql.exec(
+      `INSERT INTO bots (id, name, role, avatar, engine_id, model, created_at, starter_prompts, kind)
+      VALUES (${NEXT_BOT_ID}, ?, '', ?, ?, ?, ?, ?, 'vector')`,
+      VECTOR_NAME,
+      VECTOR_AVATAR,
+      engineId,
+      model,
+      Date.now(),
+      JSON.stringify(VECTOR_STARTERS),
+    )
   }
 
   /**
@@ -276,10 +282,20 @@ export class UserHubBots {
     const look = JSON.stringify(selected)
 
     const [row] = BotRow.array().parse(
-      this.dependencies
-        .sql`INSERT INTO bots (name, role, avatar, engine_id, model, runner_id, created_at)
-        VALUES (${name}, ${role}, ${look}, ${engine.id}, ${model ?? engine.defaultModel}, ${runnerId}, ${Date.now()})
-        RETURNING *`,
+      this.dependencies.storage.sql
+        .exec(
+          `INSERT INTO bots (id, name, role, avatar, engine_id, model, runner_id, created_at)
+          VALUES (${NEXT_BOT_ID}, ?, ?, ?, ?, ?, ?, ?)
+          RETURNING *`,
+          name,
+          role,
+          look,
+          engine.id,
+          model ?? engine.defaultModel,
+          runnerId,
+          Date.now(),
+        )
+        .toArray(),
     )
 
     if (!row) throw new Error("Bot insert returned no row")
