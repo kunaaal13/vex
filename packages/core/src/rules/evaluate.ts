@@ -1,4 +1,4 @@
-import { standingRuleCovers } from "@vex/core/protocol/permissions"
+import { globToRegExp, standingRuleCovers } from "@vex/core/protocol/permissions"
 import type {
   GuardianJudgment,
   PendingConsent,
@@ -123,6 +123,19 @@ function matchedDenyRule(
   return (
     rules.find((rule) => {
       if (rule.effect !== "deny") return false
+
+      // A native move can update backlinks throughout a vault. A search can open any note.
+      // Neither can honor an exclusion for a single file.
+      if (
+        def.origin.kind === "builtin" &&
+        (def.name === "move_obsidian_file" || def.name === "search_obsidian_vault") &&
+        rule.targetGlobs.length > 0 &&
+        (rule.toolPattern
+          ? globToRegExp(rule.toolPattern).test(def.name)
+          : rule.category === "general" || rule.category === category)
+      ) {
+        return true
+      }
 
       if (actions.length === 0 || rule.toolPattern) {
         if (standingRuleCovers(rule, def.name, input, category, "deny")) return true

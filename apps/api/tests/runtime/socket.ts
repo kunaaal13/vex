@@ -22,6 +22,8 @@ export function callSocket(
     | "testPush"
     | "setNotificationSettings"
     | "setUserMemory"
+    | "createBot"
+    | "deleteBot"
     | "createThread"
     | "createRunnerPairing"
     | "subscribe"

@@ -761,7 +761,7 @@ export class UserHub extends Agent<Env> {
 
   async obsidianVaultsForBot(input: { botId: number }): Promise<ObsidianVault[]> {
     const { botId } = ObsidianBotInput.parse(input)
-    const vaults = await obsidianVaults(this.ctx.storage)
+    const vaults = obsidianVaults(this.ctx.storage)
 
     return vaults.filter((vault) => vault.botIds.includes(botId))
   }
@@ -798,13 +798,12 @@ export class UserHub extends Agent<Env> {
   async disconnectObsidianVault(input: { id: number }): Promise<void> {
     const { id } = DisconnectObsidianVault.parse(input)
 
-    await disconnectObsidianVault(this.ctx.storage, id)
+    disconnectObsidianVault(this.ctx.storage, id)
   }
 
   private obsidianBots(ids: number[]): number[] {
-    const owned = new Set(this.bots.listBots().map((bot) => bot.id))
-
-    if (ids.some((id) => !owned.has(id))) throw new Error("Choose bots from this Vex account.")
+    if (ids.some((id) => !this.bots.hasBot(id)))
+      throw new Error("Choose bots from this Vex account.")
 
     return [...new Set(ids)]
   }

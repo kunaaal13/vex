@@ -270,7 +270,7 @@ export async function checkObsidian(directory: string): Promise<void> {
     const outputs = new Map([
       ["Web capture.md", "# Telescope guide\n\nSource https://example.test/telescope"],
       ["Ideas.base", "views:\n  - type: table\n    name: Ideas\n"],
-      ["Ideas.canvas", '{"nodes":[],"edges":[]}'],
+      ["Ideas.canvas", '{"edges":[]}'],
     ])
 
     for (const [path, content] of outputs) {
@@ -290,6 +290,23 @@ export async function checkObsidian(directory: string): Promise<void> {
       assert.equal(await readFile(join(root, path), "utf8"), content)
     }
 
+    for (const [path, content] of [
+      ["Broken.base", "views: ["],
+      ["Broken.canvas", '{"nodes":[{"id":"1","type":"text","x":0,"y":0,"width":1,"height":1}]}'],
+    ] as const) {
+      const invalid = await start("create_obsidian_file", { path, content })
+
+      await waitFor(invalid, "format test approval", (events) =>
+        events.find(
+          ({ event }) =>
+            event.type === "text" && event.delta.includes(path) && event.delta.includes("yes"),
+        ),
+      )
+      await say(invalid, "Yes")
+      assert.equal((await toolResult(invalid, true)).ok, false)
+      await assert.rejects(readFile(join(root, path)), { code: "ENOENT" })
+    }
+
     const stale = await start("replace_obsidian_file", {
       path: "Ideas.md",
       revision: "0".repeat(64),
@@ -305,6 +322,72 @@ export async function checkObsidian(directory: string): Promise<void> {
     await say(stale, "Yes")
     assert.equal((await toolResult(stale, true)).ok, false)
     assert.match(await readFile(join(root, "Ideas.md"), "utf8"), /telescope/)
+
+    const original = z
+      .object({ revision: z.string() })
+      .parse(JSON.parse(z.string().parse(read.output)))
+    const edit = await start("replace_obsidian_file", {
+      path: "Ideas.md",
+      revision: original.revision,
+      content: "# Updated telescope note",
+    })
+
+    await waitFor(edit, "valid edit approval", (events) =>
+      events.find(
+        ({ event }) =>
+          event.type === "text" && event.delta.includes("Ideas.md") && event.delta.includes("yes"),
+      ),
+    )
+    await say(edit, "Yes")
+    assert.equal((await toolResult(edit, true)).ok, true)
+    assert.equal(await readFile(join(root, "Ideas.md"), "utf8"), "# Updated telescope note")
+
+    const never = await callSocket(hub, crypto.randomUUID(), "addStandingPermission", [
+      { effect: "deny", policy: "Never write files" },
+    ])
+
+    assert.equal(never.success, true, never.error ?? "Request failed")
+    const blocked = await toolResult(
+      await start("create_obsidian_file", { path: "Blocked.md", content: "# Blocked" }),
+    )
+
+    assert.equal(blocked.ok, false)
+    assert.match(z.string().parse(blocked.output), /Never rule/)
+    await assert.rejects(readFile(join(root, "Blocked.md")), { code: "ENOENT" })
+
+    const bound = await callSocket(hub, crypto.randomUUID(), "addStandingPermission", [
+      { effect: "deny", policy: "Never use move_obsidian_file" },
+    ])
+
+    assert.equal(bound.success, true, bound.error ?? "Request failed")
+    assert.equal(
+      z.object({ toolPattern: z.string() }).parse(bound.result).toolPattern,
+      "move_obsidian_file",
+    )
+
+    async function createBot(name: string) {
+      const created = await callSocket(hub, crypto.randomUUID(), "createBot", [{ name, role: "" }])
+
+      assert.equal(created.success, true, created.error ?? "Request failed")
+
+      return z.object({ id: z.int().positive() }).parse(created.result).id
+    }
+
+    const soonDeleted = await createBot("Vault grant fixture")
+
+    assert.equal(
+      (await request(location, "PATCH", { botIds: [bot.id, soonDeleted], writable: true })).status,
+      200,
+    )
+    const deleted = await callSocket(hub, crypto.randomUUID(), "deleteBot", [
+      { botId: soonDeleted },
+    ])
+
+    assert.equal(deleted.success, true, deleted.error ?? "Request failed")
+    assert.equal(await createBot("Replacement fixture"), soonDeleted)
+    const afterDeletion = ObsidianVault.array().parse(await (await request(vaults)).json())
+
+    assert.deepEqual(afterDeletion.find(({ id }) => id === vault.id)?.botIds, [bot.id])
 
     assert.equal((await request(location, "PATCH", { botIds: [], writable: true })).status, 200)
 

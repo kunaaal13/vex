@@ -89,7 +89,7 @@ import {
 import type { TurnTools } from "../types"
 import { vectorDeps } from "../vector"
 import { browserArgs, runBrowserTool, runHandoff } from "./browser"
-import { runObsidianTool } from "./obsidian"
+import { obsidianPermissionInput, runObsidianTool } from "./obsidian"
 import { notifyMe } from "./progress"
 import { askUser } from "./questions"
 import { listSecretsOutput, requestSecret, runSecretFetch } from "./secrets"
@@ -577,11 +577,16 @@ export async function runTool(
       }))
     }
 
+    const permissionInput =
+      def.actionClass === "obsidian" ? await obsidianPermissionInput(host, turn, call) : call.input
+
     // The user tapped this Desk action after seeing its draft: one call runs without re-asking, but
     // only for a benign category. Destructive, financial, publishing and external-send drafts are
     // re-evaluated: seeing a draft is not the same as approving the exact arguments.
     const preApproved =
-      !approvedConsent && turn.preApproved === def.name && deskPreApprovalEligible(def, call.input)
+      !approvedConsent &&
+      turn.preApproved === def.name &&
+      deskPreApprovalEligible(def, permissionInput)
 
     // The tap covers one call, whichever path the call takes next.
     if (turn.preApproved === def.name) turn.preApproved = null
@@ -592,10 +597,10 @@ export async function runTool(
       const blockedReply = await enqueuePermissionCheck(turn, def.effect !== "read", async () => {
         await refreshStandingPermissions(turn)
         // A Desk tap skips the ask, never the deterministic boundary or the audit trail.
-        const held = policyHoldReason(turn, { def, input: call.input })
+        const held = policyHoldReason(turn, { def, input: permissionInput })
 
         if (held) {
-          const heldDescriptor = classifyToolCall(def, call.input)
+          const heldDescriptor = classifyToolCall(def, permissionInput)
 
           recordPermissionAudit(host.storage, {
             threadId: turn.threadId,
@@ -613,13 +618,13 @@ export async function runTool(
 
         const blocked = deterministicBlock({
           def,
-          input: call.input,
+          input: permissionInput,
           standingPermissions: turn.standingPermissions,
           botId: turn.botId,
         })
 
         if (blocked) {
-          const descriptor = classifyToolCall(def, call.input)
+          const descriptor = classifyToolCall(def, permissionInput)
 
           recordPermissionAudit(host.storage, {
             threadId: turn.threadId,
@@ -635,7 +640,7 @@ export async function runTool(
           return { ok: false, output: `Blocked: ${blocked.reason}` }
         }
 
-        const descriptor = classifyToolCall(def, call.input)
+        const descriptor = classifyToolCall(def, permissionInput)
 
         recordPermissionAudit(host.storage, {
           threadId: turn.threadId,
@@ -675,7 +680,7 @@ export async function runTool(
 
         const evaluation = await evaluateActionPermission(host, turn, {
           def,
-          input: call.input,
+          input: permissionInput,
           approvedConsent,
         })
 

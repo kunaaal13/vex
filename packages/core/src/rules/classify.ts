@@ -983,6 +983,15 @@ function classifyMcpOrOther(
     }
   }
 
+  if (def.origin.kind === "builtin" && def.actionClass === "obsidian" && def.effect === "write") {
+    const summary =
+      def.name === "move_obsidian_file"
+        ? `${withTarget} and update links across the vault`
+        : withTarget
+
+    return { category: "local_work", risk: "moderate", reversible: true, summary }
+  }
+
   // A plug-in action the classifier's vocabulary does not reach keeps the floor the router call
   // itself had before its action was read: an action nobody can name is reviewed, not waved
   // through on the category the tool says it belongs to.

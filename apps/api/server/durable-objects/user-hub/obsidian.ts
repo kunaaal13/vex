@@ -17,25 +17,21 @@ export const ChangeObsidianVault = ObsidianVaultAccess.extend({ id: ObsidianVaul
 export const DisconnectObsidianVault = z.object({ id: ObsidianVaultId })
 export const ObsidianBotInput = z.object({ botId: z.int().positive() })
 
-interface StorageRead {
-  get<T>(key: string): Promise<T | undefined>
+function state(storage: DurableObjectStorage) {
+  return State.parse(storage.kv.get(KEY) ?? { nextId: 1, vaults: [] })
 }
 
-async function state(storage: StorageRead) {
-  return State.parse((await storage.get(KEY)) ?? { nextId: 1, vaults: [] })
-}
-
-export async function obsidianVaults(storage: StorageRead): Promise<ObsidianVault[]> {
-  return (await state(storage)).vaults
+export function obsidianVaults(storage: DurableObjectStorage): ObsidianVault[] {
+  return state(storage).vaults
 }
 
 export function saveObsidianVault(
   storage: DurableObjectStorage,
   input: ConnectObsidianVault,
   path: ConnectObsidianVault["path"],
-): Promise<ObsidianVault> {
-  return storage.transaction(async (txn) => {
-    const stored = await state(txn)
+): ObsidianVault {
+  return storage.transactionSync(() => {
+    const stored = state(storage)
 
     if (stored.vaults.length >= MAX_VAULTS) throw new Error("You have reached the vault limit.")
 
@@ -45,7 +41,7 @@ export function saveObsidianVault(
 
     const vault = { ...input, path, id: stored.nextId }
 
-    await txn.put(KEY, { nextId: stored.nextId + 1, vaults: [...stored.vaults, vault] })
+    storage.kv.put(KEY, { nextId: stored.nextId + 1, vaults: [...stored.vaults, vault] })
 
     return vault
   })
@@ -54,16 +50,16 @@ export function saveObsidianVault(
 export function changeObsidianVault(
   storage: DurableObjectStorage,
   input: z.infer<typeof ChangeObsidianVault>,
-): Promise<ObsidianVault> {
-  return storage.transaction(async (txn) => {
-    const stored = await state(txn)
+): ObsidianVault {
+  return storage.transactionSync(() => {
+    const stored = state(storage)
     const previous = stored.vaults.find((vault) => vault.id === input.id)
 
     if (!previous) throw new Error("Vault not found.")
 
     const next = { ...previous, botIds: input.botIds, writable: input.writable }
 
-    await txn.put(KEY, {
+    storage.kv.put(KEY, {
       ...stored,
       vaults: stored.vaults.map((vault) => (vault.id === next.id ? next : vault)),
     })
@@ -72,13 +68,27 @@ export function changeObsidianVault(
   })
 }
 
-export async function disconnectObsidianVault(
+export function disconnectObsidianVault(
   storage: DurableObjectStorage,
   id: z.infer<typeof ObsidianVaultId>,
-): Promise<void> {
-  await storage.transaction(async (txn) => {
-    const stored = await state(txn)
+): void {
+  storage.transactionSync(() => {
+    const stored = state(storage)
 
-    await txn.put(KEY, { ...stored, vaults: stored.vaults.filter((vault) => vault.id !== id) })
+    storage.kv.put(KEY, { ...stored, vaults: stored.vaults.filter((vault) => vault.id !== id) })
   })
+}
+
+/** Drops access in the bot deletion transaction, before SQLite can reuse its ID. */
+export function dropObsidianBot(storage: DurableObjectStorage, botId: number): void {
+  const stored = state(storage)
+
+  if (!stored.vaults.some((vault) => vault.botIds.includes(botId))) return
+
+  const vaults = stored.vaults.map((vault) => ({
+    ...vault,
+    botIds: vault.botIds.filter((id) => id !== botId),
+  }))
+
+  storage.kv.put(KEY, { ...stored, vaults })
 }
