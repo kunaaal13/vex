@@ -15,11 +15,12 @@ import { hostname } from "node:os"
 import { dirname, resolve as resolvePath } from "node:path"
 
 import { errorMessage } from "@vex/core/utils/errors"
-import { scriptLauncher } from "@vex/runner/adapter"
+import type { AdapterLauncher } from "@vex/runner/adapter"
 import type { RunnerConfig } from "@vex/runner/config"
 import { pairRunner } from "@vex/runner/pair"
 import { startRunner } from "@vex/runner/runner"
 
+import { prepareAdapters } from "./adapter-runtime"
 import {
   CONFIG_FILE,
   DEFAULT_ROOT,
@@ -55,7 +56,7 @@ function defaultRoot(): string {
 }
 
 /** This runner's version, shown in Settings → Computers. */
-const VERSION = "0.3.4"
+const VERSION = "0.3.5"
 
 function saveConfig(config: RunnerConfig): void {
   const temporary = `${CONFIG_FILE}.${randomUUID()}.tmp`
@@ -183,6 +184,13 @@ if (command === "--version" || command === "version") {
   }
 } else if (command === "pair") {
   await pair(rest)
+} else if (command === "install-adapters") {
+  try {
+    prepareAdapters()
+  } catch (cause) {
+    console.error(errorMessage(cause, "Could not prepare the runner adapters"))
+    process.exit(1)
+  }
 } else if (command === "pairing-status") {
   try {
     const config = savedPairing()
@@ -236,9 +244,11 @@ if (command === "--version" || command === "version") {
   unloadRemovedLaunchdService()
 } else {
   let config: RunnerConfig
+  let launch: AdapterLauncher
 
   try {
     config = configForOrigin(flag(args, "url"))
+    launch = prepareAdapters()
   } catch (cause) {
     console.error(errorMessage(cause, "Could not start the runner"))
     process.exit(1)
@@ -266,7 +276,7 @@ if (command === "--version" || command === "version") {
     config,
     root: resolvePath(root ?? defaultRoot()),
     version: VERSION,
-    launch: scriptLauncher(undefined, (name) => Bun.which(name)),
+    launch,
     ...(uninstallFromVex ? { uninstallService: uninstallFromVex } : {}),
     onRemoved: () => {
       if (!uninstalled) process.exit(removedStatus)

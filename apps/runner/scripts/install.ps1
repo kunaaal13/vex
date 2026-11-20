@@ -100,16 +100,6 @@ try {
 
         if ($LASTEXITCODE -ne 0) { throw 'Could not unpack Vex Runner.' }
 
-        Push-Location -LiteralPath $Extracted
-
-        try {
-            & bun.exe --no-env-file install --frozen-lockfile --ignore-scripts
-
-            if ($LASTEXITCODE -ne 0) { throw 'Could not install the runner dependencies.' }
-        } finally {
-            Pop-Location
-        }
-
         if (Test-Path -LiteralPath $Release) {
             throw "The runner release folder is incomplete. Move it aside and try again: $Release"
         }
@@ -118,6 +108,10 @@ try {
         Remove-Item -LiteralPath $Staging -Recurse -Force
         $Staging = $null
     }
+
+    & bun.exe --no-env-file $Main install-adapters
+
+    if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the runner adapters.' }
 
     $NeedsPairing = $Repair
     if (-not $NeedsPairing) {

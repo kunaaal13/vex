@@ -27,6 +27,12 @@ export const ADAPTER_PACKAGES: Record<RunnerEngine, string> = {
   "claude-code": "@agentclientprotocol/claude-agent-acp",
 }
 
+/** The command a user installs for each runner engine. */
+export const CLI_EXECUTABLES: Record<RunnerEngine, string> = {
+  codex: "codex",
+  "claude-code": "claude",
+}
+
 /**
  * How long a stopped adapter gets to exit on its own once its stdin closes. Claude Code saves a
  * rotated OAuth token through a `security` child; a signal mid-write can leave a spent token.
@@ -531,7 +537,7 @@ export function scriptLauncher(
     if (!script) return null
 
     const env: Record<string, string> = {}
-    const installed = findExecutable(engine === "codex" ? "codex" : "claude")
+    const installed = findExecutable(CLI_EXECUTABLES[engine])
 
     if (engine === "codex") {
       const binary = installed && isAbsolute(installed) ? installed : findCodexBinary(script)
