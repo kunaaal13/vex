@@ -645,6 +645,39 @@ export function recordDisplayedAsk(
   )
 }
 
+/** Expires one undisplayable request and clears its content, leaving its scope and timestamps. */
+export function discardUndisplayedAsk(
+  storage: DurableObjectStorage,
+  request: PendingConsent | PendingRuleProposal,
+): void {
+  const { id, threadId, turnId } = request
+  const now = Date.now()
+
+  if ("draft" in request) {
+    storage.sql.exec(
+      `UPDATE pending_rule_proposals SET status = 'expired', settled_at = ?, draft = 'null'
+        WHERE id = ? AND thread_id = ? AND turn_id = ? AND status = 'pending' AND displayed_seq IS NULL`,
+      now,
+      id,
+      threadId,
+      turnId,
+    )
+
+    return
+  }
+
+  storage.sql.exec(
+    `UPDATE pending_consents
+       SET status = 'expired', settled_at = ?, args_json = 'null', detail = '',
+           summary = 'Permission request could not be displayed'
+       WHERE id = ? AND thread_id = ? AND turn_id = ? AND status = 'pending' AND displayed_seq IS NULL`,
+    now,
+    id,
+    threadId,
+    turnId,
+  )
+}
+
 /** Settles one proposal. Reports whether this call is the one that moved it. */
 export function settleRuleProposal(
   storage: DurableObjectStorage,

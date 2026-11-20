@@ -25,11 +25,24 @@ const manifest = z
   .object({ version: z.string() })
   .parse(await Bun.file(join(root, "package.json")).json())
 
-if (!(Bun.env.VEX_URL ?? Bun.env.KRIYABOT_URL)) {
+const appUrl = Bun.env.VEX_URL ?? Bun.env.KRIYABOT_URL
+
+// VEX_PUBLISH=1 uploads to a draft GitHub release and needs GH_TOKEN.
+const publish = (Bun.env.VEX_PUBLISH ?? Bun.env.KRIYABOT_PUBLISH) === "1"
+const productionUrl = "https://app.tryvex.cc"
+
+if (publish && URL.parse(appUrl ?? "")?.href !== `${productionUrl}/`) {
+  console.error(`Set VEX_URL=${productionUrl} before publishing Vex.`)
+  process.exit(1)
+}
+
+if (!appUrl) {
   console.warn("VEX_URL is not set: the app will open http://localhost:3000 by default.")
 }
 
-await Bun.$`bun ${join(import.meta.dir, "build.ts")}`
+const buildDesktop = Bun.$`bun ${join(import.meta.dir, "build.ts")}`
+
+await (publish ? buildDesktop.env({ ...Bun.env, VEX_URL: productionUrl }) : buildDesktop)
 
 // Staged outside the repo, so Bun treats the runtime as its own project, not a workspace member.
 const stage = mkdtempSync(join(tmpdir(), "vex-desktop-"))
@@ -120,8 +133,7 @@ try {
       protocols: [{ name: "Vex", schemes: ["vex", "kriyabot"] }],
       publish: { provider: "github", owner: "kunaaal13", repo: "vex" },
     },
-    // CI sets VEX_PUBLISH=1 to upload to a draft GitHub release (needs GH_TOKEN).
-    publish: (Bun.env.VEX_PUBLISH ?? Bun.env.KRIYABOT_PUBLISH) === "1" ? "always" : "never",
+    publish: publish ? "always" : "never",
     // `--dir`: an unpacked app only, for a quick local check.
     dir: Bun.argv.includes("--dir"),
   })

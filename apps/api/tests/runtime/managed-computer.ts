@@ -18,6 +18,7 @@ export async function checkManagedComputer(directory: string) {
   let provisioned = 0
   let removed = 0
   let setupAttempts = 0
+  let failFirstLookup = true
   const firstRemoval = Promise.withResolvers<void>()
   const finishRemoval = Promise.withResolvers<void>()
   const firstSetup = Promise.withResolvers<void>()
@@ -37,8 +38,15 @@ export async function checkManagedComputer(directory: string) {
       assert.equal(request.headers.get("X-API-Key"), KEY)
 
       if (url.pathname === "/v1/machines") {
-        if (request.method === "GET")
+        if (request.method === "GET") {
+          if (failFirstLookup) {
+            failFirstLookup = false
+
+            return new RuntimeResponse(null, { status: 503 })
+          }
+
           return RuntimeResponse.json({ machines: [], nextCursor: null })
+        }
 
         provisioned++
         const input = z
@@ -135,6 +143,7 @@ export async function checkManagedComputer(directory: string) {
 
     try {
       const provision = () => callSocket(socket, crypto.randomUUID(), "provisionManagedComputer")
+      const remove = () => callSocket(socket, crypto.randomUUID(), "removeManagedComputer")
       const createCloudBot = (name: string) =>
         callSocket(socket, crypto.randomUUID(), "createBot", [
           { name, role: "Test cloud placement", computer: { kind: "cloud", engineId: "codex" } },
@@ -165,10 +174,29 @@ export async function checkManagedComputer(directory: string) {
       }
 
       assert.deepEqual(await state(), { state: "available" })
+      const failedLookup = await provision()
+
+      assert.equal(failedLookup.success, false)
+      assert.match(failedLookup.error ?? "", /could not complete the cloud computer request/)
+      assert.equal((await state()).state, "setting-up")
+
+      const incompleteRemoval = await remove()
+
+      assert.equal(incompleteRemoval.success, false)
+      assert.match(incompleteRemoval.error ?? "", /Retry setup before removing it/)
+      assert.equal(provisioned, 0)
+      assert.equal(removed, 0)
+
       const installing = createCloudBot("Cloud fixture one")
 
       try {
-        await Promise.race([firstSetup.promise, installing])
+        const started = await Promise.race([
+          firstSetup.promise.then(() => true),
+          installing.then(() => false),
+        ])
+
+        assert.equal(started, true, "setup must resume after an incomplete removal")
+
         const concurrent = await provision()
 
         assert.equal(concurrent.success, false)
@@ -207,7 +235,7 @@ export async function checkManagedComputer(directory: string) {
 
       await storage.exec(`CREATE TRIGGER fixture_block_unassign BEFORE UPDATE OF runner_id ON bots
         WHEN NEW.runner_id IS NULL BEGIN SELECT RAISE(FAIL, 'fixture interruption'); END`)
-      const removing = callSocket(socket, crypto.randomUUID(), "removeManagedComputer")
+      const removing = remove()
 
       try {
         await Promise.race([firstRemoval.promise, removing])
@@ -242,7 +270,7 @@ export async function checkManagedComputer(directory: string) {
       socket = nextSocket
       socket.accept()
 
-      const deletion = await callSocket(socket, crypto.randomUUID(), "removeManagedComputer")
+      const deletion = await remove()
 
       assert.equal(deletion.success, true, deletion.error ?? "Removal failed")
       assert.equal(removed, 1)

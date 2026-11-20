@@ -21,17 +21,20 @@ import {
   subscribeCodeTheme,
 } from "@/shared/lib/code-theme"
 import { desktopBridge } from "@/shared/lib/desktop"
-import { type Theme, THEME_NAMES, THEMES } from "@/shared/lib/theme"
+import { chooseTheme, type Theme, THEME_NAMES, THEMES } from "@/shared/lib/theme"
 import {
   ALL_PRESETS,
+  DEFAULT_PRESET,
   deriveVariables,
   type ChromeTheme,
   isLookEdited,
   lookColors,
   type ThemeVariant,
   variantColors,
+  type VariantTheme,
   withPreset,
 } from "@/shared/lib/theme-tokens"
+import { Button } from "@/shared/ui/button"
 import { CodeDiff, diffOfTexts } from "@/shared/ui/code-diff"
 import { TextureSample } from "@/shared/ui/effects/ambient-background"
 import { Check, ChevronDown, Monitor, Moon, Sun } from "@/shared/ui/icons"
@@ -88,6 +91,14 @@ function LookPreview({
 /** Whether this look is the one in force, in both variants. */
 function isChosen(colors: Record<ThemeVariant, { preset: string }>, id: string): boolean {
   return colors.light.preset === id && colors.dark.preset === id
+}
+
+function restoreDefaultColors(theme: VariantTheme): VariantTheme {
+  const next = withPreset(theme, DEFAULT_PRESET.id)
+
+  delete next.custom[DEFAULT_PRESET.id]
+
+  return { ...next, colors: null }
 }
 
 /** How Vex looks: follow the OS, or always light or dark. */
@@ -174,8 +185,25 @@ function StyleSection() {
     chooseCodeTheme(ALL_PRESETS.find((preset) => preset.id === id)?.code ?? DEFAULT_CODE_THEME)
   }
 
+  function restoreDefaults() {
+    setColors({
+      light: restoreDefaultColors(colors.light),
+      dark: restoreDefaultColors(colors.dark),
+    })
+    chooseTheme("system")
+    chooseCodeTheme(DEFAULT_CODE_THEME)
+    setTexture("dots")
+  }
+
   return (
-    <SettingsSection title="Style">
+    <SettingsSection
+      title="Style"
+      action={
+        <Button variant="ghost" size="sm" onClick={restoreDefaults}>
+          Restore defaults
+        </Button>
+      }
+    >
       <fieldset className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <legend className="sr-only">Look</legend>
         {ALL_PRESETS.map((preset) => {
