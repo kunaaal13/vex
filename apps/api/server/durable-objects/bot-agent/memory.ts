@@ -24,7 +24,13 @@ import { errorMessage } from "@vex/core/utils/errors"
 import { isUndefined } from "@vex/core/utils/guards"
 import { workersAiText } from "@vex/engines/summary-gen"
 import { commitStagedMemory, saveMemory } from "@vex/server/memory/commit"
-import { botAuthor, memoryRevisions, restoreTarget, USER_AUTHOR } from "@vex/server/memory/history"
+import {
+  botAuthor,
+  memoryHead,
+  memoryRevisions,
+  restoreTarget,
+  USER_AUTHOR,
+} from "@vex/server/memory/history"
 import { discardStaged } from "@vex/server/memory/stage"
 import {
   deleteMemory,
@@ -162,6 +168,7 @@ export async function reviewMemory(host: BotHost): Promise<void> {
 
   const lastSeq = rows.at(-1)?.last_seq ?? since
   const body = readMemory(host.storage, MEMORY_FILE)?.body ?? ""
+  const head = memoryHead(host.storage, MEMORY_FILE)
 
   const revisions = memoryRevisions(host.storage, MEMORY_FILE)
     .toReversed()
@@ -180,6 +187,8 @@ export async function reviewMemory(host: BotHost): Promise<void> {
     const review = parseReview(text)
 
     if (review) {
+      if (memoryHead(host.storage, MEMORY_FILE) !== head) return
+
       const applied = applyReview(body, review, owned, now)
 
       if (applied.changes > 0) {
