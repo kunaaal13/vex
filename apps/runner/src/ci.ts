@@ -14,6 +14,7 @@ const CLAIM_TIMEOUT = 30_000
 const LEASE_INTERVAL = 4_000
 const LEASE_TIMEOUT = 4_000
 const RESULT_TIMEOUT = 10_000
+const RESULT_RETRY_DELAYS = [0, 1_000, 2_000]
 const IDLE_INTERVAL = 5_000
 const RETRY_INTERVAL = 30_000
 const MAX_SOURCE_BYTES = 64 * 1024 * 1024
@@ -180,23 +181,37 @@ class CiBroker {
       truncated: result.truncated,
       exitCode: result.kind === "completed" ? result.exitCode : undefined,
     }
-    const response = await this.request(
-      `/runner/ci/jobs/${job.jobId}/result`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      },
-      RESULT_TIMEOUT,
-    )
+    const path = `/runner/ci/jobs/${job.jobId}/result`
+    const request = {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }
 
-    discard(response)
+    // The broker accepts duplicate results for the same lease without changing the first result.
+    for (const delay of RESULT_RETRY_DELAYS) {
+      if (delay) await sleep(delay)
 
-    if (response.ok) return true
+      const response = await this.request(path, request, RESULT_TIMEOUT).catch((cause) => {
+        if (isError(cause) && cause.name === "CiTransportUnavailable") return null
 
-    if (response.status === 404 || response.status === 409) return false
+        throw cause
+      })
 
-    throw new Error(`Vex did not accept the CI result (HTTP ${response.status}).`)
+      if (!response) continue
+
+      discard(response)
+
+      if (response.ok) return true
+
+      if (response.status === 404 || response.status === 409) return false
+
+      if (response.status === 429 || response.status >= 500) continue
+
+      throw new Error(`Vex did not accept the CI result (HTTP ${response.status}).`)
+    }
+
+    throw new CiTransportUnavailable("Vex could not confirm the CI result.")
   }
 }
 
@@ -377,6 +392,8 @@ export async function runRunnerCi(
 
       try {
         job = await broker.claim(signal)
+
+        if (job) await runClaim(broker, job, config, deps, signal)
       } catch (cause) {
         if (signal.aborted) return
 
@@ -386,8 +403,6 @@ export async function runRunnerCi(
         await sleep(RETRY_INTERVAL, undefined, { signal }).catch(() => undefined)
         continue
       }
-
-      if (job) await runClaim(broker, job, config, deps, signal)
 
       if (once) {
         if (!job) deps.log("No CI jobs are queued for this runner.")
