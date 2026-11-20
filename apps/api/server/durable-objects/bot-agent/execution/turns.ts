@@ -322,7 +322,7 @@ async function settleBackgroundTurn(
     ok: !failed,
     silent,
     reply: final,
-    posted: deskPostedIn(host, turnId),
+    posted: deskPostedIn(host, threadId, turnId),
     waiting,
     interactive,
   })
