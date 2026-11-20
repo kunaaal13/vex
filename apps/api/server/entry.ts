@@ -4,6 +4,7 @@ import { FIXED_CLIENT_CALLBACK_PATH } from "@vex/core/connectors/mcp/oauth-clien
 import { pruneWorkosState } from "@vex/server/auth/workos"
 import { reportD1Capacity } from "@vex/server/database/d1-capacity"
 import { MCP_SCOPES, READ_SCOPE } from "@vex/server/mcp/mcp-tools"
+import { platformWebUsageShards } from "@vex/server/usage/platform-web-shards"
 
 import { api } from "./api/app"
 import { pages, pageMissed } from "./pages"
@@ -121,9 +122,11 @@ export default {
     return provider.fetch(request, env, ctx)
   },
   async scheduled(event, env) {
+    const shards = platformWebUsageShards(env.PLATFORM_WEB_USAGE_SHARDS)
     const results = await Promise.allSettled([
       pruneWorkosState(env.DB, event.scheduledTime),
       reportD1Capacity("vex-core", env.DB),
+      ...shards.map(({ binding }) => reportD1Capacity(binding, env[binding])),
     ])
 
     for (const result of results) {

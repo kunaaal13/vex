@@ -69,6 +69,7 @@
     "./triggers/webhook-signature": "./src/triggers/webhook-signature.ts",
     "./triggers/webhook-store": "./src/triggers/webhook-store.ts",
     "./usage/monthly-turns": "./src/usage/monthly-turns.ts",
+    "./usage/platform-web-fences": "./src/usage/platform-web-fences.ts",
     "./usage/platform-web": "./src/usage/platform-web.ts",
     "./usage/platform-web-shards": "./src/usage/platform-web-shards.ts",
     "./vault/sealing": "./src/vault/sealing.ts",
