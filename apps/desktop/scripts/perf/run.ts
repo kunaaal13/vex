@@ -1,26 +1,69 @@
-/** Compare renderer builds with `bun apps/desktop/scripts/perf/run.ts` on each revision. */
+/**
+ * The renderer benchmark: run it on each revision to compare builds, or with `--check` to fail
+ * when a metric grows past its checked-in baseline. The desktop README lists the flags.
+ */
 import assert from "node:assert/strict"
+import { cpus } from "node:os"
 import { join } from "node:path"
+import { parseArgs } from "node:util"
 
 import type { EventRecord } from "@vex/core/chat/events"
+import { errorMessage } from "@vex/core/shared/errors"
 import { z } from "zod"
 
 import { type FixtureApi, startFixtureApi } from "../../src/shots/fixture-api"
+import {
+  Baseline,
+  baselineFrom,
+  checkAgainst,
+  formatCheck,
+  formatSummary,
+  type ScenarioReport,
+  summarizeRuns,
+} from "./baseline"
 import { coldOpenMetrics, measureFrames, measureMainThread, percentile } from "./browser-metrics"
 import { type ChromePage, withChrome } from "./chrome"
 import { profileMainThread } from "./cpu-profile"
+import { expandedDiff, largeDiffTranscript } from "./expanded-diff"
+import { inView, press, record, ROWS, type ScenarioData, SCROLLER, waitFor } from "./harness"
+import { longSession, longSessionTranscript, nextSeq } from "./long-session"
 
 const ROOT = join(import.meta.dir, "../../../..")
 const WEB = join(ROOT, "apps/api/web")
 const TURNS = 400
 const SIDE_TURNS = 100
 const CODING_VIEW_INTERVAL = 20
-const EXPECT_WINDOWING = Bun.argv.includes("--expect-windowing")
-const CODING = Bun.argv.includes("--coding")
-const PROFILE = Bun.argv.includes("--profile")
+const { values: flags } = parseArgs({
+  options: {
+    coding: { type: "boolean", default: false },
+    "expect-windowing": { type: "boolean", default: false },
+    profile: { type: "boolean", default: false },
+    check: { type: "boolean", default: false },
+    "update-baseline": { type: "boolean", default: false },
+    runs: { type: "string" },
+    warmup: { type: "string" },
+    baseline: { type: "string", default: join(import.meta.dir, "baseline.json") },
+    verbose: { type: "boolean", default: false },
+  },
+})
+// A check measures the same full suite its baseline was written from.
+const GATED = flags.check || flags["update-baseline"]
+const EXPECT_WINDOWING = GATED || flags["expect-windowing"]
+const CODING = GATED || flags.coding
+const PROFILE = flags.profile
+// Timings only compare on the machine that wrote the baseline, so the baseline names it.
+const HOST = `${process.platform} ${process.arch}, ${cpus()[0]?.model ?? "unknown CPU"}`
+const RUNS = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .parse(flags.runs ?? (GATED ? 5 : 1))
+const WARMUP = z.coerce
+  .number()
+  .int()
+  .min(0)
+  .parse(flags.warmup ?? (GATED ? 1 : 0))
 const CHAT = "/bots/1?thread=1"
-const SCROLLER = "document.querySelector('[aria-label=\"Conversation\"]')"
-const ROWS = 'document.querySelectorAll("[data-message-seq]")'
 const COMPOSER = `document.querySelector('[data-slot="prompt-editor"] [contenteditable="true"]')`
 const seqOf = (turn: number) => turn * 3 - 2
 const question = (turn: number) => `Benchmark question ${turn} ends here.`
@@ -73,15 +116,6 @@ const installDesktopFind = `
     for (const entry of list.getEntries()) window.__perfLongTasks.push(entry.duration)
   }).observe({ entryTypes: ["longtask"] })
 `
-
-function record(
-  seq: number,
-  turnId: number,
-  event: EventRecord["event"],
-  threadId = 1,
-): EventRecord {
-  return { seq, turnId, event, threadId, at: 1_750_000_000_000 + seq * 1000 }
-}
 
 function transcript(): EventRecord[] {
   const records: EventRecord[] = []
@@ -169,33 +203,6 @@ function codingTranscript(): EventRecord[] {
   return records
 }
 
-function headlessDiagnostic(page: ChromePage) {
-  return page.evaluate("document.body?.innerText.slice(0, 450) ?? ''", z.string())
-}
-
-async function waitFor(page: ChromePage, expression: string, label: string) {
-  const before = performance.now()
-
-  while (performance.now() - before < 10_000) {
-    const ready = await page.evaluate(`Boolean(${expression})`, z.boolean())
-
-    if (ready) return
-
-    await Bun.sleep(30)
-  }
-
-  throw new Error(`${label} timed out. Page text: ${await headlessDiagnostic(page)}`)
-}
-
-const inView = (row: string, scroller = SCROLLER) => `(() => {
-  const item = ${row}
-  const viewport = ${scroller}
-  if (!item || !viewport) return false
-  const here = item.getBoundingClientRect()
-  const view = viewport.getBoundingClientRect()
-  return here.bottom > view.top && here.top < view.bottom
-})()`
-
 async function openChat(page: ChromePage, url: string, turn: number) {
   const before = performance.now()
 
@@ -234,8 +241,13 @@ async function stats(page: ChromePage) {
   )
 }
 
-function report(scenario: string, data: Record<string, number | boolean | null>) {
-  console.log(JSON.stringify({ scenario, ...data }))
+// The current run's scenarios; each run starts a fresh list.
+let reports: ScenarioReport[] = []
+
+function report(scenario: string, data: ScenarioData) {
+  reports.push({ scenario, data })
+
+  if (RUNS === 1 || flags.verbose) console.log(JSON.stringify({ scenario, ...data }))
 }
 
 async function optionallyProfile<T>(page: ChromePage, label: string, exercise: () => Promise<T>) {
@@ -351,13 +363,6 @@ async function codingChat(page: ChromePage, url: string) {
   })
 }
 
-async function press(page: ChromePage, key: string, virtualKey: number, modifiers = 0) {
-  const options = { key, windowsVirtualKeyCode: virtualKey, modifiers }
-
-  await page.send("Input.dispatchKeyEvent", { ...options, type: "keyDown" })
-  await page.send("Input.dispatchKeyEvent", { ...options, type: "keyUp" })
-}
-
 async function windowingModes(page: ChromePage, url: string) {
   await openChat(page, url, TURNS)
   await waitFor(page, `${ROWS}.length < 80`, "initial transcript window")
@@ -414,45 +419,47 @@ async function sideChatWindowing(page: ChromePage, url: string) {
   report("side-chat", { windowedRows, accessibleRows: SIDE_TURNS * 2, reachedTail: true })
 }
 
-await Bun.$`bun apps/api/scripts/build-web.ts`.cwd(ROOT).quiet()
+/** One pass over every scenario in a fresh fixture API and browser. */
+async function runSuite(): Promise<ScenarioReport[]> {
+  reports = []
+  const events = transcript()
+  const thread = { events, fromTurn: 1 }
+  const fixture = EXPECT_WINDOWING
+    ? await startFixtureApi({
+        web: WEB,
+        thread,
+        sideThread: {
+          events: events
+            .slice(0, SIDE_TURNS * 3)
+            .map(({ seq, turnId, event }) => record(seq, turnId, event, 3)),
+          fromTurn: 1,
+        },
+      })
+    : await startFixtureApi({ web: WEB, thread })
+  const url = fixture.origin + CHAT
 
-const events = transcript()
-const thread = { events, fromTurn: 1 }
-const fixture = EXPECT_WINDOWING
-  ? await startFixtureApi({
-      web: WEB,
-      thread,
-      sideThread: {
-        events: events
-          .slice(0, SIDE_TURNS * 3)
-          .map(({ seq, turnId, event }) => record(seq, turnId, event, 3)),
-        fromTurn: 1,
-      },
-    })
-  : await startFixtureApi({ web: WEB, thread })
-const url = fixture.origin + CHAT
+  try {
+    await withChrome(async (page) => {
+      await page.send("Page.addScriptToEvaluateOnNewDocument", { source: installDesktopFind })
 
-try {
-  await withChrome(async (page) => {
-    await page.send("Page.addScriptToEvaluateOnNewDocument", { source: installDesktopFind })
+      const beforeOpen = fixture.requests.length
+      const openMs = await optionallyProfile(page, "open", () => openChat(page, url, TURNS))
 
-    const beforeOpen = fixture.requests.length
-    const openMs = await optionallyProfile(page, "open", () => openChat(page, url, TURNS))
+      await Bun.sleep(300)
+      const openStats = await stats(page)
+      const media = await coldOpenMetrics(page)
+      const apiRequests = fixture.requests
+        .slice(beforeOpen)
+        .filter((path) => path.startsWith("/api/")).length
 
-    await Bun.sleep(300)
-    const openStats = await stats(page)
-    const media = await coldOpenMetrics(page)
-    const apiRequests = fixture.requests
-      .slice(beforeOpen)
-      .filter((path) => path.startsWith("/api/")).length
+      if (EXPECT_WINDOWING)
+        assert.ok(openStats.rows < 80, "long chats should mount only nearby rows")
 
-    if (EXPECT_WINDOWING) assert.ok(openStats.rows < 80, "long chats should mount only nearby rows")
+      report("open", { openMs, ...openStats, ...media, apiRequests })
 
-    report("open", { openMs, ...openStats, ...media, apiRequests })
-
-    const beforeScroll = await stats(page)
-    const scroll = await page.evaluate(
-      `new Promise((resolve) => {
+      const beforeScroll = await stats(page)
+      const scroll = await page.evaluate(
+        `new Promise((resolve) => {
       const view = ${SCROLLER}
       const start = performance.now()
       let previous = start
@@ -471,13 +478,13 @@ try {
       }
       requestAnimationFrame(tick)
     })`,
-      z.object({ slowFrames: z.number(), avatarDeferred: z.boolean() }),
-    )
+        z.object({ slowFrames: z.number(), avatarDeferred: z.boolean() }),
+      )
 
-    await waitFor(page, inView(userRow(1)), "scroll to first turn")
-    const scrollStats = await stats(page)
-    const position = await page.evaluate(
-      `(() => {
+      await waitFor(page, inView(userRow(1)), "scroll to first turn")
+      const scrollStats = await stats(page)
+      const position = await page.evaluate(
+        `(() => {
         const box = ${COMPOSER}?.getBoundingClientRect()
         const sequences = Array.from(${ROWS}, (row) => Number(row.dataset.messageSeq))
 
@@ -486,128 +493,223 @@ try {
           increasing: sequences.every((seq, index) => index === 0 || seq > sequences[index - 1]),
         }
       })()`,
-      z.object({ composerVisible: z.boolean(), increasing: z.boolean() }),
-    )
-
-    assert.ok(position.composerVisible, "the composer should stay visible at the start of the chat")
-    assert.ok(position.increasing, "scrolling should keep transcript rows in sequence")
-    report("scroll-back", {
-      ...scroll,
-      ...scrollStats,
-      ...position,
-      longTaskMs: scrollStats.longTaskMs - beforeScroll.longTaskMs,
-    })
-
-    if (EXPECT_WINDOWING) {
-      assert.equal(scroll.avatarDeferred, true, "rapid scrolling should defer decorative canvases")
-      await waitFor(
-        page,
-        `${SCROLLER}.scrollTop <= 1 && ${SCROLLER}.querySelector('[data-message-seq="2"] canvas')`,
-        "avatar after scrolling settles",
+        z.object({ composerVisible: z.boolean(), increasing: z.boolean() }),
       )
 
+      assert.ok(
+        position.composerVisible,
+        "the composer should stay visible at the start of the chat",
+      )
+      assert.ok(position.increasing, "scrolling should keep transcript rows in sequence")
+      report("scroll-back", {
+        ...scroll,
+        ...scrollStats,
+        ...position,
+        longTaskMs: scrollStats.longTaskMs - beforeScroll.longTaskMs,
+      })
+
+      if (EXPECT_WINDOWING) {
+        assert.equal(
+          scroll.avatarDeferred,
+          true,
+          "rapid scrolling should defer decorative canvases",
+        )
+        await waitFor(
+          page,
+          `${SCROLLER}.scrollTop <= 1 && ${SCROLLER}.querySelector('[data-message-seq="2"] canvas')`,
+          "avatar after scrolling settles",
+        )
+
+        await openChat(page, url, TURNS)
+        const rail = "document.querySelector('[aria-label=\"Conversation outline\"]')"
+        const firstMark = 'document.getElementById("conversation-mark-1")'
+
+        await waitFor(page, rail, "conversation outline")
+        await page.evaluate(`(${rail}.scrollTop = 0)`, z.number())
+        await waitFor(page, firstMark, "first outline mark")
+        await page.evaluate(`(${firstMark}.click(), true)`, z.boolean())
+        await waitFor(page, inView(userRow(1)), "outline jump to an unmounted message")
+        report("outline", { revealed: true })
+      }
+
+      const middle = 200
+      const jumpMs = await openChat(page, url + `&at=${seqOf(middle)}`, middle)
+
+      await Bun.sleep(150)
+      report("jump", { jumpMs, ...(await stats(page)) })
+
+      const anchor = await rowTop(page, middle)
+
+      await publishReply(fixture)
+
+      const shift = Math.abs((await rowTop(page, middle)) - anchor)
+
+      assert.ok(shift <= 8, `streaming moved the reading position by ${shift}px`)
+      await page.evaluate(`(${SCROLLER}.scrollTop = ${SCROLLER}.scrollHeight)`, z.number())
+      await waitFor(
+        page,
+        "document.body.textContent.includes('live delta 40')",
+        "updated transcript",
+      )
+      report("stream-hold", { shift, ...(await stats(page)) })
+
       await openChat(page, url, TURNS)
-      const rail = "document.querySelector('[aria-label=\"Conversation outline\"]')"
-      const firstMark = 'document.getElementById("conversation-mark-1")'
+      const beforeFind = (await stats(page)).rows
 
-      await waitFor(page, rail, "conversation outline")
-      await page.evaluate(`(${rail}.scrollTop = 0)`, z.number())
-      await waitFor(page, firstMark, "first outline mark")
-      await page.evaluate(`(${firstMark}.click(), true)`, z.boolean())
-      await waitFor(page, inView(userRow(1)), "outline jump to an unmounted message")
-      report("outline", { revealed: true })
-    }
+      await press(page, "f", 70, 4)
+      const field = "document.querySelector('[aria-label=\"Find in chat\"]')"
 
-    const middle = 200
-    const jumpMs = await openChat(page, url + `&at=${seqOf(middle)}`, middle)
+      await waitFor(page, field, "desktop find field")
+      await page.send("Input.insertText", { text: question(1) })
+      await waitFor(page, "window.__perfFindMatches === 1", "Chromium finding the first turn")
+      const whileFinding = (await stats(page)).rows
 
-    await Bun.sleep(150)
-    report("jump", { jumpMs, ...(await stats(page)) })
+      await press(page, "Escape", 27)
+      await waitFor(page, `!${field}`, "find close")
 
-    const anchor = await rowTop(page, middle)
+      if (EXPECT_WINDOWING) await waitFor(page, `${ROWS}.length < 80`, "window after closing find")
 
-    await publishReply(fixture)
+      report("desktop-find", { beforeFind, whileFinding, found: true })
 
-    const shift = Math.abs((await rowTop(page, middle)) - anchor)
+      await openChat(page, url + "&perfWeb=1", TURNS)
+      const found = await page.evaluate(
+        `window.find(${JSON.stringify(question(1))}, false, false, true)`,
+        z.boolean(),
+      )
 
-    assert.ok(shift <= 8, `streaming moved the reading position by ${shift}px`)
-    await page.evaluate(`(${SCROLLER}.scrollTop = ${SCROLLER}.scrollHeight)`, z.number())
-    await waitFor(page, "document.body.textContent.includes('live delta 40')", "updated transcript")
-    report("stream-hold", { shift, ...(await stats(page)) })
+      assert.equal(found, true, "web find should reach offscreen loaded messages")
+      report("web-find", { found })
 
-    await openChat(page, url, TURNS)
-    const beforeFind = (await stats(page)).rows
+      if (EXPECT_WINDOWING) await windowingModes(page, url)
 
-    await press(page, "f", 70, 4)
-    const field = "document.querySelector('[aria-label=\"Find in chat\"]')"
+      thread.fromTurn = 201
+      await openChat(page, url, TURNS)
+      await page.evaluate(`(${SCROLLER}.scrollTop = 0)`, z.number())
+      await waitFor(page, inView(userRow(thread.fromTurn)), "first loaded turn")
+      const beforePrepend = await rowTop(page, thread.fromTurn)
+      const earlier = `Array.from(${SCROLLER}.querySelectorAll("button")).find((button) => button.textContent.trim() === "Load earlier messages")`
 
-    await waitFor(page, field, "desktop find field")
-    await page.send("Input.insertText", { text: question(1) })
-    await waitFor(page, "window.__perfFindMatches === 1", "Chromium finding the first turn")
-    const whileFinding = (await stats(page)).rows
+      await waitFor(page, earlier, "older history button")
+      await page.evaluate(`(${earlier}.click(), true)`, z.boolean())
+      await waitFor(
+        page,
+        `!${earlier} && ${inView(userRow(thread.fromTurn))}`,
+        "older history prepended",
+      )
+      await Bun.sleep(150)
+      const prependShift = Math.round(
+        Math.abs((await rowTop(page, thread.fromTurn)) - beforePrepend),
+      )
 
-    await press(page, "Escape", 27)
-    await waitFor(page, `!${field}`, "find close")
+      if (EXPECT_WINDOWING)
+        assert.ok(
+          prependShift <= 8,
+          `older history moved the reading position by ${prependShift}px`,
+        )
 
-    if (EXPECT_WINDOWING) await waitFor(page, `${ROWS}.length < 80`, "window after closing find")
+      report("prepend", {
+        shift: prependShift,
+        anchorPreserved: prependShift <= 8,
+        ...(await stats(page)),
+      })
 
-    report("desktop-find", { beforeFind, whileFinding, found: true })
+      thread.fromTurn = 1
+      await openChat(page, url, TURNS)
+      await Bun.sleep(350)
+      const idle = await optionallyProfile(page, "idle", () =>
+        measureMainThread(page, () => Bun.sleep(1000)),
+      )
 
-    await openChat(page, url + "&perfWeb=1", TURNS)
-    const found = await page.evaluate(
-      `window.find(${JSON.stringify(question(1))}, false, false, true)`,
-      z.boolean(),
-    )
+      report("idle", idle)
+      await optionallyProfile(page, "typing", () => typeInComposer(page))
+      await followStream(page, fixture)
 
-    assert.equal(found, true, "web find should reach offscreen loaded messages")
-    report("web-find", { found })
+      if (EXPECT_WINDOWING) await sideChatWindowing(page, url)
 
-    if (EXPECT_WINDOWING) await windowingModes(page, url)
+      if (CODING) {
+        thread.events = codingTranscript()
+        await codingChat(page, url)
+        thread.events = largeDiffTranscript()
+        await expandedDiff(page, url, report)
+      }
 
-    thread.fromTurn = 201
-    await openChat(page, url, TURNS)
-    await page.evaluate(`(${SCROLLER}.scrollTop = 0)`, z.number())
-    await waitFor(page, inView(userRow(thread.fromTurn)), "first loaded turn")
-    const beforePrepend = await rowTop(page, thread.fromTurn)
-    const earlier = `Array.from(${SCROLLER}.querySelectorAll("button")).find((button) => button.textContent.trim() === "Load earlier messages")`
-
-    await waitFor(page, earlier, "older history button")
-    await page.evaluate(`(${earlier}.click(), true)`, z.boolean())
-    await waitFor(
-      page,
-      `!${earlier} && ${inView(userRow(thread.fromTurn))}`,
-      "older history prepended",
-    )
-    await Bun.sleep(150)
-    const prependShift = Math.round(Math.abs((await rowTop(page, thread.fromTurn)) - beforePrepend))
-
-    if (EXPECT_WINDOWING)
-      assert.ok(prependShift <= 8, `older history moved the reading position by ${prependShift}px`)
-
-    report("prepend", {
-      shift: prependShift,
-      anchorPreserved: prependShift <= 8,
-      ...(await stats(page)),
+      thread.events = longSessionTranscript()
+      await longSession(page, url, fixture, nextSeq(thread.events), report)
     })
+  } finally {
+    await fixture.stop()
+  }
 
-    thread.fromTurn = 1
-    await openChat(page, url, TURNS)
-    await Bun.sleep(350)
-    const idle = await optionallyProfile(page, "idle", () =>
-      measureMainThread(page, () => Bun.sleep(1000)),
-    )
+  return reports
+}
 
-    report("idle", idle)
-    await optionallyProfile(page, "typing", () => typeInComposer(page))
-    await followStream(page, fixture)
+async function chromeVersion() {
+  return withChrome((page) =>
+    page.evaluate("navigator.userAgent.match(/Chrome\\/([\\d.]+)/)?.[1] ?? 'unknown'", z.string()),
+  )
+}
 
-    if (EXPECT_WINDOWING) await sideChatWindowing(page, url)
+async function readBaseline(path: string) {
+  const file = Bun.file(path)
+  const exists = await file.exists()
 
-    if (CODING) {
-      thread.events = codingTranscript()
-      await codingChat(page, url)
-    }
+  if (!exists) throw new Error(`No baseline at ${path}. Write one with --update-baseline.`)
+
+  return Baseline.parse(await file.json())
+}
+
+if (PROFILE && GATED)
+  throw new Error("--profile slows the page; run it without --check or --update-baseline.")
+
+await Bun.$`bun apps/api/scripts/build-web.ts`.cwd(ROOT).quiet()
+
+const runs: ScenarioReport[][] = []
+
+for (let index = 0; index < WARMUP + RUNS; index++) {
+  const warmup = index < WARMUP
+  const label = warmup ? `warmup ${index + 1}/${WARMUP}` : `run ${index - WARMUP + 1}/${RUNS}`
+
+  if (RUNS > 1 || WARMUP > 0) console.error(`renderer benchmark: ${label}`)
+
+  const run = await runSuite().catch(async (cause: unknown) => {
+    // A gate runs the suite six times, so one flaky assertion gets one more try; a second
+    // failure is real.
+    if (!GATED) throw cause
+
+    console.error(`renderer benchmark: retrying ${label}: ${errorMessage(cause, "the run failed")}`)
+
+    return runSuite()
   })
-} finally {
-  await fixture.stop()
+
+  if (!warmup) runs.push(run)
+}
+
+const summaries = summarizeRuns(runs)
+
+if (RUNS > 1) console.log(formatSummary(summaries))
+
+if (flags["update-baseline"]) {
+  const baseline = baselineFrom(summaries, `${HOST}, Chrome ${await chromeVersion()}`, RUNS)
+
+  await Bun.write(flags.baseline, JSON.stringify(baseline, null, 2) + "\n")
+  console.log(`\nWrote ${Object.keys(baseline.metrics).length} metrics to ${flags.baseline}.`)
+}
+
+if (flags.check) {
+  const baseline = await readBaseline(flags.baseline)
+  const { rows, failed } = checkAgainst(baseline, summaries)
+
+  if (!baseline.machine.startsWith(HOST))
+    console.warn(`\nThe baseline was measured on ${baseline.machine}; timings may not compare.`)
+
+  console.log(`\n${formatCheck(rows)}`)
+
+  if (failed) {
+    console.error(
+      "\nRenderer benchmark regressed: a median grew past baseline × (1 + tolerance), or a metric disappeared. Fix it, or rerun with --update-baseline if the change is intended.",
+    )
+    process.exit(1)
+  }
+
+  console.log("\nRenderer benchmark is within its baseline.")
 }

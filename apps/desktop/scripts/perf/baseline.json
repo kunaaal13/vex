@@ -1,0 +1,386 @@
+{
+  "machine": "PROVISIONAL (on battery, range-based tolerances; regenerate with perf:update): darwin arm64, Apple M1, Chrome 158.0.0.0",
+  "runs": 5,
+  "metrics": {
+    "coding.decodedJsBytes": {
+      "median": 2836111,
+      "tolerance": 0.02,
+      "slack": 4096
+    },
+    "coding.longTaskMs": {
+      "median": 89,
+      "tolerance": 0.5,
+      "slack": 25
+    },
+    "coding.nodes": {
+      "median": 1787,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "coding.openMs": {
+      "median": 865,
+      "tolerance": 0.6,
+      "slack": 25
+    },
+    "coding.resources": {
+      "median": 146,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "coding.rows": {
+      "median": 11,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "coding.viewFrames": {
+      "median": 3,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "desktop-find.beforeFind": {
+      "median": 10,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "diff-expand.diffLines": {
+      "median": 1246,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "diff-expand.diffNodes": {
+      "median": 23161,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "diff-expand.firstRenderMs": {
+      "median": 118,
+      "tolerance": 4.95,
+      "slack": 25
+    },
+    "diff-expand.layoutMs": {
+      "median": 36.98,
+      "tolerance": 11.8,
+      "slack": 25
+    },
+    "diff-expand.longTaskMs": {
+      "median": 91,
+      "tolerance": 6.8,
+      "slack": 25
+    },
+    "diff-expand.scriptMs": {
+      "median": 6.62,
+      "tolerance": 32.45,
+      "slack": 25
+    },
+    "diff-expand.styleMs": {
+      "median": 35.25,
+      "tolerance": 1.2,
+      "slack": 25
+    },
+    "diff-expand.taskMs": {
+      "median": 98.69,
+      "tolerance": 6.5,
+      "slack": 25
+    },
+    "diff-open.collapsedDiffLines": {
+      "median": 1246,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "diff-open.longTaskMs": {
+      "median": 827,
+      "tolerance": 0.45,
+      "slack": 25
+    },
+    "diff-open.openMs": {
+      "median": 175,
+      "tolerance": 0.75,
+      "slack": 25
+    },
+    "diff-scroll.layoutMs": {
+      "median": 0.08,
+      "tolerance": 1.5,
+      "slack": 25
+    },
+    "diff-scroll.longTaskMs": {
+      "median": 0,
+      "tolerance": 0.25,
+      "slack": 25
+    },
+    "diff-scroll.scriptMs": {
+      "median": 104.37,
+      "tolerance": 4.85,
+      "slack": 25
+    },
+    "diff-scroll.styleMs": {
+      "median": 0.97,
+      "tolerance": 16.4,
+      "slack": 25
+    },
+    "idle.layoutMs": {
+      "median": 0,
+      "tolerance": 0.25,
+      "slack": 25
+    },
+    "idle.scriptMs": {
+      "median": 79.8,
+      "tolerance": 0.95,
+      "slack": 25
+    },
+    "idle.styleMs": {
+      "median": 0,
+      "tolerance": 0.25,
+      "slack": 25
+    },
+    "idle.taskMs": {
+      "median": 126.88,
+      "tolerance": 0.6,
+      "slack": 25
+    },
+    "jump.decodedJsBytes": {
+      "median": 2089325,
+      "tolerance": 0.02,
+      "slack": 4096
+    },
+    "jump.jumpMs": {
+      "median": 256,
+      "tolerance": 0.25,
+      "slack": 25
+    },
+    "jump.longTaskMs": {
+      "median": 0,
+      "tolerance": 0.25,
+      "slack": 25
+    },
+    "jump.resources": {
+      "median": 130,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "jump.rows": {
+      "median": 15,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "long-session.longTaskMs": {
+      "median": 80,
+      "tolerance": 1.95,
+      "slack": 25
+    },
+    "long-session.nodes": {
+      "median": 557,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "long-session.openHeapBytes": {
+      "median": 17792400,
+      "tolerance": 0.2,
+      "slack": 524288
+    },
+    "long-session.openMs": {
+      "median": 269,
+      "tolerance": 1.9,
+      "slack": 25
+    },
+    "long-session.rows": {
+      "median": 10,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "long-stream.longTaskMs": {
+      "median": 0,
+      "tolerance": 0.25,
+      "slack": 25
+    },
+    "long-stream.mutationsPerDelta": {
+      "median": 2,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "long-stream.nodes": {
+      "median": 384,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "long-stream.perDeltaLayoutMs": {
+      "median": 0.44,
+      "tolerance": 0.25,
+      "slack": 25
+    },
+    "long-stream.perDeltaScriptMs": {
+      "median": 10.82,
+      "tolerance": 0.25,
+      "slack": 25
+    },
+    "long-stream.perDeltaStyleMs": {
+      "median": 0.38,
+      "tolerance": 0.25,
+      "slack": 25
+    },
+    "long-stream.perDeltaTaskMs": {
+      "median": 15.83,
+      "tolerance": 0.25,
+      "slack": 25
+    },
+    "long-stream.rows": {
+      "median": 9,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "long-stream.streamedHeapBytes": {
+      "median": 20031764,
+      "tolerance": 0.2,
+      "slack": 524288
+    },
+    "long-stream.streamGrowthHeapBytes": {
+      "median": 1376552,
+      "tolerance": 2.35,
+      "slack": 524288
+    },
+    "open.apiRequests": {
+      "median": 10,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "open.decodedBytes": {
+      "median": 2401232,
+      "tolerance": 0.02,
+      "slack": 4096
+    },
+    "open.decodedJsBytes": {
+      "median": 2089325,
+      "tolerance": 0.02,
+      "slack": 4096
+    },
+    "open.firstContentfulPaintMs": {
+      "median": 200,
+      "tolerance": 0.5,
+      "slack": 25
+    },
+    "open.longTaskMs": {
+      "median": 0,
+      "tolerance": 0.25,
+      "slack": 25
+    },
+    "open.openMs": {
+      "median": 345,
+      "tolerance": 0.25,
+      "slack": 25
+    },
+    "open.resources": {
+      "median": 131,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "open.rows": {
+      "median": 10,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "open.scriptRequests": {
+      "median": 115,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "open.transferredBytes": {
+      "median": 2440832,
+      "tolerance": 0.02,
+      "slack": 4096
+    },
+    "prepend.decodedJsBytes": {
+      "median": 2091531,
+      "tolerance": 0.02,
+      "slack": 4096
+    },
+    "prepend.longTaskMs": {
+      "median": 0,
+      "tolerance": 0.25,
+      "slack": 25
+    },
+    "prepend.resources": {
+      "median": 131,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "prepend.rows": {
+      "median": 16,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "prepend.shift": {
+      "median": 0,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "scroll-back.decodedJsBytes": {
+      "median": 2089325,
+      "tolerance": 0.02,
+      "slack": 4096
+    },
+    "scroll-back.longTaskMs": {
+      "median": 0,
+      "tolerance": 0.25,
+      "slack": 25
+    },
+    "scroll-back.resources": {
+      "median": 131,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "scroll-back.rows": {
+      "median": 6,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "side-chat.windowedRows": {
+      "median": 9,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "stream-hold.decodedJsBytes": {
+      "median": 2089325,
+      "tolerance": 0.02,
+      "slack": 4096
+    },
+    "stream-hold.longTaskMs": {
+      "median": 0,
+      "tolerance": 0.25,
+      "slack": 25
+    },
+    "stream-hold.resources": {
+      "median": 130,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "stream-hold.rows": {
+      "median": 5,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "stream-hold.shift": {
+      "median": 0,
+      "tolerance": 0.1,
+      "slack": 2
+    },
+    "typing.layoutMs": {
+      "median": 7.98,
+      "tolerance": 0.5,
+      "slack": 25
+    },
+    "typing.scriptMs": {
+      "median": 325.26,
+      "tolerance": 1,
+      "slack": 25
+    },
+    "typing.styleMs": {
+      "median": 0.75,
+      "tolerance": 1,
+      "slack": 25
+    },
+    "typing.taskMs": {
+      "median": 483.99,
+      "tolerance": 0.95,
+      "slack": 25
+    }
+  }
+}

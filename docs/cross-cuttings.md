@@ -74,7 +74,8 @@ and [InstaBox machine limits](https://instabox.sh/docs/concepts).
 ## Performance
 
 Measured on the renderer benchmark (`bun apps/desktop/scripts/perf/run.ts`); each entry names the
-metric it moves.
+metric it moves. A change that improves a metric should rewrite the baseline with `perf:update`
+(see the [desktop README](../apps/desktop/README.md#renderer-benchmark)).
 
 1. **Orb painting is still redrawn per dot.** Every visible avatar paints its stock frame once per
    rendered frame, one `fillStyle` string, `beginPath`, `arc` and `fill` per dot (~720 of them).
@@ -107,9 +108,11 @@ metric it moves.
    scenarios: the jump path gives up instead of paging back to the cut. Wire it after the jump path
    pages to a seq the projection no longer holds. Where: `shared/api/bot-thread.ts`,
    `pages/chat/ui/transcript-rows.tsx`.
-8. **Expanded diffs need a benchmark.** The `--coding` renderer benchmark covers tool calls,
-   collapsed edits, approval cards and sandboxed views. Add a scenario that opens a large diff and
-   measures its first render and scroll. Where: `apps/desktop/scripts/perf/run.ts`.
+8. **Closed edit rows render their whole diff.** A tool chip's `<details>` mounts `CallDetails`
+   while closed, so a 1,500-line edit renders all 1,246 diff lines (23,000 shadow nodes) on chat
+   open: ~780 ms of long tasks on an M1 (`diff-open.longTaskMs`, `diff-open.collapsedDiffLines`).
+   Mounting the diff on first open would move that cost to the expand. Where:
+   `entities/timeline/ui/timeline-items.tsx`.
 
 ## Rooms
 
