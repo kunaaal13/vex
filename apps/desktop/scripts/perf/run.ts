@@ -5,16 +5,20 @@ import { join } from "node:path"
 import type { EventRecord } from "@vex/core/chat/events"
 import { z } from "zod"
 
-import { startFixtureApi } from "../../src/shots/fixture-api"
+import { type FixtureApi, startFixtureApi } from "../../src/shots/fixture-api"
+import { coldOpenMetrics, measureFrames, measureMainThread, percentile } from "./browser-metrics"
 import { type ChromePage, withChrome } from "./chrome"
+import { profileMainThread } from "./cpu-profile"
 
 const ROOT = join(import.meta.dir, "../../../..")
 const WEB = join(ROOT, "apps/api/web")
 const TURNS = 400
 const EXPECT_WINDOWING = Bun.argv.includes("--expect-windowing")
+const PROFILE = Bun.argv.includes("--profile")
 const CHAT = "/bots/1?thread=1"
 const SCROLLER = "document.querySelector('[aria-label=\"Conversation\"]')"
 const ROWS = 'document.querySelectorAll("[data-message-seq]")'
+const COMPOSER = `document.querySelector('[data-slot="prompt-editor"] [contenteditable="true"]')`
 const seqOf = (turn: number) => turn * 3 - 2
 const question = (turn: number) => `Benchmark question ${turn} ends here.`
 const userRow = (turn: number) => `document.querySelector('[data-message-seq="${seqOf(turn)}"]')`
@@ -67,7 +71,12 @@ const installDesktopFind = `
   }).observe({ entryTypes: ["longtask"] })
 `
 
-function record(seq: number, turnId: number, event: EventRecord["event"]): EventRecord {
+function record(
+  seq: number,
+  turnId: number,
+  event: EventRecord["event"],
+  threadId = 1,
+): EventRecord {
   return { seq, turnId, event, threadId: 1, at: 1_750_000_000_000 + seq * 1000 }
 }
 
@@ -158,8 +167,91 @@ async function stats(page: ChromePage) {
   )
 }
 
-function report(scenario: string, data: Record<string, number | boolean>) {
+function report(scenario: string, data: Record<string, number | boolean | null>) {
   console.log(JSON.stringify({ scenario, ...data }))
+}
+
+async function optionallyProfile<T>(page: ChromePage, label: string, exercise: () => Promise<T>) {
+  if (!PROFILE) return exercise()
+
+  const { result, ...profile } = await profileMainThread(page, exercise)
+
+  console.log(JSON.stringify({ scenario: `${label}-cpu-profile`, ...profile }))
+
+  return result
+}
+
+async function publishReply(fixture: FixtureApi, halfway?: () => Promise<void>) {
+  const turn = TURNS + 1
+  const seq = seqOf(turn)
+
+  fixture.publish([
+    record(seq, turn, { type: "user_msg", text: question(turn), clientId: "perf-live" }),
+  ])
+
+  for (let index = 1; index <= 40; index++) {
+    fixture.publish([record(seq + index, turn, { type: "text", delta: `live delta ${index} ` })])
+
+    if (index === 20 && halfway) await halfway()
+    else await Bun.sleep(25)
+  }
+
+  fixture.publish([record(seq + 41, turn, { type: "done" })])
+}
+
+async function typeInComposer(page: ChromePage) {
+  const draft = "Keep the composer responsive while I type."
+  const latencies: number[] = []
+
+  await waitFor(page, COMPOSER, "chat composer")
+  await page.evaluate(`(${COMPOSER}.focus(), true)`, z.boolean())
+
+  const work = await measureMainThread(page, async () => {
+    for (const text of draft) {
+      const before = await page.evaluate("performance.now()", z.number())
+
+      await page.send("Input.insertText", { text })
+      const after = await page.evaluate(
+        `new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))
+        )`,
+        z.number(),
+      )
+
+      latencies.push(after - before)
+    }
+  })
+
+  await waitFor(page, `${COMPOSER}.textContent === ${JSON.stringify(draft)}`, "typed draft")
+  report("typing", {
+    ...work,
+    inputCount: latencies.length,
+    scriptedInputToFrameP50Ms: percentile(latencies, 0.5),
+    scriptedInputToFrameP95Ms: percentile(latencies, 0.95),
+  })
+}
+
+const streamedReply = (delta: number) =>
+  `Array.from(${ROWS}).find((row) => row.textContent.includes('live delta ${delta}'))`
+
+async function followStream(page: ChromePage, fixture: FixtureApi) {
+  const frames = await measureFrames(page, async () => {
+    await publishReply(fixture, () =>
+      waitFor(page, inView(streamedReply(20)), "mid-stream reply in view"),
+    )
+    await waitFor(page, inView(streamedReply(40)), "live tail reply in view")
+    await waitFor(
+      page,
+      `(() => {
+        const view = ${SCROLLER}
+        return view.scrollHeight - view.clientHeight - view.scrollTop <= 8
+      })()`,
+      "follow the streamed reply to the bottom",
+    )
+  })
+
+  assert.ok(frames.sampledFrames > 0, "the browser should paint frames during the stream")
+  report("stream-follow", { ...frames, tailVisible: true })
 }
 
 async function press(page: ChromePage, key: string, virtualKey: number, modifiers = 0) {
@@ -212,15 +304,21 @@ try {
   await withChrome(async (page) => {
     await page.send("Page.addScriptToEvaluateOnNewDocument", { source: installDesktopFind })
 
-    const openMs = await openChat(page, url, TURNS)
+    const beforeOpen = fixture.requests.length
+    const openMs = await optionallyProfile(page, "open", () => openChat(page, url, TURNS))
 
     await Bun.sleep(300)
     const openStats = await stats(page)
+    const media = await coldOpenMetrics(page)
+    const apiRequests = fixture.requests
+      .slice(beforeOpen)
+      .filter((path) => path.startsWith("/api/")).length
 
     if (EXPECT_WINDOWING) assert.ok(openStats.rows < 80, "long chats should mount only nearby rows")
 
-    report("open", { openMs, ...openStats })
+    report("open", { openMs, ...openStats, ...media, apiRequests })
 
+    const beforeScroll = await stats(page)
     const scroll = await page.evaluate(
       `new Promise((resolve) => {
       const view = ${SCROLLER}
@@ -245,7 +343,28 @@ try {
     )
 
     await waitFor(page, inView(userRow(1)), "scroll to first turn")
-    report("scroll-back", { ...scroll, ...(await stats(page)) })
+    const scrollStats = await stats(page)
+    const position = await page.evaluate(
+      `(() => {
+        const box = ${COMPOSER}?.getBoundingClientRect()
+        const sequences = Array.from(${ROWS}, (row) => Number(row.dataset.messageSeq))
+
+        return {
+          composerVisible: Boolean(box && box.top >= 0 && box.bottom <= window.innerHeight + 1),
+          increasing: sequences.every((seq, index) => index === 0 || seq > sequences[index - 1]),
+        }
+      })()`,
+      z.object({ composerVisible: z.boolean(), increasing: z.boolean() }),
+    )
+
+    assert.ok(position.composerVisible, "the composer should stay visible at the start of the chat")
+    assert.ok(position.increasing, "scrolling should keep transcript rows in sequence")
+    report("scroll-back", {
+      ...scroll,
+      ...scrollStats,
+      ...position,
+      longTaskMs: scrollStats.longTaskMs - beforeScroll.longTaskMs,
+    })
 
     if (EXPECT_WINDOWING) {
       assert.equal(scroll.avatarDeferred, true, "rapid scrolling should defer decorative canvases")
@@ -274,24 +393,9 @@ try {
     report("jump", { jumpMs, ...(await stats(page)) })
 
     const anchor = await rowTop(page, middle)
-    const seq = TURNS * 3 + 1
 
-    fixture.publish([
-      record(seq, TURNS + 1, {
-        type: "user_msg",
-        text: question(TURNS + 1),
-        clientId: "perf-live",
-      }),
-    ])
+    await publishReply(fixture)
 
-    for (let index = 1; index <= 40; index++) {
-      fixture.publish([
-        record(seq + index, TURNS + 1, { type: "text", delta: `live delta ${index} ` }),
-      ])
-      await Bun.sleep(25)
-    }
-
-    fixture.publish([record(seq + 41, TURNS + 1, { type: "done" })])
     const shift = Math.abs((await rowTop(page, middle)) - anchor)
 
     assert.ok(shift <= 8, `streaming moved the reading position by ${shift}px`)
@@ -353,6 +457,17 @@ try {
       anchorPreserved: prependShift <= 8,
       ...(await stats(page)),
     })
+
+    thread.fromTurn = 1
+    await openChat(page, url, TURNS)
+    await Bun.sleep(350)
+    const idle = await optionallyProfile(page, "idle", () =>
+      measureMainThread(page, () => Bun.sleep(1000)),
+    )
+
+    report("idle", idle)
+    await optionallyProfile(page, "typing", () => typeInComposer(page))
+    await followStream(page, fixture)
   })
 } finally {
   await fixture.stop()
