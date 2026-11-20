@@ -21,11 +21,12 @@ export class Model extends WorkerEntrypoint {
     const text = typeof raw === "string" ? raw : JSON.stringify(raw ?? "")
     const answered = messages.some((message) => message.role === "tool")
     const question = !answered && text.includes("[[SHOW_QUESTION]]")
-    const consent = !answered && text.includes("[[SHOW_CONSENT]]")
+    const oversized = !answered && text.includes("[[OVERSIZED_CONSENT]]")
+    const consent = oversized || (!answered && text.includes("[[SHOW_CONSENT]]"))
     const name = question ? "ask_user" : "user_memory_write"
     const args = question
       ? { question: ${JSON.stringify(QUESTION)}, options: [{ label: "Blue" }] }
-      : { content: ${JSON.stringify(PROPOSAL)} }
+      : { content: oversized ? "note" + "\\t".repeat(17000) + "end" : ${JSON.stringify(PROPOSAL)} }
     const message = question || consent
       ? { content: "", tool_calls: [{ id: "fixture_call", type: "function",
           function: { name, arguments: JSON.stringify(args) } }] }
@@ -164,6 +165,40 @@ export async function checkAttentionTools(directory: string): Promise<void> {
     assert.equal(consent.body, "Open Vex to review the request.")
     await send(consentThread, "No")
 
+    const botStore = await mf.unsafeGetDurableObjectStorage(FIXTURE.worker, "BotAgent", {
+      name: `${USER}:${bot.id}`,
+    })
+    const oversizedThread = await start("What can you do? [[OVERSIZED_CONSENT]]")
+    const unavailable = await waitFor("the unavailable permission message", async () =>
+      (await events(oversizedThread)).find(
+        (record) =>
+          record.event.type === "text" &&
+          record.event.delta.includes("Vex could not show the full permission request"),
+      ),
+    )
+
+    const discarded = await botStore.exec(
+      "SELECT status, args_json FROM pending_consents WHERE thread_id = ? AND turn_id = ?",
+      oversizedThread,
+      unavailable.turnId,
+    )
+
+    assert.deepEqual(discarded, [{ status: "expired", args_json: "null" }])
+    await send(oversizedThread, "Yes")
+    const followUp = await waitFor("the reply to an unavailable permission request", async () => {
+      const replay = await events(oversizedThread)
+      const reply = replay.filter((record) => record.turnId > unavailable.turnId)
+
+      return reply.some((record) => record.event.type === "done") ? reply : undefined
+    })
+
+    assert.ok(
+      !followUp.some(
+        (record) => record.event.type === "text" && record.event.delta.includes("Still waiting"),
+      ),
+      "The chat asked the user to answer a permission request it could not show",
+    )
+
     const now = Date.now()
     const time = (offset: number) => new Date(now + offset * 60_000).toISOString().slice(11, 16)
     const setQuiet = async (quietHours: { start: string; end: string } | null) => {
@@ -192,9 +227,6 @@ export async function checkAttentionTools(directory: string): Promise<void> {
 
     assert.ok(deferred.subject?.kind === "permission")
     const { requestId } = deferred.subject
-    const botStore = await mf.unsafeGetDurableObjectStorage(FIXTURE.worker, "BotAgent", {
-      name: `${USER}:${bot.id}`,
-    })
 
     await send(quietThread, "No")
     await waitFor("permission decline", async () => {

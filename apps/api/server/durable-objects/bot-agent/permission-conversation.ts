@@ -19,6 +19,7 @@ import { JsonValue } from "@vex/core/utils/json"
 import { createConversationClassifier } from "@vex/engines/permission-review"
 import { threadMessages } from "@vex/server/chat/history-store"
 import {
+  discardUndisplayedAsk,
   openPendingConsents,
   openRuleProposals,
   pendingConsentArgs,
@@ -421,14 +422,16 @@ export function showPermissionMessages(host: BotHost, turn: TurnTools): void {
       ? JSON.stringify(request.draft)
       : pendingConsentArgs(host.storage, threadId, request.id)
   const ask = "draft" in request ? ruleQuestion(request) : consentQuestion(request, rawJson)
+  const canShow =
+    ask &&
+    rawJson !== null &&
+    redactor &&
+    redactor.text(rawJson) === rawJson &&
+    redactor.text(ask) === ask
+  const record = canShow ? writePermissionMessage(host, turn, ask) : null
 
-  if (
-    !ask ||
-    rawJson === null ||
-    !redactor ||
-    redactor.text(rawJson) !== rawJson ||
-    redactor.text(ask) !== ask
-  ) {
+  if (record?.event.type !== "text" || record.event.delta !== ask) {
+    discardUndisplayedAsk(host.storage, request)
     writePermissionMessage(
       host,
       turn,
@@ -438,24 +441,20 @@ export function showPermissionMessages(host: BotHost, turn: TurnTools): void {
     return
   }
 
-  const record = writePermissionMessage(host, turn, ask)
+  recordDisplayedAsk(host.storage, { threadId, turnId, seq: record.seq })
 
-  if (record.event.type === "text" && record.event.delta === ask) {
-    recordDisplayedAsk(host.storage, { threadId, turnId, seq: record.seq })
+  const notice = permissionNotice(turn.botName, {
+    botId: turn.botId,
+    threadId,
+    requestId: request.id,
+    displayedSeq: record.seq,
+  })
 
-    const notice = permissionNotice(turn.botName, {
-      botId: turn.botId,
-      threadId,
-      requestId: request.id,
-      displayedSeq: record.seq,
-    })
-
-    host.waitUntil(
-      getAgentByName(host.env.USER_HUB, turn.userId)
-        .then((hub) => hub.notify(notice))
-        .catch(() => undefined),
-    )
-  }
+  host.waitUntil(
+    getAgentByName(host.env.USER_HUB, turn.userId)
+      .then((hub) => hub.notify(notice))
+      .catch(() => undefined),
+  )
 }
 
 /** The arguments as stored, or undefined when the row cannot be read back. */
