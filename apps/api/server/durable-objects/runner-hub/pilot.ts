@@ -121,6 +121,11 @@ export class PilotTurns {
       if (!claimed) throw new Error(BUSY)
 
       signal.throwIfAborted()
+      const disabled = await this.deps.disabled()
+
+      if (disabled) throw new Error("Account disabled")
+
+      signal.throwIfAborted()
       await this.pilot.checkLimits(signal)
       signal.throwIfAborted()
 
