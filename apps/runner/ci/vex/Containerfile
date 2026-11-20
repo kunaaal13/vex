@@ -3,15 +3,18 @@ ARG NODE_BASE
 
 FROM ${BUN_BASE} AS bun
 
-FROM ${NODE_BASE} AS runtime
+FROM scratch AS source
+COPY . /src/
+
+FROM ${NODE_BASE}
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
-RUN ln -s /usr/local/bin/bun /usr/local/bin/bunx
-
-FROM runtime AS dependencies
-WORKDIR /checkout
-COPY . .
-RUN /usr/bin/bash apps/runner/ci/vex/vex-ci prepare
-
-FROM runtime
-COPY --from=dependencies /out/ /opt/vex-ci/
-COPY --chmod=0755 apps/runner/ci/vex/vex-ci /usr/local/bin/vex-ci
+# Keep the checkout out of the image and commit the dependencies in a single layer.
+RUN --mount=type=bind,from=source,source=/src,target=/vex-source,ro \
+    set -eu; \
+    checkout=$(mktemp -d); \
+    cp -a /vex-source/. "$checkout/"; \
+    (cd "$checkout" && /usr/bin/bash /vex-source/apps/runner/ci/vex/vex-ci prepare); \
+    mv /out /opt/vex-ci; \
+    rm -rf -- "$checkout"; \
+    ln -s /usr/local/bin/bun /usr/local/bin/bunx; \
+    install -m 0755 /vex-source/apps/runner/ci/vex/vex-ci /usr/local/bin/vex-ci
