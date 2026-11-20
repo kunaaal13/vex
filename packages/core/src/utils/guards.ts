@@ -54,6 +54,9 @@ export const isError = (v: unknown): v is Error => v instanceof Error
 /** A raw binary buffer, e.g. a SQLite BLOB column. */
 export const isArrayBuffer = (v: unknown): v is ArrayBuffer => v instanceof ArrayBuffer
 
+/** A byte view, e.g. a BLOB column as `bun:sqlite` returns it. */
+export const isUint8Array = (v: unknown): v is Uint8Array => v instanceof Uint8Array
+
 /** Own or inherited key check that narrows `obj` to include `key`. */
 export const hasKey = <K extends PropertyKey>(obj: unknown, key: K): obj is Record<K, unknown> =>
   isObject(obj) && key in obj

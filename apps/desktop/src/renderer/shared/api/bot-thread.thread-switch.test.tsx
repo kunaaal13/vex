@@ -17,7 +17,7 @@ afterEach(() => {
   for (const pool of pools.splice(0)) pool.close()
 })
 
-function harness(includeTrail = false) {
+function harness() {
   const socket = new TestBotSocket()
   const pool = createBotSocketPool("alice", { connect: () => socket })
   const value = { userId: "alice", pool }
@@ -28,13 +28,10 @@ function harness(includeTrail = false) {
     return <BotConnectionsContext value={value}>{children}</BotConnectionsContext>
   }
 
-  const hook = renderHook(
-    ({ threadId }: { threadId: number }) => useBotThread(1, threadId, { includeTrail }),
-    {
-      initialProps: { threadId: 1 },
-      wrapper: Wrapper,
-    },
-  )
+  const hook = renderHook(({ threadId }: { threadId: number }) => useBotThread(1, threadId), {
+    initialProps: { threadId: 1 },
+    wrapper: Wrapper,
+  })
 
   act(() => socket.open())
 
@@ -121,13 +118,14 @@ test("a stale replay from the previous thread cannot populate the new thread", a
 })
 
 test("an old outline failure cannot change the new thread's readiness or error", async () => {
-  const { socket, result, rerender } = harness(true)
+  const { socket, result, rerender } = harness()
 
+  act(() => result.current.loadOutline())
   await act(async () => {
     socket.reply("subscribe", {
       events: [text(1, 10, "OLD")],
       cursor: 10,
-      window: replayWindow,
+      window: { fromTurn: 2, hasEarlier: true },
     })
     socket.reply("listQueue", { items: [], paused: false })
     socket.reply("limitState", null)

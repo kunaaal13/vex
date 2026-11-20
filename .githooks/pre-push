@@ -6,6 +6,20 @@ if [ "${VEX_SKIP_HOOKS}" = "1" ]; then
   exit 0
 fi
 
+# What the gate checks: the commit, the index and the working tree. Captured before and after
+# verification, so an edit, commit, checkout or stage during the long run cannot slip a tree past
+# the gate that it never described. Sets snap, or fails when any git call fails.
+snapshot() {
+  snap_head=$(git rev-parse HEAD) || return 1
+  snap_index=$(git write-tree) || return 1
+  snap_diff=$(git diff --no-ext-diff --no-textconv --binary HEAD --) || return 1
+  snap_diff=$(printf '%s' "$snap_diff" | git hash-object --stdin) || return 1
+  # The flags are forced: a repository or global setting could otherwise hide untracked or
+  # submodule changes and let a dirty tree reach the gate.
+  snap_status=$(git status --porcelain --untracked-files=all --ignore-submodules=none) || return 1
+  snap=$(printf 'head %s\nindex %s\ndiff %s\nstatus\n%s' "$snap_head" "$snap_index" "$snap_diff" "$snap_status")
+}
+
 head=$(git rev-parse HEAD)
 
 while read -r local_ref local_sha remote_ref remote_sha; do
@@ -17,19 +31,24 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   fi
 done
 
-# The flags are forced: a repository or global setting could otherwise hide untracked or
-# submodule changes and let a dirty tree reach the gate.
-if ! status=$(git status --porcelain --untracked-files=all --ignore-submodules=none); then
-  echo "pre-push: git status failed, so this tree could not be checked. Nothing was pushed." >&2
+if ! snapshot; then
+  echo "pre-push: git could not describe this tree, so it could not be checked. Nothing was pushed." >&2
   exit 1
 fi
 
-if [ -n "$status" ]; then
+before=$snap
+
+if [ -n "$snap_status" ]; then
   echo "pre-push: the working tree has uncommitted changes, so a green gate would not describe $head. Commit or stash them, or VEX_SKIP_HOOKS=1 git push to bypass." >&2
   exit 1
 fi
 
 if ! bun run verify; then
   echo "pre-push: bun run verify is red on $head, push refused. VEX_SKIP_HOOKS=1 git push bypasses this." >&2
+  exit 1
+fi
+
+if ! snapshot || [ "$snap" != "$before" ] || [ "$snap_head" != "$head" ]; then
+  echo "pre-push: HEAD, the index or the working tree changed while bun run verify ran, so the green result may not describe $head. Push refused; push again once the tree is settled, or VEX_SKIP_HOOKS=1 git push to bypass." >&2
   exit 1
 fi

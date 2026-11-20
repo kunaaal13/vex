@@ -6,17 +6,10 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 
 ## Follow-ups from shipped work
 
-1. **The activity report's rollup and its desktop surface.** The turn ledger answers
-   `GET /api/v1/instance-activity` by scanning the whole window, which stops being a request-sized
-   query past roughly a million turns a month; add a `turn_ledger_day` rollup written alongside the
-   ledger, then a chart on the People page. The ledger is off unless `ANALYTICS_DATABASE_URL` is set,
-   and putting it in D1 behind the same boundary is cheaper below the crossover in [data](data.md).
-   Where: `@vex/server/analytics`, `apps/api/server/api/reads.ts`, `pages/settings/ui/people-page.tsx`.
-
-2. **Reactions in rooms.** Rooms do not show reactions; the bot cannot unpin. Where: RoomAgent, `pages/rooms`.
-3. **Codex subagent steps.** Codex's `spawnAgent` shows as a subagent row with no steps: its steps need the ACP `subagents` client capability (native child sessions). Where: `@vex/engines/acp-client`, `acp-events`.
-4. **Projects: what is left.** The setup command's output reaches the chat when it ends, not as it runs (tool events carry no partial output); a project chat gets none of the bot's Vex skills (writing them would touch the user's repository; the CLI still loads the computer's own); the add-project browser cannot make a folder or show hidden ones; a worktree is never removed on its own (only when its chat is deleted and the user says so), and nothing lists worktrees whose chats are gone. Where: `packages/runner/src/projects/worktree.ts` (internal), `workspace`, `features/add-project`.
-5. **Bot self-edit notice.** "Updated its instructions" covers Vector's `bot_update` only; if ordinary bots get a tool to edit their own role, record before and after the same way. Where: `packages/server/src/vector`, timeline.
+1. **Reactions in rooms.** Rooms do not show reactions; the bot cannot unpin. Where: RoomAgent, `pages/rooms`.
+2. **Codex subagent steps.** Codex's `spawnAgent` shows as a subagent row with no steps: its steps need the ACP `subagents` client capability (native child sessions). Where: `@vex/engines/acp-client`, `acp-events`.
+3. **Projects: what is left.** The setup command's output reaches the chat when it ends, not as it runs (tool events carry no partial output); a project chat gets none of the bot's Vex skills (writing them would touch the user's repository; the CLI still loads the computer's own); the add-project browser cannot make a folder or show hidden ones; a worktree is never removed on its own (only when its chat is deleted and the user says so), and nothing lists worktrees whose chats are gone. Where: `packages/runner/src/projects/worktree.ts` (internal), `workspace`, `features/add-project`.
+4. **Bot self-edit notice.** "Updated its instructions" covers Vector's `bot_update` only; if ordinary bots get a tool to edit their own role, record before and after the same way. Where: `packages/server/src/vector`, timeline.
 
 ## Engines and sandbox (check on the next deploy)
 
@@ -24,13 +17,14 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 
 5. **Codex's own tools bypass our cards in the cloud sandbox.** On the runner Codex runs `read-only` (`runnerAcpMode`), so edits, commands and network use ask on our cards. In the sandbox `codex-acp` stays in "agent" mode, where Codex approves its own commands, because `read-only` and `workspace-write` need bwrap and local Docker blocks its user namespaces. Check whether Cloudflare's VM-based containers allow bwrap, then set `acpMode: "read-only"`. Where: `@vex/core/engines/catalog`, `acp-profiles`.
 6. **Smaller instance.** The sandbox runs on `standard-1` (4 GiB, ½ vCPU); one turn peaks at ~360 MiB (Codex) or ~340 MiB (Claude Code), so `basic` (1 GiB, ¼ vCPU) fits one or two turns. Measure turn time on `basic`. Where: `Sandbox.container()`.
-7. **Egress allowlist.** The sandbox reaches the whole internet, so an injected prompt could exfiltrate the CLI's login. Tried: `enableInternet: false` plus `interceptOutboundHttps` to a `SandboxEgress` entrypoint, trusting the containers CA (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`). Anthropic works; chatgpt.com answers Worker-forwarded requests with 403, so Codex breaks, and both share one container. Options: a locked-down container per engine, or wait for direct-egress allowlists. Where: Sandbox DO, `entry.ts`.
-8. **Add a machine over SSH.** The [runner installer](../apps/runner/README.md) already pairs a macOS or Linux computer from that computer's shell. An SSH option in Settings → Computers could run the same installer on a VPS. Use the user's system SSH configuration, keys and agent. Keep the host-key check and show interactive prompts. The runner connects out to Vex once paired. [hardbeat920/monocode: `docs/remote-access.md`; t3code: `docs/user/remote-access.md`] Where: `apps/runner`, desktop main, Settings → Computers.
+7. **One engine's sandbox turns run one at a time.** A CLI's state folder holds its skills folder and its rotating login, so two turns on one engine would rewrite each other's skills and lose a refresh. `SandboxExecution` queues them per engine and hands a queued turn the newest login a CLI wrote. Give each turn its own skills folder and login copy (the CLI's session history must stay shared for resume), then reconcile the refreshed login back so turns can run in parallel. Where: `sandbox/execution.ts`, `acp-profiles`.
+8. **Egress allowlist.** The sandbox reaches the whole internet, so an injected prompt could exfiltrate the CLI's login. Tried: `enableInternet: false` plus `interceptOutboundHttps` to a `SandboxEgress` entrypoint, trusting the containers CA (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`). Anthropic works; chatgpt.com answers Worker-forwarded requests with 403, so Codex breaks, and both share one container. Options: a locked-down container per engine, or wait for direct-egress allowlists. Where: Sandbox DO, `entry.ts`.
+9. **Add a machine over SSH.** The [runner installer](../apps/runner/README.md) already pairs a macOS or Linux computer from that computer's shell. An SSH option in Settings → Computers could run the same installer on a VPS. Use the user's system SSH configuration, keys and agent. Keep the host-key check and show interactive prompts. The runner connects out to Vex once paired. [hardbeat920/monocode: `docs/remote-access.md`; t3code: `docs/user/remote-access.md`] Where: `apps/runner`, desktop main, Settings → Computers.
 
    The [Windows preview](../apps/runner/README.md#windows-foreground-preview) runs in the foreground. A Windows login service and crash recovery are pending.
 
-9. **Several accounts per engine.** Use one account until it nears a limit, then the one that resets first. UserHub stores one sealed credential per `provider` in `api_keys`, including one sandbox sign-in per subscription CLI. [openbot: `agent/provider-account-pool.ts`] Where: UserHub, Sandbox credentials.
-10. **Fast path.** Answer short, action-free messages without starting a CLI, with one `escalate` tool whose status replaces the loader; first token under 1.2 s. [busy: `docs/fast-path.md`]
+10. **Several accounts per engine.** Use one account until it nears a limit, then the one that resets first. UserHub stores one sealed credential per `provider` in `api_keys`, including one sandbox sign-in per subscription CLI. [openbot: `agent/provider-account-pool.ts`] Where: UserHub, Sandbox credentials.
+11. **Fast path.** Answer short, action-free messages without starting a CLI, with one `escalate` tool whose status replaces the loader; first token under 1.2 s. [busy: `docs/fast-path.md`]
 
 ## InstaBox pilot
 
@@ -72,43 +66,33 @@ and [InstaBox machine limits](https://instabox.sh/docs/concepts).
 
 ## Performance
 
-Measured on the renderer benchmark (`bun apps/desktop/scripts/perf/run.ts`); each entry names the
-metric it moves.
+Each entry names the work it removes and where it lives.
 
 1. **Orb painting is still redrawn per dot.** Every visible avatar paints its stock frame once per
    rendered frame, one `fillStyle` string, `beginPath`, `arc` and `fill` per dot (~720 of them).
    Bucketing the ink into one path per shade measured 3.5x faster, but composites overlapping dots
    once and so is not pixel-identical: it needs a visual check before it lands. Where:
    `thinking-orbs`' `paint`, `shared/hooks/use-avatar-renderer.ts`.
-2. **The transcript outline ships the chat's text on every open.** `messageTrail` pages 500 rows at
-   a time and the rail is usually collapsed, so a long chat pays ~300 KB of text to draw a list of
-   jumps. Fetch it when the rail opens. Where: `shared/api/bot-thread.ts`, `features/chat-outline`.
-3. **Home repaints a full-surface shader at 30fps while idle.** The dotted ambient background is the
+2. **Home repaints a full-surface shader at 30fps while idle.** The dotted ambient background is the
    default style and animates whether or not anything on the page changed. Demote it to a still
    frame after a few seconds without input, as the avatar scheduler already does for scroll.
    Where: `features/ambient-background`, `shared/lib/use-background-style.ts`.
-4. **The nightly upload sweep wakes every bot and room.** `sweepUploads` runs per user hub and each
+3. **The nightly upload sweep wakes every bot and room.** `sweepUploads` runs per user hub and each
    bot answers with a scan of `messages` plus a `json_extract` over every `tool_end`. Move the
    reference counts to a table written when an attachment is used. Where: `user-hub/account.ts`,
    `bot-agent/conversation/chats.ts`.
-5. **Run context is rebuilt from the whole thread on every tool call.** `threadToolEvents` parses
+4. **Run context is rebuilt from the whole thread on every tool call.** `threadToolEvents` parses
    every tool event of the thread to answer a question about the last 24; the read that remains is
    bounded, the permission base is not. Build it once per turn and append. Where:
    `bot-agent/permissions.ts`, `packages/server/src/chat/history-store.ts`.
-6. **Checkpoint capture sits in front of the first token.** `beginCheckpoint` runs 8 git
+5. **Checkpoint capture sits in front of the first token.** `beginCheckpoint` runs 8 git
    invocations and is awaited before the CLI is spawned, though its deadline is a second or more
    away. Hand it to `runAcpTurn` as a promise started before the prompt. Where:
    `packages/runner/src/projects/checkpoints.ts`, `runner/runner.ts`.
-7. **The live projection grows for the life of a chat.** `useBotThread` only ever folds into one
-   `ThreadView`; the windowing above it stops the DOM growing but not the model. `trim`, `trimView`
-   and `cutTurnOf` are implemented and tested there, and the scroll layer can request a cut, but
-   wiring it up breaks `?at=` jumps to a trimmed message and the transcript's jump and stream-hold
-   scenarios: the jump path gives up instead of paging back to the cut. Wire it after the jump path
-   pages to a seq the projection no longer holds. Where: `shared/api/bot-thread.ts`,
-   `pages/chat/ui/transcript-rows.tsx`.
-8. **Expanded diffs need a benchmark.** The `--coding` renderer benchmark covers tool calls,
-   collapsed edits, approval cards and sandboxed views. Add a scenario that opens a large diff and
-   measures its first render and scroll. Where: `apps/desktop/scripts/perf/run.ts`.
+6. **Closed edit rows render their whole diff.** A tool chip's `<details>` mounts `CallDetails`
+   while closed, so a 1,500-line edit renders all 1,246 diff lines (23,000 shadow nodes) on chat
+   open: ~780 ms of long tasks on an M1. Mounting the diff on first open would move that cost to the
+   expand. Where: `entities/timeline/ui/timeline-items.tsx`.
 
 ## Rooms
 

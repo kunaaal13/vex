@@ -1,40 +1,56 @@
-import { roomAgentName } from "@vex/core/auth/access"
 import type { CreateRoomInput, RoomIdInput, UpdateRoomInput } from "@vex/core/rooms/schema"
 import { type Room } from "@vex/core/rooms/schema"
-import { RoomRow } from "@vex/server/database/user-hub"
-import { getAgentByName } from "agents"
+import { NEXT_ROOM_ID, RoomRow } from "@vex/server/database/user-hub"
 import type { Agent } from "agents"
 
 /** Capabilities used by the rooms workflows; SQL and storage must share the hub database. */
 export interface UserHubRoomsDependencies {
+  storage: DurableObjectStorage
   sql: Agent<Env>["sql"]
-  env: Pick<Env, "ROOM_AGENT">
-  userId: string
+  /** Wipes the room's RoomAgent and its log. */
+  destroyRoom: (roomId: number) => Promise<void>
 }
 
 /** Owns the user hub’s rooms workflows without depending on its transport facade. */
 export class UserHubRooms {
   constructor(private readonly dependencies: UserHubRoomsDependencies) {}
 
+  /** Every room, oldest first, with its members in their order; one read for all memberships. */
   listRooms(): Room[] {
-    return RoomRow.array()
-      .parse(this.dependencies.sql`SELECT * FROM rooms ORDER BY created_at`)
-      .map((row) => this.toRoom(row))
+    const rows = RoomRow.array().parse(
+      this.dependencies.sql`SELECT * FROM rooms ORDER BY created_at`,
+    )
+    const members = new Map<number, number[]>()
+
+    for (const member of this.dependencies.sql<{ room_id: number; bot_id: number }>`
+      SELECT room_id, bot_id FROM room_members ORDER BY room_id, position`) {
+      const botIds = members.get(member.room_id) ?? []
+
+      botIds.push(member.bot_id)
+      members.set(member.room_id, botIds)
+    }
+
+    return rows.map((row) => toRoom(row, members.get(row.id) ?? []))
   }
 
   createRoom(input: CreateRoomInput): Room {
     const { name, botIds } = input
 
     const [row] = RoomRow.array().parse(
-      this.dependencies
-        .sql`INSERT INTO rooms (name, created_at) VALUES (${name}, ${Date.now()}) RETURNING *`,
+      this.dependencies.storage.sql
+        .exec(
+          `INSERT INTO rooms (id, name, created_at) VALUES (${NEXT_ROOM_ID}, ?, ?) RETURNING *`,
+          name,
+          Date.now(),
+        )
+        .toArray(),
     )
 
     if (!row) throw new Error("Room insert returned no row")
 
     this.setMembers(row.id, botIds)
 
-    return this.toRoom(row)
+    return toRoom(row, this.memberIds(row.id))
   }
 
   updateRoom(input: UpdateRoomInput): Room {
@@ -56,12 +72,8 @@ export class UserHubRooms {
   /** Deletes the room and its log. The members' "Room · …" chats stay with each bot. */
   async deleteRoom(input: RoomIdInput): Promise<void> {
     const { roomId } = input
-    const room = await getAgentByName(
-      this.dependencies.env.ROOM_AGENT,
-      roomAgentName(this.dependencies.userId, roomId),
-    )
 
-    await room.destroy()
+    await this.dependencies.destroyRoom(roomId)
 
     this.dependencies.sql`DELETE FROM room_members WHERE room_id = ${roomId}`
     this.dependencies.sql`DELETE FROM rooms WHERE id = ${roomId}`
@@ -85,7 +97,7 @@ export class UserHubRooms {
       this.dependencies.sql`SELECT * FROM rooms WHERE id = ${roomId}`,
     )
 
-    return row ? this.toRoom(row) : null
+    return row ? toRoom(row, this.memberIds(row.id)) : null
   }
 
   /** Replaces a room's members, in the given order; ids that are not this user's bots are dropped. */
@@ -106,15 +118,16 @@ export class UserHubRooms {
     }
   }
 
-  private toRoom(row: RoomRow): Room {
-    const members = this.dependencies.sql<{ bot_id: number }>`
-      SELECT bot_id FROM room_members WHERE room_id = ${row.id} ORDER BY position`
-
-    return {
-      id: row.id,
-      name: row.name,
-      botIds: members.map((member) => member.bot_id),
-      createdAt: row.created_at,
-    }
+  /** One room's members, in their order. */
+  private memberIds(roomId: number): number[] {
+    return this.dependencies.sql<{ bot_id: number }>`
+      SELECT bot_id FROM room_members WHERE room_id = ${roomId} ORDER BY position`.map(
+      (member) => member.bot_id,
+    )
   }
+}
+
+/** A `rooms` row and its members → the wire shape. */
+function toRoom(row: RoomRow, botIds: number[]): Room {
+  return { id: row.id, name: row.name, botIds, createdAt: row.created_at }
 }

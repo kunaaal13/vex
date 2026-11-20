@@ -97,8 +97,14 @@ test("an idle quit asks, with Quit ready for Return", async () => {
 })
 
 test("running turns are named, counted, and timed beside a working mark", async () => {
+  // Start times are taken here, not at file load, so a slow run cannot turn "5s" into "6s".
+  const now = Date.now()
+
   stubBridge()
-  await askAbout(running)
+  await askAbout([
+    { id: "turn-1", text: "Tidy the settings page", startedAt: now - 5000 },
+    { id: "turn-2", text: "Review the diff", startedAt: now - 65_000 },
+  ])
 
   expect(screen.getByRole("heading", { name: "Quit Vex? 2 turns are running" })).toBeDefined()
   expect(screen.getByText("Tidy the settings page")).toBeDefined()

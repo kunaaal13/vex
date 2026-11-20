@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 
 /** Every screen that puts its own bar under the title bar: the chat and a room. */
-const BARS = ["pages/chat/ui/chat-page.tsx", "pages/rooms/ui/room-page.tsx"]
+const BARS = ["pages/chat/ui/chat-header.tsx", "pages/rooms/ui/room-page.tsx"]
 
 describe("app bar", () => {
   test("both bars move with the sidebar instead of snapping", () => {

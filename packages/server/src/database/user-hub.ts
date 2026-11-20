@@ -379,7 +379,44 @@ export const USER_HUB_MIGRATIONS: Migrations = [
   `CREATE TABLE attachment_deletions (attachment_id TEXT PRIMARY KEY)`,
   `CREATE TABLE attachment_generation (id INTEGER PRIMARY KEY CHECK (id = 1), value INTEGER NOT NULL)`,
   `INSERT INTO attachment_generation (id, value) VALUES (1, 0)`,
+  // The highest bot and room id ever handed out. `INTEGER PRIMARY KEY` reuses a deleted row's id,
+  // and commitments, BotAgent room chats and agent names outlive the row, so a new bot or room
+  // takes `last_id + 1` (`NEXT_BOT_ID`, `NEXT_ROOM_ID`) instead. The bot mark is seeded from
+  // every table that can still name a deleted bot; room members cascade with their room.
+  `CREATE TABLE id_high_water (
+    entity TEXT PRIMARY KEY CHECK (entity IN ('bot', 'room')),
+    last_id INTEGER NOT NULL
+  )`,
+  `INSERT INTO id_high_water (entity, last_id) VALUES
+    ('bot', (SELECT MAX(id) FROM (
+      SELECT IFNULL(MAX(id), 0) AS id FROM bots
+      UNION ALL SELECT IFNULL(MAX(bot_id), 0) FROM commitments
+      UNION ALL SELECT IFNULL(MAX(bot_id), 0) FROM commitment_checks
+      UNION ALL SELECT IFNULL(MAX(bot_id), 0) FROM desk_cards
+      UNION ALL SELECT IFNULL(MAX(bot_id), 0) FROM chat_link_keys
+      UNION ALL SELECT IFNULL(MAX(bot_id), 0) FROM inbox_threads
+      UNION ALL SELECT IFNULL(MAX(bot_id), 0) FROM bot_browser_sites
+    ))),
+    ('room', (SELECT IFNULL(MAX(id), 0) FROM rooms))`,
+  // An insert that would take an id at or below the mark (an implicit id after the newest row was
+  // deleted, or an explicit old one) fails instead of reusing it.
+  `CREATE TRIGGER bots_fresh_id BEFORE INSERT ON bots
+    WHEN NEW.id IS NULL OR NEW.id <= (SELECT last_id FROM id_high_water WHERE entity = 'bot')
+    BEGIN SELECT RAISE(ABORT, 'Bot ids are never reused'); END`,
+  `CREATE TRIGGER bots_high_water AFTER INSERT ON bots
+    BEGIN UPDATE id_high_water SET last_id = MAX(last_id, NEW.id) WHERE entity = 'bot'; END`,
+  `CREATE TRIGGER rooms_fresh_id BEFORE INSERT ON rooms
+    WHEN NEW.id IS NULL OR NEW.id <= (SELECT last_id FROM id_high_water WHERE entity = 'room')
+    BEGIN SELECT RAISE(ABORT, 'Room ids are never reused'); END`,
+  `CREATE TRIGGER rooms_high_water AFTER INSERT ON rooms
+    BEGIN UPDATE id_high_water SET last_id = MAX(last_id, NEW.id) WHERE entity = 'room'; END`,
 ]
+
+/** SQL for a new bot's id: one past every bot id ever handed out, so a deleted bot's never returns. */
+export const NEXT_BOT_ID = "(SELECT last_id + 1 FROM id_high_water WHERE entity = 'bot')"
+
+/** SQL for a new room's id: one past every room id ever handed out, so a deleted room's never returns. */
+export const NEXT_ROOM_ID = "(SELECT last_id + 1 FROM id_high_water WHERE entity = 'room')"
 
 export const BotRow = z.object({
   id: z.int().positive(),

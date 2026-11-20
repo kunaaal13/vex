@@ -116,7 +116,7 @@ function RoomChat({
   const {
     state,
     messages,
-    trailMessages,
+    outline,
     send,
     loadThrough,
     history,
@@ -128,6 +128,7 @@ function RoomChat({
     historyError,
     trailError,
     retryTrail,
+    loadOutline,
     setPinned,
   } = useRoom(userId, room.id)
   // Members run different models; each reads what its model can and gets a note for the rest.
@@ -157,8 +158,8 @@ function RoomChat({
     messages.length > 0 || working !== null,
   )
   const holdScroll = useKeepScrollOnPrepend(scroller, messages[0]?.id)
-  const outlineMessages = useMemo(() => messages.map(roomOutlineMessage), [messages])
-  const outlineTrail = useMemo(() => trailMessages.map(roomOutlineMessage), [trailMessages])
+  const shownAsChat = useMemo(() => messages.map(roomOutlineMessage), [messages])
+  const outlineAsChat = useMemo(() => outline.map(roomOutlineMessage), [outline])
   const outlineTimes = useMemo(
     () =>
       messages.map((message) => ({
@@ -324,8 +325,8 @@ function RoomChat({
           </section>
           <ChatOutline
             marks="messages"
-            messages={outlineMessages}
-            trailMessages={outlineTrail}
+            outline={outlineAsChat}
+            shown={shownAsChat}
             turnTimes={outlineTimes}
             scroller={scroller}
             atEnd={!history && atEnd}
@@ -334,6 +335,7 @@ function RoomChat({
             onTogglePin={togglePin}
             onJump={release}
             onLoadThrough={loadThrough}
+            onOpen={loadOutline}
           />
           <JumpToLatest
             visible={history || !atEnd}

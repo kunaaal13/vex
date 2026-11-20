@@ -1,4 +1,4 @@
-import { type AcpCredentials, acpLaunch } from "@vex/core/engines/acp-profiles"
+import { type AcpCredentials, type AcpLaunch, acpLaunch } from "@vex/core/engines/acp-profiles"
 import type { DeliveryLog } from "@vex/core/engines/delivery"
 import { CheckpointRef, type RestoreResult } from "@vex/core/engines/events"
 import { isSafeSkillPath } from "@vex/core/skills/skill-bundle"
@@ -53,11 +53,17 @@ function checkpointPlace(cwd: string): CheckpointPlace {
   return { gitDir: `/workspace/.checkpoints/${cwd.split("/").at(-1) ?? "bot"}.git`, workTree: cwd }
 }
 
-/** Persist rotated credentials after every CLI attempt, including failed attempts. */
-type ResealLogins = (
-  engineId: string,
-  files: readonly { path: string; content: string; login?: true }[],
-) => Promise<void>
+/** Persists a login a CLI rewrote (its rotated refresh token) back to the user's vault. */
+type ResealLogin = (engineId: string, login: string) => Promise<void>
+
+/** A file a CLI launch writes; `login` marks one the CLI may rewrite when it refreshes. */
+type LaunchFile = AcpLaunch["files"][number]
+
+/** The newest login an engine's CLI wrote here, and the logins it replaced. */
+interface LoginRefresh {
+  fresh: string
+  stale: Set<string>
+}
 
 interface ExecutionContainer extends Pick<
   SandboxContainer,
@@ -72,11 +78,18 @@ export class SandboxExecution {
   private readonly stops = new Map<string, AbortController>()
   /** Running turns' steering handles, by `stopKey`. */
   private readonly steers = new Map<string, TurnSteer>()
+  /**
+   * The tail of each engine's queue. One engine's CLIs share a state folder, skills folder and
+   * rotating login, so they run one at a time (an interim guard until each turn gets its own).
+   */
+  private readonly engineQueues = new Map<string, Promise<void>>()
+  /** Logins CLIs refreshed here, by engine, so a turn opened with an older copy gets the newest. */
+  private readonly logins = new Map<string, LoginRefresh>()
 
   constructor(
     private readonly container: ExecutionContainer,
     private readonly deliveryLog: DeliveryLog,
-    private readonly resealLogins: ResealLogins,
+    private readonly resealLogin: ResealLogin,
   ) {}
 
   /** The models a CLI offers for this login, asked of the CLI itself (one throwaway session). */
@@ -87,27 +100,31 @@ export class SandboxExecution {
 
     // Its own state dir: a turn may be running Codex at the same time.
     const launch = acpLaunch(engineId, credentials, `/home/agent/.models-${engineId}`)
-
-    const container = await this.container.container()
-    const cwd = "/workspace"
-
-    for (const file of launch.files) await this.container.writeFile(file.path, file.content)
-
-    const process = await container.exec(launch.cmd, {
-      cwd,
-      env: launch.env,
-      stdin: "pipe",
-      stdout: "pipe",
-      stderr: "ignore",
-    })
-
-    if (!process.stdin || !process.stdout) throw new Error("The engine process has no stdio")
+    const release = await this.queue(engineId)
 
     try {
-      return await listAcpModels({ stdin: process.stdin, stdout: process.stdout }, cwd)
+      const container = await this.container.container()
+      const cwd = "/workspace"
+      const files = await this.writeLaunchFiles(engineId, launch)
+
+      const process = await container.exec(launch.cmd, {
+        cwd,
+        env: launch.env,
+        stdin: "pipe",
+        stdout: "pipe",
+        stderr: "ignore",
+      })
+
+      if (!process.stdin || !process.stdout) throw new Error("The engine process has no stdio")
+
+      try {
+        return await listAcpModels({ stdin: process.stdin, stdout: process.stdout }, cwd)
+      } finally {
+        process.kill()
+        await this.resealLogins(engineId, files)
+      }
     } finally {
-      process.kill()
-      await this.resealLogins(engineId, launch.files)
+      release()
     }
   }
 
@@ -143,13 +160,18 @@ export class SandboxExecution {
     this.stops.set(turn.stopKey, stop)
     this.steers.set(turn.stopKey, steering)
 
+    let release: (() => void) | undefined
+
     try {
       const launch = acpLaunch(turn.engineId, turn.credentials)
+
+      release = await this.queue(turn.engineId, stop.signal)
+
       const container = await this.container.container()
 
       await this.container.run(["mkdir", "-p", turn.cwd])
 
-      for (const file of launch.files) await this.container.writeFile(file.path, file.content)
+      const files = await this.writeLaunchFiles(turn.engineId, launch)
 
       // This bot's skills only: another bot's (or a removed skill) must not linger from an earlier turn.
       await this.container.run(["rm", "-rf", launch.skillsDir])
@@ -232,11 +254,86 @@ export class SandboxExecution {
         // Always kill the CLI, even if checkpoint setup or teardown failed.
         process.kill()
         // Also after a failed turn: the CLI may have rotated its login before it failed.
-        await this.resealLogins(turn.engineId, launch.files)
+        await this.resealLogins(turn.engineId, files)
       }
     } finally {
+      release?.()
       this.stops.delete(turn.stopKey)
       this.steers.delete(turn.stopKey)
+    }
+  }
+
+  /**
+   * Waits for this engine's earlier CLIs to finish; the returned function lets the next one run.
+   * A stop while waiting leaves the queue at once.
+   */
+  private async queue(engineId: string, signal?: AbortSignal): Promise<() => void> {
+    const previous = this.engineQueues.get(engineId) ?? Promise.resolve()
+    let resolveDone: (() => void) | undefined
+
+    const done = new Promise<void>((resolve) => {
+      resolveDone = resolve
+    })
+    const release = () => resolveDone?.()
+    const tail = previous.then(() => done)
+
+    this.engineQueues.set(engineId, tail)
+    void tail.then(() => this.dequeue(engineId, tail))
+
+    const stopped = new Promise<never>((_resolve, reject) => {
+      const stop = () => reject(new Error("The turn was stopped"))
+
+      if (signal?.aborted) stop()
+
+      signal?.addEventListener("abort", stop, { once: true })
+    })
+
+    try {
+      await Promise.race([previous, stopped])
+    } catch (cause) {
+      release()
+
+      throw cause
+    }
+
+    return release
+  }
+
+  /** Forgets an engine's queue once its last CLI is done, unless another joined it since. */
+  private dequeue(engineId: string, tail: Promise<void>): void {
+    if (this.engineQueues.get(engineId) === tail) this.engineQueues.delete(engineId)
+  }
+
+  /** Writes a launch's files, swapping a login another CLI here already replaced for the newest. */
+  private async writeLaunchFiles(engineId: string, launch: AcpLaunch): Promise<LaunchFile[]> {
+    const refresh = this.logins.get(engineId)
+    const files = launch.files.map((file) =>
+      file.login && refresh?.stale.has(file.content) ? { ...file, content: refresh.fresh } : file,
+    )
+
+    for (const file of files) await this.container.writeFile(file.path, file.content)
+
+    return files
+  }
+
+  /**
+   * Seals back each login the CLI rewrote, after every CLI process (failed turns too: it may have
+   * refreshed first). The vault's copy may be older than a queued turn's, so it is remembered here.
+   */
+  private async resealLogins(engineId: string, files: readonly LaunchFile[]): Promise<void> {
+    for (const file of files) {
+      if (!file.login) continue
+
+      const content = await this.container.run(["cat", file.path]).catch(() => null)
+
+      if (!content?.trim() || content.trim() === file.content.trim()) continue
+
+      const refresh = this.logins.get(engineId) ?? { fresh: content, stale: new Set<string>() }
+
+      refresh.stale.add(file.content)
+      refresh.fresh = content
+      this.logins.set(engineId, refresh)
+      await this.resealLogin(engineId, content)
     }
   }
 }

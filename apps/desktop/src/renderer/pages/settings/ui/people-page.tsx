@@ -130,7 +130,7 @@ export function PeoplePage({ userId }: { userId: string }) {
     <>
       <SettingsHeader
         title="People"
-        description="Everyone in this workspace, what they used this month, and their monthly limits."
+        description="Everyone in this workspace, their recent activity, what they used this month, and their monthly limits."
       />
       <SettingsSection title="Invite someone">
         <SettingsCard>

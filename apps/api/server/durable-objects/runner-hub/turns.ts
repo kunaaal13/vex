@@ -37,10 +37,14 @@ interface PendingTurn {
   bridge: AcpBridge
   resolve: (result: AcpTurnResult) => void
   reject: (error: Error) => void
-  /** The last message `seq` taken from the runner; anything at or below it is a replay. */
+  /** The last message `seq` received from the runner; anything at or below it is a replay. */
   seq: number
+  /** The last `seq` the bridge took, in order; acknowledgements never pass it. */
+  committed: number
   /** The last `seq` acknowledged to the runner. */
   acked: number
+  /** Received messages reach the bridge one at a time, in `seq` order, along this chain. */
+  delivery: Promise<void>
   /** Permission answers given, by ask id: resent when the runner reconnects still waiting. */
   answers: Map<string, boolean>
   /** Whether the user stopped it: resent as `turn.cancel` when the runner reconnects. */
@@ -75,7 +79,11 @@ export class RunnerTurns {
       case "turn.event": {
         const turn = this.take(runnerId, message)
 
-        if (turn) void turn.bridge.event(message.event)
+        if (turn) {
+          this.deliver(message.turnId, turn, message.seq, false, () =>
+            turn.bridge.event(message.event),
+          )
+        }
 
         break
       }
@@ -101,27 +109,34 @@ export class RunnerTurns {
           parentCallId: message.ask.parentCallId ?? null,
         }
 
-        void Promise.resolve(turn.bridge.permission(ask))
-          .catch(() => false)
-          .then((allow) => {
-            if (this.turns.get(message.turnId) !== turn || turn.cancelled) return false
+        // The ask commits once the bridge has it; its answer may take minutes and is resent on
+        // reconnect, so later messages do not wait for it.
+        this.deliver(message.turnId, turn, message.seq, false, () => {
+          void Promise.resolve(turn.bridge.permission(ask))
+            .catch(() => false)
+            .then((allow) => {
+              if (this.turns.get(message.turnId) !== turn || turn.cancelled) return false
 
-            if (this.expireIfOverdue(message.turnId, turn)) return false
+              if (this.expireIfOverdue(message.turnId, turn)) return false
 
-            turn.answers.set(message.askId, allow)
-            this.send(turn.runnerId, { type: "permission.result", askId: message.askId, allow })
+              turn.answers.set(message.askId, allow)
+              this.send(turn.runnerId, { type: "permission.result", askId: message.askId, allow })
 
-            return allow
-          })
+              return allow
+            })
+        })
         break
       }
 
       case "turn.done": {
         const turn = this.take(runnerId, message)
 
+        // Settles behind the turn's earlier messages, so the bot never sees the end first.
         if (turn) {
-          turn.lease?.deliveryChanged(true)
-          this.finish(message.turnId)?.resolve(message.result)
+          this.deliver(message.turnId, turn, message.seq, true, () => {
+            turn.lease?.deliveryChanged(true)
+            this.finish(message.turnId)?.resolve(message.result)
+          })
         }
 
         break
@@ -131,8 +146,10 @@ export class RunnerTurns {
         const turn = this.take(runnerId, message)
 
         if (turn) {
-          turn.lease?.deliveryChanged(true)
-          this.finish(message.turnId)?.reject(new Error(message.error))
+          this.deliver(message.turnId, turn, message.seq, true, () => {
+            turn.lease?.deliveryChanged(true)
+            this.finish(message.turnId)?.reject(new Error(message.error))
+          })
         }
 
         break
@@ -200,7 +217,9 @@ export class RunnerTurns {
         resolve,
         reject,
         seq: 0,
+        committed: 0,
         acked: 0,
+        delivery: Promise.resolve(),
         answers: new Map(),
         cancelled: false,
         lease,
@@ -397,8 +416,8 @@ export class RunnerTurns {
     }
   }
   /**
-   * Takes one numbered turn message: a replay already seen is skipped, a gap (messages lost while
-   * offline) fails the turn, and every so often the runner hears what the hub has.
+   * Takes one numbered turn message: a replay already seen is skipped and a gap (messages lost
+   * while offline) fails the turn. `deliver` acknowledges it once the bridge has it.
    */
   private take(runnerId: string, message: RunnerTurnMessage): PendingTurn | null {
     const turn = this.turns.get(message.turnId)
@@ -430,14 +449,63 @@ export class RunnerTurns {
     turn.seq = message.seq
     this.keepAlive(message.turnId)
 
-    const due = terminal || turn.seq - turn.acked >= ACK_EVERY
+    return turn
+  }
 
-    if (due) {
-      turn.acked = turn.seq
-      this.send(turn.runnerId, { type: "turn.ack", turnId: message.turnId, seq: turn.seq })
+  /**
+   * Hands one received message to the bridge behind the turn's earlier ones. It counts as
+   * committed, and is acknowledged every so often, only after `work` succeeds. A terminal
+   * message is acknowledged once the earlier ones are in, then settles the turn. A failed
+   * delivery fails the turn unacknowledged.
+   */
+  private deliver(
+    turnId: string,
+    turn: PendingTurn,
+    seq: number,
+    terminal: boolean,
+    work: () => void | Promise<void>,
+  ): void {
+    turn.delivery = turn.delivery
+      .then(() => this.deliverNext(turnId, turn, seq, terminal, work))
+      .catch(() => {
+        if (this.turns.get(turnId) !== turn) return
+
+        this.expire(turnId, "The turn's progress could not reach the bot. Send it again.")
+      })
+  }
+
+  /** One step of `deliver`, run once every earlier message of the turn has been delivered. */
+  private async deliverNext(
+    turnId: string,
+    turn: PendingTurn,
+    seq: number,
+    terminal: boolean,
+    work: () => void | Promise<void>,
+  ): Promise<void> {
+    // Ended while waiting (expired, stopped, gap): nobody is listening any more.
+    if (this.turns.get(turnId) !== turn) return
+
+    if (terminal) {
+      this.commit(turnId, turn, seq, true)
+      await work()
+
+      return
     }
 
-    return turn
+    await work()
+    this.commit(turnId, turn, seq, false)
+  }
+
+  /** Records `seq` as delivered and lets the runner free its buffer when an ack is due. */
+  private commit(turnId: string, turn: PendingTurn, seq: number, terminal: boolean): void {
+    turn.committed = seq
+
+    const due = terminal || turn.committed - turn.acked >= ACK_EVERY
+
+    if (!due) return
+
+    turn.acked = turn.committed
+    this.send(turn.runnerId, { type: "turn.ack", turnId, seq: turn.committed })
   }
 
   private keepAlive(turnId: string): void {

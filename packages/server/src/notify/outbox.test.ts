@@ -331,3 +331,70 @@ describe("quiet hours", () => {
     expect(parseQuietHours(null)).toBeNull()
   })
 })
+
+/** Records every query `storage.sql.exec` runs, so a test can read its query plan. */
+function recordQueries(storage: DurableObjectStorage): string[] {
+  const queries: string[] = []
+  const exec = storage.sql.exec.bind(storage.sql)
+
+  storage.sql.exec = <T extends Record<string, SqlStorageValue>>(
+    query: string,
+    ...bindings: SqlStorageValue[]
+  ) => {
+    queries.push(query)
+
+    return exec<T>(query, ...bindings)
+  }
+
+  return queries
+}
+
+/** A background notice for its own turn, so each is a separate event. */
+const turnNotice = (turnId: number) =>
+  backgroundNotice(bot, { label: "Check", threadId: 2, turnId }, "Done")
+
+describe("notification history", () => {
+  test("lists the newest 50 events with their delivery counts", () => {
+    const storage = setup()
+
+    enqueueNotice(storage, turnNotice(60), ["phone", "laptop"], false, 60_000)
+
+    for (const delivery of claimNotices(storage, 60_000)) {
+      finishNotice(storage, delivery, delivery.endpoint === "phone" ? "sent" : "gone", 60_000)
+    }
+
+    enqueueNotice(storage, turnNotice(59), ["phone", "laptop"], false, 59_000)
+    enqueueNotice(storage, turnNotice(1), ["phone"], false, 1000)
+
+    for (let turn = 2; turn <= 58; turn++) {
+      enqueueNotice(storage, turnNotice(turn), [], false, turn * 1000)
+    }
+
+    const records = notificationRecords(storage)
+
+    expect(records.map((record) => record.at)).toEqual(
+      Array.from({ length: 50 }, (_, index) => (60 - index) * 1000),
+    )
+    expect(records[0]).toMatchObject({ sent: 1, failed: 1, pending: 0, suppressed: 0 })
+    expect(records[1]).toMatchObject({ sent: 0, failed: 0, pending: 2, suppressed: 0 })
+    expect(records[2]).toMatchObject({ sent: 0, failed: 0, pending: 0, suppressed: 0 })
+  })
+
+  test("reads the newest events through the created_at index, not every retained event", () => {
+    const storage = setup()
+    const queries = recordQueries(storage)
+
+    notificationRecords(storage)
+
+    const [query] = queries
+
+    if (!query) throw new Error("notificationRecords ran no query")
+
+    const plan = storage.sql
+      .exec<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`)
+      .toArray()
+      .map((row) => row.detail)
+
+    expect(plan).toContain("SCAN notification_events USING INDEX notification_created")
+  })
+})

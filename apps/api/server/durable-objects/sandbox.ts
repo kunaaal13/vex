@@ -30,7 +30,7 @@ export class Sandbox extends DurableObject<Env> {
   private readonly execution = new SandboxExecution(
     this.container,
     sandboxDeliveries(this.ctx.storage),
-    (engineId, files) => this.resealLogins(engineId, files),
+    (engineId, login) => this.resealLogin(engineId, login),
   )
 
   /** Whether this Worker has a CLI image configured, without starting the container. */
@@ -91,27 +91,19 @@ export class Sandbox extends DurableObject<Env> {
   }
 
   /**
-   * Saves logins a CLI rewrote back to the user's vault. Claude's refresh token changes each time it
-   * is used, so a refresh that is not saved leaves the vault with a dead login hours later. Runs
-   * after every CLI process: turns, failed turns and model listings.
+   * Saves a login a CLI rewrote back to the user's vault. Claude's refresh token changes each time
+   * it is used, so a refresh that is not saved leaves the vault with a dead login hours later. The
+   * execution calls it after every CLI process that rewrote its login: turns, failed turns and
+   * model listings.
    */
-  private async resealLogins(
-    engineId: string,
-    files: readonly { path: string; content: string; login?: true }[],
-  ): Promise<void> {
+  private async resealLogin(engineId: string, login: string): Promise<void> {
     const userId = this.ctx.id.name
     const provider = engineById(engineId)?.keyProvider
 
     if (isUndefined(userId) || (provider !== "codex-auth" && provider !== "claude-auth")) return
 
-    for (const file of files.filter((entry) => entry.login)) {
-      const content = await this.container.run(["cat", file.path]).catch(() => null)
+    const hub = await getAgentByName(this.env.USER_HUB, userId)
 
-      if (content?.trim() && content.trim() !== file.content.trim()) {
-        const hub = await getAgentByName(this.env.USER_HUB, userId)
-
-        await hub.resealLogin({ provider, key: content })
-      }
-    }
+    await hub.resealLogin({ provider, key: login })
   }
 }

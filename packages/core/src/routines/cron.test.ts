@@ -29,6 +29,20 @@ describe("cron schedules", () => {
     )
   })
 
+  test("a day field starting with * stays unrestricted, so the other day field decides", () => {
+    // Tue 2026-11-24 10:00: `*/1` days on Mondays only waits for Mon 30th, like `*`.
+    expect(nextRunAt(cron("0 9 */1 * MON"), "UTC", at("2026-11-24T10:00:00Z"))).toBe(
+      at("2026-11-30T09:00:00Z"),
+    )
+    expect(nextRunAt(cron("0 9 1 * */1"), "UTC", at("2026-11-24T10:00:00Z"))).toBe(
+      at("2026-12-01T09:00:00Z"),
+    )
+    // A stepped star still limits days: odd days that are Mondays (Vixie ANDs them).
+    expect(nextRunAt(cron("0 9 */2 * MON"), "UTC", at("2026-11-24T10:00:00Z"))).toBe(
+      at("2026-12-07T09:00:00Z"),
+    )
+  })
+
   test("29 February waits for a leap year; an impossible date never runs", () => {
     expect(nextRunAt(cron("0 0 29 2 *"), "UTC", at("2026-03-01T00:00:00Z"))).toBe(
       at("2028-02-29T00:00:00Z"),

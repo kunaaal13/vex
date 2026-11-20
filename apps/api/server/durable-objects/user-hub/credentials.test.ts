@@ -1,8 +1,6 @@
-import type { SQLQueryBindings } from "bun:sqlite"
 import { expect, test } from "bun:test"
 
 import { BrowserProfile } from "@vex/core/browser/browser-profile"
-import { isArrayBuffer } from "@vex/core/utils/guards"
 import { ApiKeyRow, BrowserSiteRow, USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { openWithAny } from "@vex/server/vault/sealing"
@@ -11,41 +9,6 @@ import { z } from "zod"
 import { sqliteStorage } from "../../../../../packages/test-support/src/sqlite-storage"
 import { HubBrowser } from "./browser"
 import { HubCredentials, type HubCredentialsDependencies } from "./credentials"
-
-function blobStorage() {
-  const fixture = sqliteStorage()
-  const { storage } = fixture
-  // SAFETY: sqliteStorage implements exec with Bun's SQLQueryBindings, including typed arrays.
-  const exec = storage.sql.exec.bind(storage.sql) as <T extends Record<string, SqlStorageValue>>(
-    query: string,
-    ...bindings: SQLQueryBindings[]
-  ) => SqlStorageCursor<T>
-
-  // Bun binds typed arrays and returns them for blobs; Cloudflare uses ArrayBuffer on both sides.
-  storage.sql.exec = <T extends Record<string, SqlStorageValue>>(
-    query: string,
-    ...bindings: SqlStorageValue[]
-  ): SqlStorageCursor<T> => {
-    const cursor = exec<T>(
-      query,
-      ...bindings.map((value) => (isArrayBuffer(value) ? new Uint8Array(value) : value)),
-    )
-
-    for (const row of cursor.toArray()) {
-      for (const [key, value] of Object.entries(row)) {
-        const blob = z.instanceof(Uint8Array).safeParse(value)
-
-        if (blob.success) {
-          Object.assign(row, { [key]: new Uint8Array(blob.data).buffer })
-        }
-      }
-    }
-
-    return cursor
-  }
-
-  return fixture
-}
 
 /** Agent.sql's caller-supplied row contract, over the test's SQLite storage. */
 function hubSql(storage: DurableObjectStorage): HubCredentialsDependencies["sql"] {
@@ -58,7 +21,7 @@ function hubSql(storage: DurableObjectStorage): HubCredentialsDependencies["sql"
 }
 
 test("credentials and browser sign-ins survive master-key rotation with grants intact", async () => {
-  const { storage, close } = blobStorage()
+  const { storage, close } = sqliteStorage()
 
   try {
     applyMigrations(storage, USER_HUB_MIGRATIONS)
@@ -179,7 +142,7 @@ test("credentials and browser sign-ins survive master-key rotation with grants i
 })
 
 test("a key row naming an unknown provider is refused rather than read", async () => {
-  const { storage, close } = blobStorage()
+  const { storage, close } = sqliteStorage()
 
   try {
     applyMigrations(storage, USER_HUB_MIGRATIONS)
@@ -204,7 +167,7 @@ test("a key row naming an unknown provider is refused rather than read", async (
 })
 
 test("a custom endpoint keeps its URL and key together, and only that URL", async () => {
-  const { storage, close } = blobStorage()
+  const { storage, close } = sqliteStorage()
 
   try {
     applyMigrations(storage, USER_HUB_MIGRATIONS)

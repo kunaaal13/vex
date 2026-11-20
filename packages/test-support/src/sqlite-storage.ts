@@ -1,5 +1,7 @@
 import { Database, type SQLQueryBindings } from "bun:sqlite"
 
+import { isArrayBuffer, isUint8Array } from "@vex/core/shared/guards"
+
 type Row = Record<string, SqlStorageValue>
 
 /** Throws for a storage member the domain stores never call. */
@@ -7,7 +9,11 @@ function unsupported(member: string): never {
   throw new Error(`sqliteStorage does not support ${member}`)
 }
 
-/** A finished query's rows, read the way a Durable Object cursor reads them. */
+/**
+ * A finished query's rows, read the way a Durable Object cursor reads them: single use, so
+ * `next`, `toArray`, `one` and iteration all consume what they return. `rowsRead` counts rows
+ * returned; the runtime counts rows scanned, so tests should not assert on it.
+ */
 class RowCursor<T extends Row> implements SqlStorageCursor<T> {
   columnNames: string[]
   private index = 0
@@ -39,23 +45,35 @@ class RowCursor<T extends Row> implements SqlStorageCursor<T> {
   }
 
   toArray() {
-    return this.rows.slice(this.index)
+    const rest = this.rows.slice(this.index)
+
+    this.index = this.rows.length
+
+    return rest
   }
 
+  /** The runtime's messages, so a test can match what production would throw. */
   one() {
-    const [row, ...rest] = this.toArray()
+    const first = this.next()
 
-    if (!row || rest.length > 0) throw new Error(`Expected one row, received ${rest.length + 1}`)
+    if (first.done) {
+      throw new Error("Expected exactly one result from SQL query, but got no results.")
+    }
 
-    return row
+    if (this.toArray().length > 0) {
+      throw new Error("Expected exactly one result from SQL query, but got multiple results.")
+    }
+
+    return first.value
   }
 
   raw<U extends SqlStorageValue[]>(): IterableIterator<U> {
     return unsupported("cursor.raw")
   }
 
-  [Symbol.iterator](): IterableIterator<T> {
-    return this.toArray()[Symbol.iterator]()
+  // A fresh iterator each call, sharing this cursor's position, as the runtime's does.
+  *[Symbol.iterator](): IterableIterator<T> {
+    for (let row = this.next(); !row.done; row = this.next()) yield row.value
   }
 }
 
@@ -78,10 +96,22 @@ class Sql implements SqlStorage {
     return 0
   }
 
-  exec<T extends Row>(query: string, ...bindings: SQLQueryBindings[]): SqlStorageCursor<T> {
+  exec<T extends Row>(
+    query: string,
+    ...bindings: (SQLQueryBindings | ArrayBuffer)[]
+  ): SqlStorageCursor<T> {
     const before = this.totalChanges()
     const statement = this.db.prepare<T, SQLQueryBindings[]>(query)
-    const rows = statement.all(...bindings)
+    // Cloudflare binds and returns blobs as ArrayBuffer; bun:sqlite uses Uint8Array both ways.
+    const rows = statement.all(
+      ...bindings.map((value) => (isArrayBuffer(value) ? new Uint8Array(value) : value)),
+    )
+
+    for (const row of rows) {
+      for (const [key, value] of Object.entries(row)) {
+        if (isUint8Array(value)) Object.assign(row, { [key]: new Uint8Array(value).buffer })
+      }
+    }
 
     return new RowCursor(rows, statement.columnNames, this.totalChanges() - before)
   }

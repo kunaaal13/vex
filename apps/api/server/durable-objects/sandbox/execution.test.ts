@@ -89,3 +89,139 @@ test("failed workspace preparation releases cancellation and model-list state", 
       .catch((cause: unknown) => errorMessage(cause, "Unexpected failure")),
   ).toBe("container unavailable")
 })
+
+/** A CLI that exits at once: the turn fails, then the execution kills and reseals it. */
+function exitedCli(): ExecProcess {
+  return {
+    stdin: new WritableStream(),
+    stdout: new ReadableStream({ start: (controller) => controller.close() }),
+    stderr: null,
+    pid: 1,
+    isPty: false,
+    exitCode: Promise.resolve(0),
+    output: async () => ({ stdout: new ArrayBuffer(0), stderr: new ArrayBuffer(0), exitCode: 0 }),
+    kill: () => {},
+    resize: () => {},
+  }
+}
+
+/** A one-file skill named `name`. */
+function skill(name: string) {
+  return { name, markdown: name, files: [] }
+}
+
+/** A container whose files live in a map, so tests see what each turn left behind. */
+function fileContainer(exec: (cmd: string[]) => Promise<ExecProcess>) {
+  const written = new Map<string, string>()
+  const log: string[] = []
+
+  return {
+    written,
+    log,
+    run: async (argv: string[]) => {
+      log.push(argv.join(" "))
+
+      return argv[0] === "cat" ? (written.get(argv[1] ?? "") ?? "") : ""
+    },
+    writeFile: async (path: string, content: string) => {
+      log.push(`write ${path}`)
+      written.set(path, content)
+
+      return ""
+    },
+    exists: async () => false,
+    copyBlob: async () => {},
+    container: async () => ({ exec }),
+  }
+}
+
+test("a second turn on the same engine waits instead of rewriting the running turn's skills", async () => {
+  const launched = Promise.withResolvers<void>()
+  const first = Promise.withResolvers<ExecProcess>()
+  let launches = 0
+
+  const container = fileContainer(() => {
+    launches++
+
+    if (launches > 1) return Promise.resolve(exitedCli())
+
+    launched.resolve()
+
+    return first.promise
+  })
+
+  const execution = new SandboxExecution(container, deliveries, async () => {})
+  const running = execution.runAcpTurn({ ...turn, skills: [skill("first")] }, bridge)
+
+  await launched.promise
+
+  const mark = container.log.length
+  const second = execution.runAcpTurn(
+    { ...turn, stopKey: "other:turn", cwd: "/workspace/2", skills: [skill("second")] },
+    bridge,
+  )
+
+  for (let tick = 0; tick < 20; tick++) await Promise.resolve()
+
+  // The first CLI is still running: its skills folder and login are untouched.
+  expect(container.log.slice(mark)).toEqual([])
+  first.resolve(exitedCli())
+  await running.catch(() => undefined)
+  await second.catch(() => undefined)
+  expect(launches).toBe(2)
+  expect(container.log.slice(mark)).toContain("rm -rf /home/agent/.codex/skills")
+})
+
+test("a stopped turn leaves the engine's queue without waiting for the running turn", async () => {
+  const first = Promise.withResolvers<ExecProcess>()
+  const launched = Promise.withResolvers<void>()
+
+  const container = fileContainer(() => {
+    launched.resolve()
+
+    return first.promise
+  })
+
+  const execution = new SandboxExecution(container, deliveries, async () => {})
+  const running = execution.runAcpTurn(turn, bridge)
+
+  await launched.promise
+
+  const queued = execution.runAcpTurn({ ...turn, stopKey: "other:turn" }, bridge)
+
+  execution.stopTurn("other:turn")
+  expect(await queued.catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))).toBe(
+    "The turn was stopped",
+  )
+  first.resolve(exitedCli())
+  await running.catch(() => undefined)
+})
+
+test("a turn queued with a login another turn refreshed starts from the refreshed login", async () => {
+  const sealed: string[] = []
+  const auth = "/home/agent/.codex/auth.json"
+  const login = { ...turn, credentials: { codexAuth: "login-1" } }
+  let launches = 0
+
+  const container = fileContainer(async () => {
+    launches++
+
+    // The CLI rotates its refresh token, as Codex and Claude do.
+    if (launches === 1) container.written.set(auth, "login-2")
+
+    return exitedCli()
+  })
+
+  const execution = new SandboxExecution(container, deliveries, async (_engineId, content) => {
+    sealed.push(content)
+  })
+
+  await execution.runAcpTurn(login, bridge).catch(() => undefined)
+  expect(sealed).toEqual(["login-2"])
+
+  // Opened from the vault before the first turn resealed, so it carries the replaced login.
+  await execution.runAcpTurn({ ...login, stopKey: "other:turn" }, bridge).catch(() => undefined)
+  expect(launches).toBe(2)
+  expect(container.written.get(auth)).toBe("login-2")
+  expect(sealed).toEqual(["login-2"])
+})

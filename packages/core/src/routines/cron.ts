@@ -4,7 +4,8 @@
  *
  * Each field takes `*`, a number, a range `a-b`, a step `*\/n` or `a-b/n`, and comma lists of
  * those; months and weekdays also take three-letter names (`JAN`, `MON`). Weekday 7 is Sunday,
- * like 0. When both day fields are restricted a day matching either runs, as in Vixie cron.
+ * like 0. As in Vixie cron, a day field starting with `*` (`*`, `*\/2`) is unrestricted: when
+ * both day fields are restricted a day matching either runs, otherwise a day must match both.
  */
 
 import { errorMessage } from "@vex/core/utils/errors"
@@ -24,7 +25,7 @@ const WEEKDAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
 /** Routines never run more often than this, like the `minutes` schedule. */
 export const CRON_MIN_GAP_MINUTES = 5
 
-/** A parsed expression: the allowed values per field, and which day fields were restricted. */
+/** A parsed expression: the allowed values per field, and which day fields start with `*`. */
 export interface Cron {
   minutes: number[]
   hours: number[]
@@ -101,8 +102,8 @@ export function parseCron(expression: string): Cron {
     months: new Set(parseField(month, 3)),
     // Weekday 7 is another name for Sunday.
     weekdays: new Set(parseField(weekday, 4).map((value) => value % 7)),
-    anyDay: day === "*",
-    anyWeekday: weekday === "*",
+    anyDay: day.startsWith("*"),
+    anyWeekday: weekday.startsWith("*"),
   }
 }
 
@@ -125,11 +126,8 @@ export function cronDayMatches(cron: Cron, year: number, month: number, day: num
   const byDay = cron.days.has(day)
   const byWeekday = cron.weekdays.has(weekday)
 
-  if (cron.anyDay && cron.anyWeekday) return true
-
-  if (cron.anyDay) return byWeekday
-
-  if (cron.anyWeekday) return byDay
+  // A star field keeps its own values (`*/2` is odd days), so both must match.
+  if (cron.anyDay || cron.anyWeekday) return byDay && byWeekday
 
   return byDay || byWeekday
 }

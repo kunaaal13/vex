@@ -2,13 +2,17 @@ import { afterAll, expect, setDefaultTimeout, test } from "bun:test"
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
+import type { ChangedFile } from "@vex/core/engines/events"
 import { errorMessage } from "@vex/core/utils/errors"
 import { GIT_TEST_TIMEOUT_MS, gitSandbox } from "@vex/test-support/git"
 
 import {
   beginCheckpoint,
   countStatus,
+  type Exec,
+  type ExecLimit,
   finishCheckpoint,
+  MAX_PATCH_BYTES,
   parseNumstat,
   restoreCheckpoint,
   turnRef,
@@ -66,6 +70,73 @@ test("a turn's changes and the chat's so far come from real files", async () => 
   if (!third) throw new Error("no checkpoint")
 
   expect(await finishCheckpoint(exec, place, third)).toBeNull()
+})
+
+/** A turn that writes one file, captured through `execFor`; returns its `changes` event. */
+async function oneFileTurn(execFor: Exec, prefix: string) {
+  const root = sandbox.directory(prefix)
+  const workTree = join(root, "bot-1")
+  const place = { gitDir: join(root, ".checkpoints", "bot-1.git"), workTree }
+
+  mkdirSync(workTree, { recursive: true })
+
+  const checkpoint = await beginCheckpoint(execFor, place, "7")
+
+  if (!checkpoint) throw new Error("no checkpoint")
+
+  writeFileSync(join(workTree, "big.txt"), "line\n".repeat(10))
+
+  return finishCheckpoint(execFor, place, checkpoint)
+}
+
+/** Whether `argv` asks for the patch text (the only diff without `--numstat` or `--name-status`). */
+const isPatch = (argv: string[]) => argv.includes("--no-ext-diff")
+
+const bigFile: ChangedFile[] = [{ path: "big.txt", status: "added", added: 10, removed: 0 }]
+
+test("the patch is asked for with its byte limit, and output past it only truncates", async () => {
+  const limits: (ExecLimit | undefined)[] = []
+  const capped: Exec = async (argv, limit) => {
+    if (!isPatch(argv)) return exec(argv)
+
+    limits.push(limit)
+
+    // An exec that stops at the limit hands back what it read, a little past it.
+    return "x".repeat((limit?.maxBytes ?? MAX_PATCH_BYTES) + 1)
+  }
+
+  const changes = await oneFileTurn(capped, "kriya-patch-cap-")
+
+  expect(limits).toEqual([{ maxBytes: MAX_PATCH_BYTES }, { maxBytes: MAX_PATCH_BYTES }])
+  expect(changes?.files).toEqual(bigFile)
+  expect(changes?.patch).toBe("")
+  expect(changes?.truncated).toBe(true)
+})
+
+/** An exec whose buffer cannot hold the patch, like `execFile` past its `maxBuffer`. */
+const overflowing: Exec = async (argv) => {
+  if (isPatch(argv)) throw new Error("stdout maxBuffer length exceeded")
+
+  return exec(argv)
+}
+
+/** An exec whose patch is under the limit in UTF-16 units but over it in UTF-8 bytes. */
+const wide: Exec = async (argv) =>
+  isPatch(argv) ? "é".repeat(MAX_PATCH_BYTES / 2 + 1) : exec(argv)
+
+test("a patch too large for the exec keeps the file statistics", async () => {
+  const changes = await oneFileTurn(overflowing, "kriya-patch-overflow-")
+
+  expect(changes?.files).toEqual(bigFile)
+  expect(changes?.chatFiles).toEqual(bigFile)
+  expect(changes?.patch).toBe("")
+  expect(changes?.truncated).toBe(true)
+})
+
+test("a multi-byte patch over the byte limit is truncated", async () => {
+  const changes = await oneFileTurn(wide, "kriya-patch-wide-")
+
+  expect(changes?.truncated).toBe(true)
 })
 
 test("a restore puts a turn's files back, and undo puts them forward again", async () => {
@@ -158,6 +229,12 @@ test("numstat with renames and binaries parses", () => {
     { path: "img.png", status: "added", added: 0, removed: 0, binary: true },
     { path: "new.md", oldPath: "old.md", status: "renamed", added: 0, removed: 0 },
   ])
+})
+
+test("numstat keeps a path that contains tabs whole", () => {
+  const files = parseNumstat("2\t0\ttab\there.txt\0", "A\0tab\there.txt\0")
+
+  expect(files).toEqual([{ path: "tab\there.txt", status: "added", added: 2, removed: 0 }])
 })
 
 test("a vex checkpoint keeps its base and revert with legacy wire refs", async () => {
