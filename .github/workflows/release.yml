@@ -1,0 +1,113 @@
+name: Verify and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: 1.4.3
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun run build
+      - run: bun run --filter @vex/api test:runtime
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && vars.VEX_AUTO_DEPLOY == 'true'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    concurrency:
+      group: vex-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - run: bun run --filter @vex/api --filter @vex/site build
+
+      - name: Check database migrations
+        shell: bash
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+        run: |
+          : "${CLOUDFLARE_ACCOUNT_ID:?set the production environment account id}"
+          : "${CLOUDFLARE_API_TOKEN:?set the production environment deploy token}"
+          for target in api:vex-core site:vex-waitlist; do
+            status="$(cd "apps/${target%:*}" && bunx --no-install wrangler d1 migrations list "${target#*:}" --remote)"
+            printf '%s\n' "$status"
+            if [[ "$status" != *"No migrations to apply!"* ]]; then
+              echo "::error::Pending migrations for ${target#*:}. Apply them before releasing."
+              exit 1
+            fi
+          done
+
+      - name: Check that this release is still at the tip of main
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [ "$main_sha" = "$GITHUB_SHA" ]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'A newer commit is on main. Skipping this release.'
+          fi
+
+      - name: Deploy app and api
+        if: steps.current.outputs.deploy == 'true'
+        working-directory: apps/api
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+        run: bunx --no-install wrangler deploy --config dist/ssr/wrangler.json --keep-vars --containers-rollout none
+
+      - name: Smoke test app and runner release
+        if: steps.current.outputs.deploy == 'true'
+        shell: bash
+        run: |
+          app=https://app.tryvex.cc
+          status="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$app/api/v1/session")"
+          test "$status" = 401
+          for file in install.sh install.ps1 release.sha256; do
+            curl -fsS --retry 3 --max-time 15 "$app/runner/$file" | cmp "apps/api/web/runner/$file" -
+          done
+          checksum="$(curl -fsS --retry 3 --max-time 60 "$app/runner/vex-runner.tar.gz" | sha256sum)"
+          test "${checksum%% *}" = "$(cat apps/api/web/runner/release.sha256)"
+
+      - name: Deploy public site
+        if: steps.current.outputs.deploy == 'true'
+        working-directory: apps/site
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+        run: bunx --no-install wrangler deploy --keep-vars
+
+      - name: Smoke test waitlist
+        if: steps.current.outputs.deploy == 'true'
+        run: |
+          curl -fsS --retry 3 --max-time 15 https://tryvex.cc/ -o /dev/null
+          location="$(curl -fsS -o /dev/null --max-time 15 -w '%{redirect_url}' https://tryvex.cc/welcome)"
+          test "$location" = 'https://tryvex.cc/#waitlist'

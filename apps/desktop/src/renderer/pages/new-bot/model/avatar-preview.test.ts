@@ -67,7 +67,7 @@ async function settle() {
 }
 
 describe("avatar preview", () => {
-  test("requires both a name and description before requesting, including submission", async () => {
+  test("requires both a name and description before requesting, including submission", () => {
     const { controller, calls, advance } = setup()
 
     for (const incomplete of [
@@ -78,9 +78,7 @@ describe("avatar preview", () => {
     ]) {
       controller.update(incomplete)
       advance(1000)
-      const failure = await controller.flush(incomplete).catch((cause: Error) => cause.message)
-
-      expect(failure).toBe("Enter a name and description first")
+      expect(controller.avatarFor(incomplete)).toBeUndefined()
     }
 
     expect(calls).toHaveLength(0)
@@ -240,54 +238,50 @@ describe("avatar preview", () => {
     expect(controller.getSnapshot().avatar).toBe(second)
   })
 
-  test("flush bypasses debounce, shares matching requests, and uses the cached result", async () => {
-    const { controller, calls, requests } = setup()
+  test("a pending or stale preview is not selected when submitting", async () => {
+    const { controller, calls, requests, advance } = setup()
 
     controller.update(input)
-    const one = controller.flush(input)
-    const two = controller.flush(input)
-
+    expect(controller.avatarFor(input)).toBeUndefined()
+    advance(500)
     expect(calls).toHaveLength(1)
-    requests[0]?.resolve({ avatar: first, source: "byok" })
-    expect(await one).toBe(first)
-    expect(await two).toBe(first)
-    expect(await controller.flush(input)).toBe(first)
-    expect(calls).toHaveLength(1)
-  })
-
-  test("invalidates flush waiters on edits and retry, including taken cached avatars", async () => {
-    const { controller, calls, requests } = setup()
-    const old = controller.flush(input)
-    const rejected = old.catch((cause: Error) => cause.message)
-
-    controller.update({ ...input, name: "New" })
-    expect(await rejected).toBe("Avatar draft changed")
-    const latest = controller.flush({ ...input, name: "New" })
-
+    expect(controller.avatarFor(input)).toBeUndefined()
     requests[0]?.resolve({ avatar: first, source: "byok" })
     await settle()
-    requests[1]?.resolve({ avatar: second, source: "byok" })
-    await latest
-    controller.retry()
-    expect(calls).toHaveLength(3)
-    expect(controller.getSnapshot().avatar).toBe(second)
-    const retry = controller.flush({ ...input, name: "New" })
+    expect(controller.avatarFor(input)).toBe(first)
+    expect(controller.avatarFor({ ...input, name: "New" })).toBeUndefined()
+  })
 
-    requests[2]?.resolve({ avatar: first, source: "byok" })
-    expect(await retry).toBe(first)
+  test("retry clears the selected avatar until a new preview is ready", async () => {
+    const { controller, calls, requests, advance } = setup()
+
+    controller.update(input)
+    advance(500)
+    requests[0]?.resolve({ avatar: first, source: "byok" })
+    await settle()
+    expect(controller.avatarFor(input)).toBe(first)
+    controller.retry()
+    expect(calls).toHaveLength(2)
+    expect(controller.avatarFor(input)).toBeUndefined()
+    requests[1]?.resolve({ avatar: second, source: "byok" })
+    await settle()
+    expect(controller.avatarFor(input)).toBe(second)
   })
 
   test("clears a stale avatar on failure and retries immediately", async () => {
-    const { controller, requests, calls } = setup()
-    const original = controller.flush(input)
+    const { controller, requests, calls, advance } = setup()
 
+    controller.update(input)
+    advance(500)
     requests[0]?.resolve({ avatar: first, source: "byok" })
-    await original
-    const failing = controller.flush({ ...input, name: "Other" })
-    const rejected = failing.catch((cause: Error) => cause.message)
+    await settle()
+    const changed = { ...input, name: "Other" }
 
+    controller.update(changed)
+    advance(500)
     requests[1]?.reject(new Error("offline"))
-    expect(await rejected).toBe("offline")
+    await settle()
+    expect(controller.avatarFor(changed)).toBeUndefined()
     expect(controller.getSnapshot()).toEqual({
       avatar: null,
       source: null,
@@ -353,16 +347,15 @@ describe("avatar preview", () => {
       loading: false,
       pending: false,
     })
-    expect(controller.flush({ name: "", role: "" })).rejects.toThrow("Enter")
+    expect(controller.avatarFor({ name: "", role: "" })).toBeUndefined()
   })
 
-  test("dispose rejects waiters, clears timers, and never runs queued work", async () => {
+  test("dispose clears timers and never runs queued work", async () => {
     const { controller, requests, calls, advance, timers } = setup()
-    const old = controller.flush(input)
-    const rejected = old.catch((cause: Error) => cause.message)
 
+    controller.update(input)
+    advance(500)
     controller.dispose()
-    expect(await rejected).toBe("Avatar draft changed")
     expect(timers.size).toBe(0)
     controller.start()
     controller.update({ ...input, name: "New" })
@@ -371,7 +364,7 @@ describe("avatar preview", () => {
     advance(1000)
     expect(calls).toHaveLength(1)
     expect(controller.getSnapshot().avatar).toBeNull()
-    expect(controller.flush(input)).rejects.toThrow("stopped")
+    expect(controller.avatarFor(input)).toBeUndefined()
   })
 
   test("StrictMode stop/start invalidates old work but preserves single flight", async () => {

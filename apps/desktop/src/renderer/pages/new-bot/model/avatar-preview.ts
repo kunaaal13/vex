@@ -23,16 +23,18 @@ interface Scheduler {
   schedule: (callback: () => void, delay: number) => () => void
 }
 
-interface Waiter {
-  resolve: (avatar: OrbLook) => void
-  reject: (error: Error) => void
-}
-
 interface Draft {
   input: AvatarInput
   key: string
   avatar: OrbLook | null
-  waiters: Waiter[]
+}
+
+function normalize(input: AvatarInput): AvatarInput {
+  return { name: input.name.trim(), role: input.role.trim() }
+}
+
+function draftKey(input: AvatarInput): string {
+  return JSON.stringify([input.name, input.role])
 }
 
 const scheduler: Scheduler = {
@@ -43,7 +45,7 @@ const scheduler: Scheduler = {
   },
 }
 
-/** Owns debounced avatar requests and submission waiters for one new-bot page. */
+/** Owns debounced avatar requests for one new-bot page. */
 export function createAvatarPreview(
   request: (input: AvatarInput) => Promise<AvatarResult>,
   clock: Scheduler = scheduler,
@@ -87,18 +89,12 @@ export function createAvatarPreview(
     cancelLoading = null
     ready = false
 
-    if (draft) {
-      for (const waiter of draft.waiters) waiter.reject(new Error("Avatar draft changed"))
-
-      draft.waiters = []
-    }
-
     publish({ ...snapshot, source: null, error: null, loading: false, pending })
   }
 
   function select(input: AvatarInput) {
-    const normalized = { name: input.name.trim(), role: input.role.trim() }
-    const key = JSON.stringify([normalized.name, normalized.role])
+    const normalized = normalize(input)
+    const key = draftKey(normalized)
 
     if (draft?.key === key) return false
 
@@ -106,7 +102,7 @@ export function createAvatarPreview(
     draft = null
 
     if (normalized.name && normalized.role) {
-      draft = { input: normalized, key, avatar: null, waiters: [] }
+      draft = { input: normalized, key, avatar: null }
     } else if (!normalized.name && !normalized.role) {
       publish({ avatar: null, source: null, error: null, loading: false, pending: false })
     }
@@ -127,20 +123,12 @@ export function createAvatarPreview(
           loading: false,
           pending: false,
         })
-
-        for (const waiter of target.waiters) waiter.resolve(result.avatar)
-
-        target.waiters = []
       }
     } catch (cause) {
       if (running && draft === target) {
         const message = errorMessage(cause, "Could not update avatar. Try again.")
 
         publish({ avatar: null, source: null, error: message, loading: false, pending: false })
-
-        for (const waiter of target.waiters) waiter.reject(new Error(message))
-
-        target.waiters = []
       }
     } finally {
       if (draft === target) {
@@ -204,7 +192,7 @@ export function createAvatarPreview(
       if (!wasComposing) {
         invalidate(Boolean(draft))
 
-        if (draft) draft = { ...draft, avatar: null, waiters: [] }
+        if (draft) draft = { ...draft, avatar: null }
       }
 
       cancelDebounce?.()
@@ -224,7 +212,7 @@ export function createAvatarPreview(
     running = false
     invalidate()
 
-    if (draft) draft = { ...draft, avatar: null, waiters: [] }
+    if (draft) draft = { ...draft, avatar: null }
   }
 
   return {
@@ -237,24 +225,11 @@ export function createAvatarPreview(
       }
     },
     update,
-    flush(input: AvatarInput): Promise<OrbLook> {
-      if (disposed || !running) return Promise.reject(new Error("Avatar preview is stopped"))
+    /** Reuse a finished preview for these fields; creation may choose the avatar on the server. */
+    avatarFor(input: AvatarInput): OrbLook | undefined {
+      if (!running || composing || draft?.key !== draftKey(normalize(input))) return
 
-      select(input)
-      composing = false
-      const target = draft
-
-      if (!target) return Promise.reject(new Error("Enter a name and description first"))
-
-      if (target.avatar) return Promise.resolve(target.avatar)
-
-      const promise = new Promise<OrbLook>((resolve, reject) => {
-        target.waiters.push({ resolve, reject })
-      })
-
-      queue(true)
-
-      return promise
+      return draft.avatar ?? undefined
     },
     retry(this: void) {
       if (disposed || !running || !draft) return

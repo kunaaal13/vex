@@ -92,17 +92,14 @@ export function NewBotPage() {
   const locationReady = engines.some((candidate) => candidate === engine)
 
   const create = useActionMutation({
-    mutationFn: async (value: Pick<CreateBotInput, "name" | "role" | "computer">) => {
-      const avatar = await preview.flush(value)
-
-      return actions.createBot(
+    mutationFn: (value: Pick<CreateBotInput, "name" | "role" | "computer">) =>
+      actions.createBot(
         CreateBotInput.parse({
           ...value,
           name: draftName(value.name, value.role),
-          avatar,
+          avatar: preview.avatarFor(value),
         }),
-      )
-    },
+      ),
     onSuccess: (bot) => navigate({ to: "/bots/$botId", params: { botId: bot.id } }),
     onError: (error) => {
       if (error.message.includes(ORB_TAKEN_MESSAGE)) preview.retry()
