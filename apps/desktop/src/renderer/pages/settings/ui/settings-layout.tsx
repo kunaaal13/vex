@@ -7,6 +7,7 @@ import {
   SETTINGS_SECTIONS,
   type SettingsSection,
 } from "@/shared/lib/settings-sections"
+import { Button } from "@/shared/ui/button"
 import { PageHeader } from "@/shared/ui/page-header"
 
 /** Settings sections available to this user, in their shared navigation order. */
@@ -87,6 +88,11 @@ export function SettingsLayout() {
             pathname={currentPath}
             admin={user.role === "owner" || user.role === "admin"}
           />
+          {user.onboarding === "later" ? (
+            <Button variant="outline" size="sm" className="mb-5" render={<Link to="/onboarding" />}>
+              Continue setup
+            </Button>
+          ) : null}
           <Outlet />
         </div>
       </main>

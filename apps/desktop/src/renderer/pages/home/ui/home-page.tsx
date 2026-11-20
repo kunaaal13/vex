@@ -10,7 +10,7 @@ import { type ReactNode, lazy, Suspense, useCallback, useEffect, useRef, useStat
 import { z } from "zod"
 
 import { rosterFace, StatusDot } from "@/entities/bot"
-import { AccountNameForm, greetingName } from "@/features/account-name"
+import { greetingName } from "@/features/account-name"
 import { readGreetingContext } from "@/features/contextual-greetings"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
@@ -252,11 +252,6 @@ export function HomePage({ user }: { user: SessionUser }) {
             <Suspense fallback={null}>
               <VectorComposer userId={userId} vector={vector} pendingDraft={pendingDraft} />
             </Suspense>
-          ) : null}
-          {!name ? (
-            <div className="mx-auto w-full max-w-xs">
-              <AccountNameForm initialName="" />
-            </div>
           ) : null}
           {start.kind === "failed" ? (
             <div role="alert" className="grid justify-items-center gap-2 text-md text-destructive">
