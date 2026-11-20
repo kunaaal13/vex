@@ -146,6 +146,8 @@ const CODEX_TARGETS = {
   "darwin-x64": { pkg: "@openai/codex-darwin-x64", triple: "x86_64-apple-darwin" },
   "linux-arm64": { pkg: "@openai/codex-linux-arm64", triple: "aarch64-unknown-linux-musl" },
   "linux-x64": { pkg: "@openai/codex-linux-x64", triple: "x86_64-unknown-linux-musl" },
+  "win32-arm64": { pkg: "@openai/codex-win32-arm64", triple: "aarch64-pc-windows-msvc" },
+  "win32-x64": { pkg: "@openai/codex-win32-x64", triple: "x86_64-pc-windows-msvc" },
 } satisfies Record<string, { pkg: string; triple: string }>
 
 /**
@@ -193,7 +195,7 @@ export function findCodexBinary(adapterScript: string): string | null {
     adapterScript,
     ["@openai", "codex"],
     name,
-    join("vendor", target.triple, "bin", "codex"),
+    join("vendor", target.triple, "bin", process.platform === "win32" ? "codex.exe" : "codex"),
   )
 }
 
@@ -201,7 +203,12 @@ export function findCodexBinary(adapterScript: string): string | null {
 export function findClaudeBinary(adapterScript: string): string | null {
   const platform = `claude-agent-sdk-${process.platform}-${process.arch}`
 
-  return findBeside(adapterScript, ["@anthropic-ai", "claude-agent-sdk"], platform, "claude")
+  return findBeside(
+    adapterScript,
+    ["@anthropic-ai", "claude-agent-sdk"],
+    platform,
+    process.platform === "win32" ? "claude.exe" : "claude",
+  )
 }
 
 /** Sends `signal` to every process in group `pgid`; false once the group is gone. */
@@ -257,6 +264,27 @@ function exitWithin(child: ChildProcess, ms: number): Promise<boolean> {
   })
 }
 
+/** Windows can stop an owned process tree while its parent is still alive. */
+function stopWindowsTree(child: ChildProcess, pid: number, log: RunnerLog): void {
+  if (exited(child)) return
+
+  const killer = spawn("taskkill.exe", ["/pid", String(pid), "/t", "/f"], {
+    stdio: "ignore",
+    windowsHide: true,
+  })
+  const fallback = () => {
+    if (exited(child)) return
+
+    log.error(`Could not stop the Windows adapter tree for ${pid}; stopping the adapter.`)
+    child.kill()
+  }
+
+  killer.once("error", fallback)
+  killer.once("exit", (code) => {
+    if (code !== 0) fallback()
+  })
+}
+
 /** Waits until group `pgid` is empty or `deadline` (epoch ms) passes. */
 async function groupEmptyBy(pgid: number, deadline: number): Promise<void> {
   while (groupAlive(pgid) && Date.now() < deadline) {
@@ -280,6 +308,17 @@ async function shutDown(
   child.stdin?.end()
 
   const clean = await exitWithin(child, STDIN_GRACE_MS)
+
+  if (process.platform === "win32") {
+    if (!clean) {
+      stopWindowsTree(child, pid, log)
+      await exitWithin(child, TERM_GRACE_MS)
+    }
+
+    groups.delete(pid)
+
+    return
+  }
 
   if (!clean) {
     try {
@@ -415,7 +454,7 @@ export function spawnAdapter(
   const child = spawn(launch.command, launch.args, {
     cwd,
     env: childEnvironment(process.env, { ...launch.env, ...env }),
-    detached: true,
+    detached: process.platform !== "win32",
     stdio: ["pipe", "pipe", "pipe"],
   })
 
@@ -460,7 +499,10 @@ export function spawnAdapter(
     },
     stop,
     terminate: () => {
-      if (groups.has(pid)) signalGroup(pid, "SIGKILL", log)
+      if (groups.has(pid)) {
+        if (process.platform === "win32") stopWindowsTree(child, pid, log)
+        else signalGroup(pid, "SIGKILL", log)
+      }
 
       void stop()
     },
@@ -483,6 +525,20 @@ export function scriptLauncher(from: string = import.meta.dirname): AdapterLaunc
   return (engine) => {
     const script = findAdapterScript(engine, from)
 
-    return script ? { command: script, args: [], env: {} } : null
+    if (!script) return null
+
+    if (process.platform !== "win32") return { command: script, args: [], env: {} }
+
+    const env: Record<string, string> = {}
+
+    if (engine === "codex") {
+      const binary = findCodexBinary(script)
+
+      if (!binary) return null
+
+      env.CODEX_PATH = binary
+    }
+
+    return { command: "node.exe", args: [script], env }
   }
 }
