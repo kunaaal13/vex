@@ -181,7 +181,7 @@ import {
   type ConnectionContext,
   getAgentByName,
 } from "agents"
-import type { z } from "zod"
+import { z } from "zod"
 
 import {
   SocketSessionHash,
@@ -765,6 +765,22 @@ export class UserHub extends Agent<Env> {
    */
   async sweepUploads(): Promise<void> {
     return this.account.sweepUploads()
+  }
+
+  /** Pins files while another durable object records an attachment reference. */
+  async pinAttachments(input: { token: string; ids: string[] }): Promise<void> {
+    const parsed = z.object({ token: z.uuid(), ids: z.array(z.uuid()) }).parse(input)
+
+    await this.lifecycle.start()
+    this.account.pinAttachments(parsed.token, parsed.ids)
+  }
+
+  /** Releases the pins for one finished admission. */
+  async releaseAttachments(input: { token: string }): Promise<void> {
+    const parsed = z.object({ token: z.uuid() }).parse(input)
+
+    await this.lifecycle.start()
+    this.account.releaseAttachments(parsed.token)
   }
 
   /** Starts this user's container if needed and reports which engine CLIs it has. */

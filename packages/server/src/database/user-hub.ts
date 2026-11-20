@@ -371,6 +371,14 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     id TEXT PRIMARY KEY, endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL,
     auth TEXT NOT NULL, session_hash TEXT NOT NULL, updated_at INTEGER NOT NULL
   )`,
+  `CREATE TABLE attachment_leases (
+    token TEXT NOT NULL, attachment_id TEXT NOT NULL,
+    PRIMARY KEY (token, attachment_id)
+  )`,
+  `CREATE INDEX attachment_leases_by_id ON attachment_leases (attachment_id)`,
+  `CREATE TABLE attachment_deletions (attachment_id TEXT PRIMARY KEY)`,
+  `CREATE TABLE attachment_generation (id INTEGER PRIMARY KEY CHECK (id = 1), value INTEGER NOT NULL)`,
+  `INSERT INTO attachment_generation (id, value) VALUES (1, 0)`,
 ]
 
 export const BotRow = z.object({

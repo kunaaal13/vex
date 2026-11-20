@@ -64,6 +64,7 @@ import { setResumeCursor } from "@vex/server/engines/session-store"
 import { copyChatProject } from "@vex/server/projects/chat-project-store"
 import { routineRows } from "@vex/server/routines/routine-store"
 
+import { withAttachmentPins } from "../../attachment-pins"
 import { TIMEZONE_KEY } from "../constants"
 import { publishQueue } from "../execution/queue-state"
 import type { BotHost } from "../host"
@@ -388,65 +389,72 @@ export async function send(
     throw socketError("invalid_input", parsed.error.issues[0]?.message ?? "Invalid message")
 
   const { threadId, text, clientId, timezone } = parsed.data
+  const owner = parseBotAgentName(host.name)
 
-  if (timezone && isTimezone(timezone)) {
-    await host.storage.put(TIMEZONE_KEY, timezone)
-    host.waitUntil(ensureVectorCheckIn(host, timezone))
-  }
+  if (!owner) throw socketError("invalid_input", "This bot cannot take files")
 
-  // Before any write: awaiting R2 lets other calls in, so the checks below run after it.
-  const attachments = await storedAttachments(host, parsed.data.attachments)
+  return withAttachmentPins(
+    host.env,
+    owner.userId,
+    parsed.data.attachments,
+    async (attachments) => {
+      if (timezone && isTimezone(timezone)) {
+        await host.storage.put(TIMEZONE_KEY, timezone)
+        host.waitUntil(ensureVectorCheckIn(host, timezone))
+      }
 
-  const repeated = turnOfClientId(host.storage, clientId)
+      const repeated = turnOfClientId(host.storage, clientId)
 
-  if (repeated !== null) return { turnId: repeated }
+      if (repeated !== null) return { turnId: repeated }
 
-  if (!threadExists(host.storage, threadId)) throw socketError("not_found", "No such thread")
+      if (!threadExists(host.storage, threadId)) throw socketError("not_found", "No such thread")
 
-  // A queued send has a client ID but no event yet, even after its predecessor was interrupted.
-  const [queue] = host.sql<{ repeated: number; waiting: number }>`
-    SELECT EXISTS (SELECT 1 FROM queued WHERE client_id = ${clientId}) AS repeated,
-      EXISTS (SELECT 1 FROM queued WHERE thread_id = ${threadId}) AS waiting`
+      // A queued send has a client ID but no event yet, even after its predecessor was interrupted.
+      const [queue] = host.sql<{ repeated: number; waiting: number }>`
+        SELECT EXISTS (SELECT 1 FROM queued WHERE client_id = ${clientId}) AS repeated,
+          EXISTS (SELECT 1 FROM queued WHERE thread_id = ${threadId}) AS waiting`
 
-  if (queue?.repeated) return { turnId: null }
+      if (queue?.repeated) return { turnId: null }
 
-  if (source === "composer") {
-    const answered = answerFromComposer(host, {
-      threadId,
-      text,
-      clientId,
-      files: attachments.length,
-    })
+      if (source === "composer") {
+        const answered = answerFromComposer(host, {
+          threadId,
+          text,
+          clientId,
+          files: attachments.length,
+        })
 
-    if (answered !== null) return { turnId: answered }
-  }
+        if (answered !== null) return { turnId: answered }
+      }
 
-  if (
-    queue?.waiting ||
-    host.state.pendingClosures.has(threadId) ||
-    openTurnOf(host.storage, threadId)
-  ) {
-    const files = attachments.length > 0 ? JSON.stringify(attachments) : null
+      if (
+        queue?.waiting ||
+        host.state.pendingClosures.has(threadId) ||
+        openTurnOf(host.storage, threadId)
+      ) {
+        const files = attachments.length > 0 ? JSON.stringify(attachments) : null
 
-    host.sql`INSERT OR IGNORE INTO queued (thread_id, text, client_id, position, created_at, attachments)
+        host.sql`INSERT OR IGNORE INTO queued (thread_id, text, client_id, position, created_at, attachments)
       SELECT ${threadId}, ${text}, ${clientId},
         COALESCE((SELECT MAX(position) FROM queued WHERE thread_id = ${threadId}), 0) + 1,
         ${Date.now()}, ${files}`
-    publishQueue(host, threadId)
+        publishQueue(host, threadId)
 
-    return { turnId: null }
-  }
+        return { turnId: null }
+      }
 
-  const turnId = startUserTurn(host, threadId, text, clientId, attachments)
+      const turnId = startUserTurn(host, threadId, text, clientId, attachments)
 
-  // "Compact first": the summary is in place before the turn reads the chat.
-  const run = parsed.data.compact
-    ? compactNow(host, threadId).then(() => host.runTurn(threadId, turnId))
-    : host.runTurn(threadId, turnId)
+      // "Compact first": the summary is in place before the turn reads the chat.
+      const run = parsed.data.compact
+        ? compactNow(host, threadId).then(() => host.runTurn(threadId, turnId))
+        : host.runTurn(threadId, turnId)
 
-  host.waitUntil(run)
+      host.waitUntil(run)
 
-  return { turnId }
+      return { turnId }
+    },
+  )
 }
 
 /**

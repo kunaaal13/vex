@@ -49,11 +49,21 @@ export async function deleteOrphanUploads(
   referenced: ReadonlySet<string>,
   now: number,
 ): Promise<number> {
-  const keys = orphanKeys(await listUploads(bucket, userId), referenced, now)
+  const keys = await orphanUploadKeys(bucket, userId, referenced, now)
 
   for (let start = 0; start < keys.length; start += DELETE_BATCH) {
     await bucket.delete(keys.slice(start, start + DELETE_BATCH))
   }
 
   return keys.length
+}
+
+/** Lists deletion candidates without deleting them, so the caller can fence admissions first. */
+export async function orphanUploadKeys(
+  bucket: R2Bucket,
+  userId: string,
+  referenced: ReadonlySet<string>,
+  now: number,
+): Promise<string[]> {
+  return orphanKeys(await listUploads(bucket, userId), referenced, now)
 }

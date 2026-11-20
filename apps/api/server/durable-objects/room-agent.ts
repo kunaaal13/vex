@@ -21,7 +21,6 @@ import {
   type RoomState,
 } from "@vex/core/rooms/schema"
 import { errorMessage } from "@vex/core/utils/errors"
-import { headAttachment } from "@vex/server/attachments/store"
 import { disconnectBlockedAccount } from "@vex/server/auth/workos"
 import { ROOM_AGENT_MIGRATIONS } from "@vex/server/database/room-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
@@ -39,6 +38,7 @@ import {
   broadcastToAgentSessions,
   closeAgentSessions,
 } from "../transport/agents"
+import { withAttachmentPins } from "./attachment-pins"
 import { cancelOrphanSchedules } from "./schedules"
 
 const MessageRow = z.object({
@@ -251,51 +251,34 @@ export class RoomAgent extends Agent<Env, RoomState> {
   @callable()
   async send(input: RoomSendInput): Promise<void> {
     const { text, clientId, attachments: claimed } = RoomSendInput.parse(input)
-
-    // Before any check: awaiting R2 lets other calls in, so the checks below run after it.
-    const attachments = await this.storedAttachments(claimed)
-
-    const [seen] = this.sql`SELECT 1 AS seen FROM client_ids WHERE client_id = ${clientId}`
-
-    if (seen) return
-
-    if (this.state.working) throw new Error(`${this.state.working.name} is still answering`)
-
-    if (this.roundActive) throw new Error("The room is still answering")
-
-    this.sql`INSERT INTO client_ids (client_id) VALUES (${clientId})`
-    this.add(null, "User", text, false, attachments)
-    this.roundActive = true
-    this.ctx.waitUntil(
-      this.round(text, clientId)
-        .catch((cause: unknown) => {
-          console.error("room round failed", cause)
-          this.add(null, "Room", errorMessage(cause, "The bots stopped answering"), true)
-          this.publish(null)
-        })
-        .finally(() => {
-          this.roundActive = false
-        }),
-    )
-  }
-
-  /** The owner's stored copy of each file; a file that is not in their bucket fails the send. */
-  private async storedAttachments(refs: readonly AttachmentRef[]): Promise<AttachmentRef[]> {
-    if (refs.length === 0) return []
-
     const owner = parseRoomAgentName(this.name)
 
     if (!owner) throw new Error("This room cannot take files")
 
-    const stored = await Promise.all(
-      refs.map((ref) => headAttachment(this.env.BLOBS, owner.userId, ref.id)),
-    )
+    return withAttachmentPins(this.env, owner.userId, claimed, async (attachments) => {
+      const [seen] = this.sql`SELECT 1 AS seen FROM client_ids WHERE client_id = ${clientId}`
 
-    const missing = refs.find((_, index) => !stored[index])
+      if (seen) return
 
-    if (missing) throw new Error(`${missing.name} is no longer uploaded. Attach it again.`)
+      if (this.state.working) throw new Error(`${this.state.working.name} is still answering`)
 
-    return stored.filter((ref) => ref !== null)
+      if (this.roundActive) throw new Error("The room is still answering")
+
+      this.sql`INSERT INTO client_ids (client_id) VALUES (${clientId})`
+      this.add(null, "User", text, false, attachments)
+      this.roundActive = true
+      this.ctx.waitUntil(
+        this.round(text, clientId)
+          .catch((cause: unknown) => {
+            console.error("room round failed", cause)
+            this.add(null, "Room", errorMessage(cause, "The bots stopped answering"), true)
+            this.publish(null)
+          })
+          .finally(() => {
+            this.roundActive = false
+          }),
+      )
+    })
   }
 
   /** Every member the message names (or all of them) answers in turn; @mentions hand over. */
@@ -377,7 +360,9 @@ export class RoomAgent extends Agent<Env, RoomState> {
         return null
       }
 
-      this.add(bot.id, bot.name, reply.text || "(no reply)", false, reply.files, reply.views)
+      await withAttachmentPins(this.env, userId, reply.files, async (files) => {
+        this.add(bot.id, bot.name, reply.text || "(no reply)", false, files, reply.views)
+      })
 
       return reply.text
     } catch (cause) {

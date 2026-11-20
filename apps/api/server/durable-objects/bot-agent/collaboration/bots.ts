@@ -1,5 +1,6 @@
 import type { HtmlView } from "@vex/core/attachments/html-view-schema"
 import type { AttachmentRef } from "@vex/core/attachments/schema"
+import { parseBotAgentName } from "@vex/core/auth/access"
 import { queuedAttachments, storedViews } from "@vex/server/chat/attachment-cells"
 import {
   createThread,
@@ -8,7 +9,7 @@ import {
   threadExists,
 } from "@vex/server/chat/thread-store"
 
-import { storedAttachments } from "../conversation/chats"
+import { withAttachmentPins } from "../../attachment-pins"
 import { publishThreads } from "../conversation/events"
 import type { BotHost } from "../host"
 
@@ -72,25 +73,30 @@ export async function roomMessage(
   clientId: string,
   attachments: readonly AttachmentRef[] = [],
 ): Promise<{ text: string; files: AttachmentRef[]; views: HtmlView[] } | null> {
-  const files = await storedAttachments(host, attachments)
-  const threadId = roomThread(host, room)
+  const owner = parseBotAgentName(host.name)
 
-  const run = await host.backgroundTurn({
-    threadId,
-    text,
-    clientId,
-    attachments: files,
-    label: `Room · ${room.name}`,
-    hops: 1,
-    interactive: true,
-    watched: true,
-    // The room sends its own push when the round ends.
-    quiet: () => true,
+  if (!owner) throw new Error("This bot cannot take files")
+
+  return withAttachmentPins(host.env, owner.userId, attachments, async (files) => {
+    const threadId = roomThread(host, room)
+
+    const run = await host.backgroundTurn({
+      threadId,
+      text,
+      clientId,
+      attachments: files,
+      label: `Room · ${room.name}`,
+      hops: 1,
+      interactive: true,
+      watched: true,
+      // The room sends its own push when the round ends.
+      quiet: () => true,
+    })
+
+    if (run.status !== "ran") return null
+
+    return { text: run.reply, ...turnShares(host, run.turnId) }
   })
-
-  if (run.status !== "ran") return null
-
-  return { text: run.reply, ...turnShares(host, run.turnId) }
 }
 
 /**
