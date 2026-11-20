@@ -41,7 +41,7 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
   const [nameOpen, setNameOpen] = useState(false)
 
   const profileName = greetingName(user.name)
-  const name = profileName || user.email
+  const name = profileName || "Account"
 
   async function onSignOut() {
     const result = await signOut()
@@ -120,6 +120,12 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
             </SegmentedControl>
           </div>
           <DropdownMenuSeparator className="my-1.5" />
+          {user.onboarding !== "complete" && user.onboarding !== "skipped" ? (
+            <DropdownMenuItem className="h-8 gap-2.5" render={<Link to="/onboarding" />}>
+              <Monitor aria-hidden="true" className="text-muted-foreground" />
+              {user.onboarding === "later" ? "Continue setup" : "Set up Vex"}
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem className="h-8 gap-2.5" onSelect={() => setNameOpen(true)}>
             <Pencil aria-hidden="true" className="text-muted-foreground" />
             Edit name

@@ -62,7 +62,11 @@ Every row is built from what Composio publishes for that toolkit, so adding an a
 
 `unavailable` is the only row that says a thing cannot be connected, and it is set from Composio's own answer: no `composio_managed_auth_schemes` means no auth config exists, so the link endpoint would refuse. A row never offers a control for a flow that does not exist.
 
-The four sections are the provider catalog's (`@vex/core/engines/connections`), and a toolkit lands in one by how its credential is obtained: an OAuth, OIDC, DCR or SAML scheme goes to **Sign-ins**, anything else to **API keys**. **Custom** stays the person's own MCP endpoint on the same screen.
+**Apps** shows the managed catalog by connection state. A row can say **Add key** for a toolkit
+that asks for a key. **Connectors** holds MCP, Treg, and local Obsidian vaults. The search field
+looks across both views. Both web and desktop render bundled brand marks and use initials for
+apps without a bundled mark. A connectable app can show **Reconnect** when its previous connection
+ended.
 
 The catalog is read four pages at a time, 200 toolkits, which is what a screen lists. Composio publishes over 1,800 toolkits, so a search is not filtered from those rows: it goes to `GET …/tool_router/session/{id}/toolkits?search=`, where the whole catalog is. A match past the fourth page therefore has a row of its own, and its Connect button works like any other.
 

@@ -132,7 +132,11 @@ export function deepLinkPath(link: string): string | null {
 
   if (!LINK_SCHEMES.some((scheme) => url.protocol === `${scheme}:`)) return null
 
-  if (url.host === "settings" && url.pathname === "/mcp") return "/settings/mcp"
+  if (url.host === "settings" && url.pathname === "/mcp") {
+    return url.searchParams.get("tab") === "connectors"
+      ? "/settings/mcp?tab=connectors"
+      : "/settings/mcp"
+  }
 
   return url.host === "signed-in" ? signedInPath(url.searchParams) : null
 }

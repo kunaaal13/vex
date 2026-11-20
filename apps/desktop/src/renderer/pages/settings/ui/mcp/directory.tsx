@@ -2,14 +2,13 @@ import { useQuery } from "@tanstack/react-query"
 import { FEATURED_MCP_SERVERS } from "@vex/core/connectors/mcp/directory"
 import type { McpDirectoryEntry } from "@vex/core/connectors/mcp/schema"
 import { errorMessage } from "@vex/core/shared/errors"
-import { type ReactNode, useState } from "react"
+import type { ReactNode } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useDebouncedValue } from "@/shared/hooks/use-debounced-value"
 import { ServiceLogo } from "@/shared/ui/brand-logo"
-import { Loader2, Plus, Search } from "@/shared/ui/icons"
-import { Input } from "@/shared/ui/input"
+import { Loader2, Plus } from "@/shared/ui/icons"
 import {
   SettingsCard,
   SettingsEmptyState,
@@ -21,17 +20,17 @@ const SEARCH_DELAY_MS = 400
 
 /** Featured vendor connectors, or registry search results while the user searches. */
 export function Directory({
+  query,
   connectedUrls,
   busyId,
   onPick,
 }: {
+  query: string
   connectedUrls: Set<string>
   busyId: string | null
   onPick: (entry: McpDirectoryEntry) => Promise<void>
 }) {
   const { userId } = useHubActions()
-
-  const [query, setQuery] = useState("")
 
   // Search waits until typing pauses, then reads the trimmed text.
   const trimmed = query.trim()
@@ -64,25 +63,7 @@ export function Directory({
   const found = results?.filter((entry) => !connectedUrls.has(entry.url)) ?? []
 
   return (
-    <SettingsSection
-      title="Add a connector"
-      description="A connector gives bots one service's tools. Most ask you to sign in once."
-    >
-      <div className="relative w-full">
-        <Search
-          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <Input
-          type="search"
-          aria-label="Search connectors"
-          placeholder="Search connectors"
-          className="pl-8"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </div>
-
+    <SettingsSection title={trimmed ? "Connector results" : "Browse connectors"}>
       {shelves.map((shelf) => (
         <Shelf key={shelf.id} title={shelf.title}>
           {shelf.entries.map((entry) => (

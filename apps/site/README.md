@@ -1,5 +1,11 @@
 # Vex site
 
+The homepage redirects signed-in browsers before serving HTML. The `LANDING_SESSION` service
+binding checks a routing-only cookie against the app's live session. The app cookie stays host-only.
+Deploy the API with the `LandingSession` entrypoint before deploying the site. Browsers with older
+sessions get the routing cookie from their next app session check or the homepage's legacy probe.
+If the binding cannot answer, the homepage serves the waitlist or the configured checkout.
+
 The marketing site uses one design for the waitlist and paid checkout.
 
 ```sh

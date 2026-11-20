@@ -2,6 +2,7 @@
 // favicon, then to a generic plug.
 
 import { cn } from "cn"
+import type { ReactNode } from "react"
 
 import drive from "@/shared/assets/brands/drive.svg"
 import figma from "@/shared/assets/brands/figma.svg"
@@ -401,10 +402,12 @@ export function EngineLogo({ engine, className }: { engine: string; className?: 
 export function ServiceLogo({
   name,
   url,
+  fallback,
   className,
 }: {
   name: string
   url?: string | null | undefined
+  fallback?: ReactNode
   className?: string
 }) {
   const classes = cn("size-4 shrink-0", className)
@@ -428,12 +431,14 @@ export function ServiceLogo({
       <SiteFavicon
         url={vendorSite(url)}
         className={classes}
-        fallback={<Plug aria-hidden="true" className={cn(classes, "text-muted-foreground")} />}
+        fallback={
+          fallback ?? <Plug aria-hidden="true" className={cn(classes, "text-muted-foreground")} />
+        }
       />
     )
   }
 
-  return <Plug aria-hidden="true" className={cn(classes, "text-muted-foreground")} />
+  return fallback ?? <Plug aria-hidden="true" className={cn(classes, "text-muted-foreground")} />
 }
 
 /** The rounded tile a logo sits in on catalog cards. */

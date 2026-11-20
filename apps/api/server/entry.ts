@@ -1,7 +1,7 @@
 import { OAuthProvider, type OAuthProviderOptions } from "@cloudflare/workers-oauth-provider"
 import { parseAgentPath } from "@vex/core/auth/access"
 import { FIXED_CLIENT_CALLBACK_PATH } from "@vex/core/connectors/mcp/oauth-clients"
-import { pruneWorkosState } from "@vex/server/auth/workos"
+import { landingSessionActive, pruneWorkosState } from "@vex/server/auth/workos"
 import { deliverAccountUsageAdjustments } from "@vex/server/database/account-usage-adjustments"
 import { accountUsageBindings } from "@vex/server/database/account-usage-routing"
 import { transferAccountUsage } from "@vex/server/database/account-usage-transfer"
@@ -9,6 +9,7 @@ import { reportD1Capacity } from "@vex/server/database/d1-capacity"
 import { MCP_SCOPES, READ_SCOPE } from "@vex/server/mcp/mcp-tools"
 import { archiveMonthlyUsage } from "@vex/server/usage/monthly-archive"
 import { platformWebUsageShards } from "@vex/server/usage/platform-web-shards"
+import { WorkerEntrypoint } from "cloudflare:workers"
 
 import { api } from "./api/app"
 import { pages, pageMissed } from "./pages"
@@ -28,6 +29,13 @@ export { RunnerHub } from "./durable-objects/runner-hub"
 export { Sandbox } from "./durable-objects/sandbox"
 
 export { UserHub } from "./durable-objects/user-hub"
+
+/** Private Workers RPC for the waitlist site's homepage redirect. */
+export class LandingSession extends WorkerEntrypoint<Env> {
+  isActive(hint: string): Promise<boolean> {
+    return landingSessionActive(this.env, hint)
+  }
+}
 
 const OAUTH_AUTHORIZE = "/oauth/authorize"
 

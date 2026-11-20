@@ -8,6 +8,7 @@ export interface SessionUser {
   id: string
   email: string
   name: string
+  onboarding?: "pending" | "later" | "skipped" | "complete" | null | undefined
   /** Owners and admins see the People page. */
   role: Role | null
   /** Older Workers omit this field. */

@@ -27,6 +27,10 @@ Domain-independent primitives live in `packages/core/src/utils`; reusable Worker
 
 `vex-site` serves the public site from `apps/site`. `vex-api` serves the product on `app.tryvex.cc`. `vex-retired` answers the former API host. See [site setup and deployment](../apps/site/README.md).
 
+The [landing Worker](../apps/site/worker/index.ts) asks the API's private `LandingSession` entrypoint
+about returning browsers before it serves the homepage. The [onboarding route](../apps/desktop/src/renderer/routes/_authed/onboarding.tsx)
+uses the signed-in account's setup state and opens automatically only from the app home route.
+
 ## Sources for changes
 
 | Changing | Start here |

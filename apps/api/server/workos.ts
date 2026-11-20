@@ -1,6 +1,10 @@
 import { ANALYTICS_SESSION_COOKIE } from "@vex/core/analytics/session"
 import { browserAnalyticsSession } from "@vex/server/analytics/posthog"
-import { SIGN_IN_STATE_SECONDS, isHandoffNonce } from "@vex/server/auth/desktop-handoff"
+import {
+  SIGN_IN_STATE_SECONDS,
+  handoffChallenge,
+  isHandoffNonce,
+} from "@vex/server/auth/desktop-handoff"
 import {
   WORKOS_SESSION_COOKIE,
   WORKOS_SESSION_SECONDS,
@@ -18,6 +22,7 @@ import { type Context, Hono } from "hono"
 import { deleteCookie, getCookie, getSignedCookie, setCookie, setSignedCookie } from "hono/cookie"
 import { z } from "zod"
 
+import { setLandingHint } from "./landing-cookie"
 import { readBody } from "./transport/read-body"
 
 type WorkosContext = Context<{ Bindings: Env & WorkosEnv }>
@@ -194,6 +199,7 @@ async function callback(c: WorkosContext, pages: SignInPages) {
     path: "/",
     maxAge: WORKOS_SESSION_SECONDS,
   })
+  setLandingHint(c, c.env.VEX_ORIGIN, await handoffChallenge(issued.token))
 
   c.header("Cache-Control", "no-store")
   c.header("Referrer-Policy", "no-referrer")

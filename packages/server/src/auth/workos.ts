@@ -371,6 +371,7 @@ export async function accountFor(env: WorkosEnv, profile: User): Promise<string 
           email,
           name: profile.name?.trim() || email,
           emailVerified: true,
+          onboarding: "pending",
         })
         .onConflictDoNothing({ target: user.workosUserId }),
       db
@@ -616,6 +617,7 @@ async function coreSessionFor(env: WorkosEnv, tokenHash: string) {
       id: user.id,
       email: user.email,
       name: user.name,
+      onboarding: user.onboarding,
       workosUserId: user.workosUserId,
     })
     .from(workosSessions)
@@ -643,6 +645,7 @@ async function sessionFor(env: WorkosEnv, tokenHash: string) {
       id: user.id,
       email: user.email,
       name: user.name,
+      onboarding: user.onboarding,
       workosUserId: user.workosUserId,
     })
     .from(workosSessions)
@@ -748,6 +751,7 @@ export interface Identity {
   id: string
   email: string
   name: string
+  onboarding?: (typeof user.$inferSelect)["onboarding"]
 }
 
 /** Close live clients and stop outstanding work after an access check denies the account. */
@@ -775,6 +779,17 @@ export async function identifySession(request: Request, env: WorkosEnv) {
 
   if (!tokenHash) return null
 
+  return identifySessionHash(env, tokenHash)
+}
+
+/** Server-only homepage routing check. The hint cannot authenticate a browser or API request. */
+export async function landingSessionActive(env: WorkosEnv, hint: string): Promise<boolean> {
+  if (!isHandoffNonce(hint)) return false
+
+  return Boolean(await identifySessionHash(env, hint))
+}
+
+async function identifySessionHash(env: WorkosEnv, tokenHash: string) {
   const current = await sessionFor(env, tokenHash)
 
   if (!current?.workosUserId) return null
@@ -815,7 +830,12 @@ export async function identifySession(request: Request, env: WorkosEnv) {
     if (limited?.disabled || !live || live.accessExpiresAt <= Date.now()) return null
   }
 
-  const identity: Identity = { id: active.id, email: active.email, name: active.name }
+  const identity: Identity = {
+    id: active.id,
+    email: active.email,
+    name: active.name,
+    onboarding: active.onboarding,
+  }
 
   return {
     identity,

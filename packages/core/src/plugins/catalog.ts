@@ -24,6 +24,8 @@ export interface PluginToolkit {
   connected: boolean
   /** A connected account that exists but has not finished its Connect Link. */
   pending: boolean
+  /** The provider reports this account once connected but now needs a new link. */
+  disconnected?: boolean
 }
 
 /**
@@ -86,7 +88,7 @@ export function pluginRowOf(toolkit: PluginToolkit): PluginRow {
 function pluginStateOf(
   toolkit: PluginToolkit,
   schemed: boolean,
-): Pick<PluginRow, "state" | "hint"> {
+): Pick<PluginRow, "state" | "hint" | "reconnect"> {
   const { name } = toolkit
 
   if (!toolkit.enabled) {
@@ -121,6 +123,14 @@ function pluginStateOf(
     return {
       state: "unavailable",
       hint: `Composio lists ${name} without an auth method, so Vex has no link to start for it yet.`,
+    }
+  }
+
+  if (toolkit.disconnected) {
+    return {
+      state: "connectable",
+      reconnect: true,
+      hint: `Reconnect ${name} to restore access for your bots.`,
     }
   }
 

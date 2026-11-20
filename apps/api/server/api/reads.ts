@@ -10,13 +10,15 @@ import { TemplateListing } from "@vex/core/templates/template-schema"
 import { SecretSummary } from "@vex/core/vault/schema"
 import { instanceActivity } from "@vex/server/analytics/activity"
 import { posthogAccountConfig } from "@vex/server/analytics/posthog"
-import { roleOf, setAccountName } from "@vex/server/auth/accounts"
-import { securityWidgetToken } from "@vex/server/auth/workos"
+import { roleOf, saveOnboarding, setAccountName } from "@vex/server/auth/accounts"
+import { WORKOS_SESSION_COOKIE, securityWidgetToken } from "@vex/server/auth/workos"
 import { getAgentByName } from "agents"
 import { Hono } from "hono"
+import { getCookie } from "hono/cookie"
 import { HTTPException } from "hono/http-exception"
 import { z } from "zod"
 
+import { setLandingHint } from "../landing-cookie"
 import { type ApiEnv, userBot, userHub, validate } from "./context"
 
 /** A bot id in the path. */
@@ -39,6 +41,11 @@ const AccountNameInput = z.object({
     .min(1)
     .max(80)
     .refine((value) => !value.includes("@"), "Use a display name, not an email address."),
+})
+
+const OnboardingInput = z.object({
+  status: z.enum(["later", "skipped", "complete"]),
+  name: AccountNameInput.shape.name.optional(),
 })
 
 /** One bot's routines on the overview, or why they could not be read. */
@@ -91,6 +98,11 @@ export const v1 = new Hono<ApiEnv>()
   })
   .get("/session", async (c) => {
     const user = c.get("user")
+
+    if (!c.req.header("Authorization") && getCookie(c, WORKOS_SESSION_COOKIE)) {
+      setLandingHint(c, c.env.VEX_ORIGIN, c.get("sessionTokenHash"))
+    }
+
     const [role, cloudCliAvailable, analytics] = await Promise.all([
       roleOf(c.env.DB, user.id),
       c.env.SANDBOX.getByName("worker:cli-backend")
@@ -103,10 +115,18 @@ export const v1 = new Hono<ApiEnv>()
       id: user.id,
       email: user.email,
       name: user.name,
+      onboarding: user.onboarding,
       role,
       cloudCliAvailable,
       analytics,
     })
+  })
+  .patch("/account/onboarding", validate("json", OnboardingInput), async (c) => {
+    const { status, name } = c.req.valid("json")
+
+    await saveOnboarding(c.env.DB, c.get("user").id, status, name)
+
+    return c.json({ saved: true })
   })
   .patch("/account/name", validate("json", AccountNameInput), async (c) => {
     const { name } = c.req.valid("json")

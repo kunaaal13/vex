@@ -47,7 +47,7 @@ export function AccountNameForm({
 
   return (
     <form onSubmit={submit} className="grid gap-2 text-left">
-      <Label htmlFor={fieldId}>What should Vex call you?</Label>
+      <Label htmlFor={fieldId}>Display name</Label>
       <div className="flex gap-2">
         <Input
           id={fieldId}

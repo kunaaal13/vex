@@ -14,6 +14,7 @@ import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as AuthedIndexRouteImport } from './routes/_authed/index'
 import { Route as AuthedInboxRouteImport } from './routes/_authed/inbox'
+import { Route as AuthedOnboardingRouteImport } from './routes/_authed/onboarding'
 import { Route as AuthedRoutinesRouteImport } from './routes/_authed/routines'
 import { Route as AuthedSettingsRouteRouteImport } from './routes/_authed/settings/route'
 import { Route as AuthedBotsBotIdRouteImport } from './routes/_authed/bots.$botId'
@@ -71,6 +72,11 @@ const AuthedIndexRoute = AuthedIndexRouteImport.update({
 const AuthedInboxRoute = AuthedInboxRouteImport.update({
   id: '/inbox',
   path: '/inbox',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedOnboardingRoute = AuthedOnboardingRouteImport.update({
+  id: '/onboarding',
+  path: '/onboarding',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedRoutinesRoute = AuthedRoutinesRouteImport.update({
@@ -261,6 +267,7 @@ export interface FileRoutesByFullPath {
   '/sign-up': typeof SignUpRoute
   '/settings': typeof AuthedSettingsRouteRouteWithChildren
   '/inbox': typeof AuthedInboxRoute
+  '/onboarding': typeof AuthedOnboardingRoute
   '/routines': typeof AuthedRoutinesRoute
   '/bots/$botId': typeof AuthedBotsBotIdRouteWithChildren
   '/bots/gallery': typeof AuthedBotsGalleryRoute
@@ -299,6 +306,7 @@ export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/inbox': typeof AuthedInboxRoute
+  '/onboarding': typeof AuthedOnboardingRoute
   '/routines': typeof AuthedRoutinesRoute
   '/': typeof AuthedIndexRoute
   '/bots/gallery': typeof AuthedBotsGalleryRoute
@@ -339,6 +347,7 @@ export interface FileRoutesById {
   '/sign-up': typeof SignUpRoute
   '/_authed/settings': typeof AuthedSettingsRouteRouteWithChildren
   '/_authed/inbox': typeof AuthedInboxRoute
+  '/_authed/onboarding': typeof AuthedOnboardingRoute
   '/_authed/routines': typeof AuthedRoutinesRoute
   '/_authed/': typeof AuthedIndexRoute
   '/_authed/bots/$botId': typeof AuthedBotsBotIdRouteWithChildren
@@ -382,6 +391,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/settings'
     | '/inbox'
+    | '/onboarding'
     | '/routines'
     | '/bots/$botId'
     | '/bots/gallery'
@@ -420,6 +430,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/inbox'
+    | '/onboarding'
     | '/routines'
     | '/'
     | '/bots/gallery'
@@ -459,6 +470,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/_authed/settings'
     | '/_authed/inbox'
+    | '/_authed/onboarding'
     | '/_authed/routines'
     | '/_authed/'
     | '/_authed/bots/$botId'
@@ -536,6 +548,13 @@ declare module '@tanstack/react-router' {
       path: '/inbox'
       fullPath: '/inbox'
       preLoaderRoute: typeof AuthedInboxRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/onboarding': {
+      id: '/_authed/onboarding'
+      path: '/onboarding'
+      fullPath: '/onboarding'
+      preLoaderRoute: typeof AuthedOnboardingRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/routines': {
@@ -865,6 +884,7 @@ const AuthedBotsBotIdRouteWithChildren = AuthedBotsBotIdRoute._addFileChildren(
 interface AuthedRouteChildren {
   AuthedSettingsRouteRoute: typeof AuthedSettingsRouteRouteWithChildren
   AuthedInboxRoute: typeof AuthedInboxRoute
+  AuthedOnboardingRoute: typeof AuthedOnboardingRoute
   AuthedRoutinesRoute: typeof AuthedRoutinesRoute
   AuthedIndexRoute: typeof AuthedIndexRoute
   AuthedBotsBotIdRoute: typeof AuthedBotsBotIdRouteWithChildren
@@ -878,6 +898,7 @@ interface AuthedRouteChildren {
 const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedSettingsRouteRoute: AuthedSettingsRouteRouteWithChildren,
   AuthedInboxRoute: AuthedInboxRoute,
+  AuthedOnboardingRoute: AuthedOnboardingRoute,
   AuthedRoutinesRoute: AuthedRoutinesRoute,
   AuthedIndexRoute: AuthedIndexRoute,
   AuthedBotsBotIdRoute: AuthedBotsBotIdRouteWithChildren,

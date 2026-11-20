@@ -12,6 +12,7 @@ import { csrf } from "hono/csrf"
 import { HTTPException } from "hono/http-exception"
 import { z } from "zod"
 
+import { clearLandingHint } from "../landing-cookie"
 import { disconnectSessions } from "../workos"
 import { type ApiEnv, noStore, requireUser, versionGate } from "./context"
 import { v1 } from "./reads"
@@ -66,6 +67,7 @@ export const api = new Hono<ApiEnv>()
       path: "/",
       secure: new URL(c.env.VEX_ORIGIN).protocol === "https:",
     })
+    clearLandingHint(c, c.env.VEX_ORIGIN)
 
     return c.json({ signedOut: Boolean(signedOut) })
   })

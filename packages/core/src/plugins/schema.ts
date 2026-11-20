@@ -93,6 +93,8 @@ export const PluginRow = z.object({
   label: z.string().min(1),
   group: z.enum(["subscription", "coding-plan", "api-key", "custom"]),
   state: PluginState,
+  /** A connectable row whose previous account connection ended. */
+  reconnect: z.boolean().optional(),
   /** What the row promises in one line: what connecting it takes, or why it cannot be. */
   hint: z.string().min(1),
   /** The toolkit's logo, when Composio publishes one as an absolute URL. */

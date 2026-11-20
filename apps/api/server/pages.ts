@@ -1,9 +1,10 @@
 import { VIEW_CSP, VIEW_FRAME_HTML, VIEW_FRAME_PATH } from "@vex/core/attachments/view-frame"
 import { isUndefined } from "@vex/core/utils/guards"
-import { WORKOS_SESSION_COOKIE, identify } from "@vex/server/auth/workos"
+import { WORKOS_SESSION_COOKIE, identifySession } from "@vex/server/auth/workos"
 import { Hono } from "hono"
 import { getCookie } from "hono/cookie"
 
+import { setLandingHint } from "./landing-cookie"
 import { escape, page } from "./page"
 import { pluginVerifier } from "./plugin-verifier"
 import { runnerDevicePages } from "./runner-device"
@@ -106,9 +107,13 @@ export const pages = new Hono<{ Bindings: Env }>()
 
     // The landing page only needs to know if the app would accept the browser's session.
     try {
-      const identity = await identify(c.req.raw, c.env)
+      const session = await identifySession(c.req.raw, c.env)
 
-      return c.body(null, identity ? 204 : 401)
+      if (!session) return c.body(null, 401)
+
+      setLandingHint(c, c.env.VEX_ORIGIN, session.tokenHash)
+
+      return c.body(null, 204)
     } catch {
       console.error("Could not check the landing-page session")
 
@@ -150,14 +155,16 @@ export const pages = new Hono<{ Bindings: Env }>()
     const surface = plugin ? c.req.query("surface") : undefined
     const fallbackToDesktop = !getCookie(c, WORKOS_SESSION_COOKIE)
     const desktop = surface === "desktop" || (surface !== "web" && fallbackToDesktop)
-    const settings = desktop ? MCP_SETTINGS_LINK : "/settings/mcp"
+    const tab = plugin ? "" : "?tab=connectors"
+    const browserSettings = "/settings/mcp" + tab
+    const settings = desktop ? MCP_SETTINGS_LINK + tab : browserSettings
 
     return page(
       heading,
       `<h1>${heading}</h1>
 <p>${message}</p>
 <a class="button" href="${settings}">Open Vex</a>
-${desktop ? `<a class="link" href="/settings/mcp">Open in browser</a>${legacyLink(settings)}` : ""}`,
+${desktop ? `<a class="link" href="${browserSettings}">Open in browser</a>${legacyLink(settings)}` : ""}`,
       200,
       desktop ? settings : undefined,
     )

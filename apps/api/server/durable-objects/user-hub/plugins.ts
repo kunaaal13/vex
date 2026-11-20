@@ -96,6 +96,7 @@ const ROWS_TTL_MS = 30_000
 
 /** Connect Links one person may start a minute: each one writes a real attempt at Composio. */
 const LINK_STARTS_PER_MINUTE = 5
+const ENDED_CONNECTION = new Set(["EXPIRED", "INACTIVE", "REVOKED", "FAILED"])
 
 /** Capabilities the plugins workflow uses. */
 export interface HubPluginsDependencies {
@@ -189,11 +190,15 @@ export class HubPlugins {
 
   /** The rows as Composio publishes them now: the session's toolkits and this person's attempts. */
   private async readRows(search?: string): Promise<PluginRow[]> {
-    const session = await this.attachSession()
+    const composio = this.deps.composio
 
-    if (!session || !this.deps.composio) return []
+    if (!composio) return []
 
-    const toolkits = await this.deps.composio.toolkits(session.session_id, search)
+    const session = await this.sessionOf(composio)
+    const [toolkits] = await Promise.all([
+      composio.toolkits(session.session_id, search),
+      this.attachSession(),
+    ])
     const now = Date.now()
     const pending = new Set(
       this.deps.sql`SELECT toolkit, created_at FROM composio_links`.flatMap((row) => {
@@ -206,18 +211,21 @@ export class HubPlugins {
       }),
     )
 
-    const rows = toolkits.map((toolkit) =>
-      pluginRowOf({
+    const rows = toolkits.map((toolkit) => {
+      const state = toolkit.connected_account?.status.toUpperCase()
+
+      return pluginRowOf({
         id: toolkit.slug,
         name: toolkit.name,
         logo: toolkit.meta?.logo ?? null,
         authSchemes: toolkit.composio_managed_auth_schemes ?? [],
         noAuth: toolkit.is_no_auth === true || toolkit.meta?.isNoAuth === true,
         enabled: toolkit.enabled !== false,
-        connected: toolkit.connected_account?.status.toUpperCase() === "ACTIVE",
+        connected: state === "ACTIVE",
+        disconnected: state !== undefined && ENDED_CONNECTION.has(state),
         pending: pending.has(toolkit.slug),
-      }),
-    )
+      })
+    })
 
     return pluginSections(rows).flatMap((section) => section.rows)
   }
