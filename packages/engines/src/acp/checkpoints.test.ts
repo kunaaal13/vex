@@ -160,6 +160,12 @@ test("numstat with renames and binaries parses", () => {
   ])
 })
 
+test("numstat keeps a path that contains tabs whole", () => {
+  const files = parseNumstat("2\t0\ttab\there.txt\0", "A\0tab\there.txt\0")
+
+  expect(files).toEqual([{ path: "tab\there.txt", status: "added", added: 2, removed: 0 }])
+})
+
 test("a vex checkpoint keeps its base and revert with legacy wire refs", async () => {
   const root = sandbox.directory("kriya-legacy-ref-")
   const workTree = join(root, "bot-1")

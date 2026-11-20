@@ -232,7 +232,19 @@ export function parseNumstat(numstat: string, statuses: string): ChangedFile[] {
       continue
     }
 
-    const [added = "0", removed = "0", inline = ""] = head.split("\t")
+    // Only the first two tabs separate fields; with `-z` a path keeps any tabs it has.
+    const firstTab = head.indexOf("\t")
+    const secondTab = firstTab < 0 ? -1 : head.indexOf("\t", firstTab + 1)
+
+    if (secondTab < 0) {
+      at++
+
+      continue
+    }
+
+    const added = head.slice(0, firstTab)
+    const removed = head.slice(firstTab + 1, secondTab)
+    const inline = head.slice(secondTab + 1)
     const renamed = inline === ""
     const oldPath = renamed ? parts[at + 1] : undefined
     const path = renamed ? (parts[at + 2] ?? "") : inline
