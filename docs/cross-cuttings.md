@@ -66,9 +66,7 @@ and [InstaBox machine limits](https://instabox.sh/docs/concepts).
 
 ## Performance
 
-Measured on the renderer benchmark (`bun apps/desktop/scripts/perf/run.ts`); each entry names the
-metric it moves. A change that improves a metric should rewrite the baseline with `perf:update`
-(see the [desktop README](../apps/desktop/README.md#renderer-benchmark)).
+Each entry names the work it removes and where it lives.
 
 1. **Orb painting is still redrawn per dot.** Every visible avatar paints its stock frame once per
    rendered frame, one `fillStyle` string, `beginPath`, `arc` and `fill` per dot (~720 of them).
