@@ -13,6 +13,7 @@ import { profileMainThread } from "./cpu-profile"
 const ROOT = join(import.meta.dir, "../../../..")
 const WEB = join(ROOT, "apps/api/web")
 const TURNS = 400
+const SIDE_TURNS = 100
 const CODING_VIEW_INTERVAL = 20
 const EXPECT_WINDOWING = Bun.argv.includes("--expect-windowing")
 const CODING = Bun.argv.includes("--coding")
@@ -389,11 +390,46 @@ async function windowingModes(page: ChromePage, url: string) {
   report("windowing-modes", { accessibility: true, keyboard: true, selection: true })
 }
 
+async function sideChatWindowing(page: ChromePage, url: string) {
+  const actions = `document.querySelector('button[aria-label="More chat actions"]')`
+  const item = `Array.from(document.querySelectorAll("button")).find((button) => button.textContent.trim() === "Open side chat")`
+  const side = `document.querySelector('section[aria-label="Side conversation"]')`
+  const rows = `${side}?.querySelectorAll("[data-message-seq]").length`
+  const tail = `${side}?.querySelector('[data-message-seq="${seqOf(SIDE_TURNS) + 1}"]')`
+  const atWindowedTail = `${rows} > 0 && ${rows} < 80 && ${side}.scrollTop > 0 && ${inView(tail, side)}`
+
+  await openChat(page, url, TURNS)
+  await waitFor(page, actions, "chat actions")
+  await page.evaluate(`(${actions}.click(), true)`, z.boolean())
+  await waitFor(page, item, "side chat action")
+  await page.evaluate(`(${item}.click(), true)`, z.boolean())
+  await waitFor(page, atWindowedTail, "side chat tail with bounded rows")
+
+  const windowedRows = await page.evaluate(rows, z.number())
+
+  await page.evaluate("(window.__perfAccessibility(true), true)", z.boolean())
+  await waitFor(page, `${rows} === ${SIDE_TURNS * 2}`, "side chat accessible full transcript")
+  await page.evaluate("(window.__perfAccessibility(false), true)", z.boolean())
+  await waitFor(page, atWindowedTail, "side chat tail after accessibility mode")
+  report("side-chat", { windowedRows, accessibleRows: SIDE_TURNS * 2, reachedTail: true })
+}
+
 await Bun.$`bun apps/api/scripts/build-web.ts`.cwd(ROOT).quiet()
 
 const events = transcript()
 const thread = { events, fromTurn: 1 }
-const fixture = await startFixtureApi({ web: WEB, thread })
+const fixture = EXPECT_WINDOWING
+  ? await startFixtureApi({
+      web: WEB,
+      thread,
+      sideThread: {
+        events: events
+          .slice(0, SIDE_TURNS * 3)
+          .map(({ seq, turnId, event }) => record(seq, turnId, event, 3)),
+        fromTurn: 1,
+      },
+    })
+  : await startFixtureApi({ web: WEB, thread })
 const url = fixture.origin + CHAT
 
 try {
@@ -564,6 +600,8 @@ try {
     report("idle", idle)
     await optionallyProfile(page, "typing", () => typeInComposer(page))
     await followStream(page, fixture)
+
+    if (EXPECT_WINDOWING) await sideChatWindowing(page, url)
 
     if (CODING) {
       thread.events = codingTranscript()

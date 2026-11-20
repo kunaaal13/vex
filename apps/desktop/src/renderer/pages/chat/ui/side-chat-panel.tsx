@@ -7,7 +7,7 @@ import type { ChatNote } from "@vex/core/chat/side-chats"
 import type { ToolCallView } from "@vex/core/chat/tool-calls"
 import type { TurnTime } from "@vex/core/chat/turn-times"
 import type { AnswerInput } from "@vex/core/rules/schema"
-import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react"
+import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef } from "react"
 
 import { ThinkingBubble, type ToolDetailLoader } from "@/entities/timeline"
 import { useBotThread } from "@/shared/api/bot-thread"
@@ -30,6 +30,8 @@ export interface SideTimelineView {
   cards: readonly ApprovalCard[]
   notes: readonly ChatNote[]
   switches: readonly EngineSwitchView[]
+  scroller: RefObject<HTMLElement | null>
+  followingEnd: RefObject<boolean>
   toolDetail: ToolDetailLoader
   answer: (input: AnswerInput) => Promise<void>
   stop: () => Promise<void>
@@ -227,7 +229,7 @@ function OpenSideChat({
     ],
   )
 
-  const { scroller, content } = useStickToBottom(view.messages.length > 0)
+  const { scroller, content, pinned: followingEnd } = useStickToBottom(view.messages.length > 0)
 
   const sendText = useActionMutation({
     mutationFn: async (text: string) => send(text),
@@ -272,7 +274,7 @@ function OpenSideChat({
     >
       <section
         ref={scroller}
-        className="min-h-0 flex-1 overflow-y-auto"
+        className="min-h-0 flex-1 overflow-y-auto [&:has([data-transcript-windowed])]:[overflow-anchor:none]"
         aria-label="Side conversation"
       >
         <div ref={content} className="grid grid-cols-1 gap-5 px-4 py-5">
@@ -283,6 +285,8 @@ function OpenSideChat({
             threadId: side.id,
             busy,
             ...view,
+            scroller,
+            followingEnd,
             toolDetail: thread.toolDetail,
             answer: thread.answer,
             stop: thread.stop,

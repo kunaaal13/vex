@@ -1225,6 +1225,8 @@ function Conversation({
   const navigate = useNavigate()
   const facts = useModelFacts(bot.engineId, bot.model)
   const [advanced] = useAdvancedMode()
+  const { available: nativeWindowing, allowed: windowing } = useDesktopWindowing()
+  const [finding, setFinding] = useState(false)
   const [changesTarget, setChangesTarget] = useState<ChangesTarget | null>(null)
   // The docked side chat: `new` until its first question forks this chat.
   const [side, setSide] = useState<SideOpen | null>(null)
@@ -1407,10 +1409,20 @@ function Conversation({
   // A side chat draws like this one, minus branching and file changes; its retries and skill
   // offers send straight into it, since its composer is its own.
   const sideTimeline = useCallback<SideTimeline>(
-    (view) => (
+    ({ scroller: sideScroller, followingEnd: sideFollowingEnd, ...view }) => (
       <Timeline
         bot={bot}
         {...view}
+        transcript={
+          nativeWindowing
+            ? {
+                scroller: sideScroller,
+                followingEnd: sideFollowingEnd,
+                expanded: !windowing || finding,
+                reveal: null,
+              }
+            : undefined
+        }
         onSaveSkill={(skill) => view.onSend(saveAsSkillPrompt(skill.name))}
         onRetry={(failed) => {
           const plan = retryPlan(failed, view.messages, view.toolCalls)
@@ -1423,7 +1435,7 @@ function Conversation({
         onTogglePin={togglePinHere}
       />
     ),
-    [bot, pinnedSeqs, togglePinHere],
+    [bot, finding, nativeWindowing, pinnedSeqs, togglePinHere, windowing],
   )
 
   const rewindNow = useCallback(
@@ -1483,8 +1495,6 @@ function Conversation({
     (turnId: number) => rewindOrAsk({ kind: "branch", turnId }),
     [rewindOrAsk],
   )
-  const { available: nativeWindowing, allowed: windowing } = useDesktopWindowing()
-  const [finding, setFinding] = useState(false)
   const [revealSeq, setRevealSeq] = useState<number | null>(null)
 
   const revealTurn = (seq: number) => {
