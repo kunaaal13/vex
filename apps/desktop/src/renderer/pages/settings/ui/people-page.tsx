@@ -17,7 +17,6 @@ import {
 import { Switch } from "@/shared/ui/switch"
 
 import { InviteLink } from "./invite-link"
-import { PeopleActivity } from "./people-activity"
 import { SettingsHeader } from "./settings-layout"
 
 /** The monthly turn caps the owner picks from; "none" is no cap. */
@@ -151,7 +150,6 @@ export function PeoplePage({ userId }: { userId: string }) {
       {people?.length === 0 ? (
         <SettingsEmptyState>No one has signed up yet.</SettingsEmptyState>
       ) : null}
-      <PeopleActivity userId={userId} people={people} />
       {people && people.length > 0 ? (
         <SettingsSection title="Members" count={people.length}>
           <SettingsCard>

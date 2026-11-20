@@ -9,7 +9,6 @@ The Electron app hosts the React renderer and local runner, and the same rendere
 | Owner                           | Authoritative responsibility                                                                                                                                                 |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | D1                              | Identity, membership, limits, monthly usage and published bot templates                                                                                                      |
-| PlanetScale — the turn ledger   | Finished turns only, as derived data for the instance activity report; off unless `ANALYTICS_DATABASE_URL` is set ([data](data.md))                                          |
 | UserHub — per user              | Bot/project/room rosters, shared configuration and memory, standing permissions, credentials, MCP, skills, commitments, Desk, notifications and Jev utility burst allowances |
 | BotAgent — `<userId>:<botId>`   | Threads, turns, events/projections, pending consents, permission audits, bot memory/secrets, routines, webhooks and chat execution bindings                                  |
 | RoomAgent — `<userId>:<roomId>` | Room messages and deduplication; member bots execute in their own BotAgents                                                                                                  |

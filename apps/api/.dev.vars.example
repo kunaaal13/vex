@@ -39,11 +39,6 @@ GATEWAY_SECRET=
 # WHOP_PLAN_ID=
 # WHOP_WORKOS_INVITER_ID= # Dedicated WorkOS invitation issuer, reserved for buyer invites
 # WHOP_SANDBOX=1  # Only with a Whop sandbox key and an HTTP loopback VEX_ORIGIN.
-# Optional: the turn ledger in PlanetScale, as postgresql://role:password@host:5432/db.
-# Leave unset to keep the ledger off. The Worker role needs SELECT and INSERT on turn_ledger
-# and SELECT on turn_ledger_day.
-# See docs/data.md for the separate migration and test connection settings.
-# ANALYTICS_DATABASE_URL=
 # Optional: product analytics shared by vex-api and vex-site. See docs/data.md.
 # POSTHOG_PROJECT_TOKEN=
 # POSTHOG_IDENTITY_SECRET=

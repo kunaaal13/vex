@@ -8,7 +8,6 @@ import { ListPermissionAuditsInput, StandingPermission } from "@vex/core/protoco
 import type { Routine } from "@vex/core/routines/schema"
 import { TemplateListing } from "@vex/core/templates/template-schema"
 import { SecretSummary } from "@vex/core/vault/schema"
-import { instanceActivity } from "@vex/server/analytics/activity"
 import { posthogAccountConfig } from "@vex/server/analytics/posthog"
 import { roleOf, saveOnboarding, setAccountName } from "@vex/server/auth/accounts"
 import { WORKOS_SESSION_COOKIE, securityWidgetToken } from "@vex/server/auth/workos"
@@ -168,31 +167,6 @@ export const v1 = new Hono<ApiEnv>()
   .get("/plan-usage", async (c) => c.json(await (await userHub(c.env, c.get("user"))).planUsage()))
   .get("/skills", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listSkills()))
   .get("/people", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listPeople()))
-  /**
-   * Turns and tokens per day and person over the last `days` days, from the turn ledger in
-   * PlanetScale. Owner and admins only; answers "not configured" when the ledger is off.
-   */
-  .get(
-    "/instance-activity",
-    validate("query", z.object({ days: z.coerce.number().int().positive().default(14) })),
-    async (c) => {
-      const user = c.get("user")
-      const role = await roleOf(c.env.DB, user.id)
-
-      if (role !== "owner" && role !== "admin") {
-        throw new HTTPException(403, {
-          message: "Only the owner or an admin can see the instance's activity.",
-        })
-      }
-
-      const report = await instanceActivity(c.env, {
-        days: c.req.valid("query").days,
-        now: Date.now(),
-      })
-
-      return c.json(report)
-    },
-  )
   .get("/api-keys", async (c) => c.json(await (await userHub(c.env, c.get("user"))).listApiKeys()))
   .get("/custom-provider", async (c) =>
     c.json(await (await userHub(c.env, c.get("user"))).customProvider()),

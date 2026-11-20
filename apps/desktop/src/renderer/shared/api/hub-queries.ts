@@ -129,16 +129,6 @@ export const hubQueries = {
       queryKey: hubKeys.resource(userId, "people"),
       queryFn: ({ signal }) => readJson(api.v1.people.$get({}, { init: { signal } })),
     }),
-  /** Turns and tokens per day and person across the instance, from the turn ledger. */
-  instanceActivity: (userId: string, days: number) =>
-    queryOptions({
-      queryKey: [...hubKeys.resource(userId, "instanceActivity"), days],
-      queryFn: ({ signal }) =>
-        readJson(
-          api.v1["instance-activity"].$get({ query: { days: String(days) } }, { init: { signal } }),
-        ),
-      staleTime: 5 * 60_000,
-    }),
   publishedTemplate: (userId: string, botId: number) =>
     queryOptions({
       queryKey: [...hubKeys.resource(userId, "publishedTemplate"), botId],

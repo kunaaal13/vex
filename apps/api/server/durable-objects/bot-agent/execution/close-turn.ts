@@ -1,13 +1,12 @@
 import { parseBotAgentName } from "@vex/core/auth/access"
 import { type PosthogEnv, posthogEnabled, trackClosedTurn } from "@vex/server/analytics/posthog"
-import { type AnalyticsEnv, recordTurnFromLog } from "@vex/server/analytics/store"
 import { endTurn } from "@vex/server/chat/thread-store"
 import { TurnRow } from "@vex/server/database/bot-agent"
 
 import type { BotHost } from "../host"
 import type { PendingClosure } from "./turn-finalization"
 
-type TurnHost = Pick<BotHost, "name" | "storage" | "waitUntil"> & { env: AnalyticsEnv & PosthogEnv }
+type TurnHost = Pick<BotHost, "name" | "storage" | "waitUntil"> & { env: PosthogEnv }
 
 /** Closes an execution turn in the log before sending its usage snapshot. */
 export function closeExecutionTurn(
@@ -20,22 +19,13 @@ export function closeExecutionTurn(
 
 /** Sends a best-effort snapshot from a closed turn, including CLI turns without token reports. */
 export function recordClosedTurn(host: TurnHost, threadId: number, turnId: number): void {
-  const ledgerEnabled = Boolean(host.env.ANALYTICS_DATABASE_URL?.trim())
-  const productAnalyticsEnabled = posthogEnabled(host.env)
-
-  if (!ledgerEnabled && !productAnalyticsEnabled) return
+  if (!posthogEnabled(host.env)) return
 
   const owner = parseBotAgentName(host.name)
 
   if (!owner) return
 
-  if (ledgerEnabled) {
-    host.waitUntil(recordTurnFromLog(host.env, host.storage, { ...owner, threadId, turnId }))
-  }
-
-  if (productAnalyticsEnabled) {
-    host.waitUntil(sendClosedTurn(host, { ...owner, threadId, turnId }))
-  }
+  host.waitUntil(sendClosedTurn(host, { ...owner, threadId, turnId }))
 }
 
 async function sendClosedTurn(

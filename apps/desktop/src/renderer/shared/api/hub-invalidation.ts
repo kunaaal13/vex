@@ -179,8 +179,6 @@ export const hubResyncOnReconnect = {
   publishedTemplate: true,
   userMemory: true,
   people: true,
-  // The report is a 14-day window; a reconnect adds nothing its own staleTime will not.
-  instanceActivity: false,
   models: false,
   modelFacts: false,
   browserSites: true,
