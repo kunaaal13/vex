@@ -9,6 +9,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -16,7 +17,7 @@ import {
 
 import { useLatest } from "@/shared/hooks/use-latest"
 import { useNow } from "@/shared/hooks/use-now"
-import { mergeChatMessages } from "@/shared/lib/merge-chat-messages"
+import { useOnChange } from "@/shared/hooks/use-on-change"
 import { Bookmark } from "@/shared/ui/icons"
 import { PopoverContent } from "@/shared/ui/popover"
 
@@ -288,8 +289,8 @@ function Peek({
  * focusing one peeks at it, and clicking scrolls to it.
  */
 export function ChatOutline({
-  messages,
-  trailMessages,
+  outline,
+  shown,
   turnTimes,
   scroller,
   atEnd,
@@ -299,12 +300,18 @@ export function ChatOutline({
   onJump,
   onLoadThrough,
   onReveal,
+  onOpen,
   revealSeq,
   observeWindow = false,
   marks = "turns",
 }: {
-  messages: readonly ChatMessage[]
-  trailMessages: readonly ChatMessage[]
+  /** Every message the rail lists, in order: the chat hook merges its previews with what it holds. */
+  outline: readonly ChatMessage[]
+  /**
+   * The messages the transcript shows. Their order decides which turn is being read, and a change
+   * lands a jump that was waiting for its message to mount.
+   */
+  shown: readonly ChatMessage[]
   turnTimes: readonly TurnTime[]
   /** The scrolling element, holding outlined messages marked with `turnAnchor`. */
   scroller: RefObject<HTMLElement | null>
@@ -318,6 +325,11 @@ export function ChatOutline({
   onLoadThrough: (turnId: number) => Promise<boolean>
   /** Mounts a loaded turn when its transcript window has scrolled away from it. */
   onReveal?: (seq: number) => boolean
+  /**
+   * The reader reached for the rail (pointed at it or focused it): the time to read the outline of
+   * turns outside the window. Turns it adds above keep the bar under the pointer where it was.
+   */
+  onOpen?: () => void
   revealSeq?: number | null
   observeWindow?: boolean
   /** Rooms can mark every message; bot chats mark user turns. */
@@ -335,36 +347,30 @@ export function ChatOutline({
   const restoringFocus = useRef(false)
   const spacing = TICK_SPACING
 
-  const combined = useMemo(
-    () => mergeChatMessages(trailMessages, messages),
-    [messages, trailMessages],
-  )
   const turns = useMemo(
     () =>
-      marks === "messages"
-        ? outlineMessages(combined, turnTimes)
-        : outlineTurns(combined, turnTimes),
-    [combined, turnTimes, marks],
+      marks === "messages" ? outlineMessages(outline, turnTimes) : outlineTurns(outline, turnTimes),
+    [outline, turnTimes, marks],
   )
   const order = useMemo(
     () =>
-      messages
+      shown
         .flatMap((message) =>
           marks === "messages" || message.role === "user" ? [message.firstSeq] : [],
         )
         .join(","),
-    [messages, marks],
+    [shown, marks],
   )
   const turnIds = useMemo(
     () =>
       new Map(
-        combined.flatMap((message) =>
+        outline.flatMap((message) =>
           marks === "messages" || message.role === "user"
             ? [[message.firstSeq, message.turnId] as const]
             : [],
         ),
       ),
-    [combined, marks],
+    [outline, marks],
   )
   const jumpState = useLatest({ turnIds, onJump, onLoadThrough, onReveal })
   const focusMark = useCallback((index: number, seq: number, keyboard: boolean) => {
@@ -384,6 +390,31 @@ export function ChatOutline({
     Math.ceil((scrollTop + viewportHeight - RAIL_PADDING) / spacing) + TICK_OVERSCAN + 1,
   )
   const hasTurns = turns.length > 0
+  const firstSeq = turns[0]?.seq
+  const shownFirst = useRef(firstSeq)
+
+  // Turns the outline read in above the rail's first move every index down by as many.
+  useOnChange(firstSeq, (_next, previous) => {
+    const shift = turns.findIndex((turn) => turn.seq === previous)
+
+    if (shift > 0) setKeyboardIndex((index) => (index === null ? null : index + shift))
+  })
+
+  useLayoutEffect(() => {
+    const previous = shownFirst.current
+    const element = rail.current
+
+    shownFirst.current = firstSeq
+
+    if (!element || previous === firstSeq) return
+
+    const shift = turns.findIndex((turn) => turn.seq === previous)
+
+    if (shift <= 0) return
+
+    element.scrollTop += shift * TICK_SPACING
+    setScrollTop(element.scrollTop)
+  }, [firstSeq, turns])
 
   useEffect(() => {
     const element = rail.current
@@ -484,7 +515,7 @@ export function ChatOutline({
     // Measuring a just-mounted row can interrupt a smooth scroll before it reaches the target.
     cancelJump.current = jumpToTurn(element, seq, "instant")
     pending.current = null
-  }, [messages, scroller, revealSeq])
+  }, [shown, scroller, revealSeq])
 
   const jump = useCallback(
     (seq: number) => {
@@ -615,7 +646,9 @@ export function ChatOutline({
         onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
         onPointerEnter={() => {
           interacting.current = true
+          onOpen?.()
         }}
+        onFocus={() => onOpen?.()}
         onPointerMove={updateTicks}
         onPointerLeave={resetTicks}
         onKeyDown={(event) => {
