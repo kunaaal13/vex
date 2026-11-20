@@ -113,13 +113,18 @@ test("the patch is asked for with its byte limit, and output past it only trunca
   expect(changes?.truncated).toBe(true)
 })
 
+/** An exec whose buffer cannot hold the patch, like `execFile` past its `maxBuffer`. */
+const overflowing: Exec = async (argv) => {
+  if (isPatch(argv)) throw new Error("stdout maxBuffer length exceeded")
+
+  return exec(argv)
+}
+
+/** An exec whose patch is under the limit in UTF-16 units but over it in UTF-8 bytes. */
+const wide: Exec = async (argv) =>
+  isPatch(argv) ? "é".repeat(MAX_PATCH_BYTES / 2 + 1) : exec(argv)
+
 test("a patch too large for the exec keeps the file statistics", async () => {
-  const overflowing: Exec = async (argv) => {
-    if (isPatch(argv)) throw new Error("stdout maxBuffer length exceeded")
-
-    return exec(argv)
-  }
-
   const changes = await oneFileTurn(overflowing, "kriya-patch-overflow-")
 
   expect(changes?.files).toEqual(bigFile)
@@ -129,10 +134,6 @@ test("a patch too large for the exec keeps the file statistics", async () => {
 })
 
 test("a multi-byte patch over the byte limit is truncated", async () => {
-  // Under the limit in UTF-16 units, over it in UTF-8 bytes.
-  const wide: Exec = async (argv) =>
-    isPatch(argv) ? "é".repeat(MAX_PATCH_BYTES / 2 + 1) : exec(argv)
-
   const changes = await oneFileTurn(wide, "kriya-patch-wide-")
 
   expect(changes?.truncated).toBe(true)
