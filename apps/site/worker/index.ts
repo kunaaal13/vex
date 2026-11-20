@@ -1,4 +1,5 @@
 import { posthogBrowserConfig } from "@vex/server/analytics/posthog"
+import { reportD1Capacity } from "@vex/server/database/d1-capacity"
 
 import { type WaitlistBindings, waitlistRequest } from "./waitlist"
 
@@ -120,6 +121,9 @@ function markdownResponse(request: Request, body: string, status = 200): Respons
 }
 
 export default {
+  async scheduled(event, env) {
+    if (event.cron === "37 3 * * *") await reportD1Capacity("vex-waitlist", env.DB)
+  },
   async fetch(request, env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url)
     const { pathname } = url
