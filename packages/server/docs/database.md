@@ -15,6 +15,10 @@ This guide covers the global D1 database and each Durable Object's SQLite tables
 
 ## D1
 
+- `user.onboarding` stores first-run setup state so a person can resume it from another device.
+  New accounts start pending. A missing value marks an older account. Apply the account-onboarding
+  migration to core D1 before deploying an API build that reads the field.
+
 - `platform_web_usage` stores admitted web provider requests. Exa uses microdollars per UTC month. TinyFish uses request counts per UTC day. Claims check both the account and platform allowance in the same write. Account removal keeps past provider spend in the platform total.
 
 - `runner_device_pairs` holds 10-minute runner approvals. It stores hashes of the device code and browser code, a keyed caller hash for the start limit, the machine name, and the account and sealed grant after approval. A new start prunes expired rows.

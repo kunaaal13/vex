@@ -1,8 +1,11 @@
 import assert from "node:assert/strict"
 
 import { Response } from "miniflare"
+import { z } from "zod"
 
 import { FIXTURE, seedOwnerSession, startWorker } from "./worker-harness"
+
+const SetupProfile = z.object({ onboarding: z.string(), name: z.string() })
 
 /** Exercises security-token issuance through the Worker with a local WorkOS stand-in. */
 export async function checkSecurity(directory: string) {
@@ -111,6 +114,31 @@ export async function checkSecurity(directory: string) {
     })
 
     assert.equal(bearer.status, 401)
+
+    const setup = `${FIXTURE.origin}/api/v1/account/onboarding`
+    const profile = `${FIXTURE.origin}/api/v1/session`
+    const submit = (status: string, name?: string) =>
+      worker.fetch(setup, {
+        method: "PATCH",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ status, name }),
+      })
+
+    assert.equal((await submit("later", "owner@example.test")).status, 400)
+    assert.equal((await submit("later", "Avery")).status, 200)
+
+    const deferred = await worker.fetch(profile, { headers })
+
+    assert.equal(SetupProfile.parse(await deferred.json()).onboarding, "later")
+    assert.equal((await submit("complete")).status, 200)
+    assert.equal((await submit("skipped", "Old tab")).status, 200)
+
+    const completed = await worker.fetch(profile, { headers })
+    const person = SetupProfile.parse(await completed.json())
+
+    assert.equal(person.onboarding, "complete")
+    assert.equal(person.name, "Avery")
+    console.log("PASS onboarding is saved per account and stale tabs cannot undo completion")
 
     await db.prepare("UPDATE workos_sessions SET expires_at = 0").run()
 

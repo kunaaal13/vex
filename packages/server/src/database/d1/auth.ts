@@ -10,6 +10,7 @@ export const user = sqliteTable("user", {
   workosUserId: text("workos_user_id").unique(),
   emailVerified: integer("email_verified", { mode: "boolean" }).default(false).notNull(),
   image: text("image"),
+  onboarding: text("onboarding", { enum: ["pending", "later", "skipped", "complete"] }),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
     .notNull(),

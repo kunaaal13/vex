@@ -371,6 +371,7 @@ export async function accountFor(env: WorkosEnv, profile: User): Promise<string 
           email,
           name: profile.name?.trim() || email,
           emailVerified: true,
+          onboarding: "pending",
         })
         .onConflictDoNothing({ target: user.workosUserId }),
       db
@@ -616,6 +617,7 @@ async function coreSessionFor(env: WorkosEnv, tokenHash: string) {
       id: user.id,
       email: user.email,
       name: user.name,
+      onboarding: user.onboarding,
       workosUserId: user.workosUserId,
     })
     .from(workosSessions)
@@ -643,6 +645,7 @@ async function sessionFor(env: WorkosEnv, tokenHash: string) {
       id: user.id,
       email: user.email,
       name: user.name,
+      onboarding: user.onboarding,
       workosUserId: user.workosUserId,
     })
     .from(workosSessions)
@@ -748,6 +751,7 @@ export interface Identity {
   id: string
   email: string
   name: string
+  onboarding?: (typeof user.$inferSelect)["onboarding"]
 }
 
 /** Close live clients and stop outstanding work after an access check denies the account. */
@@ -815,7 +819,12 @@ export async function identifySession(request: Request, env: WorkosEnv) {
     if (limited?.disabled || !live || live.accessExpiresAt <= Date.now()) return null
   }
 
-  const identity: Identity = { id: active.id, email: active.email, name: active.name }
+  const identity: Identity = {
+    id: active.id,
+    email: active.email,
+    name: active.name,
+    onboarding: active.onboarding,
+  }
 
   return {
     identity,

@@ -1,5 +1,5 @@
 import type { Role } from "@vex/core/auth/roles"
-import { eq } from "drizzle-orm"
+import { and, eq, isNull, ne, or } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
 import { user } from "../database/d1/auth"
@@ -41,6 +41,20 @@ export async function setAccountName(
     .get()
 
   return Boolean(updated)
+}
+
+/** Resume or close setup without allowing a second device to undo a completed setup. */
+export async function saveOnboarding(
+  db: D1Database,
+  userId: string,
+  onboarding: "later" | "skipped" | "complete",
+  name?: string,
+): Promise<void> {
+  await drizzle(db)
+    .update(user)
+    .set({ onboarding, name })
+    .where(and(eq(user.id, userId), or(isNull(user.onboarding), ne(user.onboarding, "complete"))))
+    .run()
 }
 
 export async function roleOf(db: D1Database, userId: string): Promise<Role | null> {
