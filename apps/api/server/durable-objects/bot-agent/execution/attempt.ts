@@ -106,7 +106,12 @@ interface CliLog {
 }
 
 /** Interprets this CLI attempt's reply (some CLIs report failures as normal chat text). */
-export async function cliAttempt(reply: string, label: string, log: CliLog): Promise<Attempt> {
+export async function cliAttempt(
+  reply: string,
+  label: string,
+  log: CliLog,
+  stopReason?: string,
+): Promise<Attempt> {
   const failure =
     reply.length < 400 && /usage limit/i.test(reply)
       ? classifyAttemptFailure(reply, { label, subscription: true }, Date.now())
@@ -127,13 +132,22 @@ export async function cliAttempt(reply: string, label: string, log: CliLog): Pro
     }
   }
 
-  log.done()
-
   if (reply.length < 600 && isEdgeBlocked(reply)) {
+    log.done()
     await log.edge()
 
     return { kind: "ended", outcome: "error" }
   }
+
+  if (stopReason === "max_tokens" || stopReason === "max_turn_requests") {
+    throw new Error("The CLI stopped before finishing its reply. Send another message to continue.")
+  }
+
+  if (stopReason === "refusal") throw new Error("The CLI declined to finish this reply.")
+
+  if (stopReason === "cancelled") throw new Error("The CLI stopped before finishing its reply.")
+
+  log.done()
 
   return { kind: "ended", outcome: "done" }
 }
