@@ -9,11 +9,12 @@ import { type Request as RuntimeRequest, Response as RuntimeResponse } from "min
 import { z } from "zod"
 
 import { callSocket } from "./socket"
-import { FIXTURE, seedOwnerSession, startWorker } from "./worker-harness"
+import { FIXTURE, seedOwnerSession, startWorker, tokenHash } from "./worker-harness"
 
 const OWNER = "github_fixture_owner"
 const OTHER_USER = "github_fixture_other"
 const OTHER_TOKEN = "github-session-other-0123456789abcdefghijkl"
+const SECOND_OWNER_TOKEN = "github-session-owner-0123456789abcdefghijkl"
 const REPOSITORY = "fixture/repo"
 const REPOSITORY_ID = 101
 const INSTALLATION_ID = 91
@@ -92,6 +93,17 @@ async function seedProject({ mf, worker, db }: Runtime) {
       token: OTHER_TOKEN,
     }),
   ])
+  const alternateSession = await db
+    .prepare(
+      `INSERT INTO workos_sessions
+       (token_hash, user_id, workos_session_id, sealed_session, access_expires_at, expires_at)
+       SELECT ?, user_id, 'github_fixture_second_session', sealed_session, access_expires_at, expires_at
+       FROM workos_sessions WHERE token_hash = ?`,
+    )
+    .bind(await tokenHash(SECOND_OWNER_TOKEN), await tokenHash(token))
+    .run()
+
+  assert.equal(alternateSession.meta.changes, 1)
   const headers = { Authorization: `Bearer ${token}`, Origin: FIXTURE.origin }
   const otherHeaders = { Authorization: `Bearer ${otherToken}`, Origin: FIXTURE.origin }
   const roster = await worker.fetch(`${FIXTURE.origin}/api/v1/projects`, { headers })
@@ -256,6 +268,9 @@ function githubProviderFixture() {
     specialists,
     checks,
     reviews,
+    setRepositoryAdmin(admin: boolean) {
+      repository.permissions.admin = admin
+    },
     restoreModel() {
       modelAvailable = true
     },
@@ -652,46 +667,61 @@ async function checkWorkflowProgress(
   assert.equal(rerun.ciRuns[0]?.conclusion, null)
 }
 
+interface AuthorizationFixtureOptions {
+  install: boolean
+  outcome: "connected" | "failed"
+}
+
 async function authorizeProject(
   worker: Runtime["worker"],
   project: Awaited<ReturnType<typeof seedProject>>,
   github: ReturnType<typeof githubProviderFixture>,
+  options: AuthorizationFixtureOptions = { install: true, outcome: "connected" },
 ) {
   const { headers, otherToken, projectId, token, url } = project
   const before = github.exchanges.length
+  const firstRequest = github.received.length
   const started = await worker.fetch(url, {
     method: "POST",
     headers: { ...headers, "Content-Type": "application/json" },
-    body: JSON.stringify({ repository: REPOSITORY }),
+    body: JSON.stringify({ repository: REPOSITORY, install: options.install }),
     redirect: "manual",
   })
 
   assert.equal(started.status, 200)
-  const install = new URL(z.object({ url: z.url() }).parse(await started.json()).url)
-  const state = z.string().min(1).parse(install.searchParams.get("state"))
-
-  assert.equal(install.origin, "https://github.com")
-  assert.equal(install.pathname, `/apps/${APP_SLUG}/installations/new`)
+  assert.equal(github.received.length, firstRequest)
+  assert.equal(github.exchanges.length, before)
+  const start = new URL(z.object({ url: z.url() }).parse(await started.json()).url)
+  const state = z.uuid().parse(start.searchParams.get("state"))
   const callback = new URL("/api/github/callback", FIXTURE.origin)
+  let authorization = start
 
-  callback.searchParams.set("installation_id", String(INSTALLATION_ID))
-  callback.searchParams.set("state", state)
-  const authorizing = await worker.fetch(callback.href, {
-    headers: { Cookie: `vex_session=${token}` },
-    redirect: "manual",
-  })
+  assert.equal(start.origin, "https://github.com")
 
-  assert.equal(authorizing.status, 302)
-  const authorization = new URL(z.url().parse(authorizing.headers.get("Location")))
+  if (options.install) {
+    assert.equal(start.pathname, `/apps/${APP_SLUG}/installations/new`)
+    callback.searchParams.set("installation_id", String(INSTALLATION_ID))
+    callback.searchParams.set("state", state)
+    const authorizing = await worker.fetch(callback.href, {
+      headers: { Cookie: `vex_session=${token}` },
+      redirect: "manual",
+    })
+
+    assert.equal(authorizing.status, 302)
+    authorization = new URL(z.url().parse(authorizing.headers.get("Location")))
+    assert.notEqual(authorization.searchParams.get("state"), state)
+    await authorizing.text()
+    callback.searchParams.delete("installation_id")
+  }
+
   const challenge = z.string().min(1).parse(authorization.searchParams.get("code_challenge"))
-  const authorizationState = z.string().min(1).parse(authorization.searchParams.get("state"))
+  const authorizationState = z.uuid().parse(authorization.searchParams.get("state"))
 
   assert.equal(authorization.origin, "https://github.com")
   assert.equal(authorization.pathname, "/login/oauth/authorize")
+  assert.equal(authorization.searchParams.get("client_id"), APP_CLIENT_ID)
+  assert.equal(authorization.searchParams.get("redirect_uri"), callback.origin + callback.pathname)
   assert.equal(authorization.searchParams.get("code_challenge_method"), "S256")
-  assert.notEqual(authorizationState, state)
-  await authorizing.text()
-  callback.searchParams.delete("installation_id")
   callback.searchParams.set("state", authorizationState)
   callback.searchParams.set("code", "fixture-oauth-code")
   const complete = (session: string) =>
@@ -703,16 +733,21 @@ async function authorizeProject(
 
   assert.equal(foreign.status, 400)
   await foreign.text()
+  const otherSession = await complete(SECOND_OWNER_TOKEN)
+
+  assert.equal(otherSession.status, 400)
+  await otherSession.text()
+  assert.equal(github.received.length, firstRequest)
   assert.equal(github.exchanges.length, before)
   const linked = await complete(token)
 
   assert.equal(linked.status, 302)
-  const location = z.string().min(1).parse(linked.headers.get("Location"))
+  const location = new URL(z.string().min(1).parse(linked.headers.get("Location")), FIXTURE.origin)
 
-  assert.equal(new URL(location, FIXTURE.origin).pathname, `/projects/${projectId}`)
+  assert.equal(location.pathname, `/projects/${projectId}`)
   assert.equal(
-    new URL(location, FIXTURE.origin).searchParams.get("github"),
-    "connected",
+    location.searchParams.get("github"),
+    options.outcome,
     JSON.stringify({ calls: github.received, exchanges: github.exchanges.length }),
   )
   await linked.text()
@@ -728,7 +763,10 @@ async function authorizeProject(
       .digest("base64url"),
     challenge,
   )
-  assert.ok(github.received.includes(`GET /user/installations/${INSTALLATION_ID}/repositories`))
+  assert.deepEqual(github.received.slice(firstRequest), [
+    "GET /user/installations",
+    `GET /user/installations/${INSTALLATION_ID}/repositories`,
+  ])
 }
 
 async function checkReadyDuringDraftRead(
@@ -960,7 +998,22 @@ async function checkConfiguredGithub(directory: string) {
     await afterRevocation.text()
     assert.deepEqual(github.reviews, [HEAD_SHA])
     console.log("PASS one GitHub review and check per PR head, recovered after a lost confirmation")
-    await authorizeProject(worker, project, github)
+    github.setRepositoryAdmin(false)
+    await authorizeProject(worker, project, github, { install: false, outcome: "failed" })
+    const refused = await readProject(worker, url, headers)
+
+    assert.equal(refused.connection, null)
+    github.setRepositoryAdmin(true)
+    await authorizeProject(worker, project, github, {
+      install: false,
+      outcome: "connected",
+    })
+    const reconnected = await readProject(worker, url, headers)
+
+    assert.ok(reconnected.connection)
+    console.log(
+      "PASS direct GitHub OAuth checks repository access only after the user authorizes it",
+    )
     await checkReadyDuringDraftRead(worker, project, github)
     await deleteLinkedProject(runtime, project)
     assert.deepEqual(outbound, [])

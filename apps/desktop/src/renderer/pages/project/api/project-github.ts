@@ -19,7 +19,7 @@ export type ProjectGithubCiRun = Awaited<ReturnType<typeof readProjectGithub>>["
 /** The dedicated computer and recent native CI runs for this project. */
 export type ProjectNativeCi = Awaited<ReturnType<typeof readProjectGithub>>["nativeCi"]
 
-/** Refreshes in the foreground while a visible run is in flight. */
+/** Refreshes visible runs and checks for recent native CI runner activity. */
 export function projectGithubQuery(userId: string, projectId: number) {
   return queryOptions({
     queryKey: [...hubKeys.account(userId), "projectGithub", projectId] as const,
@@ -34,14 +34,18 @@ export function projectGithubQuery(userId: string, projectId: number) {
         (run) => run.status === "queued" || run.status === "running",
       )
 
-      return inFlight || ciInFlight || nativeCiInFlight ? 10_000 : false
+      if (inFlight || ciInFlight || nativeCiInFlight) return 10_000
+
+      return state.data?.available && state.data.nativeCi?.runnerId ? 20_000 : false
     },
   })
 }
 
-/** Opens the GitHub App installation flow for this repository. */
-export function connectProjectGithub(projectId: number, repository: string) {
-  return readJson(github.$post({ param: { projectId: String(projectId) }, json: { repository } }))
+/** Starts GitHub authorization or opens the app installation flow when requested. */
+export function connectProjectGithub(projectId: number, repository: string, install: boolean) {
+  return readJson(
+    github.$post({ param: { projectId: String(projectId) }, json: { repository, install } }),
+  )
 }
 
 /** Stops new runs from GitHub for this project. */

@@ -16,6 +16,7 @@ const Repository = z.object({
     .trim()
     .max(142)
     .regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/),
+  install: z.boolean().default(true),
 })
 const Callback = z.object({
   state: z.uuid(),
@@ -23,6 +24,9 @@ const Callback = z.object({
   installation_id: z.coerce.number().int().positive().optional(),
 })
 const CiSelection = z.object({ enabled: z.boolean() })
+const CALLBACK_PATH = "/api/github/callback"
+
+type AuthorizationSession = Omit<Parameters<GitHubAutomationStore["beginConnect"]>[0], "verifier">
 
 function projectLocation(projectId: number, status: "connected" | "failed") {
   return `/projects/${projectId}?tab=settings&github=${status}`
@@ -37,6 +41,28 @@ async function verifierChallenge(verifier: string) {
     .replace(/=+$/, "")
 }
 
+async function authorizationUrl(
+  store: GitHubAutomationStore,
+  session: AuthorizationSession,
+  clientId: string,
+  redirectUri: string,
+) {
+  const verifier = crypto.randomUUID() + crypto.randomUUID()
+  const [state, challenge] = await Promise.all([
+    store.beginConnect({ ...session, verifier }),
+    verifierChallenge(verifier),
+  ])
+  const url = new URL("https://github.com/login/oauth/authorize")
+
+  url.searchParams.set("client_id", clientId)
+  url.searchParams.set("redirect_uri", redirectUri)
+  url.searchParams.set("state", state)
+  url.searchParams.set("code_challenge", challenge)
+  url.searchParams.set("code_challenge_method", "S256")
+
+  return url.toString()
+}
+
 /** Signed-in project owners can view, link, and disconnect their GitHub repository. */
 export const githubProject = new Hono<ApiEnv>()
   .get("/projects/:projectId/github", validate("param", ProjectPath), async (c) => {
@@ -44,21 +70,30 @@ export const githubProject = new Hono<ApiEnv>()
     const user = c.get("user")
     const projects = await (await userHub(c.env, user)).listProjects()
 
-    if (!projects.some((project) => project.id === projectId))
-      throw new HTTPException(404, { message: "Project not found." })
+    const project = projects.find((entry) => entry.id === projectId)
+
+    if (!project) throw new HTTPException(404, { message: "Project not found." })
 
     const store = new GitHubAutomationStore(c.env.DB)
+    const available = Boolean(githubApp(c.env))
     const connection = await store.connection({ userId: user.id, projectId })
-    const [runs, ciRuns, nativeRuns] = connection
+    const runnerId = connection?.ciRunnerId ?? null
+    const ciActive = available && !project.archived && runnerId && project.runnerId === runnerId
+    const [runs, ciRuns, nativeRuns, runnerSeen] = connection
       ? await Promise.all([
           store.history(connection.id),
           store.workflows(connection.id),
           new GitHubCiStore(c.env.DB).history(connection.id),
+          ciActive
+            ? c.env.RUNNER_HUB.getByName(user.id)
+                .hasRecentCiContact({ runnerId })
+                .catch(() => false)
+            : false,
         ])
-      : [[], [], []]
+      : [[], [], [], false]
 
     return c.json({
-      available: Boolean(githubApp(c.env)),
+      available,
       connection: connection
         ? {
             owner: connection.owner,
@@ -68,7 +103,7 @@ export const githubProject = new Hono<ApiEnv>()
         : null,
       runs,
       ciRuns,
-      nativeCi: { runnerId: connection?.ciRunnerId ?? null, runs: nativeRuns },
+      nativeCi: { runnerId, runnerSeen, runs: nativeRuns },
     })
   })
   .post(
@@ -77,7 +112,7 @@ export const githubProject = new Hono<ApiEnv>()
     validate("json", Repository),
     async (c) => {
       const { projectId } = c.req.valid("param")
-      const { repository } = c.req.valid("json")
+      const { repository, install } = c.req.valid("json")
       const user = c.get("user")
       const projects = await (await userHub(c.env, user)).listProjects()
 
@@ -95,14 +130,22 @@ export const githubProject = new Hono<ApiEnv>()
       if (connection)
         throw new HTTPException(409, { message: "Disconnect the current repository first." })
 
-      const state = await store.beginConnect({
+      const session = {
         userId: user.id,
         projectId,
         repository,
         sessionHash: c.get("sessionTokenHash"),
         installationId: null,
-        verifier: null,
-      })
+      }
+
+      if (!install) {
+        const redirectUri = new URL(CALLBACK_PATH, c.env.VEX_ORIGIN).toString()
+        const url = await authorizationUrl(store, session, settings.clientId, redirectUri)
+
+        return c.json({ url })
+      }
+
+      const state = await store.beginConnect({ ...session, verifier: null })
       const url = new URL(`https://github.com/apps/${settings.appSlug}/installations/new`)
 
       url.searchParams.set("state", state)
@@ -187,34 +230,28 @@ export const githubCallback = new Hono<ApiEnv>().get(
     if (!projects.some((project) => project.id === state.projectId && !project.archived))
       return c.json({ error: "Project not found." }, 404)
 
-    const redirectUri = new URL("/api/github/callback", c.env.VEX_ORIGIN).toString()
+    const redirectUri = new URL(CALLBACK_PATH, c.env.VEX_ORIGIN).toString()
 
     if (!query.code) {
       if (state.verifier || isUndefined(query.installation_id))
         return c.redirect(projectLocation(state.projectId, "failed"))
 
-      const verifier = crypto.randomUUID() + crypto.randomUUID()
-      const nextState = await store.beginConnect({
+      const session = {
         userId: user.id,
         projectId: state.projectId,
         repository: state.repository,
         sessionHash,
         installationId: query.installation_id,
-        verifier,
-      })
-      const url = new URL("https://github.com/login/oauth/authorize")
+      }
+      const url = await authorizationUrl(store, session, settings.clientId, redirectUri)
 
-      url.searchParams.set("client_id", settings.clientId)
-      url.searchParams.set("redirect_uri", redirectUri)
-      url.searchParams.set("state", nextState)
-      url.searchParams.set("code_challenge", await verifierChallenge(verifier))
-      url.searchParams.set("code_challenge_method", "S256")
-
-      return c.redirect(url.toString())
+      return c.redirect(url)
     }
 
     try {
-      const installationId = state.installationId ?? query.installation_id
+      const installationId = state.verifier
+        ? (state.installationId ?? undefined)
+        : query.installation_id
       const repository = await new GitHubAutomation(settings).connect({
         code: query.code,
         ...(isUndefined(installationId) ? {} : { installationId }),

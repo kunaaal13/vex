@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { Project } from "@vex/core/projects/schema"
 import { useId } from "react"
+import { z } from "zod"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
@@ -30,6 +31,15 @@ import {
 
 const GITHUB_ORIGIN = "https://github.com"
 const INSTALL_PATH = /^\/apps\/[a-z0-9-]+\/installations\/new$/
+const AUTHORIZE_PATH = "/login/oauth/authorize"
+const ConnectState = z.uuid()
+const AuthorizeQuery = z.strictObject({
+  state: ConnectState,
+  client_id: z.string().min(1).max(128),
+  redirect_uri: z.url(),
+  code_challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  code_challenge_method: z.literal("S256"),
+})
 const RUN_TIME = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" })
 const RUN_LINK = "rounded-sm underline underline-offset-2 focus-visible:focus-ring"
 const RUN_STATUS = {
@@ -52,16 +62,47 @@ const CI_CONCLUSIONS = new Map([
   ["startup_failure", "Failed to start"],
 ])
 
+function githubConnectDestination(value: string, origin: string, install: boolean) {
+  const url = URL.parse(value)
+
+  if (url?.origin !== GITHUB_ORIGIN || url.username || url.password || url.hash) return null
+
+  const params = url.searchParams
+
+  if (install) {
+    const valid =
+      INSTALL_PATH.test(url.pathname) &&
+      params.size === 1 &&
+      ConnectState.safeParse(params.get("state")).success
+
+    return valid ? url : null
+  }
+
+  if (url.pathname !== AUTHORIZE_PATH || params.size !== 5) return null
+
+  const query = AuthorizeQuery.safeParse(Object.fromEntries(params))
+  const callback = new URL("/api/github/callback", origin).href
+
+  return query.success && query.data.redirect_uri === callback ? url : null
+}
+
+interface RepositoryConnection {
+  repository: string
+  install: boolean
+}
+
 function ConnectRepository({
   busy,
   onConnect,
 }: {
   busy: boolean
-  onConnect: (repository: string) => Promise<void>
+  onConnect: (input: RepositoryConnection) => Promise<void>
 }) {
   const form = useAppForm({
     defaultValues: { repository: "" },
-    onSubmit: ({ value }) => onConnect(value.repository.trim()),
+    onSubmitMeta: { install: false },
+    onSubmit: ({ value, meta }) =>
+      onConnect({ repository: value.repository.trim(), install: meta.install }),
   })
 
   return (
@@ -91,9 +132,19 @@ function ConnectRepository({
       </form.AppField>
       <form.Subscribe selector={(state) => [state.canSubmit, state.isDefaultValue]}>
         {([canSubmit, empty]) => (
-          <Button type="submit" disabled={busy || !canSubmit || empty}>
-            {busy ? "Opening GitHub…" : "Connect GitHub"}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={busy || !canSubmit || empty}>
+              {busy ? "Opening GitHub…" : "Connect GitHub"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || !canSubmit || empty}
+              onClick={() => void form.handleSubmit({ install: true }).catch(() => undefined)}
+            >
+              Install GitHub App
+            </Button>
+          </div>
         )}
       </form.Subscribe>
     </form>
@@ -212,6 +263,12 @@ function NativeCiRun({
   )
 }
 
+function nativeCiLabel(enabled: boolean, seen: boolean) {
+  if (!enabled) return "Off"
+
+  return seen ? "Runner seen recently" : "Waiting for runner"
+}
+
 function NativeCiSettings({
   ci,
   repositoryUrl,
@@ -228,6 +285,7 @@ function NativeCiSettings({
   const descriptionId = useId()
 
   const enabled = ci.runnerId !== null
+  const seen = enabled && !unavailableReason && ci.runnerSeen
 
   return (
     <SettingsSection title="Native CI" className="not-first:mt-0">
@@ -246,8 +304,8 @@ function NativeCiSettings({
           }
           status={
             <output>
-              <SettingsStatus tone={enabled ? "success" : "muted"}>
-                {enabled ? "Enabled" : "Off"}
+              <SettingsStatus tone={seen ? "success" : "muted"}>
+                {nativeCiLabel(enabled, seen)}
               </SettingsStatus>
             </output>
           }
@@ -295,18 +353,11 @@ export function ProjectGithubSettings({
   const canConnect = Boolean(data?.available && !connection && !project.archived)
 
   const connect = useActionMutation({
-    mutationFn: async (input: string) => {
-      const result = await connectProjectGithub(project.id, input)
-      const destination = URL.parse(result.url)
+    mutationFn: async ({ repository: selectedRepository, install }: RepositoryConnection) => {
+      const result = await connectProjectGithub(project.id, selectedRepository, install)
+      const destination = githubConnectDestination(result.url, window.location.origin, install)
 
-      if (
-        destination?.origin !== GITHUB_ORIGIN ||
-        !INSTALL_PATH.test(destination.pathname) ||
-        destination.username ||
-        destination.password
-      ) {
-        throw new Error("Vex did not receive a GitHub connection link.")
-      }
+      if (!destination) throw new Error("Vex did not receive a GitHub connection link.")
 
       window.location.assign(destination.href)
     },
@@ -322,7 +373,10 @@ export function ProjectGithubSettings({
     onSuccess: (result) => {
       queryClient.setQueryData(query.queryKey, (current) =>
         current
-          ? { ...current, nativeCi: { ...current.nativeCi, runnerId: result.runnerId } }
+          ? {
+              ...current,
+              nativeCi: { ...current.nativeCi, runnerId: result.runnerId, runnerSeen: false },
+            }
           : current,
       )
 
@@ -357,13 +411,14 @@ export function ProjectGithubSettings({
 
   if (project.archived) nativeCiUnavailable = "Restore this project to enable native CI."
   else if (!data?.available) nativeCiUnavailable = "GitHub automation is unavailable."
+  else if (status.isRefetchError) nativeCiUnavailable = "Could not check the CI runner."
 
   const github = (
     <SettingsSection title="GitHub" className="not-first:mt-0">
       {connectionResult === "failed" ? (
         <p className="text-xs text-destructive" role="alert">
-          GitHub did not connect. Check that the Vex GitHub App has access to the repository and try
-          again.
+          GitHub did not connect. Sign in as a repository admin and use Install GitHub App to grant
+          access if needed.
         </p>
       ) : null}
       {status.error ? (

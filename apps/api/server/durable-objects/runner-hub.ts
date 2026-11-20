@@ -45,6 +45,10 @@ const UninstallReceipt = z.object({
   runnerId: z.string().min(1),
   outcome: z.enum(["pending", "removed", "refused"]),
 })
+const RunnerVerification = RunnerIdInput.extend({
+  secret: z.string().min(1).max(256),
+  ciPoll: z.boolean(),
+})
 
 /**
  * One per user (instance name = userId): the user's paired local runners, their live WebSockets,
@@ -274,12 +278,24 @@ export class RunnerHub extends DurableObject<Env> {
   }
 
   /** Whether a runner's id and secret match a paired runner: for its plain HTTPS calls. */
-  async verifyRunner(runnerId: string, secret: string): Promise<boolean> {
-    return this.registry.verifyRunner(runnerId, secret)
+  async verifyRunner(runnerId: string, secret: string, ciPoll = false): Promise<boolean> {
+    const input = RunnerVerification.safeParse({ runnerId, secret, ciPoll })
+
+    if (!input.success) return false
+
+    return this.registry.verifyRunner(input.data.runnerId, input.data.secret, input.data.ciPoll)
+  }
+
+  /** Whether the CI process on this pairing has contacted the broker recently. */
+  hasRecentCiContact(input: RunnerIdInput): boolean {
+    const { runnerId } = RunnerIdInput.parse(input)
+
+    return !this.unavailable.has(runnerId) && this.registry.hasRecentCiContact(runnerId)
   }
 
   /** Disconnects paired runners when their account is disabled. */
   disconnectAccount(): void {
+    this.registry.clearCiContacts()
     this.pilotTurns?.cancel()
     this.managedTurns?.cancel()
 

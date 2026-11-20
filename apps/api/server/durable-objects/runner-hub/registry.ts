@@ -10,6 +10,7 @@ import { z } from "zod"
 
 /** How long a pairing code works. */
 const PAIR_TTL_MS = 10 * 60_000
+const CI_CONTACT_TTL_MS = 60_000
 
 const RunnerRow = z.object({
   id: z.string(),
@@ -57,6 +58,8 @@ function pairCode(): string {
 
 /** Paired runner credentials and advertised capabilities, backed by the hub's durable SQL. */
 export class RunnerRegistry {
+  private readonly ciContacts = new Map<string, number>()
+
   constructor(
     private readonly sql: SqlStorage,
     private readonly sockets: Pick<
@@ -146,6 +149,7 @@ export class RunnerRegistry {
       Date.now(),
       fixedId,
     )
+    this.ciContacts.delete(runnerId)
 
     return { runnerId, secret }
   }
@@ -183,6 +187,7 @@ export class RunnerRegistry {
 
   /** Forgets a runner: its token stops working and its connection closes. */
   deleteRunner(runnerId: string): void {
+    this.ciContacts.delete(runnerId)
     this.sql.exec("DELETE FROM pair_codes WHERE runner_id = ?", runnerId)
     this.sql.exec("DELETE FROM runners WHERE id = ?", runnerId)
 
@@ -190,10 +195,28 @@ export class RunnerRegistry {
   }
 
   /** Whether a runner's id and secret match a paired runner: for its plain HTTPS calls. */
-  async verifyRunner(runnerId: string, secret: string): Promise<boolean> {
-    const row = this.rows().find((candidate) => candidate.id === runnerId)
+  async verifyRunner(runnerId: string, secret: string, ciPoll = false): Promise<boolean> {
+    if (!secret) return false
 
-    return Boolean(row && secret && row.token_hash === (await sha256Text(secret)))
+    const tokenHash = await sha256Text(secret)
+    const [row] = this.sql.exec("SELECT token_hash FROM runners WHERE id = ?", runnerId).toArray()
+
+    if (row?.token_hash !== tokenHash) return false
+
+    if (ciPoll) this.ciContacts.set(runnerId, Date.now())
+
+    return true
+  }
+
+  /** CI contact expires without storage writes and never authorizes a job. */
+  hasRecentCiContact(runnerId: string): boolean {
+    const seenAt = this.ciContacts.get(runnerId) ?? 0
+
+    return Date.now() - seenAt < CI_CONTACT_TTL_MS
+  }
+
+  clearCiContacts(): void {
+    this.ciContacts.clear()
   }
 
   /** An online runner that can run `engineId`, if any (an outdated one still lists models). */

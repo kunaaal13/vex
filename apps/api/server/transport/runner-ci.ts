@@ -27,7 +27,7 @@ const Result = z.discriminatedUnion("kind", [
   }),
 ])
 
-async function authenticatedRunner(request: Request, env: Env) {
+async function authenticatedRunner(request: Request, env: Env, ciPoll = false) {
   const bearer = /^Bearer ([^.\s]{1,128})\.([^.\s]{1,128})\.([^.\s]{1,256})$/i.exec(
     request.headers.get("Authorization") ?? "",
   )
@@ -45,7 +45,7 @@ async function authenticatedRunner(request: Request, env: Env) {
 
   if (disabled) return null
 
-  const verified = await env.RUNNER_HUB.getByName(userId).verifyRunner(runnerId, secret)
+  const verified = await env.RUNNER_HUB.getByName(userId).verifyRunner(runnerId, secret, ciPoll)
 
   return verified ? { userId, runnerId } : null
 }
@@ -60,13 +60,22 @@ export async function runnerCi(request: Request, env: Env, url: URL) {
 
   if (!settings) return reply(404)
 
-  const runner = await authenticatedRunner(request, env)
+  const claimPoll = url.pathname === "/runner/ci/claim" && request.method === "POST"
+  const route = JobPath.exec(url.pathname)
+  const leasePoll = route?.[2] === "lease" && request.method === "GET"
+  const id = z.uuid().safeParse(route?.[1])
+  const lease = z.uuid().safeParse(request.headers.get("X-Vex-Job-Lease"))
+  const runner = await authenticatedRunner(
+    request,
+    env,
+    claimPoll || (leasePoll && id.success && lease.success),
+  )
 
   if (!runner) return reply(401)
 
   const store = new GitHubCiStore(env.DB)
 
-  if (url.pathname === "/runner/ci/claim" && request.method === "POST") {
+  if (claimPoll) {
     const claim = await store.claim(runner)
 
     if (!claim) return reply(204)
@@ -121,14 +130,9 @@ export async function runnerCi(request: Request, env: Env, url: URL) {
     }
   }
 
-  const route = JobPath.exec(url.pathname)
-  const id = z.uuid().safeParse(route?.[1])
-
   if (!id.success) return reply(404)
 
-  if (route?.[2] === "lease" && request.method === "GET") {
-    const lease = z.uuid().safeParse(request.headers.get("X-Vex-Job-Lease"))
-
+  if (leasePoll) {
     if (!lease.success) return reply(400)
 
     const job = await store.active(id.data, lease.data, runner)
