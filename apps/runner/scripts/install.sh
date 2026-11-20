@@ -45,6 +45,7 @@ acquire_lock() {
 
   mkdir -- "$dir" 2>/dev/null || return 1
   lock_dir=$dir
+  printf '%s\n' "$$" >"$dir/installer.pid"
 }
 
 main() {
@@ -143,7 +144,7 @@ main() {
   fi
 
   if [[ $uninstall == true ]]; then
-    bun --no-env-file "$release/main.js" uninstall
+    VEX_RUNNER_INSTALLER_PID=$$ bun --no-env-file "$release/main.js" uninstall
     return
   fi
 
@@ -202,7 +203,7 @@ main() {
     exec bun --no-env-file "$release/main.js" start --url "$origin"
   fi
 
-  if ! bun --no-env-file "$release/main.js" install --url "$origin"; then
+  if ! VEX_RUNNER_INSTALLER_PID=$$ bun --no-env-file "$release/main.js" install --url "$origin"; then
     local restored=false
     if [[ -f $staging/previous-pairing ]] && ! cmp -s "$staging/previous-pairing" "$config"; then
       mv -- "$staging/previous-pairing" "$config"
