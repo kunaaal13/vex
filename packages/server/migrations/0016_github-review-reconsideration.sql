@@ -1,0 +1,1 @@
+ALTER TABLE `github_automation_runs` ADD `reconsider` integer DEFAULT false NOT NULL;

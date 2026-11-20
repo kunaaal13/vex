@@ -39,6 +39,7 @@ export async function runGitHubCiPublisher(env: Env) {
     if (!pending) break
 
     const { job, connection, lease } = pending
+    let writeRateLimited = false
     const permitted = async () => {
       const current = await store.connection(connection.id)
 
@@ -88,10 +89,16 @@ export async function runGitHubCiPublisher(env: Env) {
 
           return allowed ? store.publication(job.id, lease, false) : false
         },
+        onRateLimit: async (retryAt) => {
+          writeRateLimited = true
+          await store.deferPublication(job.id, lease, retryAt)
+        },
       })
 
       if (published) await store.publication(job.id, lease, true)
     } catch {
+      if (writeRateLimited) break
+
       // The next scheduler tick can reconcile after this lease expires.
     }
   }

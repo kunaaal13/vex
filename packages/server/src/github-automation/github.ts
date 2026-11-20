@@ -138,17 +138,21 @@ export interface GitHubReviewComment {
   body: string
 }
 
+interface GitHubWriteGuard {
+  beforeWrite?: () => Promise<boolean>
+  onRateLimit?: (retryAt: number) => Promise<void>
+}
+
 /** One advisory review. A stable run ID lets Vex find it after an ambiguous response. */
-export interface GitHubReviewPublication extends GitHubReviewPin {
+export interface GitHubReviewPublication extends GitHubReviewPin, GitHubWriteGuard {
   runId: string
   body: string
   comments?: readonly GitHubReviewComment[]
   reconcileOnly?: boolean
-  beforeWrite?: () => Promise<boolean>
 }
 
 /** A check's exact head SHA, current status and local run ID. */
-export interface GitHubCheckPublication {
+export interface GitHubCheckPublication extends GitHubWriteGuard {
   runId: string
   name: string
   headSha: string
@@ -164,7 +168,6 @@ export interface GitHubCheckPublication {
   summary: string
   remoteId?: number
   reconcileOnly?: boolean
-  beforeWrite?: () => Promise<boolean>
 }
 
 interface GitHubRequest {
@@ -211,6 +214,21 @@ export class GitHubWriteUnconfirmed extends Error {
     super("GitHub did not confirm the write.")
     this.name = "GitHubWriteUnconfirmed"
   }
+}
+
+function rateLimitRetryAt(response: Response, now = Date.now()): number | null {
+  const after = response.headers.get("retry-after")
+  const remaining = response.headers.get("x-ratelimit-remaining")
+
+  if (response.status !== 429 && (response.status !== 403 || (!after && remaining !== "0")))
+    return null
+
+  const reset = remaining === "0" ? response.headers.get("x-ratelimit-reset") : null
+  const afterTime = after && /^\d{1,9}$/.test(after) ? now + Number(after) * 1_000 : 0
+  const resetTime = reset && /^\d{1,10}$/.test(reset) ? Number(reset) * 1_000 : 0
+  const retryAt = Math.max(afterTime, resetTime)
+
+  return retryAt > now ? retryAt : now + 60_000
 }
 
 function derHeader(tag: number, length: number): number[] {
@@ -883,10 +901,10 @@ export class GitHubAutomation {
     method: "POST" | "PATCH",
     token: string,
     body: JsonValue,
-    beforeWrite?: () => Promise<boolean>,
+    guard: GitHubWriteGuard,
   ): Promise<number | null> {
-    if (beforeWrite) {
-      const permitted = await beforeWrite()
+    if (guard.beforeWrite) {
+      const permitted = await guard.beforeWrite()
 
       if (!permitted) return null
     }
@@ -903,6 +921,10 @@ export class GitHubAutomation {
       void response.body?.cancel().catch(() => undefined)
 
       if (response.status === 408 || response.status >= 500) throw new GitHubWriteUnconfirmed()
+
+      const retryAt = rateLimitRetryAt(response)
+
+      if (retryAt) await guard.onRateLimit?.(retryAt)
 
       throw new GitHubRequestError(response.status)
     }
@@ -951,7 +973,7 @@ export class GitHubAutomation {
       "POST",
       session.token,
       { commit_id: input.headSha, event: "COMMENT", body, comments },
-      input.beforeWrite,
+      input,
     )
   }
 
@@ -1027,7 +1049,7 @@ export class GitHubAutomation {
         "PATCH",
         session.token,
         body,
-        input.beforeWrite,
+        input,
       )
 
     return this.write(
@@ -1035,7 +1057,7 @@ export class GitHubAutomation {
       "POST",
       session.token,
       { ...body, name, head_sha: head },
-      input.beforeWrite,
+      input,
     )
   }
 }

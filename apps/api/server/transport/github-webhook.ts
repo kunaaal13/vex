@@ -73,12 +73,17 @@ export async function githubWebhook(request: Request, env: Env) {
   if (event.draft || event.action === "closed" || event.action === "converted_to_draft")
     return new Response("Ignored")
 
-  const id = await store.enqueue({
-    connectionId: connection.id,
-    pullNumber: event.pullNumber,
-    headSha: event.headSha,
-    baseSha: event.baseSha,
-  })
+  const reconsider =
+    event.action === "reopened" || event.action === "ready_for_review" || event.action === "edited"
+  const id = await store.enqueue(
+    {
+      connectionId: connection.id,
+      pullNumber: event.pullNumber,
+      headSha: event.headSha,
+      baseSha: event.baseSha,
+    },
+    reconsider,
+  )
 
   if (connection.ciRunnerId && event.headRepositoryId === connection.repositoryId) {
     await new GitHubCiStore(env.DB).enqueue(connection, {
