@@ -29,11 +29,13 @@ prepare() {
       throw new Error("Use the Bun version pinned by Vex and a base with its verify scripts.")
     }
   '
+  local cache checkout module target destination relative
+  cache=$(mktemp -d)
   mkdir -p /out/store
   manifest_hashes >/out/manifests
-  bun --no-env-file install --frozen-lockfile --ignore-scripts
+  bun --no-env-file install --frozen-lockfile --ignore-scripts --cache-dir "$cache"
+  rm -rf -- "$cache"
 
-  local checkout module target destination relative
   checkout=$(pwd -P)
   find . -name node_modules -type d -prune -print0 | sort -z >/out/module-paths
 
@@ -57,7 +59,11 @@ prepare() {
       esac
     done
 
-  tar --null -T /out/module-paths -cf - | tar -xpf - -C /out/store
+  # Move the installed trees on the same filesystem so the build layer stores one copy.
+  while IFS= read -r -d '' module; do
+    mkdir -p -- "/out/store/$(dirname -- "$module")"
+    mv -- "$module" "/out/store/$module"
+  done </out/module-paths
 }
 
 verify() {
