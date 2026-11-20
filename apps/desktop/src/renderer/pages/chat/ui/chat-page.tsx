@@ -1214,6 +1214,8 @@ function Conversation({
     showLatest,
     outline,
     loadOutline,
+    turnOf,
+    trim,
     toolDetail,
     changes,
     switches,
@@ -1640,12 +1642,13 @@ function Conversation({
       return
     }
 
-    const target = outline.find((message) => message.firstSeq === at)
+    const turnId = turnOf(at)
 
     // A pin outside the window needs the outline to find its turn; this runs again once it loads.
-    if (!target) loadOutline()
+    if (turnId === null) loadOutline()
 
-    if (!target || loadingEarlier || (attemptedPin.current === at && !pinRetry.current)) return
+    if (turnId === null || loadingEarlier || (attemptedPin.current === at && !pinRetry.current))
+      return
 
     const retrying = pinRetry.current
 
@@ -1659,7 +1662,7 @@ function Conversation({
     pinRetry.current = false
     setFailedPin(null)
     release()
-    void loadThrough(target.turnId).then((loaded) => {
+    void loadThrough(turnId).then((loaded) => {
       clearPinTimer()
 
       if (loaded || attemptedPin.current !== at) return
@@ -1678,7 +1681,7 @@ function Conversation({
     failedPin,
     pinAttempt,
     messages,
-    outline,
+    turnOf,
     loadOutline,
     loading,
     loadingEarlier,
@@ -2070,6 +2073,7 @@ function Conversation({
                             followingEnd,
                             expanded: !windowing || finding,
                             reveal: at ?? revealSeq,
+                            onTrim: trim,
                           }
                         : undefined
                     }

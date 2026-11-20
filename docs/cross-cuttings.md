@@ -97,14 +97,7 @@ metric it moves.
    invocations and is awaited before the CLI is spawned, though its deadline is a second or more
    away. Hand it to `runAcpTurn` as a promise started before the prompt. Where:
    `packages/runner/src/projects/checkpoints.ts`, `runner/runner.ts`.
-6. **The live projection grows for the life of a chat.** `useBotThread` only ever folds into one
-   `ThreadView`; the windowing above it stops the DOM growing but not the model. `trim`, `trimView`
-   and `cutTurnOf` are implemented and tested there, and the scroll layer can request a cut, but
-   wiring it up breaks `?at=` jumps to a trimmed message and the transcript's jump and stream-hold
-   scenarios: the jump path gives up instead of paging back to the cut. Wire it after the jump path
-   pages to a seq the projection no longer holds. Where: `shared/api/bot-thread.ts`,
-   `pages/chat/ui/transcript-rows.tsx`.
-7. **Expanded diffs need a benchmark.** The `--coding` renderer benchmark covers tool calls,
+6. **Expanded diffs need a benchmark.** The `--coding` renderer benchmark covers tool calls,
    collapsed edits, approval cards and sandboxed views. Add a scenario that opens a large diff and
    measures its first render and scroll. Where: `apps/desktop/scripts/perf/run.ts`.
 

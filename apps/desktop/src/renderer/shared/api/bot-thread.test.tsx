@@ -720,3 +720,119 @@ test("a trim keeps a read outline whole without reading it again", async () => {
   expect(trailCalls(socket)).toHaveLength(0)
   expect(result.current.outline).toHaveLength(120)
 })
+
+/** Opens on all 60 turns, then trims the 39 before turn 40, as the scroll layer asks once settled. */
+async function trimmedChat() {
+  const chat = harness()
+
+  await act(async () => {
+    chat.socket.reply("subscribe", { events: turns(60), cursor: 180, window })
+    chat.socket.reply("listQueue", { items: [], paused: false })
+    chat.socket.reply("limitState", null)
+  })
+  act(() => chat.result.current.trim(firstSeqOf(40)))
+  expect(chat.result.current.messages[0]?.turnId).toBe(40)
+
+  return chat
+}
+
+const historyCalls = (socket: TestBotSocket) =>
+  socket.calls.filter((call) => call.method === "history")
+
+test("a `?at=` seq the trim dropped finds its turn without reading the outline", async () => {
+  const { socket, result } = await trimmedChat()
+
+  // A user message and a reply of dropped turns; the live view's own seqs; seqs before the chat.
+  expect(result.current.turnOf(firstSeqOf(25))).toBe(25)
+  expect(result.current.turnOf(firstSeqOf(39) + 1)).toBe(39)
+  expect(result.current.turnOf(firstSeqOf(50))).toBe(50)
+  expect(result.current.turnOf(0)).toBeNull()
+  expect(trailCalls(socket)).toHaveLength(0)
+})
+
+test("a jump to a dropped turn pages the live view back to it instead of opening history", async () => {
+  const { socket, result } = await trimmedChat()
+  let jumped: Promise<boolean> | undefined
+
+  act(() => {
+    jumped = result.current.loadThrough(25)
+  })
+  // Two pages back from the cut, each continuing where the last began.
+  expect(historyCalls(socket).map((call) => call.args)).toEqual([[{ threadId: 1, beforeTurn: 40 }]])
+  await act(async () => {
+    socket.reply("history", { events: turns(8, 32), fromTurn: 32, hasEarlier: true })
+  })
+  expect(historyCalls(socket).map((call) => call.args)).toEqual([[{ threadId: 1, beforeTurn: 32 }]])
+  await act(async () => {
+    socket.reply("history", { events: turns(8, 24), fromTurn: 24, hasEarlier: true })
+    expect(await jumped).toBe(true)
+  })
+
+  expect(result.current.history).toBe(false)
+  expect(result.current.messages[0]?.turnId).toBe(24)
+  expect(result.current.messages.at(-1)?.turnId).toBe(60)
+  expect(result.current.hasEarlier).toBe(true)
+  expect(result.current.loading).toBe(false)
+  // The restored turns are live again, so the index no longer answers for them.
+  expect(result.current.turnOf(firstSeqOf(25))).toBe(25)
+})
+
+test("a reply streams on while the reader holds a restored turn", async () => {
+  const { socket, result } = await trimmedChat()
+
+  await act(async () => {
+    const jumped = result.current.loadThrough(30)
+
+    socket.reply("history", { events: turns(10, 30), fromTurn: 30, hasEarlier: true })
+    expect(await jumped).toBe(true)
+  })
+
+  const held = result.current.messages.find((message) => message.turnId === 30)
+  const live = { threadId: 1, turnId: 61, at: 1 }
+
+  act(() =>
+    socket.emit("message", {
+      type: "events",
+      threadId: 1,
+      events: [
+        { ...live, seq: 181, event: { type: "user_msg", text: "Q61", clientId: "c61" } },
+        { ...live, seq: 182, event: { type: "text", delta: "streaming" } },
+      ],
+    }),
+  )
+  act(() =>
+    socket.emit("message", {
+      type: "events",
+      threadId: 1,
+      events: [{ ...live, seq: 183, event: { type: "text", delta: " on" } }],
+    }),
+  )
+
+  expect(result.current.streaming?.text).toBe("streaming on")
+  // The turn being read keeps its identity, so its row is not rebuilt under the reader.
+  expect(result.current.messages.find((message) => message.turnId === 30)).toBe(held)
+  expect(result.current.messages[0]?.turnId).toBe(30)
+})
+
+test("a jump far past what a trim dropped opens that turn as history", async () => {
+  const { socket, result } = harness()
+
+  await act(async () => {
+    socket.reply("subscribe", { events: turns(150), cursor: 450, window })
+    socket.reply("listQueue", { items: [], paused: false })
+    socket.reply("limitState", null)
+  })
+  act(() => result.current.trim(firstSeqOf(140)))
+  expect(result.current.messages[0]?.turnId).toBe(140)
+
+  await act(async () => {
+    const jumped = result.current.loadThrough(5)
+
+    expect(historyCalls(socket).map((call) => call.args)).toEqual([
+      [{ threadId: 1, beforeTurn: 6 }],
+    ])
+    socket.reply("history", { events: turns(5), fromTurn: 1, hasEarlier: false })
+    expect(await jumped).toBe(true)
+  })
+  expect(result.current.history).toBe(true)
+})

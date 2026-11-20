@@ -11,7 +11,10 @@ import {
 } from "react"
 import { flushSync } from "react-dom"
 
+import { useDebouncedValue } from "@/shared/hooks/use-debounced-value"
 import { useLatest } from "@/shared/hooks/use-latest"
+
+import { rowAt, trimCut } from "../model/transcript-trim"
 
 const OVERSCAN = 1000
 const RAPID_OVERSCAN = 250
@@ -24,9 +27,16 @@ const KEEP_BEHIND = 200
 /** The newest rows — the turn being worked with — keep their state at any scroll position. */
 const KEEP_NEWEST = 16
 /**
- * Content this far above the reading position is out of reach: a couple of screens of scroll before
- * anything the reader can see, so a trim there cannot move what they are looking at.
+ * Content this far above the reading position is out of reach: screens of scroll before anything
+ * the reader can see, so a trim there cannot move what they are looking at.
  */
+const TRIM_REACH_SCREENS = 6
+const TRIM_REACH_MIN_PX = 4000
+/**
+ * A trim waits for the reader to settle this long: never mid-scroll or mid-reply, and never in the
+ * first moments of a chat someone opened to scroll back through.
+ */
+const TRIM_SETTLE_MS = 5000
 
 /** Rapid movement can defer decorative work in rows the reader is passing. */
 export const RapidTranscriptScroll = createContext(false)
@@ -61,20 +71,6 @@ interface Layout {
   marks: number[]
   markOffsets: number[]
   total: number
-}
-
-function rowAt(offsets: readonly number[], top: number) {
-  let lo = 0
-  let hi = offsets.length
-
-  while (lo < hi) {
-    const center = (lo + hi) >>> 1
-
-    if ((offsets[center] ?? 0) <= top) lo = center + 1
-    else hi = center
-  }
-
-  return Math.max(0, lo - 1)
 }
 
 function layoutOf(
@@ -136,19 +132,25 @@ function originOf(scroller: HTMLElement, content: HTMLElement) {
   )
 }
 
-/** Mounts nearby messages and retains stateful rows, while spacers preserve the transcript's length. */
+/**
+ * Mounts nearby messages and retains stateful rows, while spacers preserve the transcript's length.
+ * Once the reader settles far below its start, it asks `onTrim` to drop what is out of reach.
+ */
 export function TranscriptRows({
   rows,
   scroller,
   followingEnd,
   expanded,
   reveal,
+  onTrim,
 }: {
   rows: readonly TranscriptRow[]
   scroller: RefObject<HTMLElement | null>
   followingEnd: RefObject<boolean>
   expanded: boolean
   reveal: number | null
+  /** Drops the rows before the one at `beforeSeq` from the model; unset never trims. */
+  onTrim?: ((beforeSeq: number) => void) | undefined
 }) {
   const content = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<View>({ top: Infinity, height: 700, origin: 0, within: 0 })
@@ -158,6 +160,8 @@ export function TranscriptRows({
   const [selecting, setSelecting] = useState(false)
   const [focused, setFocused] = useState(false)
   const [rapid, setRapid] = useState(false)
+  /** The revealed row once the window has reached it: the jump to it landed. */
+  const [landed, setLanded] = useState<number | null>(null)
   const selectionDrag = useRef(false)
   const restoredAnchor = useRef<{ key: string; offset: number } | null>(null)
   const virtual = !expanded && !keyboard && !selecting && !focused && rows.length >= 60
@@ -179,6 +183,20 @@ export function TranscriptRows({
   const end = virtual ? rowAt(layout.offsets, top + view.height + overscan) + 1 : rows.length
   // The outline still tracks the user turn while reading a reply taller than the window.
   const mark = layout.marks[rowAt(layout.markOffsets, top)]
+  const revealRow = reveal === null ? undefined : rowOfSeq(layout, reveal)
+
+  if (reveal !== landed && revealRow !== undefined && revealRow >= start && revealRow < end)
+    setLanded(reveal)
+
+  // Only a windowed transcript at rest trims: find, selection and keyboard reading need every row.
+  // A jump still on its way holds its row; once it lands, the reader may scroll on and leave it.
+  const reach = Math.max(TRIM_REACH_MIN_PX, view.height * TRIM_REACH_SCREENS)
+  const cut =
+    onTrim && virtual && !rapid && view.anchor !== undefined
+      ? trimCut(layout, top, reach, reveal === landed ? null : reveal)
+      : null
+  const settledCut = useDebouncedValue(cut, TRIM_SETTLE_MS)
+  const trimState = useLatest({ cut, onTrim })
 
   useLayoutEffect(() => {
     const element = scroller.current
@@ -442,6 +460,13 @@ export function TranscriptRows({
       observer.disconnect()
     }
   }, [start, end, rows, mark, reveal, virtual])
+
+  // The proposal held still for the whole wait, and still stands now.
+  useEffect(() => {
+    const { cut: current, onTrim: trim } = trimState.current
+
+    if (settledCut !== null && settledCut === current) trim?.(settledCut)
+  }, [settledCut, trimState])
 
   useEffect(() => {
     const grid = content.current

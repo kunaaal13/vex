@@ -77,3 +77,37 @@ test("turns the outline reads in above keep keyboard focus on the same bar", () 
   expect(screen.getByRole("button", { name: "Jump to: Question 4" }).tabIndex).toBe(0)
   expect(screen.getByRole("button", { name: "Jump to: Question 1" }).tabIndex).toBe(-1)
 })
+
+const listed = [1, 2, 3, 4, 5].map(ask)
+
+test("a mark for a turn the transcript no longer holds asks the chat to load that turn", async () => {
+  const scroller = createRef<HTMLElement>()
+
+  scroller.current = document.createElement("section")
+  const loads: number[] = []
+  let releases = 0
+
+  render(
+    <ChatOutline
+      outline={listed}
+      shown={held}
+      turnTimes={NO_TIMES}
+      scroller={scroller}
+      atEnd
+      onTogglePin={ignore}
+      onJump={() => {
+        releases += 1
+      }}
+      onLoadThrough={async (turnId) => {
+        loads.push(turnId)
+
+        return true
+      }}
+    />,
+  )
+
+  // Turn 2 was trimmed out of the transcript; the outline still lists it.
+  await act(async () => screen.getByRole("button", { name: "Jump to: Question 2" }).click())
+  expect(releases).toBe(1)
+  expect(loads).toEqual([2])
+})
