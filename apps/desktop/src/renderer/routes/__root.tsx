@@ -12,7 +12,6 @@ import { describeFailure, SessionExpiredError } from "@vex/core/shared/failure"
 
 import { useDesktopNavigation } from "@/shared/hooks/use-desktop-navigation"
 import { useThemeSync } from "@/shared/hooks/use-theme-sync"
-import { useWallpaperSync } from "@/shared/hooks/use-wallpaper"
 import { useWindowGlass } from "@/shared/hooks/use-window-glass"
 import { signInRoute } from "@/shared/lib/return-to"
 import { Button } from "@/shared/ui/button"
@@ -95,12 +94,10 @@ function NotFound() {
 /** Every page: the shared query cache, tooltips, and the router's dev tools in development. */
 function RootLayout() {
   const { queryClient } = Route.useRouteContext()
-  const onSignIn = useRouterState({ select: (state) => state.location.pathname === "/sign-in" })
 
   useDesktopNavigation()
   // Before sign-in there is no account to hold a theme, so the window follows the system there.
-  useThemeSync(onSignIn)
-  useWallpaperSync(onSignIn)
+  useThemeSync(useRouterState({ select: (state) => state.location.pathname }) === "/sign-in")
   // The window's glass (translucent by default) applies from the first page, sign-in included.
   useWindowGlass()
 

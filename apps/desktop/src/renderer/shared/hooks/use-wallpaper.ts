@@ -1,12 +1,15 @@
-import { useLayoutEffect, useSyncExternalStore } from "react"
+import { useSyncExternalStore } from "react"
 import { z } from "zod"
 
 const wallpaper = z.enum(["none", "grid"])
+
+type Wallpaper = z.infer<typeof wallpaper>
+
 const KEY = "vex-wallpaper"
 const listeners = new Set<() => void>()
-let current: z.infer<typeof wallpaper> | undefined
+let current: Wallpaper | undefined
 
-function read(): z.infer<typeof wallpaper> {
+function read(): Wallpaper {
   try {
     return wallpaper.safeParse(localStorage.getItem(KEY)).data ?? "none"
   } catch {
@@ -14,7 +17,7 @@ function read(): z.infer<typeof wallpaper> {
   }
 }
 
-function snapshot(): z.infer<typeof wallpaper> {
+function snapshot(): Wallpaper {
   current ??= read()
 
   return current
@@ -33,6 +36,11 @@ function choose(value: string): void {
 
   current = result.data
 
+  const root = document.documentElement
+
+  if (current === "none") root.removeAttribute("data-wallpaper")
+  else root.dataset.wallpaper = current
+
   try {
     localStorage.setItem(KEY, current)
   } catch {
@@ -47,17 +55,4 @@ export function useWallpaper() {
   const value = useSyncExternalStore(subscribe, snapshot)
 
   return [value, choose] as const
-}
-
-/** Keeps the early document wallpaper in sync with the app and leaves sign-in plain. */
-export function useWallpaperSync(onSignIn: boolean): void {
-  const [saved] = useWallpaper()
-  const visible = onSignIn ? "none" : saved
-
-  useLayoutEffect(() => {
-    const root = document.documentElement
-
-    if (visible === "none") root.removeAttribute("data-wallpaper")
-    else root.dataset.wallpaper = visible
-  }, [visible])
 }
