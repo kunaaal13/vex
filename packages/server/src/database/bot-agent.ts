@@ -475,6 +475,13 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     UPDATE threads SET last_at = NEW.at
       WHERE id = NEW.thread_id AND (last_at IS NULL OR last_at < NEW.at);
   END`,
+  `CREATE TABLE link_delivery_targets (
+    delivery_key TEXT PRIMARY KEY, at INTEGER NOT NULL, targets TEXT NOT NULL
+  )`,
+  `CREATE TABLE link_delivery_receipts (
+    thread_id INTEGER NOT NULL, delivery_key TEXT NOT NULL, at INTEGER NOT NULL,
+    result TEXT NOT NULL, PRIMARY KEY (thread_id, delivery_key)
+  )`,
 ]
 
 /** A side chat's row (`side_chats`). */
