@@ -16,17 +16,25 @@ interface SetupChoice {
   to: "/" | "/settings/runners"
 }
 
+const DISPLAY_NAME_MAX_LENGTH = 80
+
 /** Lets the user set a name and choose where to start, or leave setup for later. */
 export function OnboardingPage({ user }: { user: SessionUser }) {
   const navigate = useNavigate()
   const nameId = useId()
   const initialName = greetingName(user.name)
-  const [name, setName] = useState(initialName)
-  const [step, setStep] = useState(user.onboarding === "later" && initialName ? "computer" : "name")
+  const [name, setName] = useState(initialName.length <= DISPLAY_NAME_MAX_LENGTH ? initialName : "")
+  const [step, setStep] = useState(
+    user.onboardingStep ?? (user.onboarding === "later" && initialName ? "computer" : "name"),
+  )
   const save = useMutation({
     mutationFn: async ({ status }: SetupChoice) => {
       const response = await api.v1.account.onboarding.$patch({
-        json: { status, name: status === "skipped" ? undefined : greetingName(name) || undefined },
+        json: {
+          status,
+          name: status === "skipped" ? undefined : greetingName(name) || undefined,
+          step: status === "later" ? step : undefined,
+        },
       })
 
       if (!response.ok) throw new Error("Could not save setup.")
@@ -69,7 +77,7 @@ export function OnboardingPage({ user }: { user: SessionUser }) {
               name="name"
               autoComplete="name"
               value={name}
-              maxLength={80}
+              maxLength={DISPLAY_NAME_MAX_LENGTH}
               disabled={save.isPending}
               onChange={(event) => setName(event.currentTarget.value)}
             />

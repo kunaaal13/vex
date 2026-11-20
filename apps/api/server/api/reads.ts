@@ -45,6 +45,7 @@ const AccountNameInput = z.object({
 const OnboardingInput = z.object({
   status: z.enum(["later", "skipped", "complete"]),
   name: AccountNameInput.shape.name.optional(),
+  step: z.enum(["name", "computer"]).optional(),
 })
 
 /** One bot's routines on the overview, or why they could not be read. */
@@ -97,6 +98,17 @@ export const v1 = new Hono<ApiEnv>()
   })
   .get("/session", async (c) => {
     const user = c.get("user")
+    const storedOnboarding = user.onboarding
+    const onboarding =
+      storedOnboarding === "later-name" || storedOnboarding === "later-computer"
+        ? "later"
+        : storedOnboarding
+    const onboardingStep: "name" | "computer" | undefined =
+      storedOnboarding === "later-name"
+        ? "name"
+        : storedOnboarding === "later-computer"
+          ? "computer"
+          : undefined
 
     if (!c.req.header("Authorization") && getCookie(c, WORKOS_SESSION_COOKIE)) {
       setLandingHint(c, c.env.VEX_ORIGIN, c.get("sessionTokenHash"))
@@ -114,16 +126,22 @@ export const v1 = new Hono<ApiEnv>()
       id: user.id,
       email: user.email,
       name: user.name,
-      onboarding: user.onboarding,
+      onboarding,
+      onboardingStep,
       role,
       cloudCliAvailable,
       analytics,
     })
   })
   .patch("/account/onboarding", validate("json", OnboardingInput), async (c) => {
-    const { status, name } = c.req.valid("json")
+    const { status, name, step } = c.req.valid("json")
 
-    await saveOnboarding(c.env.DB, c.get("user").id, status, name)
+    await saveOnboarding(
+      c.env.DB,
+      c.get("user").id,
+      status === "later" && step ? `later-${step}` : status,
+      name,
+    )
 
     return c.json({ saved: true })
   })

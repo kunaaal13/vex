@@ -47,7 +47,7 @@ export async function setAccountName(
 export async function saveOnboarding(
   db: D1Database,
   userId: string,
-  onboarding: "later" | "skipped" | "complete",
+  onboarding: Exclude<typeof user.$inferSelect.onboarding, "pending" | null>,
   name?: string,
 ): Promise<void> {
   await drizzle(db)

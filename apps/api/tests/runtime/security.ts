@@ -5,7 +5,11 @@ import { z } from "zod"
 
 import { FIXTURE, seedOwnerSession, startWorker, tokenHash } from "./worker-harness"
 
-const SetupProfile = z.object({ onboarding: z.string(), name: z.string() })
+const SetupProfile = z.object({
+  onboarding: z.string(),
+  onboardingStep: z.enum(["name", "computer"]).optional(),
+  name: z.string(),
+})
 
 /** Exercises security-token issuance through the Worker with a local WorkOS stand-in. */
 export async function checkSecurity(directory: string) {
@@ -117,7 +121,12 @@ export async function checkSecurity(directory: string) {
 
     const setup = `${FIXTURE.origin}/api/v1/account/onboarding`
     const profile = `${FIXTURE.origin}/api/v1/session`
-    const submit = (status: string, name?: string, session: string = FIXTURE.token) =>
+    const submit = (
+      status: string,
+      name?: string,
+      session: string = FIXTURE.token,
+      step?: "name" | "computer",
+    ) =>
       worker.fetch(setup, {
         method: "PATCH",
         headers: {
@@ -125,7 +134,7 @@ export async function checkSecurity(directory: string) {
           Authorization: `Bearer ${session}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ status, name }),
+        body: JSON.stringify({ status, name, step }),
       })
 
     assert.equal((await submit("later", "owner@example.test")).status, 400)
@@ -134,6 +143,13 @@ export async function checkSecurity(directory: string) {
     const deferred = await worker.fetch(profile, { headers })
 
     assert.equal(SetupProfile.parse(await deferred.json()).onboarding, "later")
+    assert.equal((await submit("later", "Avery", FIXTURE.token, "name")).status, 200)
+
+    const welcomeDeferred = await worker.fetch(profile, { headers })
+    const welcome = SetupProfile.parse(await welcomeDeferred.json())
+
+    assert.equal(welcome.onboarding, "later")
+    assert.equal(welcome.onboardingStep, "name")
     assert.equal((await submit("complete")).status, 200)
     assert.equal((await submit("skipped", "Old tab")).status, 200)
 
@@ -141,6 +157,7 @@ export async function checkSecurity(directory: string) {
     const person = SetupProfile.parse(await completed.json())
 
     assert.equal(person.onboarding, "complete")
+    assert.equal(person.onboardingStep, undefined)
     assert.equal(person.name, "Avery")
 
     const otherSession = await seedOwnerSession(db, {
@@ -149,6 +166,15 @@ export async function checkSecurity(directory: string) {
       token: crypto.randomUUID().replaceAll("-", ""),
     })
 
+    const otherHeaders = { ...headers, Authorization: `Bearer ${otherSession}` }
+
+    assert.equal((await submit("later", undefined, otherSession, "computer")).status, 200)
+
+    const computerDeferred = await worker.fetch(profile, { headers: otherHeaders })
+    const computer = SetupProfile.parse(await computerDeferred.json())
+
+    assert.equal(computer.onboarding, "later")
+    assert.equal(computer.onboardingStep, "computer")
     assert.equal((await submit("skipped", undefined, otherSession)).status, 200)
     assert.equal((await submit("later", "Old tab", otherSession)).status, 200)
 
