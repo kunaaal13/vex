@@ -30,6 +30,7 @@ const CHECK_TOKEN = "ghs_fixture_ci_check"
 const JOB_LOG = "private-ci-fixture-log-never-for-github"
 const ARCHIVE_URL = `https://codeload.github.com/${REPOSITORY}/legacy.tar.gz/${HEAD}?token=fixture-download`
 const CI_CHECK_PATH = `/repos/${REPOSITORY}/check-runs`
+const RETRY_AFTER_SECONDS = 300
 
 type Runtime = Awaited<ReturnType<typeof startWorker>>
 
@@ -148,6 +149,7 @@ const Check = z.object({
 function githubProvider(gzip: Uint8Array<ArrayBuffer>) {
   const checks: z.infer<typeof Check>[] = []
   const fetched: string[] = []
+  const publication = { postAttempts: 0, rejectedReads: 0 }
   let currentBase = BASE
   const repository = {
     id: REPOSITORY_ID,
@@ -233,7 +235,16 @@ function githubProvider(gzip: Uint8Array<ArrayBuffer>) {
       assert.equal(incoming.method, "GET")
       assert.equal(authorization, `Bearer ${CHECK_TOKEN}`)
 
-      return RuntimeResponse.json({ total_count: 0, check_runs: [] })
+      if (checks.length && publication.rejectedReads === 0) {
+        publication.rejectedReads++
+
+        return new RuntimeResponse(null, { status: 429 })
+      }
+
+      return RuntimeResponse.json({
+        total_count: checks.length,
+        check_runs: checks.map((check) => ({ ...check, id: CHECK_ID, app: { id: APP_ID } })),
+      })
     }
 
     if (url.pathname === CI_CHECK_PATH) {
@@ -243,9 +254,20 @@ function githubProvider(gzip: Uint8Array<ArrayBuffer>) {
       const check = Check.parse(body)
 
       assert.doesNotMatch(JSON.stringify(body), new RegExp(JOB_LOG))
+
+      publication.postAttempts++
+
+      if (publication.postAttempts === 1) {
+        return new RuntimeResponse(null, {
+          status: 429,
+          headers: { "Retry-After": String(RETRY_AFTER_SECONDS) },
+        })
+      }
+
       checks.push(check)
 
-      return RuntimeResponse.json({ id: CHECK_ID }, { status: 201 })
+      // GitHub accepted the check, but the gateway did not confirm that write.
+      return new RuntimeResponse(null, { status: 503 })
     }
 
     return null
@@ -255,10 +277,35 @@ function githubProvider(gzip: Uint8Array<ArrayBuffer>) {
     respond,
     checks,
     fetched,
+    publication,
     retarget() {
       currentBase = "c".repeat(40)
     },
   }
+}
+
+const PublicationState = z.object({
+  publish_until: z.number().nullable(),
+  publish_intent: z.number().nullable(),
+  published_at: z.number().nullable(),
+})
+
+async function publicationState(db: Runtime["db"], jobId: string) {
+  const row = await db
+    .prepare("SELECT publish_until, publish_intent, published_at FROM github_ci_jobs WHERE id = ?")
+    .bind(jobId)
+    .first()
+
+  return PublicationState.parse(row)
+}
+
+async function allowPublicationRetry(db: Runtime["db"], jobId: string) {
+  const change = await db
+    .prepare("UPDATE github_ci_jobs SET publish_until = 0 WHERE id = ?")
+    .bind(jobId)
+    .run()
+
+  assert.equal(change.meta.changes, 1)
 }
 
 async function deliver(
@@ -469,19 +516,59 @@ export async function checkGitHubCi(directory: string) {
       .parse(await view.json())
 
     assert.equal(summary.nativeCi.runs[0].id, second.id)
-    const scheduled = await worker.scheduled({ cron: "* * * * *" })
+    const publicationStarted = Date.now()
 
-    assert.equal(scheduled.outcome, "ok")
-    const nextTick = await worker.scheduled({ cron: "* * * * *" })
+    assert.equal((await worker.scheduled({ cron: "* * * * *" })).outcome, "ok")
 
-    assert.equal(nextTick.outcome, "ok")
+    const rejectedWrite = await publicationState(db, second.id)
+
+    assert.equal(rejectedWrite.publish_intent, null)
+    assert.equal(rejectedWrite.published_at, null)
+    assert.ok(rejectedWrite.publish_until)
+    assert.ok(rejectedWrite.publish_until >= publicationStarted + RETRY_AFTER_SECONDS * 1_000)
+    assert.equal(github.checks.length, 0)
+    assert.equal(github.publication.postAttempts, 1)
+
+    assert.equal((await worker.scheduled({ cron: "* * * * *" })).outcome, "ok")
+    assert.equal(github.publication.postAttempts, 1)
+
+    await allowPublicationRetry(db, second.id)
+
+    assert.equal((await worker.scheduled({ cron: "* * * * *" })).outcome, "ok")
+
+    const unconfirmedWrite = await publicationState(db, second.id)
+
+    assert.ok(unconfirmedWrite.publish_intent)
+    assert.equal(unconfirmedWrite.published_at, null)
+    assert.equal(github.publication.postAttempts, 2)
+    assert.equal(github.checks.length, 1)
+
+    await allowPublicationRetry(db, second.id)
+
+    assert.equal((await worker.scheduled({ cron: "* * * * *" })).outcome, "ok")
+
+    const rejectedRead = await publicationState(db, second.id)
+
+    assert.equal(rejectedRead.publish_intent, unconfirmedWrite.publish_intent)
+    assert.equal(rejectedRead.published_at, null)
+    assert.equal(github.publication.rejectedReads, 1)
+    assert.equal(github.publication.postAttempts, 2)
+
+    await allowPublicationRetry(db, second.id)
+
+    assert.equal((await worker.scheduled({ cron: "* * * * *" })).outcome, "ok")
+
+    const reconciled = await publicationState(db, second.id)
+
+    assert.ok(reconciled.published_at)
+    assert.equal(github.publication.postAttempts, 2)
     assert.equal(github.checks.length, 1)
     assert.equal(github.checks[0]?.external_id, second.id)
     assert.equal(github.fetched.length, 2)
     assert.deepEqual(outbound, [])
     assert.deepEqual(backgroundErrors, [])
     console.log(
-      "PASS isolated CI brokers one exact source archive, fences runner leases and publishes a log-free check",
+      "PASS isolated CI brokers exact source, fences leases and reconciles a single log-free check",
     )
   } finally {
     await mf.dispose()

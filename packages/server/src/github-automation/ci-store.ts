@@ -290,17 +290,26 @@ export class GitHubCiStore {
     const [row] = await this.db
       .update(jobs)
       .set(done ? { publishedAt: now } : { publishIntent: now })
-      .where(
-        and(
-          eq(jobs.id, id),
-          eq(jobs.publishLease, lease),
-          gt(jobs.publishUntil, now),
-          isNull(jobs.publishedAt),
-        ),
-      )
+      .where(this.livePublication(id, lease, now))
       .returning({ id: jobs.id })
 
     return Boolean(row)
+  }
+
+  async deferPublication(id: string, lease: string, retryAt: number, now = Date.now()) {
+    await this.db
+      .update(jobs)
+      .set({ publishIntent: null, publishUntil: sql`MAX(${jobs.publishUntil}, ${retryAt})` })
+      .where(this.livePublication(id, lease, now))
+  }
+
+  private livePublication(id: string, lease: string, now: number) {
+    return and(
+      eq(jobs.id, id),
+      eq(jobs.publishLease, lease),
+      gt(jobs.publishUntil, now),
+      isNull(jobs.publishedAt),
+    )
   }
 
   async connection(id: string) {

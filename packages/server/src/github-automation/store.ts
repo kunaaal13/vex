@@ -33,6 +33,13 @@ type RunChange = Partial<
   >
 >
 type WorkflowUpdate = typeof workflows.$inferInsert
+type WriteIntent = "checkStartedAt" | "reviewStartedAt"
+
+interface RateLimitedWrite {
+  intent: WriteIntent | null
+  retryAt: number
+  deadline: number
+}
 
 /** Owns installation states and compare-and-set grants to run or publish a review. */
 export class GitHubAutomationStore {
@@ -256,12 +263,25 @@ export class GitHubAutomationStore {
     return Boolean(row)
   }
 
-  async retry(id: string, leaseId: string, attempts: number, now = Date.now()) {
-    if (attempts >= MAX_REVIEW_ATTEMPTS) {
+  async retry(id: string, leaseId: string, attempts: number, limit?: RateLimitedWrite) {
+    const now = Date.now()
+    const change: RunChange = {}
+    const retryAt = Math.max(now + 20_000 * attempts, limit?.retryAt ?? 0)
+    const canRetry = limit ? retryAt < limit.deadline : attempts < MAX_REVIEW_ATTEMPTS
+
+    if (limit?.intent) change[limit.intent] = null
+
+    if (!canRetry) {
       await this.change(
         id,
         leaseId,
-        { status: "failed", summary: "GitHub could not confirm the review." },
+        {
+          ...change,
+          status: "failed",
+          summary: limit
+            ? "GitHub rate limited the review."
+            : "GitHub could not confirm the review.",
+        },
         now,
       )
 
@@ -270,7 +290,14 @@ export class GitHubAutomationStore {
 
     await this.db
       .update(runs)
-      .set({ status: "queued", leaseId: null, leaseUntil: now + 20_000 * attempts, updatedAt: now })
+      .set({
+        ...change,
+        status: "queued",
+        attempts: limit ? Math.max(0, attempts - 1) : attempts,
+        leaseId: null,
+        leaseUntil: retryAt,
+        updatedAt: now,
+      })
       .where(this.liveLease(id, leaseId, now))
   }
 

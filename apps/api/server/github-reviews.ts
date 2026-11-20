@@ -19,6 +19,7 @@ import { githubApp } from "./github-config"
 
 const CHECK_NAME = "Vex PR review"
 const REVIEW_TIMEOUT = 70_000
+const RATE_LIMIT_WINDOW = 86_400_000
 const Publication = z.object({
   summary: z.string().max(1000),
   failed: z.boolean(),
@@ -84,6 +85,17 @@ async function processReview(
     return false
   }
   let checkId = run.checkId
+  let writeRateLimited = false
+  const onRateLimit = (intent: "checkStartedAt" | "reviewStartedAt" | null) => {
+    return async (retryAt: number) => {
+      writeRateLimited = true
+      await store.retry(id, leaseId, run.attempts, {
+        intent,
+        retryAt,
+        deadline: run.createdAt + RATE_LIMIT_WINDOW,
+      })
+    }
+  }
   const finishCheck = (remoteId: number, conclusion: "neutral" | "cancelled", summary: string) =>
     github.publishCheck(connection, {
       ...check,
@@ -92,6 +104,7 @@ async function processReview(
       conclusion,
       summary,
       beforeWrite: canPublish,
+      onRateLimit: onRateLimit(null),
     })
 
   try {
@@ -143,6 +156,7 @@ async function processReview(
 
           return currentLease ? store.change(id, leaseId, { checkStartedAt: Date.now() }) : false
         },
+        onRateLimit: onRateLimit("checkStartedAt"),
       })
 
       if (isNull(checkId)) throw new Error("Check creation was not confirmed")
@@ -210,6 +224,7 @@ async function processReview(
 
           return currentLease ? store.change(id, leaseId, { reviewStartedAt: Date.now() }) : false
         },
+        onRateLimit: onRateLimit("reviewStartedAt"),
       })
 
       if (isNull(reviewId)) {
@@ -253,6 +268,8 @@ async function processReview(
       summary: publication.summary,
     })
   } catch {
+    if (writeRateLimited) return
+
     if (checkId && run.attempts >= MAX_REVIEW_ATTEMPTS) {
       await finishCheck(
         checkId,
