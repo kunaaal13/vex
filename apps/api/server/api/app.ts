@@ -17,6 +17,7 @@ import { disconnectSessions } from "../workos"
 import { type ApiEnv, noStore, requireUser, versionGate } from "./context"
 import { v1 } from "./reads"
 import { attachments } from "./routes/attachments"
+import { githubCallback, githubProject } from "./routes/github-project"
 import { icons } from "./routes/icons"
 import { invites } from "./routes/invites"
 import { notificationAnswers } from "./routes/notification-answers"
@@ -97,6 +98,7 @@ export const api = new Hono<ApiEnv>()
   })
   // Everything after sign-in needs a signed-in user.
   .use(requireUser)
+  .route("/", githubCallback)
   .route("/", attachments)
   .route("/", voice)
   .route("/", icons)
@@ -105,6 +107,7 @@ export const api = new Hono<ApiEnv>()
   .route("/", webPush)
   .route("/obsidian", obsidian)
   .route("/v1", v1)
+  .route("/v1", githubProject)
   .onError((error, c) => {
     if (error instanceof WorkosUnavailable) return c.json({ error: error.message }, 503)
 

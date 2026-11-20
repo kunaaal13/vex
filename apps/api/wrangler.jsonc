@@ -12,7 +12,7 @@
   // Custom entry: agent sockets and credential-scoped routes, Hono API and server pages.
   "main": "./server/entry.ts",
   "observability": { "enabled": true, "redact_query_string": true },
-  "triggers": { "crons": ["27 3 * * *"] },
+  "triggers": { "crons": ["27 3 * * *", "* * * * *"] },
   "upload_source_maps": true,
 
   // The product's own page: the desktop app's renderer, built into `web` by `scripts/build-web.ts`.

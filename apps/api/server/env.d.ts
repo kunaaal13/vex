@@ -22,6 +22,12 @@ declare global {
     EXA_API_KEY?: string
     /** Vex's dedicated InstaBox workspace key. */
     INSTABOX_API_KEY?: string
+    GITHUB_APP_ID?: string
+    GITHUB_APP_SLUG?: string
+    GITHUB_APP_CLIENT_ID?: string
+    GITHUB_APP_CLIENT_SECRET?: string
+    GITHUB_APP_PRIVATE_KEY?: string
+    GITHUB_APP_WEBHOOK_SECRET?: string
     /** Enables provisioning after the hosted-compute rollout is approved. */
     VEX_MANAGED_COMPUTERS_ENABLED?: string
     /** Optional HTTP endpoint serving `ProCreations/auto-200m-2` (`POST { inputs }`). */

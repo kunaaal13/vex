@@ -47,6 +47,7 @@ uses the signed-in account's setup state and opens automatically only from the a
 | Files, credentials or frame isolation | [Attachments](../packages/server/docs/attachments.md), [vault](../packages/server/docs/vault.md) |
 | Background work | [Routines](../packages/server/docs/routines.md), [triggers](../packages/server/docs/triggers.md) |
 | Cloud execution or runner/project behavior | [Sandbox runtime](../apps/api/server/durable-objects/sandbox), [RunnerHub runtime](../apps/api/server/durable-objects/runner-hub), [runner](../packages/runner/README.md), [projects](../packages/server/docs/projects.md) |
+| Project GitHub reviews and CI status | [App installation and verification](github-automation.md), [webhook](../apps/api/server/transport/github-webhook.ts), [review dispatch](../apps/api/server/github-reviews.ts) |
 | Obsidian vaults | [Vault access and sync](plugins.md#obsidian), [UserHub grants](../apps/api/server/durable-objects/user-hub/obsidian.ts), [runner file actions](../packages/runner/src/obsidian.ts) |
 | Pairing and installing a computer | [Runner CLI and installers](../apps/runner/README.md), [Worker runner routes](../apps/api/server/transport/runner.ts) |
 | Private InstaBox pilot | [Pilot turn lifecycle](../apps/api/server/durable-objects/runner-hub/pilot.ts), [the machine's turn claim](../apps/api/server/durable-objects/runner-hub/reservation.ts), [InstaBox machine API](../apps/api/server/durable-objects/runner-hub/instabox.ts), [state machine and setup](../apps/runner/README.md#private-instabox-pilot) |

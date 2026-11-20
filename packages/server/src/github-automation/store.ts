@@ -1,0 +1,318 @@
+import { sha256Text } from "@vex/core/utils/hash"
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm"
+import { drizzle } from "drizzle-orm/d1"
+
+import {
+  githubAutomationRuns as runs,
+  githubProjectConnections as connections,
+  githubProjectStates as states,
+  githubWorkflowRuns as workflows,
+} from "../database/d1/github-automation"
+
+const STATE_LIFETIME = 10 * 60_000
+const LEASE_DURATION = 3 * 60_000
+const MAX_ATTEMPTS = 3
+
+/** The Vex project that owns a verified GitHub repository. */
+export type GitHubConnection = typeof connections.$inferSelect
+
+/** Durable state for one exact PR head. */
+export type GitHubRun = typeof runs.$inferSelect
+
+type ProjectRef = Pick<GitHubConnection, "userId" | "projectId">
+type GitHubRef = Pick<GitHubConnection, "installationId" | "repositoryId">
+type InstallState = typeof states.$inferSelect
+type NewConnection = Omit<typeof connections.$inferInsert, "id" | "createdAt">
+type RunHead = Pick<GitHubRun, "connectionId" | "pullNumber" | "baseSha" | "headSha">
+type RunChange = Partial<
+  Pick<
+    GitHubRun,
+    "status" | "summary" | "result" | "checkId" | "checkStartedAt" | "reviewStartedAt"
+  >
+>
+type WorkflowUpdate = typeof workflows.$inferInsert
+
+/** Owns installation states and compare-and-set grants to run or publish a review. */
+export class GitHubAutomationStore {
+  private readonly db
+
+  constructor(binding: D1Database) {
+    this.db = drizzle(binding)
+  }
+
+  async beginConnect(input: Omit<InstallState, "hash" | "expiresAt">, now = Date.now()) {
+    const state = crypto.randomUUID()
+    const hash = await sha256Text(state)
+    const values = { ...input, hash, expiresAt: now + STATE_LIFETIME }
+
+    await this.db
+      .insert(states)
+      .values(values)
+      .onConflictDoUpdate({ target: [states.userId, states.projectId], set: values })
+
+    return state
+  }
+
+  async takeConnect(state: string, userId: string, sessionHash: string, now = Date.now()) {
+    const hash = await sha256Text(state)
+    const [row] = await this.db
+      .delete(states)
+      .where(
+        and(
+          eq(states.hash, hash),
+          eq(states.userId, userId),
+          eq(states.sessionHash, sessionHash),
+          gt(states.expiresAt, now),
+        ),
+      )
+      .returning()
+
+    return row ?? null
+  }
+
+  async connect(input: NewConnection, now = Date.now()) {
+    const [row] = await this.db
+      .insert(connections)
+      .values({ ...input, id: crypto.randomUUID(), createdAt: now })
+      .onConflictDoNothing()
+      .returning()
+
+    return row ?? null
+  }
+
+  async connection(project: ProjectRef) {
+    const [row] = await this.db.select().from(connections).where(this.projectFilter(project))
+
+    return row ?? null
+  }
+
+  async routedConnection(ref: GitHubRef) {
+    const [row] = await this.db
+      .select()
+      .from(connections)
+      .where(
+        and(
+          eq(connections.installationId, ref.installationId),
+          eq(connections.repositoryId, ref.repositoryId),
+        ),
+      )
+
+    return row ?? null
+  }
+
+  async disconnect(project: ProjectRef) {
+    const [removed] = await this.db.batch([
+      this.db
+        .delete(connections)
+        .where(this.projectFilter(project))
+        .returning({ id: connections.id }),
+      this.db
+        .delete(states)
+        .where(and(eq(states.userId, project.userId), eq(states.projectId, project.projectId))),
+    ])
+
+    return removed.length > 0
+  }
+
+  async revoke(installationId: number, repositoryIds: readonly number[] | null) {
+    const installation = eq(connections.installationId, installationId)
+
+    if (!repositoryIds) {
+      await this.db.delete(connections).where(installation)
+
+      return
+    }
+
+    for (let start = 0; start < repositoryIds.length; start += 80) {
+      await this.db
+        .delete(connections)
+        .where(
+          and(
+            installation,
+            inArray(connections.repositoryId, repositoryIds.slice(start, start + 80)),
+          ),
+        )
+    }
+  }
+
+  async history(connectionId: string) {
+    return this.db
+      .select({
+        id: runs.id,
+        pullNumber: runs.pullNumber,
+        headSha: runs.headSha,
+        status: runs.status,
+        summary: runs.summary,
+        createdAt: runs.createdAt,
+      })
+      .from(runs)
+      .where(eq(runs.connectionId, connectionId))
+      .orderBy(desc(runs.createdAt))
+      .limit(20)
+  }
+
+  async workflows(connectionId: string) {
+    return this.db
+      .select({
+        runId: workflows.runId,
+        attempt: workflows.attempt,
+        name: workflows.name,
+        headSha: workflows.headSha,
+        status: workflows.status,
+        conclusion: workflows.conclusion,
+        updatedAt: workflows.updatedAt,
+      })
+      .from(workflows)
+      .where(eq(workflows.connectionId, connectionId))
+      .orderBy(desc(workflows.updatedAt))
+      .limit(20)
+  }
+
+  async recordWorkflow(input: WorkflowUpdate) {
+    const { connectionId, runId, ...update } = input
+    const laterStage = sql`
+      CASE excluded.status WHEN 'completed' THEN 2 WHEN 'in_progress' THEN 1 ELSE 0 END >=
+      CASE ${workflows.status} WHEN 'completed' THEN 2 WHEN 'in_progress' THEN 1 ELSE 0 END
+    `
+
+    await this.db
+      .insert(workflows)
+      .values({ connectionId, runId, ...update })
+      .onConflictDoUpdate({
+        target: [workflows.connectionId, workflows.runId],
+        set: update,
+        setWhere: sql`
+          excluded.attempt > ${workflows.attempt} OR (
+            excluded.attempt = ${workflows.attempt}
+            AND excluded.updated_at >= ${workflows.updatedAt}
+            AND ${laterStage}
+          )
+        `,
+      })
+  }
+
+  async enqueue(input: RunHead, now = Date.now()) {
+    const [row] = await this.db
+      .insert(runs)
+      .values({ ...input, id: crypto.randomUUID(), createdAt: now, updatedAt: now })
+      .onConflictDoNothing()
+      .returning({ id: runs.id })
+
+    return row?.id ?? null
+  }
+
+  async pending(now = Date.now()) {
+    return this.db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(this.ready(now))
+      .orderBy(runs.createdAt)
+      .limit(8)
+  }
+
+  async claim(id: string, now = Date.now()) {
+    const leaseId = crypto.randomUUID()
+    const [run] = await this.db
+      .update(runs)
+      .set({
+        status: "running",
+        leaseId,
+        leaseUntil: now + LEASE_DURATION,
+        attempts: sql`${runs.attempts} + 1`,
+        updatedAt: now,
+      })
+      .where(and(eq(runs.id, id), this.ready(now)))
+      .returning()
+
+    if (!run) return null
+
+    const [connection] = await this.db
+      .select()
+      .from(connections)
+      .where(eq(connections.id, run.connectionId))
+
+    return connection ? { run, connection, leaseId } : null
+  }
+
+  async ownsLease(id: string, leaseId: string, now = Date.now()) {
+    const [row] = await this.db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(this.liveLease(id, leaseId, now))
+
+    return Boolean(row)
+  }
+
+  async change(id: string, leaseId: string, change: RunChange, now = Date.now()) {
+    const [row] = await this.db
+      .update(runs)
+      .set({ ...change, updatedAt: now })
+      .where(this.liveLease(id, leaseId, now))
+      .returning({ id: runs.id })
+
+    return Boolean(row)
+  }
+
+  async retry(id: string, leaseId: string, attempts: number, now = Date.now()) {
+    if (attempts >= MAX_ATTEMPTS) {
+      return this.change(
+        id,
+        leaseId,
+        { status: "failed", summary: "GitHub could not confirm the review." },
+        now,
+      )
+    }
+
+    await this.db
+      .update(runs)
+      .set({ status: "queued", leaseId: null, leaseUntil: now + 20_000 * attempts, updatedAt: now })
+      .where(this.liveLease(id, leaseId, now))
+  }
+
+  async prune(now = Date.now()) {
+    await this.db.batch([
+      this.db.delete(states).where(lte(states.expiresAt, now)),
+      this.db
+        .update(runs)
+        .set({ status: "failed", summary: "The review did not finish.", updatedAt: now })
+        .where(
+          and(
+            eq(runs.status, "running"),
+            lte(runs.leaseUntil, now),
+            eq(runs.attempts, MAX_ATTEMPTS),
+          ),
+        ),
+      this.db
+        .update(runs)
+        .set({ result: null })
+        .where(
+          and(
+            inArray(runs.status, ["completed", "failed", "cancelled"]),
+            isNotNull(runs.result),
+            lt(runs.updatedAt, now - 7 * 86_400_000),
+          ),
+        ),
+    ])
+  }
+
+  private projectFilter(project: ProjectRef) {
+    return and(eq(connections.userId, project.userId), eq(connections.projectId, project.projectId))
+  }
+
+  private ready(now: number) {
+    return and(
+      inArray(runs.status, ["queued", "running"]),
+      lt(runs.attempts, MAX_ATTEMPTS),
+      or(isNull(runs.leaseUntil), lte(runs.leaseUntil, now)),
+    )
+  }
+
+  private liveLease(id: string, leaseId: string, now: number) {
+    return and(
+      eq(runs.id, id),
+      eq(runs.leaseId, leaseId),
+      eq(runs.status, "running"),
+      gt(runs.leaseUntil, now),
+    )
+  }
+}

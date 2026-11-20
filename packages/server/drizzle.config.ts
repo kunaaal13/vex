@@ -5,6 +5,7 @@ export default defineConfig({
   dialect: "sqlite",
   schema: [
     "./src/database/d1/auth.ts",
+    "./src/database/d1/github-automation.ts",
     "./src/database/d1/membership.ts",
     "./src/database/d1/templates.ts",
   ],

@@ -53,7 +53,8 @@ export function callSocket(
     | "updateBot"
     | "uninstallRunner"
     | "renameRunner"
-    | "deleteRunner",
+    | "deleteRunner"
+    | "deleteProject",
   args: JsonValue[] = [],
   timeoutMs = 5_000,
 ): Promise<z.infer<typeof Reply>> {
