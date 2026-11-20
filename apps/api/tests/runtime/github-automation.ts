@@ -236,6 +236,7 @@ function githubProviderFixture() {
   const reviews: string[] = []
   let remoteCheck: z.infer<typeof CheckPublication> | null = null
   let publishedReview: string | null = null
+  let modelAvailable = false
   const reviewPath = `/repos/${REPOSITORY}/pulls/${PR_NUMBER}`
   const reviewsPath = `${reviewPath}/reviews`
   const checksPath = `/repos/${REPOSITORY}/check-runs`
@@ -246,6 +247,9 @@ function githubProviderFixture() {
     specialists,
     checks,
     reviews,
+    restoreModel() {
+      modelAvailable = true
+    },
     async respond(request: RuntimeRequest) {
       const url = new URL(request.url)
       const authorization = request.headers.get("Authorization")
@@ -287,6 +291,9 @@ function githubProviderFixture() {
         assert.ok(user.includes(TRUSTED_INSTRUCTIONS))
         assert.ok(user.includes("+export const result = 0"))
         specialists.push(system)
+
+        if (!modelAvailable)
+          return RuntimeResponse.json({ error: { message: "Fixture rate limit" } }, { status: 429 })
 
         return RuntimeResponse.json({
           id: "fixture-review",
@@ -752,6 +759,27 @@ async function checkConfiguredGithub(directory: string) {
     assert.equal(beforeReview.runs.length, 1)
     assert.equal(beforeReview.runs[0]?.status, "queued")
     assert.deepEqual(github.reviews, [])
+    const rateLimited = await worker.scheduled({ cron: "* * * * *" })
+
+    assert.equal(rateLimited.outcome, "ok")
+    const waitingForModel = await readProject(worker, url, headers)
+    const [review] = waitingForModel.runs
+
+    assert.ok(review)
+    assert.equal(review.status, "queued")
+    assert.deepEqual(github.reviews, [])
+    assert.deepEqual(github.checks, ["in_progress"])
+    assert.equal(github.specialists.length, 3)
+    const modelRetry = await runtime.db
+      .prepare(
+        "UPDATE github_automation_runs SET lease_until = 0 WHERE id = ? AND status = 'queued'",
+      )
+      .bind(review.id)
+      .run()
+
+    assert.equal(modelRetry.meta.changes, 1)
+    github.restoreModel()
+    console.log("PASS a rate-limited model leaves the pinned review queued for retry")
     const processed = await worker.scheduled({ cron: "* * * * *" })
 
     assert.equal(processed.outcome, "ok")
@@ -785,7 +813,7 @@ async function checkConfiguredGithub(directory: string) {
     assert.deepEqual(github.reviews, [HEAD_SHA])
     assert.deepEqual(github.checks, ["in_progress", "completed"])
     assert.equal(new Set(github.specialists).size, 3)
-    assert.equal(github.specialists.length, 3)
+    assert.equal(github.specialists.length, 6)
     const removed = await sendDelivery(
       worker,
       JSON.stringify({
