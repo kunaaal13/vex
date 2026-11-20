@@ -60,7 +60,7 @@ The installer checks the archive and installs pinned adapters. It starts a login
 
 ### Update the runner
 
-The installed `vex` command lives in `~/.local/bin`. The runner checks for updates when it starts and about every six hours while it runs. It verifies each download, then restarts when no work or delivery is pending. Updates keep the pairing and workspace.
+On macOS and Linux, the installed `vex` command lives in `~/.local/bin`. The runner checks for updates when it starts and about every six hours while it runs. It verifies each download, then restarts when no work or delivery is pending. Updates keep the pairing and workspace.
 
 Run `vex update` or `vex upgrade` to check now. To turn automatic checks off, run `vex update --disable-auto`. To turn them back on, run `vex update --enable-auto`. Manual updates work with either setting.
 
@@ -77,6 +77,16 @@ curl -fsSL https://app.tryvex.cc/runner/install.sh | bash -s -- --uninstall
 ```
 
 This keeps the workspace, logs and downloaded runner packages. In **Settings → Computers**, remove the computer to revoke its server-side pairing.
+
+### Windows foreground preview
+
+Use Windows PowerShell 5.1 or later, Bun, Node.js 22 or later, and Git. Run under the account that will use Vex.
+
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod 'https://app.tryvex.cc/runner/install.ps1')))
+```
+
+Add `-Headless` to show the sign-in link and code, or `-Repair` to start a new pairing. The installer verifies the archive and saves the pairing in the Windows user profile. Keep the console open while the runner is in use. To update it, stop the runner and run the installer again.
 
 ## Private InstaBox pilot
 
@@ -162,10 +172,13 @@ Before and after each turn the runner captures the bot's folder into a shadow gi
 
 ## Files
 
-| File             | Contents                                                           |
-| ---------------- | ------------------------------------------------------------------ |
-| `src/main.ts`    | Commands (`pair`, `install`, `uninstall`, run)                     |
-| `src/config.ts`  | The saved pairing (`~/.vex/runner.json`), `--root` and other flags |
-| `src/service.ts` | launchd plist and systemd unit for `install` / `uninstall`         |
+| File                  | Contents                                                           |
+| --------------------- | ------------------------------------------------------------------ |
+| `src/main.ts`         | Commands (`pair`, `install`, `uninstall`, run)                     |
+| `src/config.ts`       | The saved pairing (`~/.vex/runner.json`), `--root` and other flags |
+| `src/service.ts`      | launchd plist and systemd unit for `install` / `uninstall`         |
+| `scripts/bundle.ts`   | The archive and both installers, each pinned to its digest         |
+| `scripts/install.sh`  | The macOS and Linux installer                                      |
+| `scripts/install.ps1` | The Windows installer, foreground only                             |
 
 The runner itself (connection, turns, adapters, replay buffer) is `@vex/runner` in `packages/runner`; see its README.

@@ -75,7 +75,7 @@ export async function runner(request: Request, env: Env, url: URL): Promise<Resp
     return runnerDeviceRequest(request, env, url.pathname.endsWith("/start"))
   }
 
-  const installer = url.pathname === "/runner/install.sh"
+  const installer = url.pathname === "/runner/install.sh" || url.pathname === "/runner/install.ps1"
 
   const release = url.pathname === "/runner/release.sha256"
 
