@@ -45,8 +45,6 @@ if ($Digest -notmatch '^[0-9a-f]{64}$') {
 
 $ProfileRoot = $env:USERPROFILE
 $RunnerHome = Join-Path $ProfileRoot '.vex\runner'
-$CurrentConfig = Join-Path $ProfileRoot '.vex\runner.json'
-$LegacyConfig = Join-Path $ProfileRoot '.kriyabot\runner.json'
 $Release = Join-Path $RunnerHome $Digest
 $Main = Join-Path $Release 'main.js'
 $env:Path = (Join-Path $ProfileRoot '.bun\bin') + ';' + $env:Path
@@ -121,8 +119,18 @@ try {
         $Staging = $null
     }
 
-    if ($Repair -or (-not (Test-Path -LiteralPath $CurrentConfig) -and
-                    -not (Test-Path -LiteralPath $LegacyConfig))) {
+    $NeedsPairing = $Repair
+    if (-not $NeedsPairing) {
+        & bun.exe --no-env-file $Main pairing-status --url $Origin
+
+        if ($LASTEXITCODE -eq 10) {
+            $NeedsPairing = $true
+        } elseif ($LASTEXITCODE -ne 0) {
+            throw 'The runner install stopped before changing the pairing.'
+        }
+    }
+
+    if ($NeedsPairing) {
         $PairArgs = @('--no-env-file', $Main, 'pair', '--device', '--url', $Origin)
 
         if ($Browser) { $PairArgs += '--browser' }

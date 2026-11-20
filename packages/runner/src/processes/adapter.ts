@@ -9,7 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
-import { dirname, join } from "node:path"
+import { dirname, isAbsolute, join } from "node:path"
 import { Readable, Writable } from "node:stream"
 import { setTimeout as sleep } from "node:timers/promises"
 
@@ -521,23 +521,28 @@ export async function stopAllAdapters(): Promise<void> {
  * Starts each adapter by running its script directly (its `#!/usr/bin/env node` line picks Node),
  * as installed beside this package. The CLI's launcher.
  */
-export function scriptLauncher(from: string = import.meta.dirname): AdapterLauncher {
+export function scriptLauncher(
+  from: string = import.meta.dirname,
+  findExecutable: (name: string) => string | null = () => null,
+): AdapterLauncher {
   return (engine) => {
     const script = findAdapterScript(engine, from)
 
     if (!script) return null
 
-    if (process.platform !== "win32") return { command: script, args: [], env: {} }
-
     const env: Record<string, string> = {}
+    const installed = findExecutable(engine === "codex" ? "codex" : "claude")
 
     if (engine === "codex") {
-      const binary = findCodexBinary(script)
+      const binary = installed && isAbsolute(installed) ? installed : findCodexBinary(script)
 
-      if (!binary) return null
-
-      env.CODEX_PATH = binary
+      if (binary) env.CODEX_PATH = binary
+      else if (process.platform === "win32") return null
+    } else if (installed && isAbsolute(installed)) {
+      env.CLAUDE_CODE_EXECUTABLE = installed
     }
+
+    if (process.platform !== "win32") return { command: script, args: [], env }
 
     return { command: "node.exe", args: [script], env }
   }

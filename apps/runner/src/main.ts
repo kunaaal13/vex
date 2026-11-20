@@ -28,6 +28,7 @@ import {
   configFile,
   flag,
   readConfig,
+  savedPairing,
 } from "./config"
 import { choosePairingMode, pairWithDevice } from "./device-pair"
 import {
@@ -54,7 +55,7 @@ function defaultRoot(): string {
 }
 
 /** This runner's version, shown in Settings → Computers. */
-const VERSION = "0.3.3"
+const VERSION = "0.3.4"
 
 function saveConfig(config: RunnerConfig): void {
   const temporary = `${CONFIG_FILE}.${randomUUID()}.tmp`
@@ -137,23 +138,32 @@ async function pair(args: string[]): Promise<void> {
   if (!fromStdin) console.log("Start it with bun run runner or bun run runner install.")
 }
 
-function checkPairedOrigin(url: string | undefined): void {
-  if (!url) return
-
-  const origin = new URL(url).origin
-  const config = readConfig()
+function checkPairedOrigin(config: RunnerConfig, origin: string): string {
   const current = new URL(config.url).origin
 
-  if (current === origin) return
+  if (current === origin) return current
 
   // Both hosts served the same runner registry before Vex moved to its app domain.
-  if (current === "https://vex-api.kartik-9f9.workers.dev" && origin === "https://app.tryvex.cc") {
-    saveConfig({ ...config, url: origin })
+  if (current === "https://vex-api.kartik-9f9.workers.dev" && origin === "https://app.tryvex.cc")
+    return origin
 
-    return
-  }
+  throw new Error("This computer is paired with another Vex server. Use --repair to pair again.")
+}
 
-  throw new Error("This computer is paired with another Vex server.")
+function configForOrigin(url: string | undefined): RunnerConfig {
+  const config = readConfig()
+
+  if (!url) return config
+
+  const origin = checkPairedOrigin(config, new URL(url).origin)
+
+  if (origin === new URL(config.url).origin) return config
+
+  const updated = { ...config, url: origin }
+
+  saveConfig(updated)
+
+  return updated
 }
 
 const [command, ...rest] = process.argv.slice(2)
@@ -173,11 +183,25 @@ if (command === "--version" || command === "version") {
   }
 } else if (command === "pair") {
   await pair(rest)
+} else if (command === "pairing-status") {
+  try {
+    const config = savedPairing()
+
+    if (!config) {
+      // Installers use this exit code to start pairing. Other errors stop installation.
+      process.exitCode = 10
+    } else {
+      checkPairedOrigin(config, new URL(flag(args, "url") ?? config.url).origin)
+    }
+  } catch (cause) {
+    console.error(errorMessage(cause, "Could not check this computer's pairing"))
+    process.exitCode = 1
+  }
 } else if (command === "install") {
   try {
     const workspace = resolvePath(root ?? savedServiceRoot() ?? defaultRoot())
 
-    checkPairedOrigin(flag(args, "url"))
+    configForOrigin(flag(args, "url"))
 
     installService(workspace)
   } catch (cause) {
@@ -211,8 +235,10 @@ if (command === "--version" || command === "version") {
 } else if (command === "unload-removed-launchd-service") {
   unloadRemovedLaunchdService()
 } else {
+  let config: RunnerConfig
+
   try {
-    checkPairedOrigin(flag(args, "url"))
+    config = configForOrigin(flag(args, "url"))
   } catch (cause) {
     console.error(errorMessage(cause, "Could not start the runner"))
     process.exit(1)
@@ -229,7 +255,6 @@ if (command === "--version" || command === "version") {
     if (serviceRemoved) process.exit(0)
   }
 
-  const config = readConfig()
   let uninstalled = false
   const uninstallFromVex = canUninstallFromVex()
     ? () => {
@@ -241,7 +266,7 @@ if (command === "--version" || command === "version") {
     config,
     root: resolvePath(root ?? defaultRoot()),
     version: VERSION,
-    launch: scriptLauncher(),
+    launch: scriptLauncher(undefined, (name) => Bun.which(name)),
     ...(uninstallFromVex ? { uninstallService: uninstallFromVex } : {}),
     onRemoved: () => {
       if (!uninstalled) process.exit(removedStatus)

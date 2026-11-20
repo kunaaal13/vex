@@ -37,14 +37,40 @@ export function configFile(): string | null {
   return existsSync(LEGACY_CONFIG_FILE) ? LEGACY_CONFIG_FILE : null
 }
 
-/** The saved pairing; exits with a hint when the runner was never paired. */
-export function readConfig(): RunnerConfig {
+/** The saved pairing, or null when it is missing or needs to be replaced. Read errors propagate. */
+export function savedPairing(): RunnerConfig | null {
   const file = configFile()
 
-  if (file === null) {
-    console.error("Not paired yet. In Vex: Settings → Computers → Add computer.")
-    process.exit(1)
+  if (file === null) return null
+
+  const contents = readFileSync(file, "utf8")
+  let config: ReturnType<typeof RunnerConfig.safeParse>
+
+  try {
+    config = RunnerConfig.safeParse(JSON.parse(contents))
+  } catch {
+    return null
   }
 
-  return RunnerConfig.parse(JSON.parse(readFileSync(file, "utf8")))
+  if (!config.success) return null
+
+  const url = URL.parse(config.data.url)
+
+  if (!url || (url.protocol !== "https:" && url.protocol !== "http:")) return null
+
+  if (url.username || url.password) return null
+
+  if (!config.data.userId.trim() || !config.data.runnerId.trim() || !config.data.secret.trim())
+    return null
+
+  return config.data
+}
+
+/** The saved pairing, with a repair hint for a missing or invalid file. */
+export function readConfig(): RunnerConfig {
+  const config = savedPairing()
+
+  if (!config) throw new Error("Run the Vex installer to pair this computer.")
+
+  return config
 }
