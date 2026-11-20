@@ -63,6 +63,7 @@ export class RunnerRegistry {
       DurableObjectState,
       "getWebSockets" | "getWebSocketAutoResponseTimestamp"
     >,
+    private readonly online: (runnerId: string) => boolean,
   ) {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS runners (
       id TEXT PRIMARY KEY,
@@ -147,7 +148,7 @@ export class RunnerRegistry {
         id: row.id,
         name: row.name,
         engines: z.array(RunnerEngine).catch([]).parse(JSON.parse(row.engines)),
-        online: sockets.length > 0,
+        online: this.online(row.id),
         version: row.version,
         outdated: this.outdated(row),
         capabilities: z.array(z.string()).catch([]).parse(JSON.parse(row.capabilities)),

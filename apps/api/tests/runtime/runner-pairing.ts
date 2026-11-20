@@ -140,6 +140,15 @@ export async function checkRunnerPairing(directory: string) {
     }
     const uninstall = (id: string) =>
       callSocket(ownerSocket, id, "uninstallRunner", [{ runnerId: runner.runnerId }])
+    const listedRunners = async () => {
+      const response = await request("/api/v1/runners", { headers: cookie })
+
+      assert.equal(response.status, 200, await response.clone().text())
+
+      return z.array(z.object({ id: z.string(), online: z.boolean() })).parse(await response.json())
+    }
+    const listedOnline = async () =>
+      (await listedRunners()).find((item) => item.id === runner.runnerId)?.online
 
     await hello([])
     const unsupported = await uninstall("missing-capability")
@@ -165,11 +174,18 @@ export async function checkRunnerPairing(directory: string) {
     assert.equal(busy.success, false)
     assert.match(busy.error ?? "", /turn is still running/)
 
+    assert.equal(await listedOnline(), true, "A connected runner should read online in Settings")
+
     const successRequest = nextMessage(device.webSocket, "service.uninstall")
     const successResult = uninstall("idle-runner")
     const { requestId } = await successRequest
 
     assert.ok(requestId)
+    assert.equal(
+      await listedOnline(),
+      false,
+      "A runner being uninstalled must not read online and offer another uninstall",
+    )
 
     device.webSocket.send(JSON.stringify({ type: "service.uninstalled", requestId }))
 
