@@ -7,8 +7,8 @@
  * which host it is running on.
  *
  * The `_headers` file beside the output is what makes those files cacheable: every name under
- * `assets/` carries a content hash, so it can be held for a year, while the two fixed paths keep
- * revalidating. Without it every chunk is re-checked on every load.
+ * `assets/` carries a content hash, so it can be held for a year, while fixed paths can revalidate.
+ * Without it every chunk is re-checked on every load.
  */
 import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -29,11 +29,18 @@ await writeFile(
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
-# Fixed names: the page's icon and the theme script that runs before its first paint.
 /favicon.svg
   Cache-Control: public, max-age=86400
 
 /theme-boot.js
+  Cache-Control: public, max-age=0, must-revalidate
+
+/manifest.webmanifest
+  Content-Type: application/manifest+json; charset=utf-8
+  Cache-Control: public, max-age=0, must-revalidate
+
+/sw.js
+  Content-Type: application/javascript; charset=utf-8
   Cache-Control: public, max-age=0, must-revalidate
 `,
 )

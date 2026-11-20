@@ -7,6 +7,9 @@ import "@/app/styles/index.css"
 
 import { QuitConfirmation } from "./app/layout/quit-confirmation"
 import { getRouter } from "./router"
+import { registerPwa } from "./shared/lib/pwa"
+
+void registerPwa()
 
 const router = getRouter()
 const root = document.getElementById("root")
