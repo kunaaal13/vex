@@ -3,6 +3,7 @@ import { z } from "zod"
 import { ViewAppearance, ViewPreview } from "../attachments/html-view-schema"
 import { AttachmentId } from "../attachments/schema"
 import { CheckpointRef, EngineEvent, FileDiff, RestoreResult } from "../engines/events"
+import { ObsidianAction } from "../plugins/obsidian"
 import {
   DirListing,
   GitAction,
@@ -186,6 +187,8 @@ export const RunnerCapability = z.enum([
   "git",
   /** Takes `guard.review`: scores a proposed tool call with a local auto-200m-2 model. */
   "guard",
+  /** Takes `obsidian.call`: scoped reads and writes in an Obsidian vault under the home. */
+  "obsidian",
   /** Installed as a standalone service by our Linux CLI, which can uninstall it on request. */
   "uninstall-service",
 ])
@@ -313,6 +316,16 @@ export const ToRunner = z.discriminatedUnion("type", [
     action: GitAction,
   }),
   /**
+   * One scoped vault action, only to runners with the `obsidian` capability. `path` is the vault
+   * folder; `action` comes from `@vex/core/plugins/obsidian` and carries no absolute file path.
+   */
+  z.object({
+    type: z.literal("obsidian.call"),
+    requestId: z.string(),
+    path: ProjectPath,
+    action: ObsidianAction,
+  }),
+  /**
    * Uninstall this runner's standalone service; only to runners with the `uninstall-service`
    * capability (our Linux CLI user service supplies the synchronous uninstall callback). No
    * commands or paths travel here: the runner already knows what to tear down.
@@ -424,6 +437,13 @@ export const FromRunner = z.discriminatedUnion("type", [
     requestId: z.string(),
     result: GitResult.optional(),
     error: z.string().optional(),
+  }),
+  /** The answer to `obsidian.call`: bounded plain text or JSON, or why the action failed. */
+  z.object({
+    type: z.literal("obsidian.result"),
+    requestId: z.string().uuid(),
+    output: z.string().max(300_000).optional(),
+    error: z.string().max(500).optional(),
   }),
   /** The answer to `service.uninstall`: that the service was removed, or why it was not. */
   z.object({

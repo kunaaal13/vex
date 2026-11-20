@@ -35,6 +35,7 @@ import { RunnerConnection } from "./delivery/connection"
 import { fileDeliveryLog } from "./delivery/deliveries"
 import { TurnLog, type UnnumberedTurnMessage } from "./delivery/turn-log"
 import { consoleLog, type RunnerLog } from "./log"
+import { runObsidianAction } from "./obsidian"
 import {
   type AdapterLauncher,
   type RunningAdapter,
@@ -382,6 +383,11 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         break
       }
 
+      case "obsidian.call": {
+        trackRequest(answerObsidian(message))
+        break
+      }
+
       case "service.uninstall": {
         answerUninstall(message)
         break
@@ -597,6 +603,25 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         type: "git.result",
         requestId,
         error: errorMessage(cause, "The git action failed"),
+      })
+    }
+  }
+
+  /** Runs one scoped vault action and answers with its bounded text, or a short refusal. */
+  async function answerObsidian(
+    message: Extract<ToRunner, { type: "obsidian.call" }>,
+  ): Promise<void> {
+    const { requestId, path, action } = message
+
+    try {
+      const output = await runObsidianAction(path, action)
+
+      connection.send({ type: "obsidian.result", requestId, output })
+    } catch (cause) {
+      connection.send({
+        type: "obsidian.result",
+        requestId,
+        error: errorMessage(cause, "The Obsidian action failed").slice(0, 500),
       })
     }
   }
