@@ -743,9 +743,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     }
 
     const stopAdapter = async () => {
-      const closing = adapter?.stop()
-
-      if (expiresAt !== undefined) await closing
+      await adapter?.stop()
     }
 
     try {
