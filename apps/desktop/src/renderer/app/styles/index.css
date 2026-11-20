@@ -964,6 +964,21 @@ html:active-view-transition-type(tab) {
   mask-composite: intersect;
 }
 
+@media (forced-colors: none) {
+  /* The empty mount shows the same pattern while the renderer is loading. */
+  :root[data-wallpaper="grid"] :is(#root:empty, [data-slot="sidebar-inset"]) {
+    --wallpaper-grid-line: color-mix(in srgb, var(--foreground) 6%, transparent);
+    background-image:
+      linear-gradient(90deg, var(--wallpaper-grid-line) 1px, transparent 1px),
+      linear-gradient(var(--wallpaper-grid-line) 1px, transparent 1px);
+    background-size: 4rem 4rem;
+  }
+
+  :root[data-wallpaper="grid"] #root:empty {
+    min-height: 100svh;
+  }
+}
+
 .ambient-dot-preview {
   background-image: radial-gradient(circle, var(--dot-ink) 0.6px, transparent 1px);
   background-size: 7px 7px;

@@ -27,6 +27,11 @@ try {
   // Before sign-in the window follows the system, whatever was saved, so the saved theme is only
   // read for the pages behind it.
   var onSignIn = typeof location === "object" && location && location.pathname === "/sign-in"
+
+  // Known ids have CSS rules; saved paths or URLs never become wallpaper sources.
+  if (!onSignIn && localStorage.getItem("vex-wallpaper") === "grid")
+    document.documentElement.setAttribute("data-wallpaper", "grid")
+
   var theme = onSignIn ? null : stored("vex-theme")
 
   if (theme === "light" || theme === "dark") document.documentElement.classList.add(theme)

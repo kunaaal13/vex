@@ -11,6 +11,7 @@ import {
 import { useNextPromptSetting } from "@/shared/hooks/use-next-prompt-setting"
 import { useTheme } from "@/shared/hooks/use-theme"
 import { useThemeColors } from "@/shared/hooks/use-theme-colors"
+import { useWallpaper } from "@/shared/hooks/use-wallpaper"
 import { useWindowGlass } from "@/shared/hooks/use-window-glass"
 import {
   CODE_THEMES,
@@ -173,11 +174,12 @@ function ThemeSection({ theme, setTheme }: { theme: Theme; setTheme: (theme: The
   )
 }
 
-/** The curated looks, one click each, plus the texture every look shares. */
+/** The curated looks and their independent texture and wallpaper settings. */
 function StyleSection() {
   const { colors, setColors } = useThemeColors()
   const shown = useAppearance()
   const [texture, setTexture] = useBackgroundStyle()
+  const [wallpaper, setWallpaper] = useWallpaper()
 
   /** One click: both variants take the look, keep the edits they had for it, and code follows. */
   function choose(id: string) {
@@ -193,6 +195,7 @@ function StyleSection() {
     chooseTheme("system")
     chooseCodeTheme(DEFAULT_CODE_THEME)
     setTexture("dots")
+    setWallpaper("none")
   }
 
   return (
@@ -273,6 +276,19 @@ function StyleSection() {
             <TextureSample style={texture} />
           </div>
         </div>
+        <SettingsRow
+          title="Wallpaper"
+          control={
+            <SegmentedControl
+              aria-label="Wallpaper"
+              value={wallpaper}
+              onValueChange={(value) => setWallpaper(value)}
+            >
+              <SegmentedControlItem value="none">None</SegmentedControlItem>
+              <SegmentedControlItem value="grid">Grid</SegmentedControlItem>
+            </SegmentedControl>
+          }
+        />
       </SettingsCard>
     </SettingsSection>
   )
