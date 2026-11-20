@@ -157,6 +157,8 @@ export interface RunnerHandle {
   status: () => RunnerStatus
   /** Disconnects, ends every CLI this runner started, and resolves once they are gone. */
   stop: () => Promise<void>
+  /** Stops only when all requests and turn deliveries have settled. */
+  stopWhenIdle: () => Promise<void> | null
 }
 
 /**
@@ -847,11 +849,18 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     return stopping
   }
 
+  function stopWhenIdle(): Promise<void> | null {
+    if (turns.size || pendingRequests || serviceRemoved || removedNotified || stopping) return null
+
+    return stop()
+  }
+
   // A new connection can only vouch for the old process groups after the sweep completes.
   const startup = (async () => {
     adaptersClean = await stopLeftoverAdapters(adapterState, log)
-    connection.start()
+
+    if (!stopping) connection.start()
   })()
 
-  return { status, stop }
+  return { status, stop, stopWhenIdle }
 }
