@@ -23,6 +23,14 @@ This guide covers the global D1 database and each Durable Object's SQLite tables
 - After changing any D1 table, run `bunx drizzle-kit generate --name <what-changed>` here. It writes `migrations/NNNN_<name>.sql`.
 - Apply locally with `bun run db:migrate:local` from `apps/api`. For an existing remote database, follow the [WorkOS cutover steps](../../../docs/workos.md#moving-existing-accounts) to preserve rollback.
 
+### Production capacity and recovery
+
+From the repo root, run `bun --no-env-file apps/api/scripts/d1-capacity.ts` with Wrangler signed into the production Cloudflare account. The check reads metadata for `vex-core` and `vex-waitlist`. It exits nonzero if it cannot verify either size or if a database reaches 75% of its 10 GB paid-plan limit. Use the same command in a scheduled job with D1 read access.
+
+At the threshold, identify the tables driving growth. Split a growing data family before the database is full. Keep global identity and entitlement lookups and shared quota transactions together. For data partitioned by account, persist each account's database assignment. Before accepting writes on a new database, apply its migrations, bind it to the worker, and verify reads and writes with an isolated test account. Route new accounts to that database. Migrate existing accounts only when reclaiming space is necessary, and verify the copy before cutting over their routes. This capacity check does not provision databases or change routing.
+
+Verify a restore with an approved export and an isolated database. Confirm the schema and record counts, then exercise the relevant account or waitlist flow against the copy. Treat exports as sensitive and remove them after verification. D1 Time Travel restores the original database in place, so capture a current bookmark and get approval before using it in production. See [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) and [Time Travel and backups](https://developers.cloudflare.com/d1/reference/time-travel/).
+
 ## Durable Objects
 
 - Each DO's schema is an append-only list of DDL strings. A migration's version is its position in the list, recorded in `schema_migrations`. Change a schema by appending an entry.
