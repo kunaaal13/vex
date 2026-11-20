@@ -100,7 +100,7 @@ export function PluginApps({ query }: { query: string }) {
         status={<AppStatus state={row.state} />}
         control={
           <>
-            {row.state === "connectable" ? (
+            {row.state === "connectable" || row.state === "reconnect" ? (
               <Button
                 variant="outline"
                 size="sm"
@@ -198,6 +198,8 @@ function AvailableApps({
 }
 
 function appAction(row: PluginRow): string {
+  if (row.state === "reconnect") return "Reconnect"
+
   return row.group === "api-key" ? "Add key" : "Connect"
 }
 
@@ -208,6 +210,8 @@ function AppStatus({ state }: { state: PluginRow["state"] }) {
 
   if (state === "sign-in-started")
     return <SettingsStatus tone="warning">Finish in your browser</SettingsStatus>
+
+  if (state === "reconnect") return <SettingsStatus tone="warning">Connection ended</SettingsStatus>
 
   if (state === "unavailable") return <SettingsStatus>Unavailable</SettingsStatus>
 

@@ -80,6 +80,8 @@ export const PluginState = z.enum([
   "connectable",
   /** A Connect Link was made and the person has not finished it. */
   "sign-in-started",
+  /** The catalog reports that a previous connection ended. */
+  "reconnect",
   /** Composio publishes no way to connect it, so the row says so instead of offering a control. */
   "unavailable",
 ])
