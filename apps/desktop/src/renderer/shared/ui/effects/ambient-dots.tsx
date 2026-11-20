@@ -1,5 +1,5 @@
 import { cn } from "cn"
-import { useEffect, useRef } from "react"
+import { useEffect, useEffectEvent, useRef } from "react"
 
 import { createField, CURSOR_R } from "./ambient-field"
 
@@ -54,8 +54,16 @@ export function parseColor(value: string, fallback: readonly [number, number, nu
  * and stops its loop entirely when the tab is hidden, the window is unfocused and the cursor halo
  * has faded, or the surface is scrolled out of view.
  */
-export function AmbientDots({ className }: { className?: string }) {
+export function AmbientDots({
+  className,
+  enabled = true,
+}: {
+  className?: string
+  enabled?: boolean
+}) {
   const hostRef = useRef<HTMLDivElement>(null)
+  const updateRef = useRef<(() => void) | null>(null)
+  const isEnabled = useEffectEvent(() => enabled)
 
   useEffect(() => {
     const host = hostRef.current
@@ -120,6 +128,8 @@ export function AmbientDots({ className }: { className?: string }) {
     let lastMove = performance.now()
 
     const paint = () => {
+      if (!isEnabled()) return
+
       const width = canvas.clientWidth
       const height = canvas.clientHeight
 
@@ -164,7 +174,7 @@ export function AmbientDots({ className }: { className?: string }) {
     }
 
     const onPointer = (event: PointerEvent) => {
-      if (still.matches || !visible) return
+      if (!isEnabled() || still.matches || !visible) return
 
       lastMove = performance.now()
       pointerX = event.clientX
@@ -202,7 +212,11 @@ export function AmbientDots({ className }: { className?: string }) {
     // out), or the surface is still. The `still` change listener covers resizes across the
     // breakpoint and OS motion-setting flips.
     const awake = () =>
-      visible && !still.matches && !document.hidden && (document.hasFocus() || curActive > 0.002)
+      isEnabled() &&
+      visible &&
+      !still.matches &&
+      !document.hidden &&
+      (document.hasFocus() || curActive > 0.002)
 
     const tick = (now: number) => {
       if (!awake()) {
@@ -222,6 +236,21 @@ export function AmbientDots({ className }: { className?: string }) {
 
     const wake = () => {
       if (raf === 0 && awake()) raf = requestAnimationFrame(tick)
+    }
+
+    updateRef.current = () => {
+      if (isEnabled()) {
+        paint()
+        wake()
+
+        return
+      }
+
+      cancelAnimationFrame(raf)
+      raf = 0
+      targetX = targetY = curX = curY = -1e4
+      pointerPending = false
+      curActive = 0
     }
 
     const onStillChange = () => {
@@ -258,6 +287,7 @@ export function AmbientDots({ className }: { className?: string }) {
     window.addEventListener("blur", onLeave)
 
     return () => {
+      updateRef.current = null
       cancelAnimationFrame(raf)
       renderer.dispose()
       host.replaceChildren()
@@ -273,6 +303,8 @@ export function AmbientDots({ className }: { className?: string }) {
     }
   }, [])
 
+  useEffect(() => updateRef.current?.(), [enabled])
+
   return (
     <div
       ref={hostRef}
@@ -280,6 +312,7 @@ export function AmbientDots({ className }: { className?: string }) {
       className={cn(
         "pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_85%_85%_at_50%_50%,#000_40%,transparent_82%)]",
         className,
+        !enabled && "hidden",
       )}
     />
   )

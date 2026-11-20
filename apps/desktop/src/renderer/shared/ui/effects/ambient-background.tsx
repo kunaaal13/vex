@@ -1,4 +1,5 @@
 import { cn } from "cn"
+import { useState } from "react"
 
 import { type BackgroundStyle, useBackgroundStyle } from "@/shared/hooks/use-background-style"
 
@@ -25,15 +26,22 @@ export function AmbientTexture({
   dotMask?: string
   className?: string
 }) {
-  if (style === "plain") return null
+  const [hasShownDots, setHasShownDots] = useState(style === "dots")
 
-  if (style === "dots") return <AmbientDots className={cn(dotMask, className)} />
+  if (style === "dots" && !hasShownDots) setHasShownDots(true)
 
   return (
-    <div
-      aria-hidden="true"
-      className={cn("ambient-texture pointer-events-none absolute inset-0", className)}
-    />
+    <>
+      {hasShownDots ? (
+        <AmbientDots enabled={style === "dots"} className={cn(dotMask, className)} />
+      ) : null}
+      {style === "dither" ? (
+        <div
+          aria-hidden="true"
+          className={cn("ambient-texture pointer-events-none absolute inset-0", className)}
+        />
+      ) : null}
+    </>
   )
 }
 
