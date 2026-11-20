@@ -15,7 +15,7 @@ GitHub automation connects one GitHub repository to a Vex project. It posts advi
 - Push a different commit and confirm the new review belongs to its SHA. Redeliver a webhook and confirm it did not add a second review. Disconnect the project and confirm new deliveries no longer schedule reviews.
 - If an upstream review or check write was unconfirmed, inspect GitHub for its matching run before retrying. Vex reconciles uncertain publishes by their markers and may show a failed run when GitHub cannot confirm receipt.
 
-The review reads commit-pinned patches and runs three tool-free specialists. Project Settings shows GitHub Actions runs and reports native CI separately. Both identify the commit they checked.
+The review reads commit-pinned patches and runs three tool-free specialists. If exact-head CI results already exist, reviewers receive native CI pass or fail and counts of completed GitHub Actions results. Reviews start on schedule, with CI evidence omitted until it exists. Workflow names and log text stay out of the review prompt.
 
 ## Execution boundaries
 
@@ -23,7 +23,7 @@ The review reads commit-pinned patches and runs three tool-free specialists. Pro
 - Use a dedicated runner for PR code. For cloud projects, keep interactive workspaces project-scoped and run untrusted jobs on a separate disposable computer.
 - GitHub owns the release decision. Keep review advisory and GitHub merge checks in place while validating native CI.
 
-For grounded reviews, add verified diagnostics and bounded caller or test context for the same head. Keep logs private and treat repository content and command output as untrusted input.
+For grounded reviews, keep logs private and treat repository content and command output as untrusted input.
 
 ## Protect production releases
 
@@ -38,6 +38,8 @@ Pair a dedicated Linux computer and make it the project’s computer. Give its r
 Enable **Run pull request checks** in Project Settings. **Runner seen recently** means the paired CI process authenticated within the past minute. The result for each job is listed separately. Vex queues same-repository PR heads, stages the pinned head archive, and binds the job lease to the selected runner. The verdict applies to that commit. GitHub Actions can verify a merge with the current base branch. The runner verifies the archive digest and executes the image without network access or host mounts. Vex keeps bounded output in the project and posts a separate terminal **Vex CI** check to GitHub.
 
 Use `--once` to verify one job. Open a small PR, confirm the SHA and output in Project Settings, then verify the corresponding check on GitHub. GitHub Actions continues to own production releases.
+
+For a temporary Linux host, enable native CI on the project and use **Create job token** on the queued run. Pass the token over stdin to `vex ci --once --image <pinned-image> --token-stdin`. It can claim that job's source once, within five minutes. If the token expires or you lose it, replace it on the queued run. A claim opens a bounded lease for that job's status and result. **Revoke token** cancels a queued or running job. Archiving the project revokes its job tokens. The host needs only the job token. Keep it out of shell arguments, committed workflows, and log output.
 
 On a systemd host, put this user unit in `~/.config/systemd/user/vex-ci.service` after the first job passes. Replace the image reference with the local digest. Run it under the same unprivileged account that paired the computer.
 
