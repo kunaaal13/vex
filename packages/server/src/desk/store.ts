@@ -1,4 +1,5 @@
 import {
+  decisionActions,
   DESK_CAP_WINDOW_MS,
   DESK_DAILY_CAP,
   deskCardId,
@@ -127,6 +128,7 @@ export function postDeskCard(
   if (Number(counted?.n ?? 0) >= DESK_DAILY_CAP) return { status: "capped" }
 
   const { card } = input
+  const actions = card.decision ? decisionActions(card.decision) : card.actions
 
   storage.sql.exec(
     `INSERT INTO desk_cards (id, bot_id, thread_id, turn_id, title, why, found, sources, actions,
@@ -140,7 +142,7 @@ export function postDeskCard(
     card.why,
     card.found,
     JSON.stringify(card.sources),
-    JSON.stringify(withActionIds(card.actions)),
+    JSON.stringify(withActionIds(actions)),
     now,
   )
 

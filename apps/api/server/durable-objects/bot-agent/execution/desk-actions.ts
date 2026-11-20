@@ -3,19 +3,20 @@ import { DeskRunInput } from "@vex/core/desk/schema"
 import { send } from "../conversation/chats"
 import type { BotHost } from "../host"
 
-/**
- * DO RPC from the UserHub: the user tapped a Desk card's action. Posts its text in the card's
- * chat as the user and lets the action's tool run once in the turn that answers it.
- */
+/** Dispatches a Desk choice or action in its original chat. */
 export async function deskRun(
   host: BotHost,
   input: DeskRunInput,
 ): Promise<{ turnId: number | null }> {
-  const { threadId, text, clientId, tool } = DeskRunInput.parse(input)
+  const { threadId, text, clientId, tool, decision } = DeskRunInput.parse(input)
 
-  if (tool) host.state.deskAllows.set(threadId, tool)
+  if (tool && !decision) host.state.deskAllows.set(threadId, tool)
 
-  return send(host, { threadId, text, clientId, attachments: [] })
+  return send(
+    host,
+    { threadId, text, clientId, attachments: [] },
+    decision ? "desk-decision" : "composer",
+  )
 }
 
 /** The Desk allowance waiting for this chat's next foreground turn, taken once. */

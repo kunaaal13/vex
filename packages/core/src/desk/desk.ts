@@ -1,4 +1,4 @@
-import type { DeskAction, DeskCard, PostDeskCardInput } from "@vex/core/desk/schema"
+import type { DeskAction, DeskCard, DeskDecision, PostDeskCardInput } from "@vex/core/desk/schema"
 
 import { clip, oneLine, plainText } from "../utils/text"
 
@@ -27,16 +27,43 @@ export function cardNeedsUser(card: DeskCard, now: number): boolean {
   return isShowing(card, now) && card.actions.length > 0
 }
 
-/**
- * The message a tapped action posts in the card's chat: what the bot offered, that the user said
- * yes, and what to do. Marked as coming from the Desk, so it reads as the user's own request.
- */
+/** Prefix for choice follow-ups, which cannot consume an action's pending allowance. */
+export const DESK_DECISION_CLIENT_PREFIX = "desk-decision-"
+
+/** The follow-up a tap posts as the user in the card's chat. */
 export function deskRunText(card: Pick<DeskCard, "title">, action: DeskAction): string {
+  if (action.decision) {
+    return [
+      `[From your Desk] On the card "${card.title}" I chose "${action.label}".`,
+      `What this choice means: ${action.prompt}`,
+      "Follow up on this choice. Use the normal permission checks for any action.",
+    ].join("\n")
+  }
+
   return [
     `[From your Desk] On the card "${card.title}" you offered "${action.label}", and I said yes. Do it now:`,
     action.prompt,
     ...(action.preview ? ["", "The draft I saw on the card:", action.preview] : []),
   ].join("\n")
+}
+
+/**
+ * A decision's options become ordinary actions, so storage, ids and taps stay as they are. Every
+ * choice carries the decision marker; only the recommended one carries the bot's reason.
+ */
+export function decisionActions(decision: DeskDecision): Omit<DeskAction, "id">[] {
+  return decision.options.map((option, index) => {
+    const action: Omit<DeskAction, "id"> = {
+      label: option.label,
+      prompt: option.impact,
+      decision: {},
+    }
+
+    if (index + 1 === decision.recommended)
+      action.decision = { recommendation: decision.whyRecommended }
+
+    return action
+  })
 }
 
 /** Short ids for a card's actions, in order: `a1`, `a2`, `a3`. */

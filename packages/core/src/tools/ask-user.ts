@@ -124,4 +124,4 @@ export function composerAnswer(message: {
 
 /** What the model reads when it asks in a background turn, where nobody can answer. */
 export const ASK_USER_BACKGROUND =
-  "Nobody is in this chat to answer. Do not wait: post the question with desk_post (its actions can carry the choices) or put it in your reply."
+  "Nobody is in this chat to answer. For a choice you can explain, post it using the decision field of desk_post and end this turn. Otherwise, put your question in your reply."

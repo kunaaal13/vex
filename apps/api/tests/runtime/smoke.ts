@@ -7,6 +7,7 @@ import { InstallTemplateResult, TemplateListing } from "@vex/core/templates/temp
 import { z } from "zod"
 
 import { checkConnections } from "./connections"
+import { checkDeskDecisions } from "./desk-decisions"
 import { checkNormalSend } from "./normal-send"
 import { checkPaidBuyer } from "./paid-buyer"
 import { checkPermissionGate } from "./permission-gate"
@@ -27,6 +28,7 @@ await checkPaidBuyer(await mkdtemp(join(directory, "buyer-")))
 await checkConnections(await mkdtemp(join(directory, "connections-")))
 await checkSecurity(await mkdtemp(join(directory, "security-")))
 await checkRunnerPairing(await mkdtemp(join(directory, "runner-pairing-")))
+await checkDeskDecisions(await mkdtemp(join(directory, "desk-decisions-")))
 
 const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory)
 const sockets = new Set<RuntimeSocket>()

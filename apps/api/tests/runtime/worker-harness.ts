@@ -27,6 +27,8 @@ interface BuyerProviders {
   composioKey?: string
   tinyfishKey?: string
   exaKey?: string
+  /** Full source for the local model Worker when a fixture must emit tool calls. */
+  modelScript?: string
   respond(request: RuntimeRequest): Promise<RuntimeResponse | null>
 }
 
@@ -112,7 +114,9 @@ export async function startWorker(
           modules: {
             "model.js": {
               type: "esm",
-              contents: `import { WorkerEntrypoint } from "cloudflare:workers"
+              contents:
+                buyer.modelScript ??
+                `import { WorkerEntrypoint } from "cloudflare:workers"
                 export class Model extends WorkerEntrypoint {
                   models() { return [] }
                   run() {

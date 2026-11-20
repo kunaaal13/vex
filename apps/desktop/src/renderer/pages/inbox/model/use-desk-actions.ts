@@ -32,8 +32,13 @@ export function useDeskActions() {
         applyDeskChange(cards, card.id, { status: "acted", snoozeUntil: null }),
     },
     loadingMessage: "Starting…",
-    successMessage: (result, { action }) =>
-      result.turnId === null ? `${action.label}: queued` : `${action.label}: started`,
+    successMessage: (result, { action }) => {
+      const started = result.turnId !== null
+
+      if (action.decision) return started ? "Choice saved" : "Choice saved. Follow-up queued."
+
+      return started ? `${action.label}: started` : `${action.label}: queued`
+    },
     successAction: (result) => ({
       label: "Open chat",
       onClick: () =>
