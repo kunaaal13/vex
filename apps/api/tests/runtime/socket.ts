@@ -54,6 +54,7 @@ export function callSocket(
     | "uninstallRunner"
     | "renameRunner"
     | "deleteRunner"
+    | "updateProject"
     | "deleteProject",
   args: JsonValue[] = [],
   timeoutMs = 5_000,

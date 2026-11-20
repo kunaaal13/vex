@@ -55,6 +55,13 @@ export async function githubWebhook(request: Request, env: Env) {
 
   if (disabled) return new Response("Ignored")
 
+  const projects = await env.USER_HUB.getByName(connection.userId).listProjects()
+  const active = projects.some(
+    (project) => project.id === connection.projectId && !project.archived,
+  )
+
+  if (!active) return new Response("Ignored")
+
   if (event.kind === "workflow_run") {
     await store.recordWorkflow({
       connectionId: connection.id,

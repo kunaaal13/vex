@@ -122,6 +122,8 @@ export const githubCiJobs = sqliteTable(
     leaseId: text("lease_id"),
     leaseUntil: integer("lease_until"),
     exitCode: integer("exit_code"),
+    credentialHash: text("credential_hash"),
+    credentialExpiresAt: integer("credential_expires_at"),
     output: text("output"),
     truncated: integer("truncated", { mode: "boolean" }).notNull().default(false),
     createdAt: integer("created_at").notNull(),

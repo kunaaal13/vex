@@ -1,3 +1,4 @@
+import { sha256Text } from "@vex/core/utils/hash"
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
@@ -8,6 +9,8 @@ import {
 import type { GitHubConnection } from "./store"
 
 const JOB_LEASE = 12 * 60_000
+const TOKEN_CLAIM_WINDOW = 5 * 60_000
+const RESULT_RECEIPT_WINDOW = 60_000
 const PUBLISH_LEASE = 2 * 60_000
 const CANCEL_GRACE = 15_000
 const MAX_ATTEMPTS = 2
@@ -17,9 +20,20 @@ const finalStatuses = ["completed", "failed", "cancelled"] as const
 export type CiJob = typeof jobs.$inferSelect
 
 type Head = Pick<CiJob, "pullNumber" | "headSha">
-type Runner = { userId: string; runnerId: string }
+type JobCredential = { jobId: string; hash: string; projectId: number }
+type Runner = { userId: string; runnerId: string; credential?: JobCredential }
 type EndJob = Pick<CiJob, "exitCode" | "output" | "truncated"> & {
   status: (typeof finalStatuses)[number]
+}
+
+function revokedCredential(now: number) {
+  return {
+    credentialHash: null,
+    credentialExpiresAt: null,
+    status: sql`CASE WHEN ${jobs.status} IN ('queued', 'running') THEN 'cancelled' ELSE ${jobs.status} END`,
+    leaseUntil: sql`MIN(${jobs.leaseUntil}, ${now + CANCEL_GRACE})`,
+    updatedAt: now,
+  }
 }
 
 /** Owns runner-scoped job delivery and fenced check publication. */
@@ -42,6 +56,8 @@ export class GitHubCiStore {
           status: "cancelled",
           leaseUntil: sql`MIN(${jobs.leaseUntil}, ${now + CANCEL_GRACE})`,
           updatedAt: now,
+          credentialHash: null,
+          credentialExpiresAt: null,
         })
         .where(
           and(
@@ -64,11 +80,95 @@ export class GitHubCiStore {
         output: jobs.output,
         truncated: jobs.truncated,
         updatedAt: jobs.updatedAt,
+        credentialExpiresAt: jobs.credentialExpiresAt,
       })
       .from(jobs)
       .where(eq(jobs.connectionId, connectionId))
       .orderBy(desc(jobs.createdAt))
       .limit(12)
+  }
+
+  async issueCredential(connection: GitHubConnection, jobId: string, now = Date.now()) {
+    const runnerId = connection.ciRunnerId
+
+    if (!runnerId) return null
+
+    const bytes = crypto.getRandomValues(new Uint8Array(32))
+    const secret = btoa(String.fromCharCode(...bytes))
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
+      .replaceAll("=", "")
+    const token = `vci_${jobId}.${secret}`
+    const hash = await sha256Text(token)
+    const expiresAt = now + TOKEN_CLAIM_WINDOW
+    const [row] = await this.db
+      .update(jobs)
+      .set({ credentialHash: hash, credentialExpiresAt: expiresAt })
+      .where(
+        and(
+          eq(jobs.id, jobId),
+          eq(jobs.connectionId, connection.id),
+          eq(jobs.runnerId, runnerId),
+          eq(jobs.status, "queued"),
+          inArray(
+            jobs.connectionId,
+            this.allowedConnections({ userId: connection.userId, runnerId }),
+          ),
+        ),
+      )
+      .returning({ id: jobs.id })
+
+    return row ? { token, expiresAt } : null
+  }
+
+  async revokeCredential(connectionId: string, jobId: string, now = Date.now()) {
+    const [revoked] = await this.db
+      .update(jobs)
+      .set(revokedCredential(now))
+      .where(
+        and(
+          eq(jobs.id, jobId),
+          eq(jobs.connectionId, connectionId),
+          isNotNull(jobs.credentialHash),
+        ),
+      )
+      .returning({ id: jobs.id })
+
+    return Boolean(revoked)
+  }
+
+  async revokeProjectCredentials(userId: string, projectId: number, now = Date.now()) {
+    const projectConnections = this.db
+      .select({ id: connections.id })
+      .from(connections)
+      .where(and(eq(connections.userId, userId), eq(connections.projectId, projectId)))
+
+    await this.db
+      .update(jobs)
+      .set(revokedCredential(now))
+      .where(and(inArray(jobs.connectionId, projectConnections), isNotNull(jobs.credentialHash)))
+  }
+
+  async credentialRunner(jobId: string, token: string, now = Date.now()): Promise<Runner | null> {
+    const hash = await sha256Text(token)
+    const [runner] = await this.db
+      .select({
+        userId: connections.userId,
+        runnerId: jobs.runnerId,
+        projectId: connections.projectId,
+      })
+      .from(jobs)
+      .innerJoin(
+        connections,
+        and(eq(jobs.connectionId, connections.id), eq(jobs.runnerId, connections.ciRunnerId)),
+      )
+      .where(this.credentialScope({ jobId, hash }, now))
+
+    if (!runner) return null
+
+    const { userId, runnerId, projectId } = runner
+
+    return { userId, runnerId, credential: { jobId, hash, projectId } }
   }
 
   async enqueue(connection: GitHubConnection, head: Head, now = Date.now()) {
@@ -98,10 +198,13 @@ export class GitHubCiStore {
 
   async claim(runner: Runner, now = Date.now()) {
     const allowed = this.allowedConnections(runner)
+    const credential = runner.credential
+    const scope = this.credentialScope(credential, now)
     const ready = and(
       inArray(jobs.connectionId, allowed),
       eq(jobs.runnerId, runner.runnerId),
-      inArray(jobs.status, ["queued", "running"]),
+      scope,
+      credential ? eq(jobs.status, "queued") : inArray(jobs.status, ["queued", "running"]),
       lt(jobs.attempts, MAX_ATTEMPTS),
       or(isNull(jobs.leaseUntil), lte(jobs.leaseUntil, now)),
     )
@@ -112,12 +215,14 @@ export class GitHubCiStore {
       .orderBy(jobs.createdAt)
       .limit(1)
     const leaseId = crypto.randomUUID()
+    const leaseUntil = now + JOB_LEASE
     const [job] = await this.db
       .update(jobs)
       .set({
         status: "running",
         leaseId,
-        leaseUntil: now + JOB_LEASE,
+        leaseUntil,
+        credentialExpiresAt: credential ? leaseUntil + RESULT_RECEIPT_WINDOW : null,
         attempts: sql`${jobs.attempts} + 1`,
         updatedAt: now,
       })
@@ -200,8 +305,20 @@ export class GitHubCiStore {
           eq(jobs.id, id),
           eq(jobs.leaseId, leaseId),
           eq(jobs.runnerId, runner.runnerId),
+          this.credentialScope(runner.credential, now),
           inArray(jobs.connectionId, this.allowedConnections(runner)),
           inArray(jobs.status, finalStatuses),
+          runner.credential
+            ? and(
+                isNull(jobs.leaseUntil),
+                eq(jobs.status, result.status),
+                result.exitCode === null
+                  ? isNull(jobs.exitCode)
+                  : eq(jobs.exitCode, result.exitCode),
+                result.output === null ? isNull(jobs.output) : eq(jobs.output, result.output),
+                eq(jobs.truncated, result.truncated),
+              )
+            : undefined,
         ),
       )
 
@@ -242,7 +359,7 @@ export class GitHubCiStore {
           and(
             eq(jobs.status, "running"),
             lte(jobs.leaseUntil, now),
-            eq(jobs.attempts, MAX_ATTEMPTS),
+            or(eq(jobs.attempts, MAX_ATTEMPTS), isNotNull(jobs.credentialHash)),
           ),
         ),
       this.db
@@ -325,6 +442,19 @@ export class GitHubCiStore {
       .where(and(eq(connections.userId, userId), eq(connections.ciRunnerId, runnerId)))
   }
 
+  private credentialScope(
+    credential: Pick<JobCredential, "jobId" | "hash"> | undefined,
+    now: number,
+  ) {
+    if (!credential) return isNull(jobs.credentialHash)
+
+    return and(
+      eq(jobs.id, credential.jobId),
+      eq(jobs.credentialHash, credential.hash),
+      gt(jobs.credentialExpiresAt, now),
+    )
+  }
+
   private liveJob(id: string, leaseId: string, runner: Runner, now: number) {
     return and(
       eq(jobs.id, id),
@@ -332,6 +462,7 @@ export class GitHubCiStore {
       eq(jobs.runnerId, runner.runnerId),
       eq(jobs.status, "running"),
       gt(jobs.leaseUntil, now),
+      this.credentialScope(runner.credential, now),
       inArray(jobs.connectionId, this.allowedConnections(runner)),
     )
   }

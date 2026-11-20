@@ -10,6 +10,7 @@ import { readBody } from "./read-body"
 
 const MAX_OUTPUT = 16_384
 const JobPath = /^\/runner\/ci\/jobs\/([0-9a-f-]{36})\/(lease|result)$/
+const JobBearer = /^Bearer (vci_([0-9a-f-]{36})\.[A-Za-z0-9_-]{43})$/i
 const Result = z.discriminatedUnion("kind", [
   z.object({
     leaseId: z.uuid(),
@@ -27,10 +28,35 @@ const Result = z.discriminatedUnion("kind", [
   }),
 ])
 
-async function authenticatedRunner(request: Request, env: Env, ciPoll = false) {
-  const bearer = /^Bearer ([^.\s]{1,128})\.([^.\s]{1,128})\.([^.\s]{1,256})$/i.exec(
-    request.headers.get("Authorization") ?? "",
-  )
+async function authenticatedRunner(
+  request: Request,
+  env: Env,
+  store: GitHubCiStore,
+  ciPoll = false,
+) {
+  const raw = request.headers.get("Authorization") ?? ""
+  const scoped = JobBearer.exec(raw)
+
+  if (scoped?.[1] && scoped[2]) {
+    const runner = await store.credentialRunner(scoped[2], scoped[1])
+
+    if (!runner?.credential) return null
+
+    const disabled = await isDisabled(env, runner.userId)
+
+    if (disabled) return null
+
+    const allowed = await currentProjectAllows(
+      env,
+      runner.userId,
+      runner.credential.projectId,
+      runner.runnerId,
+    )
+
+    return allowed ? runner : null
+  }
+
+  const bearer = /^Bearer ([^.\s]{1,128})\.([^.\s]{1,128})\.([^.\s]{1,256})$/i.exec(raw)
   const userId = bearer?.[1]
   const runnerId = bearer?.[2]
   const secret = bearer?.[3]
@@ -54,6 +80,13 @@ function reply(status: number) {
   return new Response(null, { status, headers: { "Cache-Control": "no-store" } })
 }
 
+async function currentProjectAllows(env: Env, userId: string, projectId: number, runnerId: string) {
+  const projects = await env.USER_HUB.getByName(userId).listProjects()
+  const project = projects.find((candidate) => candidate.id === projectId)
+
+  return project?.runnerId === runnerId && !project.archived
+}
+
 /** The dedicated CI process pulls one bounded source archive using its own runner identity. */
 export async function runnerCi(request: Request, env: Env, url: URL) {
   const settings = githubApp(env)
@@ -65,15 +98,15 @@ export async function runnerCi(request: Request, env: Env, url: URL) {
   const leasePoll = route?.[2] === "lease" && request.method === "GET"
   const id = z.uuid().safeParse(route?.[1])
   const lease = z.uuid().safeParse(request.headers.get("X-Vex-Job-Lease"))
+  const store = new GitHubCiStore(env.DB)
   const runner = await authenticatedRunner(
     request,
     env,
+    store,
     claimPoll || (leasePoll && id.success && lease.success),
   )
 
   if (!runner) return reply(401)
-
-  const store = new GitHubCiStore(env.DB)
 
   if (claimPoll) {
     const claim = await store.claim(runner)
@@ -84,9 +117,12 @@ export async function runnerCi(request: Request, env: Env, url: URL) {
     const github = new GitHubAutomation(settings)
 
     try {
-      const projects = await env.USER_HUB.getByName(runner.userId).listProjects()
-      const project = projects.find((candidate) => candidate.id === connection.projectId)
-      const permitted = project?.runnerId === runner.runnerId && !project.archived
+      const permitted = await currentProjectAllows(
+        env,
+        runner.userId,
+        connection.projectId,
+        runner.runnerId,
+      )
       const archive = permitted ? await github.sourceArchive(connection, job) : null
 
       if (!archive) {
@@ -100,13 +136,21 @@ export async function runnerCi(request: Request, env: Env, url: URL) {
         return reply(204)
       }
 
-      const active = await store.active(job.id, leaseId, runner)
-      const stillAuthorized = active ? await authenticatedRunner(request, env) : null
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", archive))
+      const hash = [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("")
+      const allowed = await currentProjectAllows(
+        env,
+        runner.userId,
+        connection.projectId,
+        runner.runnerId,
+      )
+      const stillAuthorized = allowed ? await authenticatedRunner(request, env, store) : null
 
       if (!stillAuthorized) return reply(409)
 
-      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", archive))
-      const hash = [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("")
+      const active = await store.active(job.id, leaseId, runner)
+
+      if (!active) return reply(409)
 
       return new Response(archive, {
         headers: {
@@ -140,10 +184,11 @@ export async function runnerCi(request: Request, env: Env, url: URL) {
     if (!job) return reply(409)
 
     const connection = await store.connection(job.connectionId)
-    const projects = connection ? await env.USER_HUB.getByName(runner.userId).listProjects() : []
-    const current = projects.find((project) => project.id === connection?.projectId)
+    const allowed =
+      connection &&
+      (await currentProjectAllows(env, runner.userId, connection.projectId, runner.runnerId))
 
-    return reply(current?.runnerId === runner.runnerId && !current.archived ? 204 : 409)
+    return reply(allowed ? 204 : 409)
   }
 
   if (route?.[2] === "result" && request.method === "POST") {
@@ -161,10 +206,11 @@ export async function runnerCi(request: Request, env: Env, url: URL) {
 
     if (active) {
       const connection = await store.connection(active.connectionId)
-      const projects = connection ? await env.USER_HUB.getByName(runner.userId).listProjects() : []
-      const project = projects.find((candidate) => candidate.id === connection?.projectId)
+      const allowed =
+        connection &&
+        (await currentProjectAllows(env, runner.userId, connection.projectId, runner.runnerId))
 
-      if (project?.runnerId !== runner.runnerId || project.archived) {
+      if (!allowed) {
         await store.closeActive(active)
 
         return reply(409)
