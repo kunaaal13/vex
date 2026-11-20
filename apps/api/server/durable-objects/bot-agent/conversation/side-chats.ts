@@ -229,13 +229,13 @@ export async function nextPrompt(host: BotHost, input: NextPromptInput): Promise
 
   if (!threadExists(host.storage, threadId)) throw socketError("not_found", "No such chat")
 
+  const isCurrentFinishedTurn = () =>
+    lastTurnOf(host.storage, threadId) === turnId && !openTurnOf(host.storage, threadId)
   const cached = NextPrompt.safeParse(await host.storage.get(nextPromptKey(threadId)))
 
-  if (cached.success && cached.data.turnId === turnId) return cached.data
+  if (!isCurrentFinishedTurn()) return none
 
-  if (lastTurnOf(host.storage, threadId) !== turnId || openTurnOf(host.storage, threadId)) {
-    return none
-  }
+  if (cached.success && cached.data.turnId === turnId) return cached.data
 
   const prompt = nextPromptPrompt(threadMessages(host.storage, threadId))
 
@@ -243,6 +243,8 @@ export async function nextPrompt(host: BotHost, input: NextPromptInput): Promise
 
   // The failure text comes from the provider, so it is not logged: the suggestion is optional.
   const text = await suggest(host, threadId, prompt).catch(() => null)
+
+  if (!isCurrentFinishedTurn()) return none
 
   const result: NextPrompt = { turnId, text }
 
