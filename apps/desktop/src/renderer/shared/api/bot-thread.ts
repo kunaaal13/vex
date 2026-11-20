@@ -983,3 +983,6 @@ export function useBotThread(
     },
   }
 }
+
+/** One live bot thread, as `useBotThread` returns it. */
+export type BotThread = ReturnType<typeof useBotThread>
