@@ -1,6 +1,13 @@
 import { neon, neonConfig } from "@neondatabase/serverless"
 
-import { ACTIVITY_SQL, SAVE_TURN_SQL, ActivityRow, saveTurnParams, type TurnUsage } from "./ledger"
+import {
+  ACTIVITY_SQL,
+  SAVE_TURN_SQL,
+  ActivityRow,
+  activityParams,
+  saveTurnParams,
+  type TurnUsage,
+} from "./ledger"
 import type { AnalyticsStore } from "./store"
 
 /**
@@ -20,7 +27,7 @@ export function postgresLedger(url: string): AnalyticsStore {
       await sql.query(SAVE_TURN_SQL, saveTurnParams(turn))
     },
     async activity({ since, until }) {
-      const rows = await sql.query(ACTIVITY_SQL, [since, until])
+      const rows = await sql.query(ACTIVITY_SQL, activityParams({ since, until }))
 
       return ActivityRow.array().parse(rows)
     },

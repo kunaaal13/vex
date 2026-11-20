@@ -21,6 +21,7 @@ export const HUB_RESOURCES = [
   "publishedTemplate",
   "userMemory",
   "people",
+  "instanceActivity",
   "models",
   "modelFacts",
   "browserSites",

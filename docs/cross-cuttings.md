@@ -6,17 +6,10 @@ Ideas from other projects cite their source as `[repo: path]` so the details can
 
 ## Follow-ups from shipped work
 
-1. **The activity report's rollup and its desktop surface.** The turn ledger answers
-   `GET /api/v1/instance-activity` by scanning the whole window, which stops being a request-sized
-   query past roughly a million turns a month; add a `turn_ledger_day` rollup written alongside the
-   ledger, then a chart on the People page. The ledger is off unless `ANALYTICS_DATABASE_URL` is set,
-   and putting it in D1 behind the same boundary is cheaper below the crossover in [data](data.md).
-   Where: `@vex/server/analytics`, `apps/api/server/api/reads.ts`, `pages/settings/ui/people-page.tsx`.
-
-2. **Reactions in rooms.** Rooms do not show reactions; the bot cannot unpin. Where: RoomAgent, `pages/rooms`.
-3. **Codex subagent steps.** Codex's `spawnAgent` shows as a subagent row with no steps: its steps need the ACP `subagents` client capability (native child sessions). Where: `@vex/engines/acp-client`, `acp-events`.
-4. **Projects: what is left.** The setup command's output reaches the chat when it ends, not as it runs (tool events carry no partial output); a project chat gets none of the bot's Vex skills (writing them would touch the user's repository; the CLI still loads the computer's own); the add-project browser cannot make a folder or show hidden ones; a worktree is never removed on its own (only when its chat is deleted and the user says so), and nothing lists worktrees whose chats are gone. Where: `packages/runner/src/projects/worktree.ts` (internal), `workspace`, `features/add-project`.
-5. **Bot self-edit notice.** "Updated its instructions" covers Vector's `bot_update` only; if ordinary bots get a tool to edit their own role, record before and after the same way. Where: `packages/server/src/vector`, timeline.
+1. **Reactions in rooms.** Rooms do not show reactions; the bot cannot unpin. Where: RoomAgent, `pages/rooms`.
+2. **Codex subagent steps.** Codex's `spawnAgent` shows as a subagent row with no steps: its steps need the ACP `subagents` client capability (native child sessions). Where: `@vex/engines/acp-client`, `acp-events`.
+3. **Projects: what is left.** The setup command's output reaches the chat when it ends, not as it runs (tool events carry no partial output); a project chat gets none of the bot's Vex skills (writing them would touch the user's repository; the CLI still loads the computer's own); the add-project browser cannot make a folder or show hidden ones; a worktree is never removed on its own (only when its chat is deleted and the user says so), and nothing lists worktrees whose chats are gone. Where: `packages/runner/src/projects/worktree.ts` (internal), `workspace`, `features/add-project`.
+4. **Bot self-edit notice.** "Updated its instructions" covers Vector's `bot_update` only; if ordinary bots get a tool to edit their own role, record before and after the same way. Where: `packages/server/src/vector`, timeline.
 
 ## Engines and sandbox (check on the next deploy)
 

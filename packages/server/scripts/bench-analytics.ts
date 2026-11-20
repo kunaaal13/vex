@@ -12,7 +12,7 @@
 import { SQL } from "bun"
 import { Miniflare } from "miniflare"
 
-import { ACTIVITY_SQL, TURN_LEDGER_KEY_COLUMNS } from "../src/analytics/ledger"
+import { ACTIVITY_SQL, activityParams, TURN_LEDGER_KEY_COLUMNS } from "../src/analytics/ledger"
 import { postgresLedger } from "../src/analytics/postgres"
 
 const TURNS = Number(process.argv[2] ?? 360_000)
@@ -315,10 +315,8 @@ async function measurePlanetScale(rows: Turn[]) {
     }
 
     const plan = await sql.unsafe(
-      `EXPLAIN (ANALYZE, COSTS OFF) ${ACTIVITY_SQL.replace("$1", String(START)).replace(
-        "$2",
-        String(START + 30 * UTC_DAY),
-      )}`,
+      `EXPLAIN (ANALYZE, COSTS OFF) ${ACTIVITY_SQL}`,
+      activityParams({ since: START, until: START + 30 * UTC_DAY }),
     )
 
     return {
@@ -336,7 +334,10 @@ async function measurePlanetScale(rows: Turn[]) {
     }
   } finally {
     try {
-      if (wrote) await sql`DELETE FROM turn_ledger WHERE user_id IN ${sql(userIds)}`
+      if (wrote) {
+        await sql`DELETE FROM turn_ledger WHERE user_id IN ${sql(userIds)}`
+        await sql`DELETE FROM turn_ledger_day WHERE user_id IN ${sql(userIds)}`
+      }
     } finally {
       await sql.close()
     }

@@ -60,20 +60,51 @@ export function saveTurnParams(turn: TurnUsage): (string | number)[] {
   ]
 }
 
+const DAY_MS = 86_400_000
+
+/** A ledger timestamp's UTC date, as the rollup's `day` column holds it. */
+const SETTLED_DAY = "DATE '1970-01-01' + (settled_at / 86400000)::integer"
+
 /**
- * Turns and tokens per UTC day and person, over `$1` (inclusive) to `$2` (exclusive) in epoch
- * milliseconds. The range is half open so a turn counted in one report is not counted in the next.
+ * Turns and tokens per UTC day and person, over `since` (inclusive) to `until` (exclusive) in epoch
+ * milliseconds, bound by `activityParams`. The range is half open so a turn counted in one report is
+ * not counted in the next. Whole days come from the `turn_ledger_day` rollup; only the window's
+ * partial first and last days are scanned from the ledger, so the scan stays at most two days long
+ * however wide the window is.
  */
 export const ACTIVITY_SQL = `SELECT
-    to_char(to_timestamp(settled_at / 1000.0) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+    to_char(day, 'YYYY-MM-DD') AS day,
+    user_id,
+    turns,
+    input_tokens,
+    output_tokens
+  FROM turn_ledger_day
+  WHERE day >= DATE '1970-01-01' + ($3::bigint / 86400000)::integer
+    AND day < DATE '1970-01-01' + ($4::bigint / 86400000)::integer
+UNION ALL
+SELECT
+    to_char(${SETTLED_DAY}, 'YYYY-MM-DD') AS day,
     user_id,
     count(*)::bigint AS turns,
     coalesce(sum(input_tokens), 0)::bigint AS input_tokens,
     coalesce(sum(output_tokens), 0)::bigint AS output_tokens
   FROM turn_ledger
-  WHERE settled_at >= $1 AND settled_at < $2
+  WHERE (settled_at >= $1 AND settled_at < $3) OR (settled_at >= $4 AND settled_at < $2)
   GROUP BY 1, 2
-  ORDER BY 1, 2`
+ORDER BY 1, 2`
+
+/**
+ * The placeholders `ACTIVITY_SQL` binds: the window, then the whole UTC days inside it. A window
+ * inside one day has no whole day, so both day bounds sit on `until` and the ledger answers it all.
+ */
+export function activityParams({ since, until }: { since: number; until: number }): number[] {
+  const firstWholeDay = Math.ceil(since / DAY_MS) * DAY_MS
+  const lastWholeDayEnd = Math.floor(until / DAY_MS) * DAY_MS
+
+  if (firstWholeDay > lastWholeDayEnd) return [since, until, until, until]
+
+  return [since, until, firstWholeDay, lastWholeDayEnd]
+}
 
 /** The UTC day a timestamp falls in, as the report's `day` column spells it. */
 export function dayOf(at: number): string {
