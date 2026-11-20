@@ -385,10 +385,30 @@ export function useBotThread(
       return trail
     }
 
-    const auxiliary = Promise.allSettled([
-      bot.call<ThreadQueue>("listQueue", [{ threadId }]),
-      bot.call<UsageLimit | null>("limitState", [{ threadId }]),
-      includeTrail ? readTrail() : Promise.resolve(null),
+    // Each read lands as soon as it answers, so a slow outline cannot hold back the queue or
+    // limit. Resolves whether the read loaded.
+    async function applyWhenLoaded<T>(read: Promise<T>, apply: (value: T) => void) {
+      try {
+        const value = await read
+
+        if (!signal.aborted) apply(value)
+
+        return true
+      } catch {
+        return false
+      }
+    }
+
+    const auxiliary = Promise.all([
+      applyWhenLoaded(bot.call<ThreadQueue>("listQueue", [{ threadId }]), (queued) => {
+        if (revisions.current.queue === before.queue) setQueue(queued)
+      }),
+      applyWhenLoaded(bot.call<UsageLimit | null>("limitState", [{ threadId }]), (limited) => {
+        if (revisions.current.limit === before.limit) setLimit(limited)
+      }),
+      applyWhenLoaded(includeTrail ? readTrail() : Promise.resolve(null), (trail) => {
+        if (trail) setTrailMessages(trail)
+      }),
     ])
 
     try {
@@ -406,23 +426,11 @@ export function useBotThread(
       // The conversation is usable now; a slow outline must not hold it in loading state.
       setReady(true)
 
-      const [queued, limited, trail] = await auxiliary
+      const loaded = await auxiliary
 
       if (signal.aborted) return
 
-      if (queued.status === "fulfilled" && revisions.current.queue === before.queue)
-        setQueue(queued.value)
-
-      if (limited.status === "fulfilled" && revisions.current.limit === before.limit)
-        setLimit(limited.value)
-
-      if (trail.status === "fulfilled" && trail.value) setTrailMessages(trail.value)
-
-      if (
-        queued.status === "rejected" ||
-        limited.status === "rejected" ||
-        trail.status === "rejected"
-      ) {
+      if (loaded.includes(false)) {
         setError("Chat loaded, but some details could not load. Retry to refresh them.")
       }
     } catch (cause) {

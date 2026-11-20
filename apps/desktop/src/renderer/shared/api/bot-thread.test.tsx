@@ -195,6 +195,20 @@ test("a live chat becomes ready while its outline is still loading", async () =>
   )
 })
 
+test("queue and limit apply while the outline is still loading", async () => {
+  const { socket, result } = harness(true, true)
+  const limit = { engine: "codex", resetsAt: 1_000, estimated: false, autoResume: true }
+
+  await act(async () => {
+    socket.reply("subscribe", { events: [text(1, "Live")], cursor: 1, window })
+    socket.reply("listQueue", { items: [], paused: true })
+    socket.reply("limitState", limit)
+  })
+  expect(socket.calls.some((call) => call.method === "messageTrail")).toBe(true)
+  expect(result.current.queue.paused).toBe(true)
+  expect(result.current.limit).toEqual(limit)
+})
+
 test("auxiliary failure leaves live replay intact and reports a retryable status error", async () => {
   const { socket, result } = harness()
 
