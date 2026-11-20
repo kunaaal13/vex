@@ -475,7 +475,11 @@ export function staleChats(
 export function attachmentIds(host: BotHost): string[] {
   const rows = host.sql<{ attachments: string }>`
     SELECT attachments FROM messages WHERE attachments IS NOT NULL
-    UNION ALL SELECT attachments FROM queued WHERE attachments IS NOT NULL`
+    UNION ALL SELECT attachments FROM queued WHERE attachments IS NOT NULL
+    UNION ALL SELECT attachments FROM bot_requests
+      WHERE attachments IS NOT NULL AND status != 'done'
+    UNION ALL SELECT files AS attachments FROM delegations
+      WHERE files IS NOT NULL AND relayed_at IS NULL`
 
   // Files the bot shared live on their tool_end events.
   const shared = host.sql<{ files: string }>`

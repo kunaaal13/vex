@@ -12,7 +12,7 @@ import { checkConnections } from "./connections"
 import { checkDeskDecisions } from "./desk-decisions"
 import { checkManagedComputer } from "./managed-computer"
 import { checkMonthlyArchive } from "./monthly-archive"
-import { checkNormalSend } from "./normal-send"
+import { checkDelegationAttachments, checkNormalSend } from "./normal-send"
 import { checkObsidian } from "./obsidian"
 import { checkPaidBuyer } from "./paid-buyer"
 import { checkPermissionGate } from "./permission-gate"
@@ -350,6 +350,7 @@ try {
   const botName = `${identity.id}:${vector.id}`
 
   await checkWebhookRetry(mf, identity.id, vector.id, fixtureBotId, headers.Authorization)
+  await checkDelegationAttachments(mf, `${identity.id}:90000`)
   await checkRecovery(mf, botName, headers.Authorization)
   await checkPermissionGate(mf, botName, headers.Authorization)
   // Admit the user messages, but stop before attachment handling fetches model metadata.

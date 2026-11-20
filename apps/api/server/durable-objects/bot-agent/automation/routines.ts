@@ -204,7 +204,7 @@ export async function runRoutine(
   host: BotHost,
   payload: { id: number; at: number },
 ): Promise<void> {
-  const row = routineRow(host.storage, payload.id)
+  let row = routineRow(host.storage, payload.id)
 
   if (!row || row.paused === 1 || row.next_at !== payload.at) return
 
@@ -218,6 +218,10 @@ export async function runRoutine(
   if (nextAt === null) {
     // A one-off: this is its only run, so it pauses itself now and says so.
     pauseRoutineWithReason(host.storage, row.id, ONCE_DONE)
+    const token = crypto.randomUUID()
+
+    host.sql`UPDATE routines SET limit_retry_token = ${token} WHERE id = ${row.id}`
+    row = { ...row, limit_retry_token: token }
   } else {
     setRoutineNext(host.storage, row.id, nextAt)
     await host.schedule(new Date(nextAt), "runRoutine", { id: row.id, at: nextAt })
@@ -444,7 +448,13 @@ export async function routineHitLimit(
   host.sql`UPDATE usage_limits SET auto_resume = 0 WHERE thread_id = ${row.thread_id}`
   publishLimit(host, row.thread_id)
 
-  const wait = row.on_limit === "wait"
+  const once = row.limit_retry_token !== null
+  const current = once ? routineRow(host.storage, row.id) : null
+  const wait =
+    row.on_limit === "wait" && (!once || current?.limit_retry_token === row.limit_retry_token)
+  const token = once && wait ? crypto.randomUUID() : undefined
+
+  if (token) host.sql`UPDATE routines SET limit_retry_token = ${token} WHERE id = ${row.id}`
 
   recordRoutineRun(host.storage, row.id, {
     at: Date.now(),
@@ -456,10 +466,14 @@ export async function routineHitLimit(
 
   if (wait) {
     // After `resumeAfterLimit` (reset + 30 s) has lifted the limit.
-    await host.schedule(new Date(resetsAt + 60_000), "runRoutineAfterLimit", {
+    const payload: { id: number; at: number; token?: string } = {
       id: row.id,
       at: resetsAt,
-    })
+    }
+
+    if (token) payload.token = token
+
+    await host.schedule(new Date(resetsAt + 60_000), "runRoutineAfterLimit", payload)
   }
 
   pushInbox(host)
@@ -468,23 +482,68 @@ export async function routineHitLimit(
 /** Scheduled: a routine's run, again, once the usage limit that stopped it has reset. */
 export async function runRoutineAfterLimit(
   host: BotHost,
-  payload: { id: number; at: number },
+  payload: { id: number; at: number; token?: string },
 ): Promise<void> {
   const row = routineRow(host.storage, payload.id)
 
-  if (!row || row.paused === 1 || openTurnOf(host.storage, row.thread_id)) return
+  if (!row) return
 
-  if (await botPaused(host)) {
+  if (payload.token) {
+    if (row.paused_reason !== ONCE_DONE || row.limit_retry_token !== payload.token) return
+  } else if (row.paused === 1 || openTurnOf(host.storage, row.thread_id)) return
+
+  const paused = await botPaused(host)
+
+  if (payload.token && routineRow(host.storage, row.id)?.limit_retry_token !== payload.token) return
+
+  if (paused) {
     recordRoutineRun(host.storage, row.id, {
       at: Date.now(),
       outcome: "skipped",
       note: BOT_PAUSED_NOTE,
     })
 
+    if (payload.token) {
+      host.sql`UPDATE routines SET limit_retry_token = NULL
+        WHERE id = ${row.id} AND limit_retry_token = ${payload.token}`
+    }
+
+    return
+  }
+
+  if (
+    payload.token &&
+    (openTurnOf(host.storage, row.thread_id) || host.state.pendingClosures.has(row.thread_id))
+  ) {
+    const deadline = payload.at + 6 * 60_000
+    const now = Date.now()
+
+    if (now < deadline) {
+      await host.schedule(
+        new Date(Math.min(now + 30_000, deadline)),
+        "runRoutineAfterLimit",
+        payload,
+      )
+    } else {
+      recordRoutineRun(host.storage, row.id, {
+        at: now,
+        outcome: "skipped",
+        note: "Its chat stayed busy after the usage limit reset",
+      })
+      host.sql`UPDATE routines SET limit_retry_token = NULL
+        WHERE id = ${row.id} AND limit_retry_token = ${payload.token}`
+      pushInbox(host)
+    }
+
     return
   }
 
   await fireRoutine(host, row, payload.at, routinePrompt(host, row))
+
+  if (payload.token) {
+    host.sql`UPDATE routines SET limit_retry_token = NULL
+      WHERE id = ${row.id} AND limit_retry_token = ${payload.token}`
+  }
 }
 
 /** A run's client id: one per routine and due time, so a replayed alarm finds the same turn. */

@@ -68,7 +68,7 @@ export interface TurnRedaction {
 /** The BotAgent methods its modules schedule by name, each with the payload it takes. */
 export interface ScheduledPayloads {
   runRoutine: { id: number; at: number }
-  runRoutineAfterLimit: { id: number; at: number }
+  runRoutineAfterLimit: { id: number; at: number; token?: string }
   expireCard: { cardId: string }
   remindCard: { cardId: string }
   resumeAfterLimit: { threadId: number; resetsAt: number }
