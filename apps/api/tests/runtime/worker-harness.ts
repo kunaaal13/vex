@@ -211,6 +211,7 @@ export async function startWorker(
             modules: { "index.js": { type: "esm", contents: source } },
           },
           exports: {
+            LandingSession: { type: "worker" },
             UserHub: { type: "durable-object", storage: "sqlite" },
             BotAgent: { type: "durable-object", storage: "sqlite" },
             RoomAgent: { type: "durable-object", storage: "sqlite" },
@@ -219,6 +220,11 @@ export async function startWorker(
           },
           env: {
             ...providers,
+            LANDING_FIXTURE: {
+              type: "worker",
+              worker: FIXTURE.worker,
+              exportName: "LandingSession",
+            },
             GC_FIXTURE: { type: "worker", worker: "attachment-gc-gate" },
             DB: { type: "d1", id: "smoke-db" },
             OAUTH_KV: { type: "kv", id: "smoke-oauth" },

@@ -6,6 +6,7 @@ import { moveWaitlistBucket } from "./waitlist-storage"
 
 export interface Env extends WaitlistBindings {
   ASSETS: Fetcher
+  LANDING_SESSION?: { isActive(hint: string): Promise<boolean> }
   VEX_SITE_MODE?: string
 }
 
@@ -92,6 +93,31 @@ const CHECKOUT_HTML = `
 
 const HOME_LINKS =
   '</index.md>; rel="alternate"; type="text/markdown", </sitemap.xml>; rel="sitemap", </llms.txt>; rel="describedby"; type="text/plain"'
+
+async function signedInRedirect(request: Request, env: Env): Promise<Response | null> {
+  const hint = request.headers
+    .get("Cookie")
+    ?.match(/(?:^|;\s*)__Secure-vex_landing=([\w-]{43})(?:;|$)/)?.[1]
+
+  if (!hint || !env.LANDING_SESSION) return null
+
+  try {
+    const active = await env.LANDING_SESSION.isActive(hint)
+
+    if (!active) return null
+
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: "https://app.tryvex.cc/",
+        "cache-control": "private, no-store",
+        vary: "Cookie, Accept",
+      },
+    })
+  } catch {
+    return null
+  }
+}
 
 function acceptsMarkdown(request: Request): boolean {
   const accept = request.headers.get("accept") ?? ""
@@ -182,6 +208,13 @@ export default {
     }
 
     const home = pathname === "/" || pathname === "/index.html"
+
+    if (home && isRead && !markdown) {
+      const app = await signedInRedirect(request, env)
+
+      if (app) return app
+    }
+
     const assetRequest =
       home && isRead ? new Request(new URL("/", request.url), { method: request.method }) : request
     const asset = await env.ASSETS.fetch(assetRequest)
@@ -201,6 +234,7 @@ export default {
     response.headers.append("vary", "Accept")
 
     if (home) {
+      response.headers.append("vary", "Cookie")
       response.headers.set("link", HOME_LINKS)
       response.headers.set("cache-control", "no-store")
       response.headers.delete("etag")

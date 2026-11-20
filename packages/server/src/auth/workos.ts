@@ -779,6 +779,17 @@ export async function identifySession(request: Request, env: WorkosEnv) {
 
   if (!tokenHash) return null
 
+  return identifySessionHash(env, tokenHash)
+}
+
+/** Server-only homepage routing check. The hint cannot authenticate a browser or API request. */
+export async function landingSessionActive(env: WorkosEnv, hint: string): Promise<boolean> {
+  if (!isHandoffNonce(hint)) return false
+
+  return Boolean(await identifySessionHash(env, hint))
+}
+
+async function identifySessionHash(env: WorkosEnv, tokenHash: string) {
   const current = await sessionFor(env, tokenHash)
 
   if (!current?.workosUserId) return null

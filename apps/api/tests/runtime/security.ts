@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { Response } from "miniflare"
 import { z } from "zod"
 
-import { FIXTURE, seedOwnerSession, startWorker } from "./worker-harness"
+import { FIXTURE, seedOwnerSession, startWorker, tokenHash } from "./worker-harness"
 
 const SetupProfile = z.object({ onboarding: z.string(), name: z.string() })
 
@@ -140,11 +140,26 @@ export async function checkSecurity(directory: string) {
     assert.equal(person.name, "Avery")
     console.log("PASS onboarding is saved per account and stale tabs cannot undo completion")
 
+    const hint = await tokenHash(FIXTURE.token)
+    const hintAsCredential = await worker.fetch(profile, {
+      headers: { Authorization: `Bearer ${hint}`, Origin: FIXTURE.origin },
+    })
+
+    assert.equal(hintAsCredential.status, 401)
+
+    const { LANDING_FIXTURE } = await mf.getBindings<{
+      LANDING_FIXTURE: { isActive(value: string): Promise<boolean> }
+    }>(FIXTURE.worker)
+
+    assert.equal(await LANDING_FIXTURE.isActive(hint), true)
+    assert.equal(await LANDING_FIXTURE.isActive(FIXTURE.token), false)
+
     await db.prepare("UPDATE workos_sessions SET expires_at = 0").run()
 
     const expired = await mf.dispatchFetch(landing, { headers: { Origin: site, Cookie: cookie } })
 
     assert.equal(expired.status, 401)
+    assert.equal(await LANDING_FIXTURE.isActive(hint), false)
     console.log("PASS homepage session probe allows a live browser session from the landing site")
   } finally {
     await mf.dispose()

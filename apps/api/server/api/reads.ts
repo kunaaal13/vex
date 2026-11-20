@@ -11,12 +11,14 @@ import { SecretSummary } from "@vex/core/vault/schema"
 import { instanceActivity } from "@vex/server/analytics/activity"
 import { posthogAccountConfig } from "@vex/server/analytics/posthog"
 import { roleOf, saveOnboarding, setAccountName } from "@vex/server/auth/accounts"
-import { securityWidgetToken } from "@vex/server/auth/workos"
+import { WORKOS_SESSION_COOKIE, securityWidgetToken } from "@vex/server/auth/workos"
 import { getAgentByName } from "agents"
 import { Hono } from "hono"
+import { getCookie } from "hono/cookie"
 import { HTTPException } from "hono/http-exception"
 import { z } from "zod"
 
+import { setLandingHint } from "../landing-cookie"
 import { type ApiEnv, userBot, userHub, validate } from "./context"
 
 /** A bot id in the path. */
@@ -96,6 +98,11 @@ export const v1 = new Hono<ApiEnv>()
   })
   .get("/session", async (c) => {
     const user = c.get("user")
+
+    if (!c.req.header("Authorization") && getCookie(c, WORKOS_SESSION_COOKIE)) {
+      setLandingHint(c, c.env.VEX_ORIGIN, c.get("sessionTokenHash"))
+    }
+
     const [role, cloudCliAvailable, analytics] = await Promise.all([
       roleOf(c.env.DB, user.id),
       c.env.SANDBOX.getByName("worker:cli-backend")

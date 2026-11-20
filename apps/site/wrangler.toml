@@ -11,6 +11,11 @@ routes = [
   { pattern = "www.tryvex.cc/*", zone_name = "tryvex.cc" },
 ]
 
+[[services]]
+binding = "LANDING_SESSION"
+service = "vex-api"
+entrypoint = "LandingSession"
+
 [observability]
 enabled = true
 
