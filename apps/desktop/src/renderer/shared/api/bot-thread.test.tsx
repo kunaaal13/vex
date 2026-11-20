@@ -195,6 +195,25 @@ test("a live chat becomes ready while its outline is still loading", async () =>
   )
 })
 
+test("a streaming delta changes messages but keeps the settled prompts' identity", async () => {
+  const { socket, result } = harness()
+  const prompt = { seq: 1, threadId: 1, turnId: 1, at: 1, event: { type: "user_msg", text: "hi" } }
+
+  await act(async () => {
+    socket.reply("subscribe", { events: [prompt, text(2, "Hel")], cursor: 2, window })
+    socket.reply("listQueue", { items: [], paused: false })
+    socket.reply("limitState", null)
+  })
+
+  const { messages, settled } = result.current
+
+  act(() => socket.emit("message", { type: "events", threadId: 1, events: [text(3, "lo")] }))
+  expect(result.current.streaming?.text).toBe("Hello")
+  expect(result.current.messages).not.toBe(messages)
+  expect(result.current.settled).toBe(settled)
+  expect(settled.map((message) => message.role)).toEqual(["user"])
+})
+
 test("queue and limit apply while the outline is still loading", async () => {
   const { socket, result } = harness(true, true)
   const limit = { engine: "codex", resetsAt: 1_000, estimated: false, autoResume: true }

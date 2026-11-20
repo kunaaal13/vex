@@ -27,10 +27,16 @@ export function recallHistory(
 ): string[] {
   const history: string[] = []
 
-  for (const message of messages.toReversed()) {
+  // Walks back in place and skips replies before touching their text: a long chat is mostly
+  // assistant output, and this runs whenever the sent prompts change.
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+
+    if (isUndefined(message) || message.role !== "user" || message.speaker) continue
+
     const text = message.text.trim()
 
-    if (message.role !== "user" || message.speaker || !text || history.at(-1) === text) continue
+    if (!text || history.at(-1) === text) continue
 
     history.push(text)
   }

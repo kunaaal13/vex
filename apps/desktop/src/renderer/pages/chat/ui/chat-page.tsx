@@ -1296,7 +1296,8 @@ function Conversation({
 
   const { files, draft, setDraft } = composer
   const stash = useDraftStash(user.id, `bot:${botId}:${thread.id}`, draft, setDraft)
-  const history = useMemo(() => recallHistory(messages), [messages])
+  // `settled` holds every sent prompt and keeps its identity while a reply streams.
+  const history = useMemo(() => recallHistory(settled), [settled])
 
   const startOpinion = useActionMutation({
     mutationFn: secondOpinion.start,
