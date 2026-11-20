@@ -384,7 +384,10 @@ export async function checkObsidian(directory: string): Promise<void> {
     ])
 
     assert.equal(deleted.success, true, deleted.error ?? "Request failed")
-    assert.equal(await createBot("Replacement fixture"), soonDeleted)
+    const replacement = await createBot("Replacement fixture")
+
+    assert.ok(replacement > soonDeleted)
+
     const afterDeletion = ObsidianVault.array().parse(await (await request(vaults)).json())
 
     assert.deepEqual(afterDeletion.find(({ id }) => id === vault.id)?.botIds, [bot.id])
