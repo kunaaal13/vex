@@ -38,6 +38,8 @@ export interface BotState {
   inboxTimer: ReturnType<typeof setTimeout> | null
   /** Threads whose queue waits for the user (after Stop or a failed turn). In memory only. */
   pausedQueues: Set<number>
+  /** Linked deliveries currently routing from this bot. */
+  routingDeliveries: Set<string>
   /** Failed durable finalizations. Only explicit queue resume retries these exact closures. */
   pendingClosures: Map<number, PendingClosure>
   /** Per chat: when its last screen frame went out, and the newest one waiting for the next slot. */
@@ -122,6 +124,7 @@ export function initialState(): BotState {
     inboxTimer: null,
     pausedQueues: new Set<number>(),
     pendingClosures: new Map<number, PendingClosure>(),
+    routingDeliveries: new Set<string>(),
     screens: new Map<
       number,
       { sentAt: number; pending: ScreenFrame; timer: ReturnType<typeof setTimeout> | null }

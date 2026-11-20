@@ -1,6 +1,6 @@
 import { botAgentName, parseBotAgentName } from "@vex/core/auth/access"
 import { type HealthUpdate, linkKeys, nextHealth, parseLinkUrl } from "@vex/core/chat/chat-links"
-import { LinkChatInput, SetAutoFixInput } from "@vex/core/chat/links-schema"
+import { LinkChatInput, LinkedChat, SetAutoFixInput } from "@vex/core/chat/links-schema"
 import { ThreadIdInput } from "@vex/core/chat/schema"
 import type { GitResult } from "@vex/core/projects/schema"
 import { socketError } from "@vex/core/protocol/socket-error"
@@ -8,9 +8,10 @@ import { planWake, wakePrompt } from "@vex/core/triggers/chat-wake"
 import {
   type ItemEvent,
   LinkEventInput,
-  type LinkEventResult,
+  LinkEventResult,
   parseItemEvent,
 } from "@vex/core/triggers/item-events"
+import { dedupeSince, DEDUPE_WINDOW_MS } from "@vex/core/triggers/webhooks"
 import {
   chatLinkOf,
   deleteChatLink,
@@ -24,6 +25,7 @@ import {
 } from "@vex/server/chat/chat-link-store"
 import { openTurnOf } from "@vex/server/chat/thread-store"
 import { getAgentByName } from "agents"
+import { z } from "zod"
 
 import { randomFence } from "../crypto"
 import { publishQueue } from "../execution/queue-state"
@@ -189,55 +191,116 @@ export async function linkEvent(host: BotHost, input: LinkEventInput): Promise<L
   if (!event) return { matched: false, woke: false, reason: "Unreadable event" }
 
   const paused = await botPaused(host)
+  const now = Date.now()
+
+  host.storage.sql.exec(
+    "DELETE FROM link_delivery_receipts WHERE at <= ? OR (delivery_key LIKE 'body:%' AND at <= ?)",
+    now - DEDUPE_WINDOW_MS,
+    dedupeSince("body:", now),
+  )
+  const [saved] = host.storage.sql
+    .exec(
+      "SELECT result FROM link_delivery_receipts WHERE thread_id = ? AND delivery_key = ? AND at > ?",
+      threadId,
+      deliveryKey,
+      dedupeSince(deliveryKey, now),
+    )
+    .toArray()
+
+  if (saved) {
+    const result = LinkEventResult.parse(JSON.parse(z.string().parse(saved.result)))
+
+    if (result.woke) host.waitUntil(host.drainQueue(threadId))
+
+    await syncLinkKeys(host, threadId)
+
+    return result
+  }
+
   const row = chatLinkOf(host.storage, threadId)
   const follows = row !== null && linkKeys(row).some((key) => event.keys.includes(key))
 
   if (!row || !follows) {
     await syncLinkKeys(host, threadId)
 
-    return { matched: false, woke: false, reason: "The chat no longer follows it" }
+    const [completed] = host.storage.sql
+      .exec(
+        "SELECT result FROM link_delivery_receipts WHERE thread_id = ? AND delivery_key = ? AND at > ?",
+        threadId,
+        deliveryKey,
+        dedupeSince(deliveryKey, Date.now()),
+      )
+      .toArray()
+
+    if (completed) return LinkEventResult.parse(JSON.parse(z.string().parse(completed.result)))
+
+    const result = { matched: false, woke: false, reason: "The chat no longer follows it" }
+
+    host.storage.sql.exec(
+      "INSERT OR REPLACE INTO link_delivery_receipts (thread_id, delivery_key, at, result) VALUES (?, ?, ?, ?)",
+      threadId,
+      deliveryKey,
+      now,
+      JSON.stringify(result),
+    )
+
+    return result
   }
 
-  // From here on nothing awaits, so two events cannot both pass the checks below.
-  const now = Date.now()
   const health = nextHealth(linkHealth(row), event.update)
+  let woke = false
+  const result = host.storage.transactionSync(() => {
+    saveLinkHealth(host.storage, threadId, health, now)
+    const plan = planWake(event, {
+      kind: row.kind,
+      state: health.state,
+      wokeSha: row.woke_sha,
+      autoFix: row.auto_fix === 1,
+      fixAttempts: health.fixAttempts,
+      wakesLastHour: linkWakesSince(host.storage, threadId, now - HOUR_MS),
+      idle: !openTurnOf(host.storage, threadId) && queueEmpty(host, threadId),
+      wakeWaiting: wakeWaiting(host, threadId),
+      paused,
+    })
 
-  saveLinkHealth(host.storage, threadId, health, now)
+    woke = plan.wake && event.wake !== null
 
-  const plan = planWake(event, {
-    kind: row.kind,
-    state: health.state,
-    wokeSha: row.woke_sha,
-    autoFix: row.auto_fix === 1,
-    fixAttempts: health.fixAttempts,
-    wakesLastHour: linkWakesSince(host.storage, threadId, now - HOUR_MS),
-    idle: !openTurnOf(host.storage, threadId) && queueEmpty(host, threadId),
-    wakeWaiting: wakeWaiting(host, threadId),
-    paused,
+    if (plan.wake && event.wake) {
+      queueWake(
+        host,
+        threadId,
+        `link:${threadId}:${deliveryKey}:${now}`,
+        wakePrompt(event, event.wake, plan, randomFence()),
+      )
+      recordLinkWake(host.storage, threadId, { at: now, sha: event.wake.sha, fix: plan.fix })
+    }
+
+    const outcome: LinkEventResult =
+      event.wake && woke
+        ? { matched: true, woke: true, reason: event.wake.headline }
+        : { matched: true, woke: false, reason: plan.wake ? "Nothing to act on" : plan.reason }
+
+    host.storage.sql.exec(
+      "INSERT OR REPLACE INTO link_delivery_receipts (thread_id, delivery_key, at, result) VALUES (?, ?, ?, ?)",
+      threadId,
+      deliveryKey,
+      now,
+      JSON.stringify(outcome),
+    )
+
+    return outcome
   })
 
   publishThreads(host)
 
-  const woke = plan.wake && event.wake !== null
-
-  if (plan.wake && event.wake) {
-    queueWake(
-      host,
-      threadId,
-      `link:${threadId}:${deliveryKey}`,
-      wakePrompt(event, event.wake, plan, randomFence()),
-    )
-    recordLinkWake(host.storage, threadId, { at: now, sha: event.wake.sha, fix: plan.fix })
-    publishThreads(host)
+  if (woke) {
     host.waitUntil(host.drainQueue(threadId))
+    publishQueue(host, threadId)
   }
 
-  // An event can name the pull request's head branch first: CI runs of forks are found by it.
   if (health.branch !== row.branch) await syncLinkKeys(host, threadId)
 
-  if (event.wake && woke) return { matched: true, woke: true, reason: event.wake.headline }
-
-  return { matched: true, woke: false, reason: plan.wake ? "Nothing to act on" : plan.reason }
+  return result
 }
 
 /** Puts a wake at the back of the chat's queue; a repeat of the same client id is ignored. */
@@ -246,7 +309,6 @@ function queueWake(host: BotHost, threadId: number, clientId: string, text: stri
     SELECT ${threadId}, ${text}, ${clientId},
       COALESCE((SELECT MAX(position) FROM queued WHERE thread_id = ${threadId}), 0) + 1,
       ${Date.now()}`
-  publishQueue(host, threadId)
 }
 
 /** How routing an item event to its linked chats went, for the delivery's log line. */
@@ -268,8 +330,54 @@ export async function routeItemEvent(
   deliveryKey: string,
 ): Promise<LinkRouting> {
   const owner = ownerOf(host)
-  const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
-  const targets = await hub.linkedChats({ keys: event.keys })
+  const now = Date.now()
+
+  host.storage.sql.exec(
+    "DELETE FROM link_delivery_targets WHERE at <= ? OR (delivery_key LIKE 'body:%' AND at <= ?)",
+    now - DEDUPE_WINDOW_MS,
+    dedupeSince("body:", now),
+  )
+  const [saved] = host.storage.sql
+    .exec(
+      "SELECT targets FROM link_delivery_targets WHERE delivery_key = ? AND at > ?",
+      deliveryKey,
+      dedupeSince(deliveryKey, now),
+    )
+    .toArray()
+  let targets: LinkedChat[]
+
+  if (saved) {
+    targets = z
+      .array(LinkedChat)
+      .max(256)
+      .parse(JSON.parse(z.string().parse(saved.targets)))
+  } else {
+    const [count] = host.storage.sql
+      .exec("SELECT COUNT(*) AS n FROM link_delivery_targets")
+      .toArray()
+
+    if (Number(count?.n) >= 256) throw new Error("Too many pending linked deliveries")
+
+    const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+
+    targets = z
+      .array(LinkedChat)
+      .max(256)
+      .parse(await hub.linkedChats({ keys: event.keys }))
+    const [current] = host.storage.sql
+      .exec("SELECT COUNT(*) AS n FROM link_delivery_targets")
+      .toArray()
+
+    if (Number(current?.n) >= 256) throw new Error("Too many pending linked deliveries")
+
+    host.storage.sql.exec(
+      "INSERT OR REPLACE INTO link_delivery_targets (delivery_key, at, targets) VALUES (?, ?, ?)",
+      deliveryKey,
+      now,
+      JSON.stringify(targets),
+    )
+  }
+
   const json = JSON.stringify(event)
   const results: LinkEventResult[] = []
 
@@ -282,9 +390,7 @@ export async function routeItemEvent(
     }
 
     const bot = await getAgentByName(host.env.BOT_AGENT, botAgentName(owner.userId, target.botId))
-    const result = await bot
-      .linkEvent(input)
-      .catch(() => ({ matched: true, woke: false, reason: "Another bot could not take it" }))
+    const result = await bot.linkEvent(input)
 
     results.push(result)
   }

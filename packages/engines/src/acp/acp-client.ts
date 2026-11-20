@@ -322,7 +322,7 @@ export async function runAcpTurn(
 
       // Agents with a model selector take it as a config option; others take ACP's (unstable)
       // model switch. An agent with neither keeps its default model.
-      await (
+      const selected = await (
         option
           ? context.request("session/set_config_option", {
               sessionId,
@@ -330,16 +330,30 @@ export async function runAcpTurn(
               value: model,
             })
           : context.request("session/set_model", { sessionId, modelId: model })
-      ).catch(() => undefined)
+      ).catch((cause: unknown) => {
+        const models = SessionModels.safeParse(opened).data?.models
+        const current = option?.currentValue ?? models?.currentModelId
+
+        // Older agents may not expose model switching; Codex can start on the chosen model.
+        if (current === model || (!option && !models)) return null
+
+        throw new Error("The CLI could not select the requested model.", { cause })
+      })
 
       if (leveled?.[2]) {
+        const effort = effortOption(selected) ?? effortOption(opened)
+
         await context
           .request("session/set_config_option", {
             sessionId,
-            configId: EFFORT_OPTION,
+            configId: effort?.id ?? EFFORT_OPTION,
             value: leveled[2],
           })
-          .catch(() => undefined)
+          .catch((cause: unknown) => {
+            if (!effort || effort.currentValue === leveled[2]) return
+
+            throw new Error("The CLI could not select the requested effort.", { cause })
+          })
       }
     }
 
@@ -445,7 +459,10 @@ export interface AcpModel {
 /** `session/new`'s `models` block (ACP's model selection, not yet in the stable types). */
 const SessionModels = z.object({
   models: z
-    .object({ availableModels: z.array(z.object({ modelId: z.string(), name: z.string() })) })
+    .object({
+      availableModels: z.array(z.object({ modelId: z.string(), name: z.string() })),
+      currentModelId: z.string().optional(),
+    })
     .optional(),
 })
 
@@ -459,6 +476,7 @@ const ConfigOptions = z.object({
     z.object({
       id: z.string(),
       category: z.string().nullish(),
+      currentValue: z.string().optional(),
       options: z
         .array(z.union([ConfigValue, z.object({ options: z.array(ConfigValue) })]))
         .nullish(),
@@ -492,13 +510,17 @@ const EFFORT_OPTION = "effort"
 
 /** The effort levels a config-option response offers for the current model ("default" left out). */
 function effortLevels(response: unknown): ConfigValueType[] {
-  const option = ConfigOptions.safeParse(response).data?.configOptions.find(
-    (candidate) => candidate.id === EFFORT_OPTION || candidate.category === "thought_level",
-  )
+  const option = effortOption(response)
 
   return (option?.options ?? [])
     .flatMap((entry) => ("value" in entry ? [entry] : entry.options))
     .filter((entry) => entry.value !== "default")
+}
+
+function effortOption(response: unknown) {
+  return ConfigOptions.safeParse(response).data?.configOptions.find(
+    (candidate) => candidate.id === EFFORT_OPTION || candidate.category === "thought_level",
+  )
 }
 
 /** The session's model selector in ACP `configOptions` (newer agents, e.g. Claude Code), if any. */

@@ -318,26 +318,46 @@ export async function webhookDelivery(
   }
 
   const item = itemEvent(row.preset, event, payload)
+  let routedKey: string | null = null
 
   if (item) {
-    recordReceipt(host.storage, row.id, key, now)
+    const scopedKey = `${key.startsWith("id:") ? "id:" : "body:"}${await sha256Text(JSON.stringify([host.name, row.id, key]))}`
 
-    const routing = await routeItemEvent(host, item, key)
+    routedKey = scopedKey
+    const flightKey = `${row.id}:${key}`
 
-    if (routing.matched > 0) {
-      log("linked", routing.reason)
-      markWebhookDelivery(host.storage, row.id, now)
+    if (receiptSeen(host.storage, row.id, key, dedupeSince(key, Date.now()))) return 200
 
-      return 202
+    if (host.state.routingDeliveries.has(flightKey)) return 409
+
+    host.state.routingDeliveries.add(flightKey)
+
+    try {
+      const routing = await routeItemEvent(host, item, scopedKey)
+
+      if (routing.matched > 0) {
+        recordReceipt(host.storage, row.id, key, now)
+        host.storage.sql.exec("DELETE FROM link_delivery_targets WHERE delivery_key = ?", scopedKey)
+        log("linked", routing.reason)
+        markWebhookDelivery(host.storage, row.id, now)
+
+        return 202
+      }
+
+      if (!item.wake) {
+        recordReceipt(host.storage, row.id, key, now)
+        host.storage.sql.exec("DELETE FROM link_delivery_targets WHERE delivery_key = ?", scopedKey)
+        log("ignored", `${item.ref}: ${item.quiet ?? "nothing to act on"}`.slice(0, 200))
+
+        return 200
+      }
+    } catch {
+      log("busy", "Linked chat delivery failed; the sender may retry")
+
+      return 409
+    } finally {
+      host.state.routingDeliveries.delete(flightKey)
     }
-
-    if (!item.wake) {
-      log("ignored", `${item.ref}: ${item.quiet ?? "nothing to act on"}`.slice(0, 200))
-
-      return 200
-    }
-
-    // No chat follows it: the webhook's own chat takes it, as for any delivery.
   }
 
   if (openTurnOf(host.storage, row.thread_id)) {
@@ -349,6 +369,9 @@ export async function webhookDelivery(
   }
 
   recordReceipt(host.storage, row.id, key, now)
+
+  if (routedKey)
+    host.storage.sql.exec("DELETE FROM link_delivery_targets WHERE delivery_key = ?", routedKey)
 
   const deliveryRowId = log("accepted", null)
 

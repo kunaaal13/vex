@@ -174,6 +174,37 @@ export async function checkRunnerPairing(directory: string) {
     assert.equal(busy.success, false)
     assert.match(busy.error ?? "", /turn is still running/)
 
+    const pairing = await callSocket(ownerSocket, "pair-another", "createRunnerPairing")
+    const anotherToken = z.object({ pairToken: z.string() }).parse(pairing.result).pairToken
+    const anotherResponse = await json("/runner/pair", { pairToken: anotherToken, name: "Other" })
+    const another = z.object({ runnerId: z.string() }).parse(await anotherResponse.json())
+    const bots = await callSocket(ownerSocket, "list-bots", "listBots")
+    const [bot] = z.array(z.object({ id: z.int() })).parse(bots.result)
+
+    assert.ok(bot)
+    const otherBinding = await callSocket(ownerSocket, "other-binding", "updateBot", [
+      { botId: bot.id, runnerId: another.runnerId },
+    ])
+
+    assert.equal(otherBinding.success, true, otherBinding.error ?? "Other runner was blocked")
+    const otherRemoval = await callSocket(ownerSocket, "other-removal", "deleteRunner", [
+      { runnerId: another.runnerId },
+    ])
+
+    assert.equal(otherRemoval.success, true, otherRemoval.error ?? "Other removal was blocked")
+    const blockedBinding = await callSocket(ownerSocket, "affected-binding", "updateBot", [
+      { botId: bot.id, runnerId: runner.runnerId },
+    ])
+
+    assert.equal(blockedBinding.success, true, blockedBinding.error ?? "Runner stayed fenced")
+    const managed = await callSocket(
+      ownerSocket,
+      "managed-after-refusal",
+      "provisionManagedComputer",
+    )
+
+    assert.equal(managed.success, false)
+    assert.doesNotMatch(managed.error ?? "", /Retry the computer uninstall/)
     assert.equal(await listedOnline(), true, "A connected runner should read online in Settings")
 
     const successRequest = nextMessage(device.webSocket, "service.uninstall")
@@ -186,6 +217,17 @@ export async function checkRunnerPairing(directory: string) {
       false,
       "A runner being uninstalled must not read online and offer another uninstall",
     )
+
+    const concurrentBot = await callSocket(ownerSocket, "create-during-uninstall", "createBot", [
+      {
+        name: "Fixture bot",
+        role: "Test runner placement",
+        computer: { kind: "paired", runnerId: runner.runnerId, engineId: "codex" },
+      },
+    ])
+
+    assert.equal(concurrentBot.success, false)
+    assert.match(concurrentBot.error ?? "", /already being updated/)
 
     device.webSocket.send(JSON.stringify({ type: "service.uninstalled", requestId }))
 

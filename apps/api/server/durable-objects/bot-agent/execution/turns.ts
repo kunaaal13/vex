@@ -434,7 +434,7 @@ export async function runCliTurn(
   setup: TurnSetup,
   bot: Bot,
   profile: EngineProfile,
-): Promise<void> {
+): Promise<string> {
   const { host, turn, hub, usage } = setup
 
   const history = threadMessages(host.storage, turn.threadId)
@@ -670,6 +670,8 @@ export async function runCliTurn(
 
   setPersonaHash(host.storage, turn.threadId, delivered)
   await hub.noteCliModels(profile.id, result.models)
+
+  return result.stopReason
 }
 
 /** Evidence shared across engine attempts so one admitted turn is settled once. */
@@ -1327,11 +1329,13 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
 
     turn.stop.signal.throwIfAborted()
 
-    await runCliTurn(setup, bot, profile)
+    const stopReason = await runCliTurn(setup, bot, profile)
 
     // The CLI's last words may still wait for the next flush window; this reply is read from
     // the log.
     flushText(host, turnId)
+
+    turn.stop.signal.throwIfAborted()
 
     // Claude Code reports its plan limit as a short reply rather than an error.
     const reply = threadMessages(host.storage, threadId)
@@ -1344,16 +1348,21 @@ async function runOn(setup: TurnSetup, bot: Bot, profile: EngineProfile): Promis
 
     const label = shortLabel(profile)
 
-    return cliAttempt(reply, label, {
-      done: () => {
-        showPermissionMessages(host, turn)
+    return cliAttempt(
+      reply,
+      label,
+      {
+        done: () => {
+          showPermissionMessages(host, turn)
 
-        append(host, threadId, turnId, { type: "done" })
+          append(host, threadId, turnId, { type: "done" })
+        },
+        limit: (limit) => hitLimit(host, threadId, label, limit),
+        edge: () =>
+          edgeBlocked(host, { threadId, turnId, background }, { label, subscription: true }, false),
       },
-      limit: (limit) => hitLimit(host, threadId, label, limit),
-      edge: () =>
-        edgeBlocked(host, { threadId, turnId, background }, { label, subscription: true }, false),
-    })
+      stopReason,
+    )
   }
 
   const messages = threadMessages(host.storage, threadId)

@@ -177,6 +177,30 @@ export async function* streamAiSdk(
 
         yield usage
 
+        if (
+          part.finishReason === "length" ||
+          part.finishReason === "interrupted" ||
+          part.finishReason === "tool-calls" ||
+          part.finishReason === "error"
+        ) {
+          yield {
+            type: "error",
+            message:
+              "The model stopped before finishing its reply. Send another message to continue.",
+          }
+
+          return
+        }
+
+        if (part.finishReason === "content-filter") {
+          yield {
+            type: "error",
+            message: "The model could not finish this reply because its content filter stopped it.",
+          }
+
+          return
+        }
+
         yield { type: "done" }
 
         return

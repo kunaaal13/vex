@@ -23,6 +23,7 @@ import { callSocket, type RuntimeSocket } from "./socket"
 import { checkWaitlistShards } from "./waitlist-shards"
 import { checkWebPush } from "./web-push"
 import { checkWebQuotaRollover } from "./web-quota-rollover"
+import { checkWebhookRetry } from "./webhook-retry"
 import { FIXTURE, seedOwnerSession, startWorker, tokenHash } from "./worker-harness"
 
 /** How long a socket close or broadcast may take after the request that causes it. */
@@ -310,6 +311,8 @@ try {
   assert.equal(gallery.status, 200)
   const templates = TemplateListing.array().parse(await gallery.json())
 
+  let fixtureBotId = 0
+
   for (const [templateId, name, time] of [
     ["market-brief", "Market Brief", "09:00"],
     ["trend-to-draft", "Trend to Draft", "08:30"],
@@ -323,6 +326,8 @@ try {
 
     assert.equal(install.success, true, install.error ?? `Could not install ${name}`)
     const installed = InstallTemplateResult.parse(install.result)
+
+    fixtureBotId = installed.bot.id
     const routineResponse = await worker.fetch(
       `${FIXTURE.origin}/api/v1/bots/${installed.bot.id}/routines`,
       { headers },
@@ -344,6 +349,7 @@ try {
   assert.ok(vector)
   const botName = `${identity.id}:${vector.id}`
 
+  await checkWebhookRetry(mf, identity.id, vector.id, fixtureBotId, headers.Authorization)
   await checkRecovery(mf, botName, headers.Authorization)
   await checkPermissionGate(mf, botName, headers.Authorization)
   // Admit the user messages, but stop before attachment handling fetches model metadata.

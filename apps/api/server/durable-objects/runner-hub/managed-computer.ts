@@ -16,6 +16,7 @@ const Computer = z.object({
   machineId: z.string().optional(),
   removeKey: z.uuid().optional(),
   removeOperation: z.string().optional(),
+  removed: z.boolean().optional(),
   ready: z.boolean(),
 })
 
@@ -110,6 +111,8 @@ export class ManagedComputer {
 
     if (!computer) return null
 
+    if (computer.removed) return computer.runnerId
+
     if (this.busy) throw new Error("Your cloud computer is already being updated.")
 
     const provider = this.requireProvider()
@@ -134,8 +137,7 @@ export class ManagedComputer {
         await this.deleteMachine(provider, removing)
 
         this.registry.deleteRunner(computer.runnerId)
-        await this.storage.delete(STORAGE_KEY)
-        this.computer = null
+        await this.save({ ...removing, removed: true })
 
         return computer.runnerId
       } finally {
@@ -144,6 +146,14 @@ export class ManagedComputer {
     } finally {
       this.busy = false
     }
+  }
+
+  /** Clears the removal receipt only after the user hub has unassigned the runner. */
+  async finishRemoval(runnerId: string): Promise<void> {
+    if (!this.computer?.removed || this.computer.runnerId !== runnerId) return
+
+    await this.storage.delete(STORAGE_KEY)
+    this.computer = null
   }
 
   private requireProvider(): ManagedInstaBox {

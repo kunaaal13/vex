@@ -226,31 +226,158 @@ export async function gitStatus(exec: Exec, dir: string): Promise<GitStatus> {
   }
 }
 
-/** Pushes the checked-out branch, setting its upstream; says where it went. */
-async function push(exec: Exec, dir: string): Promise<string> {
-  const remote = await pushRemote(exec, dir)
+/** Resolves one branch push without changing an existing upstream. */
+async function pushDestination(exec: Exec, dir: string) {
   const branch = await currentBranch(exec, dir)
-
-  if (!remote) throw new Error("This repository has no remote to push to. Add one, then push.")
 
   if (!branch) throw new Error("No branch is checked out here, so there is nothing to push.")
 
-  // No terminal to type a password into: fail at once instead of waiting for one.
-  await exec([
-    "env",
-    "GIT_TERMINAL_PROMPT=0",
-    ...inDir(dir, ["push", "--set-upstream", remote, "HEAD"]),
-  ])
+  const config = (key: string) => orElse(exec, inDir(dir, ["config", "--get", key]), "")
+  const upstream = await orElse(exec, inDir(dir, ["rev-parse", "--abbrev-ref", "@{u}"]), "")
+  const configured = await config(`branch.${branch}.pushRemote`)
+  const defaultRemote = await config("remote.pushDefault")
+  const branchRemote = await config(`branch.${branch}.remote`)
+  const merge = await config(`branch.${branch}.merge`)
+  const remotes = (await orElse(exec, inDir(dir, ["remote"]), "")).split("\n").filter(Boolean)
+  const fallback = remotes.includes("origin") ? "origin" : remotes[0]
+  const remote =
+    configured ||
+    defaultRemote ||
+    branchRemote ||
+    (remotes.length === 1 || remotes.includes("origin") ? fallback : "")
 
-  return `Pushed ${branch} to ${remote}.`
+  if (!remote) throw new Error("Choose a push remote in Git before pushing this branch.")
+
+  const refspecs = await orElse(
+    exec,
+    inDir(dir, ["config", "--get-all", `remote.${remote}.push`]),
+    "",
+  )
+  const mode = (await config("push.default")) || "simple"
+  let target = `refs/heads/${branch}`
+
+  if (refspecs) {
+    if (refspecs.includes("\n")) {
+      throw new Error("Cannot choose one destination for this branch. Push it with Git.")
+    }
+
+    const mapping = await orElse(
+      exec,
+      inDir(dir, [
+        "for-each-ref",
+        "--format=%(push:remotename)|%(push:remoteref)",
+        `refs/heads/${branch}`,
+      ]),
+      "",
+    )
+    const [mappedRemote, mappedRef] = mapping.split("|")
+
+    if (mappedRemote !== remote || !mappedRef) {
+      throw new Error("Cannot resolve this Git push mapping. Push the branch with Git.")
+    }
+
+    target = mappedRef
+  } else if (mode === "nothing") {
+    throw new Error("Git is configured not to push by default. Push the branch with Git.")
+  } else if (mode === "upstream") {
+    if (!upstream || remote !== branchRemote || !merge.startsWith("refs/heads/")) {
+      throw new Error("Cannot resolve this branch's push destination. Push it with Git.")
+    }
+
+    target = merge
+  } else if (mode === "simple" && upstream && remote === branchRemote && merge !== target) {
+    throw new Error("The upstream branch has a different name. Push the branch with Git.")
+  } else if (!["simple", "current", "matching", "upstream"].includes(mode)) {
+    throw new Error("Cannot resolve this Git push configuration. Push the branch with Git.")
+  }
+
+  if (!target.startsWith("refs/heads/")) throw new Error("The push destination is not a branch.")
+
+  await exec(inDir(dir, ["check-ref-format", target]))
+
+  const args = ["push"]
+
+  if (!upstream) args.push("--set-upstream")
+
+  args.push("--", remote, `refs/heads/${branch}:${target}`)
+
+  return { branch, remote, target: target.slice("refs/heads/".length), args }
+}
+
+/** Pushes the resolved branch without prompting for credentials. */
+async function push(
+  exec: Exec,
+  dir: string,
+  destination: Awaited<ReturnType<typeof pushDestination>>,
+) {
+  await exec(["env", "GIT_TERMINAL_PROMPT=0", ...inDir(dir, destination.args)])
+
+  return `Pushed ${destination.branch}.`
+}
+
+/** Reads a GitHub-compatible host, owner and repository from a remote URL. */
+function githubRemote(url: string): { host: string; owner: string; repository: string } | null {
+  const match =
+    /^(?:https:\/\/|ssh:\/\/(?:[^@/]+@)?|(?:[^@/:]+@)?)([^/:]+)(?::|\/)([A-Za-z0-9-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(
+      url,
+    )
+
+  if (!match?.[1] || !match[2] || !match[3]) return null
+
+  return { host: match[1].toLowerCase(), owner: match[2], repository: match[3] }
+}
+
+/** Refuses a PR if gh cannot be given the exact pushed branch on the inferred base host. */
+async function prHead(exec: Exec, dir: string, remote: string, branch: string) {
+  const urls = (
+    await orElse(exec, inDir(dir, ["remote", "get-url", "--push", "--all", remote]), "")
+  )
+    .split("\n")
+    .filter(Boolean)
+  const pushed = urls.length === 1 && urls[0] ? githubRemote(urls[0]) : null
+
+  if (!pushed)
+    throw new Error("Cannot identify one GitHub push destination. Check the remote's push URL.")
+
+  const names = (await orElse(exec, inDir(dir, ["remote"]), "")).split("\n").filter(Boolean)
+  let base = names.length === 1 ? names[0] : ""
+
+  if (names.includes("origin")) base = "origin"
+
+  if (names.includes("upstream")) base = "upstream"
+
+  if (!base) throw new Error("Cannot identify the pull request base. Configure an origin remote.")
+
+  const url = await orElse(exec, inDir(dir, ["remote", "get-url", base]), "")
+  const baseRepo = githubRemote(url)
+
+  if (
+    !baseRepo ||
+    baseRepo.host !== pushed.host ||
+    baseRepo.repository.toLowerCase() !== pushed.repository.toLowerCase()
+  ) {
+    throw new Error(
+      "The push and base remotes do not identify the same GitHub repository name and host. Open the pull request with gh.",
+    )
+  }
+
+  return {
+    head:
+      pushed.owner.toLowerCase() === baseRepo.owner.toLowerCase()
+        ? branch
+        : `${pushed.owner}:${branch}`,
+    repo: `${baseRepo.host}/${baseRepo.owner}/${baseRepo.repository}`,
+  }
 }
 
 /** Opens a pull request for the branch (pushing it first), or finds the one already open. */
 async function openPr(exec: Exec, dir: string): Promise<{ output: string; url: string | null }> {
-  const pushed = await push(exec, dir)
+  const destination = await pushDestination(exec, dir)
+  const { head, repo } = await prHead(exec, dir, destination.remote, destination.target)
+  const pushed = await push(exec, dir, destination)
 
   try {
-    const out = await gh(dir, ["pr", "create", "--fill"])
+    const out = await gh(dir, ["pr", "create", "--fill", "--repo", repo, "--head", head])
 
     return { output: `${pushed} Opened a pull request.`, url: PR_URL.exec(out)?.[0] ?? null }
   } catch (cause) {
@@ -282,7 +409,9 @@ export async function runGitAction(exec: Exec, dir: string, action: GitAction): 
     }
 
     case "push": {
-      output = await push(exec, dir)
+      const destination = await pushDestination(exec, dir)
+
+      output = await push(exec, dir, destination)
       break
     }
 
