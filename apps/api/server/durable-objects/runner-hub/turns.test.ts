@@ -17,7 +17,12 @@ const turn = RunnerTurn.parse({
   deliveryId: "stable-delivery",
 })
 
-function setup(resumable = true, leased = false) {
+/** Lets queued promise callbacks (the hub's delivery chain) run. */
+async function flush() {
+  for (let tick = 0; tick < 10; tick++) await Promise.resolve()
+}
+
+function setup(resumable = true, leased = false, event: AcpBridge["event"] = () => {}) {
   const sent: ToRunner[] = []
   const asks: Parameters<AcpBridge["permission"]>[0][] = []
   const deliveries: boolean[] = []
@@ -29,7 +34,7 @@ function setup(resumable = true, leased = false) {
   )
 
   const bridge: AcpBridge = {
-    event: () => {},
+    event,
     permission: (ask) => {
       asks.push(ask)
 
@@ -77,8 +82,79 @@ function setup(resumable = true, leased = false) {
     })
   }
 
-  return { turns, sent, asks, result, turnId, hello, done, deliveries }
+  function text(seq: number, delta: string) {
+    turns.handle("runner", { type: "turn.event", turnId, seq, event: { type: "text", delta } })
+  }
+
+  return { turns, sent, asks, result, turnId, hello, done, text, deliveries }
 }
+
+test("the turn settles and acknowledges only after earlier events reach the bot", async () => {
+  const delivered: string[] = []
+  const pending: (() => void)[] = []
+
+  const run = setup(true, false, (event) => {
+    return new Promise<void>((resolve) => {
+      pending.push(() => {
+        if (event.type === "text") delivered.push(event.delta)
+
+        resolve()
+      })
+    })
+  })
+
+  let settled = false
+
+  void run.result.then(() => (settled = true))
+  run.text(1, "a")
+  run.text(2, "b")
+  run.done(3)
+  await flush()
+  expect(settled).toBe(false)
+  expect(run.sent.some((message) => message.type === "turn.ack")).toBe(false)
+
+  // One delivery at a time: the second event waits for the first.
+  expect(pending).toHaveLength(1)
+  pending.shift()?.()
+  await flush()
+  expect(settled).toBe(false)
+  pending.shift()?.()
+  await flush()
+  expect(delivered).toEqual(["a", "b"])
+  expect(settled).toBe(true)
+  expect(run.sent.at(-1)).toEqual({ type: "turn.ack", turnId: run.turnId, seq: 3 })
+})
+
+test("acknowledgements never pass what the bot has received", async () => {
+  const pending: (() => void)[] = []
+
+  const run = setup(true, false, () => new Promise<void>((resolve) => pending.push(resolve)))
+
+  for (let seq = 1; seq <= 32; seq++) run.text(seq, "x")
+
+  await flush()
+  expect(run.sent.some((message) => message.type === "turn.ack")).toBe(false)
+
+  while (pending.length > 0) {
+    pending.shift()?.()
+    await flush()
+  }
+
+  expect(run.sent.at(-1)).toEqual({ type: "turn.ack", turnId: run.turnId, seq: 32 })
+})
+
+test("an event the bot never got fails the turn without acknowledging it", async () => {
+  const run = setup(true, false, () => Promise.reject(new Error("bot restarted")))
+
+  run.text(1, "lost")
+  run.done(2)
+  expect(await run.result.catch((cause: Error) => cause.message)).toContain(
+    "could not reach the bot",
+  )
+  await flush()
+  expect(run.sent.some((message) => message.type === "turn.ack")).toBe(false)
+  expect(run.sent.at(-1)).toEqual({ type: "turn.cancel", turnId: run.turnId })
+})
 
 test("reconnect resends an unreceived turn with its original delivery identity", async () => {
   const run = setup()
@@ -108,8 +184,7 @@ test("reconnect replays one permission answer only while the turn is active", as
 
   run.turns.handle("runner", ask)
   run.turns.handle("runner", ask)
-  await Promise.resolve()
-  await Promise.resolve()
+  await flush()
   expect(run.asks).toHaveLength(1)
   expect(run.asks[0]).toMatchObject({ diffs: [], parentCallId: null })
   run.turns.disconnected("runner")
@@ -168,8 +243,7 @@ test("a restarted runner cannot silently redeliver a turn with received events",
       ask: { callId: "call", title: "Read file", kind: "read", input: {} },
     }),
   )
-  await Promise.resolve()
-  await Promise.resolve()
+  await flush()
   run.hello(false)
   expect(await run.result.catch((cause: Error) => cause.message)).toContain(
     "restarted during the turn",
