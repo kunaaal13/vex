@@ -189,11 +189,15 @@ export class HubPlugins {
 
   /** The rows as Composio publishes them now: the session's toolkits and this person's attempts. */
   private async readRows(search?: string): Promise<PluginRow[]> {
-    const session = await this.attachSession()
+    const composio = this.deps.composio
 
-    if (!session || !this.deps.composio) return []
+    if (!composio) return []
 
-    const toolkits = await this.deps.composio.toolkits(session.session_id, search)
+    const session = await this.sessionOf(composio)
+    const [toolkits] = await Promise.all([
+      composio.toolkits(session.session_id, search),
+      this.attachSession(),
+    ])
     const now = Date.now()
     const pending = new Set(
       this.deps.sql`SELECT toolkit, created_at FROM composio_links`.flatMap((row) => {
