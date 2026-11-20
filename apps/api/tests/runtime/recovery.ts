@@ -146,6 +146,29 @@ export async function checkRecovery(mf: Miniflare, name: string, authorization: 
       { firstQueue: pending, secondQueue: pending, retry: { turnId: null } },
       "reconnect must preserve the queue hold and not redispatch a queued retry",
     )
+    const following = {
+      threadId,
+      text: "Do this after the queued message",
+      clientId: "runtime-following",
+    }
+
+    assert.deepEqual(await rpc(again, "send", following), { turnId: null })
+    const extended = await queue(again)
+
+    assert.equal(extended.paused, true)
+    assert.deepEqual(
+      extended.items.map((item) => item.text),
+      [waiting.text, following.text],
+    )
+    const second = extended.items[1]
+
+    assert.ok(second)
+    const removed = await callSocket(again, crypto.randomUUID(), "unqueue", [
+      { threadId, id: second.id },
+    ])
+
+    assert.equal(removed.success, true, removed.error ?? "Unable to remove queued message")
+    assert.deepEqual(await queue(again), pending)
     // A turn without a user event is invisible to replay. Inspect its owning table as well.
     const turns = () =>
       storage.exec("SELECT id FROM turns WHERE thread_id = ? ORDER BY id", threadId)
