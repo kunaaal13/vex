@@ -119,6 +119,24 @@ export async function* streamAiSdk(
 
   // The last step's tokens: what the next request carries, so how full the context is.
   let contextTokens: number | undefined
+  // Completed steps' reported tokens, kept for a turn that ends before `finish`.
+  let reportedInput = 0
+  let reportedOutput = 0
+
+  // `finish` is the only authoritative total; a stopped turn can only report what steps reported.
+  const stoppedUsage = (): z.infer<typeof UsageEvent> | undefined => {
+    if (reportedInput === 0 && reportedOutput === 0) return undefined
+
+    const usage: z.infer<typeof UsageEvent> = {
+      type: "usage",
+      inputTokens: reportedInput,
+      outputTokens: reportedOutput,
+    }
+
+    if (contextTokens) usage.contextTokens = contextTokens
+
+    return usage
+  }
 
   for await (const part of result.stream) {
     switch (part.type) {
@@ -138,7 +156,12 @@ export async function* streamAiSdk(
       }
 
       case "finish-step": {
-        contextTokens = (part.usage.inputTokens ?? 0) + (part.usage.outputTokens ?? 0)
+        const stepInput = part.usage.inputTokens ?? 0
+        const stepOutput = part.usage.outputTokens ?? 0
+
+        reportedInput += stepInput
+        reportedOutput += stepOutput
+        contextTokens = stepInput + stepOutput
 
         break
       }
@@ -160,12 +183,20 @@ export async function* streamAiSdk(
       }
 
       case "error": {
+        const usage = stoppedUsage()
+
+        if (usage) yield usage
+
         yield { type: "error", message: messageOf(part.error) }
 
         return
       }
 
       case "abort": {
+        const usage = stoppedUsage()
+
+        if (usage) yield usage
+
         yield { type: "error", message: part.reason ?? "The turn was stopped" }
 
         return
