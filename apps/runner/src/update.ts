@@ -2,6 +2,7 @@ import { existsSync, readlinkSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, join } from "node:path"
 
+import { errorMessage } from "@vex/core/utils/errors"
 import type { RunnerHandle } from "@vex/runner/runner"
 
 const INSTALL_DIR = join(homedir(), ".vex", "runner")
@@ -80,8 +81,13 @@ export function watchRunnerUpdates(runner: RunnerHandle, url: string): () => voi
       if (!stopped) return
 
       clearInterval(timer)
-      // The service manager or terminal launcher starts the selected release.
-      void stopped.then(() => process.exit(75))
+      // The service manager or terminal launcher starts the selected release. A failed graceful
+      // stop must not strand the staged update: the next start sweeps any adapter left behind.
+      void stopped
+        .catch((cause: unknown) => {
+          console.error(errorMessage(cause, "Could not stop the Vex runner before updating"))
+        })
+        .then(() => process.exit(75))
 
       return
     }
