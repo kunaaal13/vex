@@ -1,45 +1,13 @@
 // Literal dollars versus inline math. Single-dollar math is on, so "$5 to $10" must stay text
-// while "$x^2$" renders. Before parsing, every dollar that is not a math delimiter becomes a
-// private-use placeholder; the rehype plugin and URL transform below turn the placeholders back
-// into "$" after parsing.
+// while "$x^2$" renders. Words' own rule already keeps most prices literal; this goes further
+// (`$5-$10`, `$$` with no close, dollars in link URLs) by escaping every dollar that is not a math
+// delimiter before the text is parsed.
 
-import { defaultUrlTransform } from "react-markdown"
+/** What a literal dollar becomes: an escaped dollar, which the parser shows as `$`. */
+const LITERAL_DOLLAR = "\\$"
 
-import type { HastNode, HastRoot } from "./markdown-tree"
-
-const LITERAL_DOLLAR_PLACEHOLDER = ""
-
-// `\$` is two source characters, so it gets a two-character placeholder: protecting stays
-// length-preserving and source offsets keep matching the raw text.
-const ESCAPED_DOLLAR_PLACEHOLDER = ""
-
-/** Turns the placeholders back into `$`, including their URL-encoded forms in hrefs. */
-export function restoreLiteralDollars(value: string): string {
-  return value
-    .replaceAll(ESCAPED_DOLLAR_PLACEHOLDER, "$")
-    .replaceAll(LITERAL_DOLLAR_PLACEHOLDER, "$")
-    .replaceAll(encodeURIComponent(ESCAPED_DOLLAR_PLACEHOLDER), "$")
-    .replaceAll(encodeURIComponent(LITERAL_DOLLAR_PLACEHOLDER), "$")
-}
-
-/** react-markdown's `urlTransform`: restore dollars, then its default safe-URL filter. */
-export const markdownUrlTransform = (href: string) =>
-  defaultUrlTransform(restoreLiteralDollars(href))
-
-function restoreInNode(node: HastNode): void {
-  if (node.type === "text") {
-    node.value = restoreLiteralDollars(node.value)
-  }
-
-  if ("children" in node) {
-    for (const child of node.children) restoreInNode(child)
-  }
-}
-
-/** Rehype plugin: restores literal dollars in rendered text. Runs after KaTeX. */
-export function rehypeRestoreLiteralDollars() {
-  return (tree: HastRoot) => restoreInNode(tree)
-}
+// An already escaped `\$` stays as it is.
+const ESCAPED_DOLLAR = "\\$"
 
 const INLINE_MATH_HINT_REGEX = /[\\^_=+\-*/<>()[\]{}]/
 const ALL_CAPS_DOLLAR_IDENTIFIER_REGEX = /^[A-Z][A-Z0-9_]{1,31}$/
@@ -236,7 +204,7 @@ function protectLiteralDollarsInMarkdownLinks(value: string): string {
 
   while (cursor < value.length) {
     if (value[cursor] === "\\" && value[cursor + 1] === "$") {
-      replace(cursor + 2, ESCAPED_DOLLAR_PLACEHOLDER)
+      replace(cursor + 2, ESCAPED_DOLLAR)
       continue
     }
 
@@ -248,7 +216,7 @@ function protectLiteralDollarsInMarkdownLinks(value: string): string {
     if (linkEnd !== -1) {
       const link = value.slice(cursor, linkEnd)
 
-      if (link.includes("$")) replace(linkEnd, link.replaceAll("$", LITERAL_DOLLAR_PLACEHOLDER))
+      if (link.includes("$")) replace(linkEnd, link.replaceAll("$", LITERAL_DOLLAR))
       else cursor = linkEnd
 
       continue
@@ -258,7 +226,7 @@ function protectLiteralDollarsInMarkdownLinks(value: string): string {
       const closingIndex = value.indexOf("$$", cursor + 2)
 
       if (closingIndex === -1) {
-        replace(cursor + 2, `${LITERAL_DOLLAR_PLACEHOLDER}${LITERAL_DOLLAR_PLACEHOLDER}`)
+        replace(cursor + 2, `${LITERAL_DOLLAR}${LITERAL_DOLLAR}`)
         continue
       }
 
@@ -268,25 +236,21 @@ function protectLiteralDollarsInMarkdownLinks(value: string): string {
 
     if (value[cursor] === "$") {
       if (!canOpenInlineMath(value, cursor)) {
-        replace(cursor + 1, LITERAL_DOLLAR_PLACEHOLDER)
+        replace(cursor + 1, LITERAL_DOLLAR)
         continue
       }
 
       const closingIndex = findInlineMathClosingDollar(value, cursor + 1)
 
       if (closingIndex === -1) {
-        replace(cursor + 1, LITERAL_DOLLAR_PLACEHOLDER)
+        replace(cursor + 1, LITERAL_DOLLAR)
         continue
       }
 
       const content = value.slice(cursor + 1, closingIndex)
 
       if (looksLikeInlineMath(content)) cursor = closingIndex + 1
-      else
-        replace(
-          closingIndex + 1,
-          `${LITERAL_DOLLAR_PLACEHOLDER}${content}${LITERAL_DOLLAR_PLACEHOLDER}`,
-        )
+      else replace(closingIndex + 1, `${LITERAL_DOLLAR}${content}${LITERAL_DOLLAR}`)
 
       continue
     }
@@ -367,7 +331,7 @@ function findInlineMarkdownLinkEnd(value: string, index: number): number {
   return parenEnd === -1 ? -1 : parenEnd + 1
 }
 
-/** Marks every dollar that is not a math delimiter, leaving code spans and fences alone. */
+/** Escapes every dollar that is not a math delimiter, leaving code spans and fences alone. */
 export function protectLiteralMarkdownDollars(value: string): string {
   if (!value.includes("$")) return value
 

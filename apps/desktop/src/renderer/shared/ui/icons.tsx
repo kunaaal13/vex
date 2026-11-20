@@ -289,7 +289,8 @@ const GLYPHS = {
   ZoomOut: ZoomOutIcon,
 } satisfies Record<string, IconSvgElement>
 
-type IconName = keyof typeof GLYPHS
+/** The name of an app icon, as `iconSvg` takes it. */
+export type IconName = keyof typeof GLYPHS
 
 /** Stroke width for every icon; Hugeicons draws at 1.5, which reads thin at 16px. */
 const STROKE_WIDTH = 1.75
@@ -307,6 +308,35 @@ function icon(name: IconName): IconComponent {
   Icon.displayName = name
 
   return Icon
+}
+
+/** A glyph attribute name as SVG markup writes it: `strokeWidth` becomes `stroke-width`. */
+const svgAttribute = (name: string) =>
+  name.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
+
+const escapeAttribute = (value: string | number) =>
+  String(value).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;")
+
+/**
+ * An icon as SVG markup, for HTML that React does not render (markdown hooks). Decorative: it is
+ * `aria-hidden`, so the element around it carries the label.
+ */
+export function iconSvg(name: IconName, className = ""): string {
+  const parts = GLYPHS[name].map(([tag, attributes]) => {
+    const attrs = Object.entries(attributes).flatMap(([key, value]) => {
+      if (key === "key") return []
+
+      const stroke = key === "strokeWidth" ? STROKE_WIDTH : value
+
+      return [`${svgAttribute(key)}="${escapeAttribute(stroke)}"`]
+    })
+
+    return `<${tag} ${attrs.join(" ")}/>`
+  })
+
+  const classes = className ? ` class="${escapeAttribute(className)}"` : ""
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true"${classes}>${parts.join("")}</svg>`
 }
 
 // One component per GLYPHS name, each named like the icon call sites asked for.
