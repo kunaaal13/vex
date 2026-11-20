@@ -58,7 +58,13 @@ Choose **Open browser** or **Headless** in the terminal. The browser opens with 
 
 The installer checks the archive and installs pinned adapters. It starts a login service on a macOS desktop or in a Linux systemd user session. Without a service manager, it runs in the terminal. To select headless mode without a prompt, pass `bash -s -- --headless`. On Linux, enable lingering if the server stops user services when you sign out.
 
-Run the same command to upgrade. This keeps the current pairing. Use `bash -s -- --repair` after removing the old computer from Vex. Existing automation can still pass a legacy pairing token to a downloaded installer on stdin with `--pair`.
+### Update the runner
+
+The installed `vex` command lives in `~/.local/bin`. The runner checks for updates when it starts and about every six hours while it runs. It verifies each download, then restarts when no work or delivery is pending. Updates keep the pairing and workspace.
+
+Run `vex update` or `vex upgrade` to check now. To turn automatic checks off, run `vex update --disable-auto`. To turn them back on, run `vex update --enable-auto`. Manual updates work with either setting.
+
+If an older install has no `vex` command, run the installer again when the runner is idle. It keeps the current pairing. Use `bash -s -- --repair` after removing the old computer from Vex. Existing automation can still pass a legacy pairing token to a downloaded installer on stdin with `--pair`.
 
 ### Uninstall the login service
 

@@ -37,10 +37,11 @@ import {
   installService,
   requestServiceUninstall,
   RUNNER_REMOVED_EXIT_STATUS,
-  savedLinuxRoot,
+  savedServiceRoot,
   uninstallService,
   unloadRemovedLaunchdService,
 } from "./service"
+import { updateRunner, watchRunnerUpdates } from "./update"
 
 /**
  * The folder to work in when `--root` is not given: the new default, unless the pre-rename folder
@@ -53,7 +54,7 @@ function defaultRoot(): string {
 }
 
 /** This runner's version, shown in Settings → Computers. */
-const VERSION = "0.3.1"
+const VERSION = "0.3.2"
 
 function saveConfig(config: RunnerConfig): void {
   const temporary = `${CONFIG_FILE}.${randomUUID()}.tmp`
@@ -159,11 +160,22 @@ const [command, ...rest] = process.argv.slice(2)
 const args = command ? [command, ...rest] : rest
 const root = flag(args, "root")
 
-if (command === "pair") {
+if (command === "--version" || command === "version") {
+  console.log(VERSION)
+} else if (command === "--help" || command === "-h" || command === "help") {
+  console.log("Usage: vex <start|update|upgrade|pair|install|uninstall> [options]")
+} else if (command === "update" || command === "upgrade") {
+  try {
+    await updateRunner(readConfig().url, rest)
+  } catch (cause) {
+    console.error(errorMessage(cause, "Could not update the runner"))
+    process.exitCode = 1
+  }
+} else if (command === "pair") {
   await pair(rest)
 } else if (command === "install") {
   try {
-    const workspace = resolvePath(root ?? savedLinuxRoot() ?? defaultRoot())
+    const workspace = resolvePath(root ?? savedServiceRoot() ?? defaultRoot())
 
     checkPairedOrigin(flag(args, "url"))
 
@@ -238,7 +250,11 @@ if (command === "pair") {
     },
   })
 
-  const shutdown = () => void runner.stop().then(() => process.exit(0))
+  const stopUpdates = watchRunnerUpdates(runner, config.url)
+  const shutdown = () => {
+    stopUpdates()
+    void runner.stop().then(() => process.exit(0))
+  }
 
   process.on("SIGINT", shutdown)
   process.on("SIGTERM", shutdown)
