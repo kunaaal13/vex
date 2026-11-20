@@ -2,11 +2,11 @@ import {
   appendFileSync,
   existsSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
   realpathSync,
   statSync,
 } from "node:fs"
+import { access, opendir } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, isAbsolute, join } from "node:path"
 
@@ -65,32 +65,45 @@ export async function currentBranch(exec: Exec, folder: string): Promise<string 
 }
 
 /** Whether `folder` is the top of a git repository (its own `.git`, a folder or a worktree file). */
-function isGitTop(folder: string): boolean {
-  return existsSync(join(folder, ".git"))
+async function isGitTop(folder: string): Promise<boolean> {
+  return access(join(folder, ".git")).then(
+    () => true,
+    () => false,
+  )
 }
 
 /**
  * A folder and its child folders (hidden ones and links left out), for picking a project. No path
- * lists the home folder; any other must pass {@link projectFolder}.
+ * lists the home folder; any other must pass {@link projectFolder}. Reads without blocking (the
+ * desktop app runs this in Electron's main process), and checks for a repository only in the
+ * {@link MAX_DIRS} children it returns.
  */
-export async function listDirs(exec: Exec, path: string | null): Promise<DirListing> {
-  const home = realHome()
+export async function listDirs(
+  exec: Exec,
+  path: string | null,
+  homeDir = homedir(),
+): Promise<DirListing> {
+  const home = realHome(homeDir)
   const asked = path ? withoutTrailingSlash(path) : home
-  const folder = asked === home ? home : projectFolder(asked)
+  const folder = asked === home ? home : projectFolder(asked, homeDir)
 
-  const dirs: DirEntry[] = []
+  // Names only: every child must be seen to sort them, but nothing else is read for the rest.
+  const names: string[] = []
 
-  for (const entry of readdirSync(folder, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name.startsWith(".")) continue
-
-    const child = join(folder, entry.name)
-
-    dirs.push({ name: entry.name, path: child, git: isGitTop(child) })
+  for await (const entry of await opendir(folder)) {
+    if (entry.isDirectory() && !entry.name.startsWith(".")) names.push(entry.name)
   }
 
-  dirs.sort((a, b) => a.name.localeCompare(b.name))
+  names.sort((a, b) => a.localeCompare(b))
 
-  const git = isGitTop(folder)
+  const dirs = await Promise.all(
+    names.slice(0, MAX_DIRS).map(async (name): Promise<DirEntry> => {
+      const child = join(folder, name)
+
+      return { name, path: child, git: await isGitTop(child) }
+    }),
+  )
+  const git = await isGitTop(folder)
 
   return {
     path: folder,
@@ -98,7 +111,7 @@ export async function listDirs(exec: Exec, path: string | null): Promise<DirList
     home,
     git,
     branch: git ? await currentBranch(exec, folder) : null,
-    dirs: dirs.slice(0, MAX_DIRS),
+    dirs,
   }
 }
 
