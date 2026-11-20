@@ -77,6 +77,22 @@ add_command() {
   fi
 }
 
+install_adapters() {
+  local runtime=$1
+  local codex claude
+  codex=$(type -P codex || true)
+  claude=$(type -P claude || true)
+
+  if [[ $codex == /* && $claude == /* && -x $codex && -x $claude ]]; then
+    printf '%s\n' 'Using installed Codex and Claude Code. Installing the Vex adapters.'
+    (cd "$runtime" && bun --no-env-file install --frozen-lockfile --ignore-scripts --omit=optional)
+    touch "$runtime/.uses-system-clis"
+  else
+    (cd "$runtime" && bun --no-env-file install --frozen-lockfile --ignore-scripts)
+    if [[ -f $runtime/.uses-system-clis ]]; then rm -- "$runtime/.uses-system-clis"; fi
+  fi
+}
+
 main() {
   local origin=https://app.tryvex.cc
   local repair=false
@@ -191,13 +207,15 @@ main() {
     tar -xzf "$staging/runner.tar.gz" -C "$staging/release"
     [[ -x $staging/release/vex && -f $staging/release/install.sh ]] ||
       fail 'The runner release is incomplete.'
-    (cd "$staging/release" && bun --no-env-file install --frozen-lockfile --ignore-scripts)
+    if [[ $uninstall != true ]]; then install_adapters "$staging/release"; fi
     bun --no-env-file "$staging/release/main.js" --version >/dev/null
     if [[ $uninstall == true ]]; then
       release="$staging/release"
     else
       mv -- "$staging/release" "$release"
     fi
+  elif [[ $uninstall != true && -f $release/.uses-system-clis ]]; then
+    if ! type -P codex >/dev/null || ! type -P claude >/dev/null; then install_adapters "$release"; fi
   fi
 
   if [[ $uninstall == true ]]; then

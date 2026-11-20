@@ -266,7 +266,7 @@ if (command === "--version" || command === "version") {
     config,
     root: resolvePath(root ?? defaultRoot()),
     version: VERSION,
-    launch: scriptLauncher(),
+    launch: scriptLauncher(undefined, (name) => Bun.which(name)),
     ...(uninstallFromVex ? { uninstallService: uninstallFromVex } : {}),
     onRemoved: () => {
       if (!uninstalled) process.exit(removedStatus)
