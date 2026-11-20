@@ -482,6 +482,7 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     thread_id INTEGER NOT NULL, delivery_key TEXT NOT NULL, at INTEGER NOT NULL,
     result TEXT NOT NULL, PRIMARY KEY (thread_id, delivery_key)
   )`,
+  `ALTER TABLE routines ADD COLUMN limit_retry_token TEXT`,
 ]
 
 /** A side chat's row (`side_chats`). */
@@ -594,6 +595,7 @@ export const RoutineRow = z.object({
   missed: z.enum(["skip", "run"]).default("skip"),
   on_limit: z.enum(["wait", "skip"]).default("wait"),
   run_client_id: z.string().nullable().default(null),
+  limit_retry_token: z.string().nullable().default(null),
 })
 
 export type RoutineRow = z.infer<typeof RoutineRow>

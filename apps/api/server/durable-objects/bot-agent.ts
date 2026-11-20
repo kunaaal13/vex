@@ -388,7 +388,7 @@ export class BotAgent extends Agent<Env> {
   }
 
   /** Scheduled: a routine's run, again, once the usage limit that stopped it has reset. */
-  async runRoutineAfterLimit(payload: { id: number; at: number }): Promise<void> {
+  async runRoutineAfterLimit(payload: { id: number; at: number; token?: string }): Promise<void> {
     return runRoutineAfterLimit(this.host, payload)
   }
 

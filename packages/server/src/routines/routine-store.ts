@@ -153,7 +153,7 @@ export function pauseRoutineWithReason(
   reason: string,
 ): void {
   storage.sql.exec(
-    "UPDATE routines SET paused = 1, paused_reason = ?, next_at = NULL WHERE id = ?",
+    "UPDATE routines SET paused = 1, paused_reason = ?, next_at = NULL, limit_retry_token = NULL WHERE id = ?",
     reason,
     id,
   )
@@ -221,7 +221,7 @@ export function updateRoutine(
       quiet_start = ?, quiet_end = ?, check_in = ?, stop_when = ?, missed = COALESCE(?, missed), on_limit = COALESCE(?, on_limit), failures = 0,
       watch_hash = CASE WHEN COALESCE(watch, '') = COALESCE(?, '') THEN watch_hash END,
       watch_text = CASE WHEN COALESCE(watch, '') = COALESCE(?, '') THEN watch_text END,
-      watch = ?
+      watch = ?, limit_retry_token = NULL
       WHERE id = ?`,
     routine.name,
     routine.prompt,
@@ -264,7 +264,7 @@ export function setRoutineNext(storage: DurableObjectStorage, id: number, nextAt
 export function setRoutinePaused(storage: DurableObjectStorage, id: number, paused: boolean) {
   // A user's pause or resume replaces any reason the routine gave, and starts its failures over.
   storage.sql.exec(
-    "UPDATE routines SET paused = ?, paused_reason = NULL, failures = 0 WHERE id = ?",
+    "UPDATE routines SET paused = ?, paused_reason = NULL, failures = 0, limit_retry_token = NULL WHERE id = ?",
     paused ? 1 : 0,
     id,
   )
