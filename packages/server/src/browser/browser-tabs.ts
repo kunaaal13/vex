@@ -72,7 +72,7 @@ interface Tab {
   page: Page
   /** The tab's own CDP session: screencast, Live View and handoff. */
   cdp: CDPSession
-  timer: ReturnType<typeof setTimeout>
+  timer: ReturnType<typeof setTimeout> | undefined
   /** The newest screencast frame, for a viewer that arrives late. */
   last: ScreenFrame
   /** True while the user has the tab; it never closes for idleness then. */
@@ -88,6 +88,7 @@ interface Tab {
  */
 export class BrowserTabs {
   private readonly tabs = new Map<string, Tab>()
+  private readonly opening = new Map<string, Promise<Tab>>()
 
   /** `onFrame` gets every screencast frame of every tab (the Agent's screen), and null on close. */
   /** `profiles` restores saved sign-ins into each new tab and refreshes them when it closes. */
@@ -339,7 +340,23 @@ export class BrowserTabs {
       return current
     }
 
-    if (current) await this.close(key)
+    const pending = this.opening.get(key)
+
+    if (pending) return pending
+
+    const opening = this.openTab(key)
+
+    this.opening.set(key, opening)
+
+    try {
+      return await opening
+    } finally {
+      this.opening.delete(key)
+    }
+  }
+
+  private async openTab(key: string): Promise<Tab> {
+    await this.close(key)
 
     // puppeteer types the binding as `typeof fetch`, which under Bun's types also has `preconnect`.
     const worker = {
@@ -350,32 +367,37 @@ export class BrowserTabs {
     }
 
     const browser = await launch(worker, { keep_alive: IDLE_MS })
-    const page = await browser.newPage()
-    const cdp = await page.createCDPSession()
+    let tab: Tab
 
     try {
+      const page = await browser.newPage()
+      const cdp = await page.createCDPSession()
+
       await protectRequests(page)
+
+      tab = {
+        browser,
+        page,
+        cdp,
+        timer: undefined,
+        last: null,
+        handedOff: false,
+        recording: null,
+        restored: await restore(page, cdp, this.profiles),
+      }
+
+      await page.setViewport({ width: 1280, height: 900 })
+      await this.screencast(key, tab)
     } catch (cause) {
       await browser.close().catch(() => undefined)
 
       throw cause
     }
 
-    const tab: Tab = {
-      browser,
-      page,
-      cdp,
-      timer: setTimeout(() => undefined, 0),
-      last: null,
-      handedOff: false,
-      recording: null,
-      restored: await restore(page, cdp, this.profiles),
-    }
-
-    await page.setViewport({ width: 1280, height: 900 })
     this.tabs.set(key, tab)
     this.keepAlive(key, tab)
-    await this.screencast(key, tab)
+
+    if (tab.last) this.onFrame(key, tab.last)
 
     return tab
   }
@@ -389,7 +411,8 @@ export class BrowserTabs {
         .send("Page.screencastFrameAck", { sessionId: event.sessionId })
         .catch(() => undefined)
       tab.last = { frame: event.data, url: tab.page.url() }
-      this.onFrame(key, tab.last)
+
+      if (this.tabs.get(key) === tab) this.onFrame(key, tab.last)
     })
     await session.send("Page.startScreencast", {
       format: "jpeg",
