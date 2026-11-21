@@ -28,13 +28,16 @@ interface HubInboxHost {
   broadcast(message: string): void
   schedule(when: Date, callback: "wakeInbox"): Promise<void>
   now(): number
-  defer(callback: () => void, ms: number): void
+  defer(callback: () => void, ms: number): () => void
 }
 
-/** A read of one bot's items that has not answered yet; callers waiting on that bot share it. */
+const INBOX_READ_TIMEOUT_MS = 5_000
+
+/** Callers share this slot's completion, which can precede the bot RPC's answer. */
 interface LoadingInbox {
   status: "loading"
-  read: Promise<void>
+  done: Promise<void>
+  finish(): void
 }
 
 /**
@@ -67,7 +70,7 @@ export class HubInbox {
    * items, and waits for reads already under way.
    */
   private async loadInboxes(): Promise<void> {
-    await Promise.all(this.host.listBots().flatMap((bot) => this.loadInbox(bot.id)))
+    await Promise.all([...this.pruneInboxRoster()].flatMap((botId) => this.loadInbox(botId)))
   }
 
   /** The read to wait on for one bot: none once loaded, the one under way, or a new one. */
@@ -76,24 +79,66 @@ export class HubInbox {
 
     if (current?.status === "loaded") return []
 
-    if (current?.status === "loading") return [current.read]
+    if (current?.status === "loading") return [current.done]
 
-    const loading: LoadingInbox = { status: "loading", read: Promise.resolve() }
+    let finish!: () => void
+    const done = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    const loading: LoadingInbox = { status: "loading", done, finish }
 
     this.inboxes.set(botId, loading)
-    loading.read = this.readInbox(botId, loading)
+    const cancelTimer = this.host.defer(
+      () => this.finishInboxRead(botId, loading, null),
+      INBOX_READ_TIMEOUT_MS,
+    )
 
-    return [loading.read]
+    void done.then(cancelTimer)
+    void this.readInbox(botId, loading)
+
+    return [done]
   }
 
-  /** Asks one bot for its inbox items and keeps the answer, unless a push came in meanwhile. */
+  /** Starts the bot read without making waiters depend on the RPC settling. */
   private async readInbox(botId: number, loading: LoadingInbox): Promise<void> {
-    const items = await this.host.inboxItems(botId).catch(() => null)
+    let items: InboxItem[] | null
 
-    // A push or roster removal can replace or discard this read while it is out.
+    try {
+      items = await this.host.inboxItems(botId)
+    } catch {
+      items = null
+    }
+
+    this.finishInboxRead(botId, loading, items)
+  }
+
+  private finishInboxRead(botId: number, loading: LoadingInbox, items: InboxItem[] | null): void {
+    // A push, timeout or roster removal may already have retired this slot.
     if (this.inboxes.get(botId) !== loading) return
 
-    this.inboxes.set(botId, items ? { status: "loaded", items } : { status: "failed" })
+    this.replaceInbox(botId, items ? { status: "loaded", items } : { status: "failed" })
+  }
+
+  private replaceInbox(botId: number, next: BotInbox | null): void {
+    const previous = this.inboxes.get(botId)
+
+    if (next) this.inboxes.set(botId, next)
+    else this.inboxes.delete(botId)
+
+    if (previous?.status === "loading") previous.finish()
+  }
+
+  /** Release removed slots whenever a load or a view observes the authoritative roster. */
+  private pruneInboxRoster(): Set<number> {
+    const known = new Set(this.host.listBots().map((bot) => bot.id))
+
+    for (const id of this.inboxes.keys()) if (!known.has(id)) this.replaceInbox(id, null)
+
+    for (const [key, held] of this.heldWork) {
+      if (!known.has(held.item.botId)) this.heldWork.delete(key)
+    }
+
+    return known
   }
 
   /** The items a bot last reported; none while unknown, loading or failed. */
@@ -131,7 +176,7 @@ export class HubInbox {
         until: now + WORKING_GRACE_MS,
       })
 
-    this.inboxes.set(botId, { status: "loaded", items })
+    this.replaceInbox(botId, { status: "loaded", items })
     this.broadcastInbox()
 
     // Once the grace runs out, the held rows give way to what the bot reported.
@@ -210,13 +255,10 @@ export class HubInbox {
    */
   private inboxView(): InboxEntry[] {
     const now = this.host.now()
-    const known = new Set(this.host.listBots().map((bot) => bot.id))
 
-    for (const id of this.inboxes.keys()) if (!known.has(id)) this.inboxes.delete(id)
+    this.pruneInboxRoster()
 
-    for (const [key, held] of this.heldWork) {
-      if (held.until <= now || !known.has(held.item.botId)) this.heldWork.delete(key)
-    }
+    for (const [key, held] of this.heldWork) if (held.until <= now) this.heldWork.delete(key)
 
     const reported = [...this.inboxes.keys()].flatMap((id) => this.itemsOf(id))
     const items = withHeldWork(

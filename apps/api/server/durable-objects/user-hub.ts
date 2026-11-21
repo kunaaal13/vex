@@ -466,7 +466,9 @@ export class UserHub extends Agent<Env> {
       },
       now: () => Date.now(),
       defer: (callback, ms) => {
-        setTimeout(callback, ms)
+        const timer = setTimeout(callback, ms)
+
+        return () => clearTimeout(timer)
       },
     }))
   }

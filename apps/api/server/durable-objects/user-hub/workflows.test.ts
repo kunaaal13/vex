@@ -178,6 +178,8 @@ test("inbox retains ended work only for known bots and only through the grace ti
     now: () => now,
     defer: (callback) => {
       timers.push(callback)
+
+      return () => {}
     },
     inboxItems: async () => {
       reads++
@@ -235,6 +237,7 @@ interface PendingRead {
 function pendingReads(knownBots?: () => Bot[]) {
   const { storage, sql, listBots, broadcast, schedule } = setup()
   const reads: PendingRead[] = []
+  const timers: { callback: () => void; ms: number; canceled: boolean }[] = []
   const inbox = new HubInbox({
     storage,
     sql,
@@ -242,14 +245,22 @@ function pendingReads(knownBots?: () => Bot[]) {
     broadcast,
     schedule,
     now: () => 1000,
-    defer: () => {},
+    defer(callback, ms) {
+      const timer = { callback, ms, canceled: false }
+
+      timers.push(timer)
+
+      return () => {
+        timer.canceled = true
+      }
+    },
     inboxItems: async () =>
       new Promise<InboxItem[]>((resolve, reject) => {
         reads.push({ resolve, reject })
       }),
   })
 
-  return { inbox, reads }
+  return { inbox, reads, timers }
 }
 
 const unread: InboxItem = {
@@ -313,32 +324,67 @@ test("inbox shares one read between callers waiting on the same bot", async () =
   expect((await second).map((entry) => entry.text)).toEqual(["Done"])
 })
 
-test("a read that answers after a pushed update does not replace it", async () => {
-  const { inbox, reads } = pendingReads()
-  const pending = inbox.inbox()
+test("a pushed update releases all shared waiters before the older RPC answers", async () => {
+  const { inbox, reads, timers } = pendingReads()
+  const first = inbox.inbox()
+  const second = inbox.inbox()
 
   inbox.setBotInbox(1, [{ ...unread, text: "Newer", at: 950 }])
+
+  expect((await first).map((entry) => entry.text)).toEqual(["Newer"])
+  expect((await second).map((entry) => entry.text)).toEqual(["Newer"])
+  expect(timers[0]?.canceled).toBe(true)
+
   reads[0]?.resolve([unread])
 
-  expect((await pending).map((entry) => entry.text)).toEqual(["Newer"])
   expect((await inbox.inbox()).map((entry) => entry.text)).toEqual(["Newer"])
   expect(reads).toHaveLength(1)
 })
 
-test("a read from before roster removal cannot replace a fresh read for that ID", async () => {
+test("observed roster removal releases a hung read and discards its late answer", async () => {
   let bots = [bot]
-  const { inbox, reads } = pendingReads(() => bots)
+  const { inbox, reads, timers } = pendingReads(() => bots)
   const old = inbox.inbox()
 
-  bots = []
-  expect(await inbox.inbox()).toEqual([])
+  bots = [{ ...bot, id: 2 }]
+  const observing = inbox.inbox()
+
+  // Observing the removal releases the old wait even while a new bot's read is pending.
+  expect(await old).toEqual([])
+  expect(timers[0]?.canceled).toBe(true)
+  reads[1]?.resolve([])
+  expect(await observing).toEqual([])
 
   bots = [bot]
   const current = inbox.inbox()
 
-  expect(reads).toHaveLength(2)
-  reads[1]?.resolve([{ ...unread, text: "Fresh" }])
+  expect(reads).toHaveLength(3)
+  reads[2]?.resolve([{ ...unread, text: "Fresh" }])
   expect((await current).map(({ text }) => text)).toEqual(["Fresh"])
   reads[0]?.resolve([unread])
-  expect((await old).map(({ text }) => text)).toEqual(["Fresh"])
+  expect((await inbox.inbox()).map(({ text }) => text)).toEqual(["Fresh"])
+})
+
+test("one timed-out bot does not hide other results and can be retried", async () => {
+  const other = { ...bot, id: 2, name: "Other helper" }
+  const { inbox, reads, timers } = pendingReads(() => [bot, other])
+  const first = inbox.inbox()
+
+  expect(reads).toHaveLength(2)
+  expect(timers[0]?.ms).toBe(5_000)
+  reads[1]?.resolve([{ ...unread, botId: other.id, text: "Other result" }])
+  timers[0]?.callback()
+  expect((await first).map(({ text }) => text)).toEqual(["Other result"])
+  expect(timers[0]?.canceled).toBe(true)
+  expect(timers[1]?.canceled).toBe(true)
+
+  const retry = inbox.inbox()
+
+  expect(reads).toHaveLength(3)
+  // A callback already queued before it was canceled must not settle the retry.
+  timers[0]?.callback()
+  reads[0]?.resolve([unread])
+  reads[2]?.resolve([{ ...unread, text: "Fresh result" }])
+  expect((await retry).map(({ text }) => text)).toEqual(["Fresh result", "Other result"])
+  expect(timers[2]?.canceled).toBe(true)
 })
