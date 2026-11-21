@@ -1,6 +1,6 @@
 import { parseBotAgentName } from "@vex/core/auth/access"
 import { isHandoffTool } from "@vex/core/browser/browser-catalog"
-import type { CardDecision, LogEvent } from "@vex/core/chat/events"
+import type { CardDecision, EventRecord, LogEvent } from "@vex/core/chat/events"
 import { toolLabel } from "@vex/core/connectors/mcp/catalog"
 import { approvalNotice, questionNotice } from "@vex/core/notify/push-messages"
 import { socketError } from "@vex/core/protocol/socket-error"
@@ -11,8 +11,10 @@ import { isUndefined } from "@vex/core/utils/guards"
 import { cardById } from "@vex/server/chat/card-queries"
 import { getAgentByName } from "agents"
 
-import { append } from "../conversation/events"
+import { flushReasoning, flushText, publish } from "../conversation/events"
+import { pushInbox } from "../conversation/inbox"
 import type { BotHost } from "../host"
+import { completeCommittedCardAnswer, recordCardAnswer } from "./card-answer"
 
 /** Approval cards: answers, reminders and expiry for question, secret and handoff cards. */
 
@@ -110,8 +112,17 @@ export function settleCard(
 
   if (!isUndefined(reply)) event.reply = reply
 
-  append(host, card.thread_id, card.turn_id, event)
+  flushText(host, card.turn_id)
+  flushReasoning(host, card.turn_id)
+  recordCardAnswer(host, card, event, (record) => announceCardAnswer(host, record))
+}
 
-  host.state.waiting.get(cardId)?.(decision, reason, reply)
-  host.state.waiting.delete(cardId)
+/** For a card answer already committed alongside another durable update. */
+export function publishCommittedCardAnswer(host: BotHost, record: EventRecord): void {
+  completeCommittedCardAnswer(host, record, (answer) => announceCardAnswer(host, answer))
+}
+
+function announceCardAnswer(host: BotHost, record: EventRecord): void {
+  pushInbox(host)
+  publish(host, record)
 }

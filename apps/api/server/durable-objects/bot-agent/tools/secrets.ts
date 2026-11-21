@@ -27,11 +27,10 @@ import { getAgentByName } from "agents"
 import { z } from "zod"
 
 import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "../constants"
-import { append, flushReasoning, flushText, publicCallId, publish } from "../conversation/events"
-import { pushInbox } from "../conversation/inbox"
+import { append, flushReasoning, flushText, publicCallId } from "../conversation/events"
 import type { BotHost } from "../host"
 import type { TurnTools } from "../types"
-import { pushCard } from "./cards"
+import { publishCommittedCardAnswer, pushCard } from "./cards"
 import {
   checkSecretCard,
   commitSecretCard,
@@ -239,25 +238,8 @@ export async function provideSecret(
   flushText(host, card.turn_id)
   flushReasoning(host, card.turn_id)
   const { row, record } = commitSecretCard(host.storage, card, request, sealed, active)
-  const running = host.state.running.get(card.turn_id)
 
-  if (running) {
-    running.lastActivity = record.at
-    running.lastEventType = "answer"
-  }
-
-  const waiting = host.state.waiting.get(cardId)
-
-  host.state.waiting.delete(cardId)
-  waiting?.("allow")
-
-  try {
-    pushInbox(host)
-    publish(host, record)
-  } catch {
-    // The answer is durable; reconnect can replay it even when live publication failed.
-    console.warn("Could not publish a saved secret's answer")
-  }
+  publishCommittedCardAnswer(host, record)
 
   return toSummary(row)
 }
