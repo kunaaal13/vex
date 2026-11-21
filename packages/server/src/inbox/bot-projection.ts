@@ -163,10 +163,11 @@ export function inboxItems(
   return [...cards, ...limits, ...routines, ...working, ...unread, ...failed]
 }
 
-/** The user has read a chat up to `seq`. Never moves backwards. */
+/** Marks a real event in this chat as seen. Never moves backwards. */
 export function markSeen(storage: DurableObjectStorage, threadId: number, seq: number): void {
   storage.sql.exec(
-    `INSERT INTO thread_seen (thread_id, seq) VALUES (?, ?)
+    `INSERT INTO thread_seen (thread_id, seq)
+      SELECT thread_id, seq FROM events WHERE thread_id = ? AND seq = ?
       ON CONFLICT (thread_id) DO UPDATE SET seq = MAX(seq, excluded.seq)`,
     threadId,
     seq,
