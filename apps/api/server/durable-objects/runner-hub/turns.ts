@@ -56,6 +56,11 @@ interface PendingTurn {
   offline: ReturnType<typeof setTimeout> | null
 }
 
+interface PendingSteer {
+  runnerId: string
+  resolve: (outcome: SteerOutcome) => void
+}
+
 /** How long a steer waits for the runner's answer before the bot falls back to stop-and-rerun. */
 const STEER_ANSWER_MS = 10_000
 
@@ -63,7 +68,7 @@ const STEER_ANSWER_MS = 10_000
 export class RunnerTurns {
   private readonly turns = new Map<string, PendingTurn>()
   /** Steers sent to a runner, waiting for its `turn.steered`, by steer id. */
-  private readonly steerRequests = new Map<string, (outcome: SteerOutcome) => void>()
+  private readonly steerRequests = new Map<string, PendingSteer>()
   /** The caller's stop key → this hub's turn id, while the turn runs. */
   private readonly stopKeys = new Map<string, string>()
 
@@ -156,7 +161,10 @@ export class RunnerTurns {
       }
 
       case "turn.steered": {
-        this.steerRequests.get(message.steerId)?.(message.outcome)
+        const request = this.steerRequests.get(message.steerId)
+
+        if (request?.runnerId === runnerId) request.resolve(message.outcome)
+
         break
       }
     }
@@ -300,7 +308,7 @@ export class RunnerTurns {
         if (this.steerRequests.delete(steerId)) resolve(outcome)
       }
 
-      this.steerRequests.set(steerId, settle)
+      this.steerRequests.set(steerId, { runnerId: turn.runnerId, resolve: settle })
       timeout = setTimeout(() => settle("failed"), STEER_ANSWER_MS)
 
       try {
