@@ -6,6 +6,7 @@ import type { Bot } from "@vex/core/bots/schema"
 import { cardNeedsUser } from "@vex/core/desk/desk"
 import { botStatus, needsYouCount } from "@vex/core/inbox/inbox"
 import type { InboxItem } from "@vex/core/inbox/schema"
+import { cn } from "cn"
 import { type ReactNode, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { z } from "zod"
 
@@ -22,6 +23,9 @@ import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { AmbientBackground } from "@/shared/ui/effects/ambient-background"
 import { ArrowRight } from "@/shared/ui/icons"
+import { PageBody } from "@/shared/ui/page-body"
+import { DISPLAY_TITLE } from "@/shared/ui/page-header"
+import { StatusDot as ToneDot } from "@/shared/ui/status-chip"
 
 import {
   chooseGreeting,
@@ -69,7 +73,7 @@ function HomeGreeting({
   }, [line, setHistory])
 
   return (
-    <h1 className="font-display text-[30px] leading-tight font-medium tracking-[-0.02em] text-balance break-words text-foreground sm:text-[34px]">
+    <h1 className={cn(DISPLAY_TITLE, "text-3xl break-words sm:text-4xl")}>
       {formatGreeting(line, name)}
     </h1>
   )
@@ -84,9 +88,9 @@ function NeedsYou({ count }: { count: number }) {
   return (
     <Link
       to="/inbox"
-      className="group inline-flex h-7 items-center gap-2 justify-self-center rounded-full bg-warning/10 px-3 text-md text-foreground transition-colors hover:bg-warning/16"
+      className="group inline-flex h-7 items-center gap-2 justify-self-center rounded-full border border-warning-edge bg-warning-tint px-3 text-md text-foreground transition-colors hover:border-warning focus-visible:focus-ring"
     >
-      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
+      <ToneDot tone="warning" />
       {label}
       <ArrowRight
         aria-hidden="true"
@@ -119,7 +123,7 @@ function BotShortcut({ bot, inbox }: { bot: Bot; inbox: readonly InboxItem[] }) 
             className="ring-app-content"
           />
         </span>
-        <span className="max-w-40 shrink-0 truncate text-sm font-medium text-foreground">
+        <span className="max-w-40 shrink-0 truncate text-md font-medium text-foreground">
           {bot.name}
         </span>
         {role ? <span className="hidden min-w-0 truncate sm:inline">{role}</span> : null}
@@ -229,55 +233,71 @@ export function HomePage({ user }: { user: SessionUser }) {
   const period = greetingPeriod(hour)
 
   return (
-    <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <AmbientBackground dotMask="[mask-image:radial-gradient(ellipse_75%_65%_at_50%_42%,#000_30%,transparent_78%)]" />
-      <div className="relative mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 sm:px-6">
-        {/* Bottom padding lifts the greeting and box a little above the middle. */}
-        <section
-          aria-label={vector ? "Ask Vector" : "Home"}
-          className="grid flex-1 content-center gap-7 pt-12 pb-[max(3rem,10vh)]"
-        >
-          <NeedsYou count={needsYou} />
-          <div className="min-w-0 text-center">
-            <HomeGreeting
-              key={`${userId}:${period}`}
-              name={name}
-              userId={userId}
-              hour={hour}
-              period={period}
-            />
-          </div>
-          {showDraft ? <HomeComposerDraft draft={pendingDraft} /> : null}
-          {vector ? (
-            <Suspense fallback={null}>
-              <VectorComposer userId={userId} vector={vector} pendingDraft={pendingDraft} />
-            </Suspense>
-          ) : null}
-          {start.kind === "failed" ? (
-            <div role="alert" className="grid justify-items-center gap-2 text-md text-destructive">
-              <p>Could not load Vector.</p>
-              <Button variant="outline" onClick={() => void bots.refetch()}>
-                Try again
-              </Button>
+    <main className="relative flex min-h-0 flex-1 flex-col">
+      {/* Outside the scroller, so the texture stays behind the window instead of scrolling away. */}
+      <AmbientBackground />
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {/* The hero inset lifts the greeting and box a little above the middle. */}
+        <PageBody inset="hero" className="relative flex-1">
+          <section aria-label={vector ? "Ask Vector" : "Home"} className="grid gap-7">
+            <NeedsYou count={needsYou} />
+            <div className="min-w-0 text-center">
+              <HomeGreeting
+                key={`${userId}:${period}`}
+                name={name}
+                userId={userId}
+                hour={hour}
+                period={period}
+              />
             </div>
-          ) : null}
-          {start.kind === "first-bot" ? (
-            <StartBlock
-              title="No bot yet"
-              line="Bots do the work in Vex. Tell one what you need and it takes it from there."
-            >
-              <Button render={<Link to="/bots/new" />}>Create a bot</Button>
-            </StartBlock>
-          ) : null}
-          {start.kind === "no-vector" ? (
-            <StartBlock title="Vector is not in your bot list" line="Your bots are in the sidebar.">
-              <Button variant="outline" onClick={() => void bots.refetch()}>
-                Try again
-              </Button>
-            </StartBlock>
-          ) : null}
-          {yours ? <BotShortcuts bots={yours} inbox={inboxItems} /> : null}
-        </section>
+            {showDraft ? <HomeComposerDraft draft={pendingDraft} /> : null}
+            {vector ? (
+              <Suspense fallback={null}>
+                <VectorComposer userId={userId} vector={vector} pendingDraft={pendingDraft} />
+              </Suspense>
+            ) : null}
+            {start.kind === "failed" ? (
+              <div
+                role="alert"
+                className="grid justify-items-center gap-2 text-md text-destructive"
+              >
+                <p>Could not load Vector.</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={bots.isFetching}
+                  onClick={() => void bots.refetch()}
+                >
+                  Try again
+                </Button>
+              </div>
+            ) : null}
+            {start.kind === "first-bot" ? (
+              <StartBlock
+                title="No bots yet"
+                line="Bots do the work in Vex. Tell one what you need and it takes it from there."
+              >
+                <Button render={<Link to="/bots/new" />}>New bot</Button>
+              </StartBlock>
+            ) : null}
+            {start.kind === "no-vector" ? (
+              <StartBlock
+                title="Vector isn't available right now"
+                line="Reload your bots, or open one from the sidebar."
+              >
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={bots.isFetching}
+                  onClick={() => void bots.refetch()}
+                >
+                  Reload bots
+                </Button>
+              </StartBlock>
+            ) : null}
+            {yours ? <BotShortcuts bots={yours} inbox={inboxItems} /> : null}
+          </section>
+        </PageBody>
       </div>
     </main>
   )

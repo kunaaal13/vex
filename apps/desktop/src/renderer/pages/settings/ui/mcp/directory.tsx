@@ -9,12 +9,8 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { useDebouncedValue } from "@/shared/hooks/use-debounced-value"
 import { ServiceLogo } from "@/shared/ui/brand-logo"
 import { Loader2, Plus } from "@/shared/ui/icons"
-import {
-  SettingsCard,
-  SettingsEmptyState,
-  SettingsLogo,
-  SettingsSection,
-} from "@/shared/ui/settings-panel"
+import { SettingsCard, SettingsLogo, SettingsSection } from "@/shared/ui/settings-panel"
+import { EmptyState } from "@/shared/ui/state-view"
 
 const SEARCH_DELAY_MS = 400
 
@@ -83,9 +79,13 @@ export function Directory({
           <p className="text-xs text-muted-foreground">
             Anyone can publish to the registry, so connect only what you trust the publisher of.
           </p>
-          {searchError ? <p className="text-xs text-destructive">{searchError}</p> : null}
+          {searchError ? (
+            <p role="alert" className="text-xs text-destructive">
+              {searchError}
+            </p>
+          ) : null}
           {found.length === 0 && !searching && !searchError ? (
-            <SettingsEmptyState>No registry result matches “{trimmed}”.</SettingsEmptyState>
+            <EmptyState className="py-2" title={`No registry result matches “${trimmed}”.`} />
           ) : null}
           {found.length > 0 ? (
             <SettingsCard>
@@ -148,7 +148,7 @@ function DirectoryRow({
       onClick={() => void onPick(entry)}
       aria-label={`Connect ${entry.title}`}
       title={`${entry.description || entry.title} · ${auth}${skillNote}`}
-      className="group flex w-full min-w-0 cursor-pointer items-center gap-3 px-4 py-3 text-left transition-colors outline-none hover:bg-hover focus-visible:focus-ring-inset disabled:cursor-wait"
+      className="group flex min-h-14 w-full min-w-0 cursor-pointer items-center gap-3 p-4 text-left transition-colors outline-none hover:bg-hover focus-visible:focus-ring-inset disabled:cursor-wait"
     >
       <SettingsLogo>
         <ServiceLogo name={entry.title} url={entry.url} />

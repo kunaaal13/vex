@@ -119,7 +119,7 @@ export function MarkdownEditor({
           onChange={(event) => onChange(event.target.value)}
           placeholder={placeholder}
           spellCheck={false}
-          className="min-h-80 flex-1 resize-none bg-transparent px-4 py-3 font-mono text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground"
+          className="min-h-80 flex-1 resize-none bg-transparent px-4 py-3 font-mono text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground focus-visible:focus-ring-inset"
         />
       ) : (
         <div className="min-h-80 flex-1 px-5 py-4">
@@ -129,7 +129,7 @@ export function MarkdownEditor({
             <button
               type="button"
               onClick={() => setMode("edit")}
-              className="grid h-full min-h-72 w-full cursor-pointer place-items-center rounded-lg text-md text-muted-foreground transition-colors hover:text-foreground"
+              className="grid h-full min-h-72 w-full cursor-pointer place-items-center rounded-lg text-md text-muted-foreground transition-colors hover:text-foreground focus-visible:focus-ring-inset"
             >
               {empty ?? "Nothing here yet. Click to write."}
             </button>

@@ -11,6 +11,8 @@ import { useTimeout } from "@/shared/hooks/use-timeout"
 import { desktopBridge } from "@/shared/lib/desktop"
 import { type PlanEngine, type PlanReading, resetsIn } from "@/shared/lib/plan-usage"
 import { EngineLogo } from "@/shared/ui/brand-logo"
+import { Button } from "@/shared/ui/button"
+import { IconButton } from "@/shared/ui/icon-button"
 import { Pin, PinOff, TriangleAlert } from "@/shared/ui/icons"
 import { useSidebar } from "@/shared/ui/sidebar"
 
@@ -29,8 +31,8 @@ const DOUBLE = { size: 34, stroke: 2.25, box: "size-8.5", icon: "size-3" }
 const RING_SPACING = 4.5
 const PIN_SCHEMA = z.boolean()
 
-/** The sidebar's own 300ms ease-sheet: the panel's height and its content fade ride one transition. */
-const PANEL_MOTION = "duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
+/** The sidebar's own sheet motion: the panel's height and its content fade ride one transition. */
+const PANEL_MOTION = "duration-(--motion-sheet) ease-sheet motion-reduce:transition-none"
 
 type Window = PlanReading["windows"][number]
 
@@ -94,8 +96,8 @@ function Rings({ reading }: { reading: PlanReading }) {
                   pathLength={100}
                   strokeDasharray={`${remaining} 100`}
                   className={cn(
-                    "transition-[stroke-dasharray] duration-500 motion-reduce:transition-none",
-                    isCritical(window) ? "stroke-red-500" : "stroke-foreground",
+                    "transition-[stroke-dasharray] duration-500 ease-out motion-reduce:transition-none",
+                    isCritical(window) ? "stroke-destructive" : "stroke-foreground",
                   )}
                 />
               ) : null}
@@ -228,10 +230,12 @@ export function PlanUsage({
     setClosing(false)
   }
 
+  // A Button, not an IconButton: hovering opens the panel itself, so a tooltip would only cover it.
   const trigger = primary ? (
-    <button
+    <Button
       ref={triggerRef}
-      type="button"
+      variant="ghost"
+      size="icon-lg"
       aria-label={`${ENGINE_LABEL[primary.engineId]} usage: ${summary || "not available"}`}
       aria-expanded={expanded}
       aria-controls="sidebar-plan-usage"
@@ -254,10 +258,10 @@ export function PlanUsage({
           setOpen(!open)
         }
       }}
-      className="relative grid size-10 shrink-0 place-items-center rounded-lg text-foreground transition-colors hover:bg-sidebar-accent focus-visible:focus-ring motion-reduce:transition-none"
+      className="size-10 rounded-lg text-foreground hover:bg-sidebar-accent hover:text-foreground sm:size-10 [&_svg]:mx-0 [&_svg:not([class*='opacity-'])]:opacity-100"
     >
       <Rings reading={primary} />
-    </button>
+    </Button>
   ) : null
 
   return (
@@ -318,23 +322,22 @@ export function PlanUsage({
                 <Link
                   to="/settings/models"
                   onKeyDown={closeOnEscape}
-                  className="text-xs text-muted-foreground hover:text-foreground"
+                  className="rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:focus-ring"
                 >
                   Manage
                 </Link>
-                <button
-                  type="button"
-                  aria-label={pinned ? "Unpin usage" : "Pin usage"}
+                <IconButton
+                  label={pinned ? "Unpin usage" : "Pin usage"}
                   aria-pressed={pinned}
                   onKeyDown={closeOnEscape}
                   onClick={() => setPinned(!pinned)}
-                  className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:focus-ring"
+                  className="hover:bg-sidebar-accent"
                 >
                   {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
-                </button>
+                </IconButton>
               </div>
             </div>
-            <div className="divide-y divide-sidebar-border/60">
+            <div className="divide-y divide-sidebar-border">
               {(primary ? [primary, ...readings.filter((reading) => reading !== primary)] : []).map(
                 (reading) => (
                   <UsageDetails

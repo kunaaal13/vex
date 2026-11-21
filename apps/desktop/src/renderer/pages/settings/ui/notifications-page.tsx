@@ -4,11 +4,11 @@ import { useState } from "react"
 import { useHubActions } from "@/shared/api/hub"
 import { desktopBridge } from "@/shared/lib/desktop"
 import { Button } from "@/shared/ui/button"
+import { PageHeader } from "@/shared/ui/page-header"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 
 import { NotificationHistoryCard } from "./notification-history-card"
 import { QuietHoursCard } from "./quiet-hours-card"
-import { SettingsHeader } from "./settings-layout"
 import { WebNotificationsRows } from "./web-notifications-card"
 
 /** Notifications: a test on this computer, when bots may interrupt, and what was sent lately. */
@@ -39,7 +39,7 @@ export function NotificationsPage() {
 
   return (
     <>
-      <SettingsHeader
+      <PageHeader
         title="Notifications"
         description="When bots may interrupt you, and what Vex has sent lately."
       />
@@ -55,9 +55,10 @@ export function NotificationsPage() {
               </Button>
             }
           >
-            {message ? (
-              <output className="block pt-3 text-md text-muted-foreground">{message}</output>
-            ) : null}
+            {/* Mounted empty so a screen reader hears the result when it arrives. */}
+            <output className="block text-md text-muted-foreground not-empty:pt-3">
+              {message}
+            </output>
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>

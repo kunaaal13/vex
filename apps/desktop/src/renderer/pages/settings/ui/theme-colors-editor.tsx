@@ -39,7 +39,8 @@ import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-co
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 import { Slider } from "@/shared/ui/slider"
 import { Textarea } from "@/shared/ui/textarea"
-import { toast } from "@/shared/ui/toast"
+import { LASTING_TOAST, toast } from "@/shared/ui/toast"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 type SemanticKey = keyof ChromeTheme["semanticColors"]
 
@@ -219,12 +220,22 @@ export function ThemeColorsEditor() {
     })
   }
 
+  /** Drops this look's edits, with an Undo that puts them back. */
   function reset() {
+    const previous = choice
+    const resetVariant = variant
     const custom = { ...choice.custom }
 
     delete custom[choice.preset]
     setLifted(null)
-    update(variant, { preset: choice.preset, colors: null, custom })
+    update(resetVariant, { preset: choice.preset, colors: null, custom })
+    toast.success(
+      `${VARIANT_NAMES[resetVariant]} colours reset to ${preset?.label ?? "the preset"}`,
+      {
+        duration: LASTING_TOAST,
+        action: { label: "Undo", onClick: () => update(resetVariant, previous) },
+      },
+    )
   }
 
   function editSemantic(key: SemanticKey, value: string) {
@@ -238,7 +249,7 @@ export function ThemeColorsEditor() {
     )
 
     if (copied) toast.success(`${VARIANT_NAMES[variant]} theme copied`)
-    else toast.error("Could not copy the theme. Try again.")
+    else toast.error("Could not copy the theme. Try again.", { duration: LASTING_TOAST })
   }
 
   function imported(importedVariant: ThemeVariant, next: VariantTheme) {
@@ -270,17 +281,19 @@ export function ThemeColorsEditor() {
             <SegmentedControlItem value="dark">Dark</SegmentedControlItem>
           </SegmentedControl>
           <DropdownMenu>
-            <DropdownMenuTrigger
-              render={<Button variant="ghost" size="icon-sm" aria-label="Theme actions" />}
-            >
-              <MoreHorizontal aria-hidden="true" />
-            </DropdownMenuTrigger>
+            <IconTooltip label="More theme actions">
+              <DropdownMenuTrigger
+                render={<Button variant="ghost" size="icon-sm" className="rounded-md" />}
+              >
+                <MoreHorizontal aria-hidden="true" />
+              </DropdownMenuTrigger>
+            </IconTooltip>
             <DropdownMenuContent align="end" className="w-44">
               <DropdownMenuItem onSelect={() => void copy()}>
                 <Copy aria-hidden="true" /> Copy theme
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setImporting(true)}>
-                <Download aria-hidden="true" /> Import theme
+                <Download aria-hidden="true" /> Import theme…
               </DropdownMenuItem>
               {choice.colors ? (
                 <>

@@ -1,16 +1,16 @@
-// The bot gallery: one column with a centred header, the search, quiet category pills, then sections
-// of flat two-column rows and a quiet line pointing to a bot from scratch.
+// The bot gallery: one column with the header, the search, a category filter, then sections of flat
+// two-column rows.
 
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { errorMessage } from "@vex/core/shared/errors"
 import type { TemplateListing } from "@vex/core/templates/template-schema"
-import { cn } from "cn"
 import { useDeferredValue, useEffect, useMemo } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Button } from "@/shared/ui/button"
+import { Delayed } from "@/shared/ui/delayed"
 import { SearchIcon } from "@/shared/ui/icons"
 import {
   InputGroup,
@@ -18,9 +18,12 @@ import {
   InputGroupInput,
   InputGroupText,
 } from "@/shared/ui/input-group"
+import { PageBody } from "@/shared/ui/page-body"
 import { PageHeader } from "@/shared/ui/page-header"
-import { SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
+import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
+import { SettingsSection } from "@/shared/ui/settings-panel"
 import { Skeleton } from "@/shared/ui/skeleton"
+import { EmptyState, ErrorState } from "@/shared/ui/state-view"
 
 import { filterTemplates, GALLERY_TABS, type GalleryTab } from "../model/gallery-filter"
 import { TemplateCard } from "./template-card"
@@ -29,33 +32,6 @@ import { TemplateDialog } from "./template-dialog"
 const galleryRoute = getRouteApi("/_authed/bots/gallery")
 
 const SKELETON_ROWS = ["a", "b", "c", "d", "e", "f"]
-
-/** One quiet category pill under the search; the selected one takes the secondary fill. */
-function TabPill({
-  label,
-  active,
-  onClick,
-}: {
-  label: string
-  active: boolean
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={cn(
-        "inline-flex h-8 shrink-0 cursor-pointer items-center rounded-full border border-border/70 px-3 text-md transition-colors outline-none focus-visible:focus-ring",
-        active
-          ? "bg-secondary text-foreground"
-          : "text-muted-foreground hover:border-foreground/20 hover:bg-hover hover:text-foreground",
-      )}
-    >
-      {label}
-    </button>
-  )
-}
 
 /** A titled run of template rows, two to a row from small screens up. */
 function TemplateSection({
@@ -71,12 +47,47 @@ function TemplateSection({
 
   return (
     <SettingsSection title={title}>
-      <ul className="-mx-2 grid grid-cols-1 sm:grid-cols-2">
+      <ul className="-mx-3 grid grid-cols-1 sm:grid-cols-2">
         {templates.map((template) => (
           <TemplateCard key={template.id} template={template} onOpen={onOpen} />
         ))}
       </ul>
     </SettingsSection>
+  )
+}
+
+/** No template matches: name the search and offer a way out, or widen the category. */
+function NoMatch({
+  query,
+  onClearSearch,
+  onShowAll,
+}: {
+  query: string
+  onClearSearch: () => void
+  onShowAll: () => void
+}) {
+  if (query.trim()) {
+    return (
+      <EmptyState
+        title={`No bots match “${query.trim()}”.`}
+        action={
+          <Button variant="outline" size="sm" onClick={onClearSearch}>
+            Clear search
+          </Button>
+        }
+      />
+    )
+  }
+
+  return (
+    <EmptyState
+      title="No bots in this category yet."
+      action={
+        <Button variant="outline" size="sm" onClick={onShowAll}>
+          Show all bots
+        </Button>
+      }
+    />
   )
 }
 
@@ -86,7 +97,6 @@ export function BotGalleryPage() {
   const catalog = useQuery(hubQueries.templates(userId))
 
   const templates = catalog.data ?? null
-  const error = catalog.error ? errorMessage(catalog.error, "Could not load the gallery") : null
 
   const { category: tab, q: query, template: templateId } = galleryRoute.useSearch()
   const navigate = galleryRoute.useNavigate()
@@ -122,54 +132,77 @@ export function BotGalleryPage() {
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto grid w-full max-w-3xl gap-6 px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
+      <PageBody className="grid gap-6">
         <PageHeader
           spaceAfter="grid"
           title="Bot gallery"
           action={
             <Button variant="outline" render={<Link to="/bots/new" />}>
-              Create bot
+              New bot
             </Button>
           }
         />
 
         <div className="grid gap-3">
-          <InputGroup className="rounded-xl bg-background/70 shadow-xs">
+          <InputGroup>
             <InputGroupAddon>
               <InputGroupText>
                 <SearchIcon aria-hidden="true" className="size-4 text-muted-foreground" />
               </InputGroupText>
             </InputGroupAddon>
             <InputGroupInput
-              aria-label="Search templates"
+              aria-label="Search bots"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search bots"
             />
           </InputGroup>
-          <div className="flex flex-wrap gap-2">
+          <SegmentedControl
+            aria-label="Category"
+            value={tab}
+            className="h-auto max-w-full flex-wrap justify-self-start"
+            onValueChange={(next) => {
+              const category = tabs.find((name) => name === next)
+
+              if (category) setTab(category)
+            }}
+          >
             {tabs.map((name) => (
-              <TabPill key={name} label={name} active={tab === name} onClick={() => setTab(name)} />
+              <SegmentedControlItem key={name} value={name}>
+                {name}
+              </SegmentedControlItem>
             ))}
-          </div>
+          </SegmentedControl>
         </div>
 
         <div>
-          {error ? <SettingsEmptyState>{error}</SettingsEmptyState> : null}
-          {!error && templates === null ? (
-            <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-              {SKELETON_ROWS.map((key) => (
-                <Skeleton key={key} className="h-[68px] w-full rounded-xl" />
-              ))}
-            </div>
+          {templates === null && catalog.error ? (
+            <ErrorState
+              message={errorMessage(catalog.error, "Couldn't load the gallery.")}
+              onRetry={() => void catalog.refetch()}
+              retrying={catalog.isRefetching}
+            />
+          ) : null}
+          {templates === null && !catalog.error ? (
+            <Delayed>
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2" aria-hidden="true">
+                {SKELETON_ROWS.map((key) => (
+                  <Skeleton key={key} className="h-17 w-full rounded-lg" />
+                ))}
+              </div>
+            </Delayed>
           ) : null}
           {templates !== null && shown.length === 0 ? (
-            <SettingsEmptyState>No bots match. Try another word or category.</SettingsEmptyState>
+            <NoMatch
+              query={deferredQuery}
+              onClearSearch={() => setQuery("")}
+              onShowAll={() => setTab("All")}
+            />
           ) : null}
           <TemplateSection title="From Vex" templates={builtIn} onOpen={setOpen} />
           <TemplateSection title="Shared by people here" templates={published} onOpen={setOpen} />
         </div>
-      </div>
+      </PageBody>
 
       <TemplateDialog
         template={open}

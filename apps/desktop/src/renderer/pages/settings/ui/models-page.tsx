@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 import { CONNECTIONS, CONNECTION_GROUPS, type Connection } from "@vex/core/engines/connections"
-import { errorMessage } from "@vex/core/shared/errors"
 import { isUndefined } from "@vex/core/shared/guards"
 import type { ApiKeyProvider, ApiKeySummary } from "@vex/core/vault/key-schema"
 import { type FormEvent, useState } from "react"
@@ -30,9 +29,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
-import { ChevronRight, MoreHorizontal, Search } from "@/shared/ui/icons"
+import { ChevronRight, MoreHorizontal, RefreshCw, Search, Trash2 } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
+import { PageHeader } from "@/shared/ui/page-header"
 import {
   SettingsCard,
   SettingsRow,
@@ -40,10 +40,10 @@ import {
   SettingsSection,
   SettingsStatus,
 } from "@/shared/ui/settings-panel"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { ConnectProviderDialog } from "./connect-provider-dialog"
-import { SettingsHeader } from "./settings-layout"
 
 /** A sign-in credential has no meaningful tail to show; an API key shows its last 4 characters. */
 function showsTail(row: Connection): boolean {
@@ -193,7 +193,7 @@ export function ModelsPage() {
       title: `Remove the ${row.label} connection?`,
       description: "Bots using it stop until you connect it again.",
       destructive: true,
-      confirmLabel: "Remove",
+      confirmLabel: "Remove connection",
     })
 
     if (confirmed) removal.mutate(row.provider)
@@ -204,7 +204,7 @@ export function ModelsPage() {
       title: "Remove your own endpoint?",
       description: "Bots using it stop until you connect it again.",
       destructive: true,
-      confirmLabel: "Remove",
+      confirmLabel: "Remove endpoint",
     })
 
     if (confirmed) customRemoval.mutate(undefined)
@@ -229,30 +229,26 @@ export function ModelsPage() {
 
   return (
     <>
-      <SettingsHeader title="Models" description="Sign in to a plan, or add a provider key." />
+      <PageHeader title="Models" description="Sign in to a plan, or add a provider key." />
 
-      {keys.error ? (
-        <div className="mb-4 flex items-center gap-3">
-          <p role="alert" className="text-md text-destructive">
-            {errorMessage(keys.error, "Could not load your connections.")}
-          </p>
-          <Button variant="outline" size="sm" onClick={() => void keys.refetch()}>
-            Retry
-          </Button>
-        </div>
+      {keys.isError ? (
+        <ErrorState
+          className="pt-0"
+          message="Couldn't load your connections."
+          onRetry={() => void keys.refetch()}
+          retrying={keys.isFetching}
+        />
       ) : null}
-      {custom.error ? (
-        <div className="mb-4 flex items-center gap-3">
-          <p role="alert" className="text-md text-destructive">
-            {errorMessage(custom.error, "Could not load your own endpoint.")}
-          </p>
-          <Button variant="outline" size="sm" onClick={() => void custom.refetch()}>
-            Retry
-          </Button>
-        </div>
+      {custom.isError ? (
+        <ErrorState
+          className="pt-0"
+          message="Couldn't load your own endpoint."
+          onRetry={() => void custom.refetch()}
+          retrying={custom.isFetching}
+        />
       ) : null}
       {keys.isPending || custom.isPending ? (
-        <output className="mb-4 block text-md text-muted-foreground">Loading connections…</output>
+        <LoadingState className="pt-0">Loading connections…</LoadingState>
       ) : null}
 
       <div className="relative mb-6 w-full">
@@ -274,29 +270,29 @@ export function ModelsPage() {
         <SettingsSection title="Connected">
           <SettingsCard>
             {shownConnected.map((item) => (
-              <div key={item.id} className="flex min-h-14 items-center gap-3 p-4">
-                <SettingsLogo>
-                  <EngineLogo engine={item.id} />
-                </SettingsLogo>
-                <span className="grid min-w-0 flex-1 gap-0.5">
-                  <span className="truncate text-md font-medium text-foreground">{item.label}</span>
-                  <span className="truncate text-md text-muted-foreground">{item.detail}</span>
-                </span>
-                {item.removable ? (
-                  <ConnectedMenu
-                    busy={removal.isPending || customRemoval.isPending}
-                    onReplace={
-                      item.connection?.kind === "credential" && item.connection.enrollmentPaused
-                        ? null
-                        : () =>
-                            item.connection ? setConnecting(item.connection) : setCustomOpen(true)
-                    }
-                    onRemove={() =>
-                      item.connection ? void onRemove(item.connection) : void onRemoveCustom()
-                    }
-                  />
-                ) : null}
-              </div>
+              <SettingsRow
+                key={item.id}
+                logo={<EngineLogo engine={item.id} />}
+                title={item.label}
+                description={item.detail}
+                control={
+                  item.removable ? (
+                    <ConnectedMenu
+                      label={item.label}
+                      busy={removal.isPending || customRemoval.isPending}
+                      onReplace={
+                        item.connection?.kind === "credential" && item.connection.enrollmentPaused
+                          ? null
+                          : () =>
+                              item.connection ? setConnecting(item.connection) : setCustomOpen(true)
+                      }
+                      onRemove={() =>
+                        item.connection ? void onRemove(item.connection) : void onRemoveCustom()
+                      }
+                    />
+                  ) : null
+                }
+              />
             ))}
           </SettingsCard>
         </SettingsSection>
@@ -348,9 +344,14 @@ export function ModelsPage() {
       ) : null}
 
       {nothingFound ? (
-        <p className="mt-6 px-1 text-md text-muted-foreground">
-          No plan or provider matches “{query.trim()}”.
-        </p>
+        <EmptyState
+          title={`No plan or provider matches “${query.trim()}”.`}
+          action={
+            <Button variant="outline" size="sm" onClick={() => setQuery("")}>
+              Clear search
+            </Button>
+          }
+        />
       ) : null}
 
       <ConnectProviderDialog
@@ -429,24 +430,26 @@ export function ModelsPage() {
 
 /** A connected provider's menu: connect it again, or remove it. */
 function ConnectedMenu({
+  label,
   busy,
   onReplace,
   onRemove,
 }: {
+  /** The connection's name, for the trigger's accessible name. */
+  label: string
   busy: boolean
   onReplace: (() => void) | null
   onRemove: () => void
 }) {
   return (
     <DropdownMenu>
-      <IconTooltip label="Connection actions">
+      <IconTooltip label={`More for ${label}`}>
         <DropdownMenuTrigger
           render={
             <Button
               variant="ghost"
               size="icon-sm"
-              className="text-muted-foreground"
-              aria-label="Connection actions"
+              className="rounded-md text-muted-foreground"
               disabled={busy}
             />
           }
@@ -457,12 +460,16 @@ function ConnectedMenu({
       <DropdownMenuContent align="end" className="w-40">
         {onReplace ? (
           <>
-            <DropdownMenuItem onClick={onReplace}>Replace…</DropdownMenuItem>
+            <DropdownMenuItem onClick={onReplace}>
+              <RefreshCw aria-hidden="true" />
+              Replace…
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
           </>
         ) : null}
         <DropdownMenuItem variant="destructive" onClick={onRemove}>
-          Remove
+          <Trash2 aria-hidden="true" />
+          Remove…
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -475,12 +482,14 @@ function AvailableRow({ id, label, onOpen }: { id: string; label: string; onOpen
     <button
       type="button"
       onClick={onOpen}
-      className="flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-hover focus-visible:focus-ring-inset"
+      className="flex min-h-14 w-full items-center gap-3 p-4 text-left transition-colors hover:bg-hover focus-visible:focus-ring-inset"
     >
       <SettingsLogo>
         <EngineLogo engine={id} />
       </SettingsLogo>
-      <span className="min-w-0 flex-1 truncate text-md font-medium text-foreground">{label}</span>
+      <span className="min-w-0 flex-1 truncate text-md font-medium text-foreground" title={label}>
+        {label}
+      </span>
       <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
     </button>
   )

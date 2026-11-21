@@ -1,4 +1,5 @@
-// Shadcn's sheet on Base UI Dialog: a dialog that slides in from one edge.
+// Shadcn's sheet on Base UI Dialog: a dialog that slides in from one edge on the sheet curve.
+// Transitions, not keyframes, so tapping it closed mid-open reverses from where it is.
 
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog"
 import { cn } from "cn"
@@ -6,6 +7,7 @@ import type * as React from "react"
 
 import { Button } from "@/shared/ui/button"
 import { XIcon } from "@/shared/ui/icons"
+import { dialogSurfaceClassName } from "@/shared/ui/overlay"
 
 /** Sheet root; controls open state. */
 function Sheet({ ...props }: SheetPrimitive.Root.Props) {
@@ -27,19 +29,32 @@ function SheetPortal({ ...props }: SheetPrimitive.Portal.Props) {
   return <SheetPrimitive.Portal data-slot="sheet-portal" {...props} />
 }
 
-/** Dimmed backdrop behind the sheet. */
+/** The scrim behind the sheet, fading on the sheet's own timing. */
 function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
   return (
     <SheetPrimitive.Backdrop
       data-slot="sheet-overlay"
       className={cn(
-        "fixed inset-0 z-50 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        "fixed inset-0 z-50 bg-scrim transition-opacity duration-(--motion-sheet) ease-sheet data-starting-style:opacity-0 data-ending-style:opacity-0",
         className,
       )}
       {...props}
     />
   )
 }
+
+/** The edge a sheet is pinned to and slides out of. */
+type SheetSide = "top" | "right" | "bottom" | "left"
+
+/** Where each side's panel sits, and the edge it slides out of. */
+const SHEET_SIDE = {
+  top: "inset-x-0 top-0 h-auto rounded-t-none border-x-0 border-t-0 data-starting-style:-translate-y-full data-ending-style:-translate-y-full",
+  right:
+    "inset-y-0 right-0 h-full w-3/4 rounded-e-none border-y-0 border-e-0 sm:max-w-sm data-starting-style:translate-x-full data-ending-style:translate-x-full",
+  bottom:
+    "inset-x-0 bottom-0 h-auto rounded-b-none border-x-0 border-b-0 data-starting-style:translate-y-full data-ending-style:translate-y-full",
+  left: "inset-y-0 left-0 h-full w-3/4 rounded-s-none border-y-0 border-s-0 sm:max-w-sm data-starting-style:-translate-x-full data-ending-style:-translate-x-full",
+} satisfies Record<SheetSide, string>
 
 /** The sliding panel, on `side`, with an optional close button. */
 function SheetContent({
@@ -50,7 +65,7 @@ function SheetContent({
   overlayClassName,
   ...props
 }: SheetPrimitive.Popup.Props & {
-  side?: "top" | "right" | "bottom" | "left"
+  side?: SheetSide
   showCloseButton?: boolean
   /** Restyles the backdrop behind this sheet. */
   overlayClassName?: string
@@ -62,7 +77,11 @@ function SheetContent({
         data-slot="sheet-content"
         data-side={side}
         className={cn(
-          "fixed z-50 flex flex-col gap-4 bg-popover bg-clip-padding text-sm text-popover-foreground shadow-lg transition duration-200 ease-in-out data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:border-t data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:w-3/4 data-[side=right]:border-l data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b data-[side=left]:sm:max-w-sm data-[side=right]:sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-[side=bottom]:data-open:slide-in-from-bottom-10 data-[side=left]:data-open:slide-in-from-left-10 data-[side=right]:data-open:slide-in-from-right-10 data-[side=top]:data-open:slide-in-from-top-10 data-closed:animate-out data-closed:fade-out-0 data-[side=bottom]:data-closed:slide-out-to-bottom-10 data-[side=left]:data-closed:slide-out-to-left-10 data-[side=right]:data-closed:slide-out-to-right-10 data-[side=top]:data-closed:slide-out-to-top-10",
+          dialogSurfaceClassName,
+          // The panel slides rather than fades: opacity stays at 1 so it reads as coming from
+          // the edge. The popup takes focus only as a container.
+          "fixed z-50 flex flex-col gap-4 bg-clip-padding text-md transition-[translate] duration-(--motion-sheet) ease-sheet outline-none",
+          SHEET_SIDE[side],
           className,
         )}
         {...props}
@@ -120,7 +139,7 @@ function SheetDescription({ className, ...props }: SheetPrimitive.Description.Pr
   return (
     <SheetPrimitive.Description
       data-slot="sheet-description"
-      className={cn("text-sm text-muted-foreground", className)}
+      className={cn("text-md text-muted-foreground", className)}
       {...props}
     />
   )

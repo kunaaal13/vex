@@ -39,6 +39,9 @@ const THEME_MODULES = {
   "kanagawa-wave": () => import("@pierre/highlights/themes/kanagawa-wave"),
   "solarized-light": () => import("@pierre/highlights/themes/solarized-light"),
   "solarized-dark": () => import("@pierre/highlights/themes/solarized-dark"),
+  dracula: () => import("@pierre/highlights/themes/dracula"),
+  nord: () => import("@pierre/highlights/themes/nord"),
+  "tokyo-night": () => import("@pierre/highlights/themes/tokyo-night"),
 } satisfies Record<string, () => ThemeModule>
 
 const isThemeName = (name: string): name is keyof typeof THEME_MODULES =>

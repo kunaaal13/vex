@@ -348,6 +348,13 @@ const FIXED_HUES: Record<ThemeVariant, { warning: string; info: string }> = {
 }
 
 /**
+ * How strongly a semantic hue tints the fill under it (a badge, a status row, a warning tray), and
+ * how strongly it draws that tint's border. Text on a tint is measured at this strength.
+ */
+const TINT: Record<ThemeVariant, number> = { light: 0.1, dark: 0.16 }
+const TINT_EDGE = 0.36
+
+/**
  * How far each wash sits from the surface, as a share of the ink.
  *
  * Vex is one sheet with hairlines, not a stack of tonal planes: the rail and the page are the same
@@ -433,7 +440,21 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
   const surface = parseHex(colors.surface)
   // The pair a person reads is typed into a text field, so the ink is lifted to clear AA on the
   // page before anything derives from it: a theme can never hide the settings that would fix it.
-  const foreground = readableInk(colors, variant)
+  // Body text also lands on the semantic tints, which follow the ink, so it is lifted until it
+  // clears those too.
+  let foreground = readableInk(colors, variant)
+
+  for (let pass = 0; pass < 4; pass++) {
+    const { textFills, tintFills } = semanticSet(colors, parseHex(foreground), variant)
+    const lifted = formatHex(
+      readableWhere(parseHex(foreground), surface, () => [...textFills, ...tintFills]),
+    )
+
+    if (lifted === foreground) break
+
+    foreground = lifted
+  }
+
   const ink = parseHex(foreground)
   const light = variant === "light"
   const strengths = WASH[variant]
@@ -451,39 +472,33 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
   const muted = fill(strengths.muted)
   const track = fill(strengths.track)
   const popover = light ? colors.surface : fill(strengths.popover)
-
-  // Every surface a body-size label can sit on. Text is measured against all of them.
-  const textFills = bodyFills(surface, ink, variant, colors.contrast)
-  // A little over AA, so a rounded hex value cannot land a hair under it.
-  const textSecondary = readableWash(surface, ink, strengths.text, 4.55, textFills)
-
-  /** A semantic hue, kept where it reads and moved toward a clear extreme where it does not. It
-   *  reads on the page, on a raised card, and on the tint of its own badge. */
-  const semantic = (value: string, minimum = 4.5) => {
-    const color = parseHex(value)
-
-    return formatHex(readableAgainst(color, [...textFills, mix(surface, color, 0.16)], minimum))
-  }
-
-  const destructive = semantic(colors.semanticColors.diffRemoved)
-  const success = semantic(colors.semanticColors.diffAdded)
-  const skill = semantic(colors.semanticColors.skill)
-  const warning = semantic(FIXED_HUES[variant].warning)
-  const info = semantic(FIXED_HUES[variant].info)
-
-  // Text on a tint of its own hue needs more room than the hue on the page.
-  const warningTint = mix(surface, parseHex(warning), 0.16)
-  const warningText = formatHex(
-    readableAgainst(parseHex(warning), [warningTint, ...textFills], 4.55),
+  const { textFills, tintFills, destructive, success, skill, warning, info } = semanticSet(
+    colors,
+    ink,
+    variant,
   )
+
+  // A little over AA, so a rounded hex value cannot land a hair under it. Secondary text also sits
+  // on the semantic tints (a warning tray, a status row), so those are measured too.
+  const textSecondary = readableWash(surface, ink, strengths.text, 4.55, [
+    ...textFills,
+    ...tintFills,
+  ])
+
   const brandTint = mix(surface, parseHex(colors.accent), 0.12)
   const brandText = formatHex(
     readableAgainst(parseHex(colors.accent), [brandTint, ...textFills], 4.55),
   )
+  // The filled part of a slider: the accent, moved until it stands 3:1 off the track it fills.
+  const brandFill = formatHex(readableAgainst(parseHex(colors.accent), [parseHex(track)], 3.05))
 
   /** The subtlest line of the ink that clears `minimum` against every fill in `fills`. */
   const line = (minimum: number, fills: Rgb[]) =>
     rgba(ink, Math.max(...fills.map((fill) => lineAlpha(fill, ink, minimum))))
+
+  /** A hue laid over whatever fill it sits on: the tint and the edge drawn around it. */
+  const tint = (hue: string) => rgba(parseHex(hue), TINT[variant])
+  const tintEdge = (hue: string) => rgba(parseHex(hue), TINT_EDGE)
 
   return {
     "--background": colors.surface,
@@ -527,9 +542,10 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
     "--border": layer(strengths.hairline),
     "--border-light": layer(0.14),
     "--border-heavy": layer(0.26),
-    // A control's edge sits on its own fill as often as on the page: check both.
-    "--input": line(3.15, [surface, parseHex(raised)]),
-    "--ring": line(3.3, [surface, parseHex(raised)]),
+    // A control's edge sits on the page, on its own fill, in a menu, and on a hovered or selected
+    // row (a switch track, a pressed segment, a ring inside a highlighted row): check every one.
+    "--input": line(3.15, textFills),
+    "--ring": line(3.3, textFills),
     // A thumb's edge is drawn over the thumb and read against the track under it, so it is not a
     // wash over the track: the alpha has to carry the contrast through the thumb's own fill.
     "--thumb": rgba(ink, lineOver(surface, ink, parseHex(track), 3.15)),
@@ -538,7 +554,8 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
     "--success": success,
     "--success-foreground": onFill(parseHex(success)),
     "--warning": warning,
-    "--warning-text": warningText,
+    // Kept for the components that name it: warning already reads on its own tint, so they agree.
+    "--warning-text": warning,
     "--warning-foreground": onFill(parseHex(warning)),
     "--info": info,
     "--info-on-fill": onFill(parseHex(info)),
@@ -550,9 +567,21 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
     "--status-merged": info,
     "--status-neutral": textSecondary,
 
+    // Semantic tints: one strength per variant, measured with the hue's own text on top. The edge
+    // is the tint's border, a line in the hue rather than a control's boundary.
+    "--destructive-tint": tint(destructive),
+    "--destructive-edge": tintEdge(destructive),
+    "--success-tint": tint(success),
+    "--success-edge": tintEdge(success),
+    "--warning-tint": tint(warning),
+    "--warning-edge": tintEdge(warning),
+    "--info-tint": tint(info),
+    "--info-edge": tintEdge(info),
+
     // Brand.
     "--brand": colors.accent,
     "--brand-text": brandText,
+    "--brand-fill": brandFill,
 
     // Chrome, one tone: the rail, the page and the composer are the same sheet.
     "--app-shell": colors.surface,
@@ -564,7 +593,9 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
     "--composer-surface": colors.surface,
 
     // The ambient texture draws in the theme's own ink, so a preset tints its own background.
-    "--dot-ink": layer(0.55),
+    // The dot field reads this token's alpha as its strength: ink washes out on a light surface,
+    // so light needs twice the ink for the same presence.
+    "--dot-ink": layer(light ? 1 : 0.5),
     "--dither-ink": layer(0.24),
 
     // Elevation.
@@ -572,9 +603,63 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
     "--app-shadow-composer": light
       ? `0 4px 18px -6px ${rgba(ink, 0.07)}`
       : `0 6px 24px -10px ${rgba(BLACK, 0.3)}`,
-    "--app-shadow-floating": `0 12px 32px -8px ${rgba(BLACK, light ? 0.18 : 0.5)}`,
+    // One floating language: a popover and a dialog cast the same shadow, a dialog from higher up.
+    "--app-shadow-popover": `0 12px 32px -8px ${rgba(BLACK, light ? 0.18 : 0.5)}`,
     "--app-shadow-dialog": `0 16px 50px -12px ${rgba(BLACK, light ? 0.34 : 0.7)}`,
+    // The one backdrop behind every modal surface.
+    "--scrim": rgba(BLACK, light ? 0.4 : 0.6),
   }
+}
+
+/** The semantic hues a theme reads in, and every fill they and body text are measured on. */
+interface SemanticSet {
+  /** The solid fills and the hover and selected washes over them (`bodyFills`). */
+  textFills: Rgb[]
+  /** Each semantic tint over the page, a raised card and a menu. */
+  tintFills: Rgb[]
+  destructive: string
+  success: string
+  skill: string
+  warning: string
+  info: string
+}
+
+/**
+ * The semantic hues for one ink, each kept where it reads and moved toward a clear extreme where
+ * it does not. A hue reads on every text fill, and on its own tint wherever that tint is laid: the
+ * page, a raised card and a floating menu.
+ */
+function semanticSet(colors: ChromeTheme, ink: Rgb, variant: ThemeVariant): SemanticSet {
+  const surface = parseHex(colors.surface)
+  const strengths = WASH[variant]
+  const share = Math.min(1, strengths.surface * washScale(colors.contrast))
+  const popoverShare = Math.min(1, strengths.popover * washScale(colors.contrast))
+  const textFills = bodyFills(surface, ink, variant, colors.contrast)
+  const tintBases = [
+    surface,
+    mix(surface, ink, share),
+    variant === "light" ? surface : mix(surface, ink, popoverShare),
+  ]
+  const tintOver = (color: Rgb) => tintBases.map((base) => mix(base, color, TINT[variant]))
+  const semantic = (value: string) =>
+    formatHex(
+      readableWhere(parseHex(value), surface, (candidate) => [
+        ...textFills,
+        ...tintOver(candidate),
+      ]),
+    )
+  const hues = {
+    destructive: semantic(colors.semanticColors.diffRemoved),
+    success: semantic(colors.semanticColors.diffAdded),
+    skill: semantic(colors.semanticColors.skill),
+    warning: semantic(FIXED_HUES[variant].warning),
+    info: semantic(FIXED_HUES[variant].info),
+  }
+  const tintFills = [hues.destructive, hues.success, hues.warning, hues.info].flatMap((hue) =>
+    tintOver(parseHex(hue)),
+  )
+
+  return { textFills, tintFills, ...hues }
 }
 
 function parseHex(value: string): Rgb {
@@ -655,18 +740,22 @@ export function readableInk(colors: ChromeTheme, variant: ThemeVariant, minimum 
   return formatHex(mix(ink, target, high))
 }
 
-/** Every surface a body-size label can sit on: the page, and the solid fills raised from it. */
+/**
+ * Every fill a body-size label can land on: the page and the solid fills raised from it, then the
+ * hover and selected washes laid over the page, a card and a menu (a hovered row, a highlighted
+ * menu item, the active rail row).
+ */
 function bodyFills(surface: Rgb, ink: Rgb, variant: ThemeVariant, contrast: number): Rgb[] {
   const strengths = WASH[variant]
   const scale = washScale(contrast)
-  const fill = (alpha: number) => parseHex(formatHex(mix(surface, ink, Math.min(1, alpha * scale))))
+  const over = (base: Rgb, alpha: number) => mix(base, ink, Math.min(1, alpha * scale))
+  const raised = over(surface, strengths.surface)
+  const popover = variant === "light" ? surface : over(surface, strengths.popover)
+  const washes = [strengths.hover, strengths.selected].flatMap((alpha) =>
+    [surface, raised, popover].map((base) => over(base, alpha)),
+  )
 
-  return [
-    surface,
-    fill(strengths.surface),
-    fill(strengths.muted),
-    variant === "light" ? surface : fill(strengths.popover),
-  ]
+  return [surface, raised, over(surface, strengths.muted), popover, ...washes]
 }
 
 /** Choose ink by the fill, not by the page behind it. */
@@ -737,9 +826,25 @@ function lineOver(own: Rgb, ink: Rgb, reference: Rgb, minimum: number): number {
 
 /** Keep the hue where it reads on every fill; otherwise move it toward the clearer extreme. */
 function readableAgainst(color: Rgb, fills: Rgb[], minimum: number): Rgb {
-  if (fills.every((fill) => contrastRatio(color, fill) >= minimum)) return color
+  return readableWhere(color, fills[0] as Rgb, () => fills, minimum)
+}
 
-  const surface = fills[0] as Rgb
+/**
+ * Keep the hue where it reads on every fill `fillsFor` names for it, otherwise move it toward the
+ * extreme clearer on `surface`. The fills can depend on the candidate, so a hue is measured on its
+ * own tint as that tint moves with it.
+ */
+function readableWhere(
+  color: Rgb,
+  surface: Rgb,
+  fillsFor: (candidate: Rgb) => Rgb[],
+  minimum = 4.55,
+): Rgb {
+  const clears = (candidate: Rgb) =>
+    fillsFor(candidate).every((fill) => contrastRatio(candidate, fill) >= minimum)
+
+  if (clears(color)) return color
+
   const target = contrastRatio(BLACK, surface) >= contrastRatio(WHITE, surface) ? BLACK : WHITE
   let low = 0
   let high = 1
@@ -747,8 +852,7 @@ function readableAgainst(color: Rgb, fills: Rgb[], minimum: number): Rgb {
   for (let step = 0; step < 24; step++) {
     const middle = (low + high) / 2
 
-    if (fills.every((fill) => contrastRatio(mix(color, target, middle), fill) >= minimum))
-      high = middle
+    if (clears(mix(color, target, middle))) high = middle
     else low = middle
   }
 

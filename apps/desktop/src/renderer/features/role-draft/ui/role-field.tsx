@@ -11,7 +11,8 @@ import { Textarea } from "@/shared/ui/textarea"
 /**
  * A bot's role (its instructions), with "Write with AI": the user's rough notes become proper
  * instructions, drafted on Workers AI; Undo brings the notes back. Submits as `role` with its form;
- * `botName` is the name typed so far, which the draft addresses.
+ * `botName` is the name typed so far, which the draft addresses. `rows` is the field's least height;
+ * `required` marks the label and tells assistive technology.
  */
 export function RoleField({
   id,
@@ -20,7 +21,8 @@ export function RoleField({
   onChange,
   onBlur,
   placeholder,
-  rows,
+  rows = 6,
+  required = false,
 }: {
   id: string
   botName: string
@@ -29,6 +31,7 @@ export function RoleField({
   onBlur: () => void
   placeholder?: string
   rows?: number
+  required?: boolean
 }) {
   const { actions } = useHubActions()
 
@@ -61,21 +64,28 @@ export function RoleField({
 
   return (
     <div className="grid gap-2">
-      <Label htmlFor={id}>Role</Label>
-      <div className="overflow-hidden rounded-xl border border-border bg-background transition-colors focus-within:border-foreground/30 dark:bg-control/32">
+      <Label htmlFor={id}>
+        Role
+        {required ? <span className="font-normal text-muted-foreground">Required</span> : null}
+      </Label>
+      <div className="overflow-hidden rounded-xl border border-input bg-control transition-colors has-[textarea:focus-visible]:focus-ring-field">
         <Textarea
           id={id}
           name="role"
           maxLength={2000}
           rows={rows}
+          required={required}
+          aria-required={required}
           readOnly={busy}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           onBlur={onBlur}
           placeholder={placeholder}
-          className="min-h-40 rounded-t-[11px] rounded-b-none border-0 bg-transparent px-3.5 py-3 leading-relaxed focus-visible:border-0 dark:bg-transparent"
+          // `rows` is the floor; a longer role grows the field up to a cap, then scrolls.
+          style={{ minHeight: `calc(${rows}lh + 1.5rem)` }}
+          className="max-h-96 min-h-0 rounded-none border-0 bg-transparent px-3.5 py-3 leading-relaxed focus-visible:border-0 focus-visible:outline-none!"
         />
-        <div className="flex items-center justify-end border-t border-border/60 p-1.5">
+        <div className="flex items-center justify-end border-t border-border p-1.5">
           <span className="flex shrink-0 items-center gap-0.5">
             {before === null ? null : (
               <Button type="button" variant="ghost" size="xs" disabled={busy} onClick={onUndo}>

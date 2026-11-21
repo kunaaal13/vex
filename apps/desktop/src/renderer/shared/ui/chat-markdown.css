@@ -63,17 +63,46 @@
   margin-top: 0.25rem;
 }
 
-/* GFM task lists: the checkbox takes the bullet's place in the gutter. */
+/*
+ * GFM task lists: the mark takes the bullet's place in the gutter. A reply's checklist is a record,
+ * not a control, so the box is drawn as a glyph in the secondary ink: no native control chrome, no
+ * pointer, nothing that answers a click.
+ */
 .chat-markdown li:has(> input[type="checkbox"]) {
   list-style: none;
 }
 
 .chat-markdown li > input[type="checkbox"] {
-  width: 0.95em;
-  height: 0.95em;
-  margin: 0 0.4em 0.1em -1.4em;
+  appearance: none;
+  position: relative;
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin: 0 0.45em 0.12em -1.35em;
+  border: 1px solid var(--muted-foreground);
+  border-radius: 0.2em;
+  background: transparent;
   vertical-align: middle;
-  accent-color: var(--primary);
+  pointer-events: none;
+  cursor: default;
+}
+
+.chat-markdown li > input[type="checkbox"]:checked {
+  border-color: var(--muted-foreground);
+  background: var(--muted-foreground);
+}
+
+/* The tick: two borders of a rotated box, in the page tone so it reads on the filled mark. */
+.chat-markdown li > input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  top: 0.08em;
+  left: 0.24em;
+  width: 0.22em;
+  height: 0.42em;
+  border: solid var(--background);
+  border-width: 0 0.11em 0.11em 0;
+  rotate: 45deg;
 }
 
 .chat-markdown hr {
@@ -213,11 +242,11 @@
 }
 
 .chat-markdown--user :not(pre) > code {
-  background: color-mix(in srgb, var(--foreground) 9%, transparent);
+  background: var(--accent);
 }
 
 .chat-markdown--user [data-markdown="code-block"] {
-  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  background: var(--hover);
 }
 
 /* Math draws as SVG in the text colour; a wide formula scales down rather than spilling out. */
@@ -364,7 +393,7 @@
   --pele-line: var(--muted-foreground);
   --pele-surface: var(--secondary);
   --pele-surface-alt: var(--hover-strong);
-  --pele-border: color-mix(in srgb, var(--foreground) 24%, transparent);
+  --pele-border: var(--border-heavy);
   --pele-accent: var(--brand);
   --pele-critical: var(--destructive);
   --pele-series-1: var(--series-1);
@@ -398,14 +427,27 @@
   margin: 0;
 }
 
+/* Tables are hairlines between rows, not a grid: the header reads by weight and the secondary ink,
+   and only its rule is the heavier line. */
 .chat-markdown th,
 .chat-markdown td {
-  border: 1px solid var(--border);
-  padding: 0.35rem 0.45rem;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 0.4rem 0.75rem 0.4rem 0;
   text-align: left;
   vertical-align: top;
 }
 
+.chat-markdown :is(th, td):last-child {
+  padding-right: 0;
+}
+
 .chat-markdown th {
+  border-bottom-color: var(--border-heavy);
+  color: var(--muted-foreground);
   font-weight: 500;
+}
+
+.chat-markdown tbody tr:last-child > td {
+  border-bottom: 0;
 }

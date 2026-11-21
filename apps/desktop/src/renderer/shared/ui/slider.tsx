@@ -1,4 +1,4 @@
-// A single-value slider on the brand accent, on Base UI Slider. The thumb is edge-aligned
+// A single-value slider on the brand fill (3:1 against its track), on Base UI Slider. The thumb is edge-aligned
 // (`thumbAlignment="edge"`) so it never overhangs the track; step marks sit in a rail inset by half
 // a thumb so each dot lands under the thumb's centre.
 
@@ -14,7 +14,7 @@ import { useEventListener } from "@/shared/hooks/use-event-listener"
  * places the thumb with `inset-inline-start` and sizes the fill with `width`.
  */
 const MAGNETIC =
-  "transition-[inset-inline-start,width] duration-180 ease-[cubic-bezier(0.22,1.1,0.36,1)] motion-reduce:transition-none"
+  "transition-[inset-inline-start,width] duration-(--motion-popover) ease-snap motion-reduce:transition-none"
 
 function stepMarks(min: number, max: number, step: number): number[] {
   if (max <= min || step <= 0) return []
@@ -113,7 +113,7 @@ export function Slider({
           {/* At the minimum the fill hides under the thumb, but anti-aliasing leaves a sliver. */}
           <SliderPrimitive.Indicator
             className={cn(
-              "rounded-full bg-brand",
+              "rounded-full bg-brand-fill",
               magnetic && MAGNETIC,
               magnetic && "transition-[inset-inline-start,width,opacity]",
               percent <= 0 && "opacity-0",
@@ -128,8 +128,10 @@ export function Slider({
                 <span
                   key={mark}
                   className={cn(
-                    "absolute top-1/2 size-(--slider-mark) -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors duration-180 motion-reduce:transition-none",
-                    mark <= percent + Number.EPSILON ? "bg-background/55" : "bg-selection-emphasis",
+                    "absolute top-1/2 size-(--slider-mark) -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors duration-(--motion-popover) motion-reduce:transition-none",
+                    mark <= percent + Number.EPSILON
+                      ? "bg-primary-foreground/55"
+                      : "bg-selection-emphasis",
                   )}
                   style={{ left: `${mark}%` }}
                 />
@@ -148,7 +150,7 @@ export function Slider({
                 edge is a page-coloured disc's edge on the track, so it has its own token. */}
             <span
               aria-hidden="true"
-              className="block size-full rounded-full border border-thumb bg-background shadow-control transition-[scale,box-shadow] duration-150 ease-out group-data-pressed/slider:scale-105 motion-reduce:transition-none"
+              className="block size-full rounded-full border border-thumb bg-background shadow-control transition-[scale,box-shadow] duration-(--motion-hover) ease-out group-data-pressed/slider:scale-105 motion-reduce:transition-none"
             />
           </SliderPrimitive.Thumb>
         </SliderPrimitive.Track>

@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
-import { errorMessage } from "@vex/core/shared/errors"
 import type {
   CreatedWebhook,
   Webhook,
@@ -11,8 +10,7 @@ import type {
 } from "@vex/core/triggers/schema"
 import { CreateWebhookInput, WebhookPreset as WebhookPresets } from "@vex/core/triggers/schema"
 import { WEBHOOK_PRESETS } from "@vex/core/triggers/webhook-presets"
-import { cn } from "cn"
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 
 import { botQueries } from "@/shared/api/bot-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -28,13 +26,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
-import { ExpandableText } from "@/shared/ui/expandable-text"
 import { Loader2, Plus, ShieldCheck, Webhook as WebhookIcon } from "@/shared/ui/icons"
 import { Label } from "@/shared/ui/label"
+import { QUIET_LINK } from "@/shared/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
-import { SettingsEmptyState, SettingsList } from "@/shared/ui/settings-panel"
+import { SettingsList, SettingsRow } from "@/shared/ui/settings-panel"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
+import { StatusDot, type StatusTone } from "@/shared/ui/status-chip"
 import { Switch } from "@/shared/ui/switch"
 
+import { fullTime, timeAgo } from "../model/moments"
 import { WebhookFiltersDialog } from "./webhook-filters-dialog"
 import { PasteSecretForm, WebhookSetupDialog } from "./webhook-setup"
 
@@ -71,7 +72,6 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
   })
 
   const hooks = list.data ?? null
-  const error = list.error ? errorMessage(list.error, "Could not load webhooks. Try again.") : null
 
   async function saveSenderSecret(hook: Webhook, secret: string) {
     await agent.call<CreatedWebhook>("setWebhookSigning", [{ id: hook.id, signed: true, secret }])
@@ -87,7 +87,7 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
     const rotate = await alert.confirm({
       title: `Make a new URL for ${hook.name}?`,
       description: "The old one stops working. Paste the new one into the sender.",
-      confirmLabel: "New URL",
+      confirmLabel: "Make new URL",
     })
 
     if (!rotate) return
@@ -108,13 +108,13 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
               : `Require signed deliveries for ${hook.name}?`,
             description:
               "Deliveries without a valid signature get 401. Put the new secret in the sender before the next delivery.",
-            confirmLabel: hook.signed ? "New secret" : "Require signature",
+            confirmLabel: hook.signed ? "Make new secret" : "Require signature",
           }
         : {
             title: `Stop checking signatures for ${hook.name}?`,
             description: "Anyone with the URL can start the bot again, signed or not.",
             destructive: true,
-            confirmLabel: "Stop checking",
+            confirmLabel: "Stop checking signatures",
           },
     )
 
@@ -134,7 +134,7 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
       title: `Delete ${hook.name}?`,
       description: "Its URL stops working; its chat stays.",
       destructive: true,
-      confirmLabel: "Delete",
+      confirmLabel: "Delete webhook",
     })
 
     if (!remove) return
@@ -146,43 +146,27 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
 
   return (
     <div className="grid gap-3">
-      {hooks?.length === 0 ? (
-        <SettingsEmptyState>
-          <p className="max-w-md">
-            No webhooks yet. A webhook is a secret URL that wakes this bot when another service
-            sends to it: GitHub, Linear, Stripe or anything that can POST.
-          </p>
-          <Button onClick={() => setCreating(true)}>
-            <Plus aria-hidden="true" /> New webhook
-          </Button>
-        </SettingsEmptyState>
-      ) : (
-        <SettingsList>
-          {hooks?.map((hook) => (
-            <WebhookRow
-              key={hook.id}
-              botId={bot.id}
-              hook={hook}
-              busy={command.isPending}
-              onFilters={() => setFiltering(hook)}
-              onPasteSecret={() => setPasting(hook)}
-              onRotate={() => void onRotate(hook)}
-              onSigning={(signed) => void onSigning(hook, signed)}
-              onDelete={() => void onDelete(hook)}
-            />
-          ))}
-        </SettingsList>
-      )}
-      {error ? (
-        <p className="text-xs text-destructive" role="alert">
-          {error}
-        </p>
-      ) : null}
-      {hooks && hooks.length > 0 ? (
-        <Button variant="outline" className="justify-self-start" onClick={() => setCreating(true)}>
-          <Plus aria-hidden="true" /> New webhook
-        </Button>
-      ) : null}
+      <WebhookList
+        hooks={hooks}
+        failed={list.isError}
+        retrying={list.isFetching}
+        onRetry={() => void list.refetch()}
+        onNew={() => setCreating(true)}
+      >
+        {hooks?.map((hook) => (
+          <WebhookRow
+            key={hook.id}
+            botId={bot.id}
+            hook={hook}
+            busy={command.isPending}
+            onFilters={() => setFiltering(hook)}
+            onPasteSecret={() => setPasting(hook)}
+            onRotate={() => void onRotate(hook)}
+            onSigning={(signed) => void onSigning(hook, signed)}
+            onDelete={() => void onDelete(hook)}
+          />
+        ))}
+      </WebhookList>
 
       <CreateWebhookDialog
         open={creating}
@@ -232,6 +216,52 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
   )
 }
 
+/** The list's state: loading, failed (with a retry), empty (with the create action), or rows. */
+function WebhookList({
+  hooks,
+  failed,
+  retrying,
+  onRetry,
+  onNew,
+  children,
+}: {
+  hooks: Webhook[] | null
+  failed: boolean
+  retrying: boolean
+  onRetry: () => void
+  onNew: () => void
+  children: ReactNode
+}) {
+  if (!hooks && failed) {
+    return <ErrorState message="Couldn't load webhooks." onRetry={onRetry} retrying={retrying} />
+  }
+
+  if (!hooks) return <LoadingState>Loading webhooks…</LoadingState>
+
+  if (hooks.length === 0) {
+    return (
+      <EmptyState
+        title="No webhooks yet"
+        description="A webhook is a secret URL that wakes this bot when another service sends to it: GitHub, Linear, Stripe or anything that can POST."
+        action={
+          <Button onClick={onNew}>
+            <Plus aria-hidden="true" /> New webhook
+          </Button>
+        }
+      />
+    )
+  }
+
+  return (
+    <>
+      <SettingsList>{children}</SettingsList>
+      <Button variant="outline" className="justify-self-start" onClick={onNew}>
+        <Plus aria-hidden="true" /> New webhook
+      </Button>
+    </>
+  )
+}
+
 /** One webhook: its sender, filters, instruction, deliveries and actions. */
 function WebhookRow({
   botId,
@@ -256,72 +286,88 @@ function WebhookRow({
   const filters = filterCount(hook.filters)
 
   return (
-    <li className="grid gap-2 p-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-2">
-          <WebhookIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="truncate text-md font-medium">{hook.name}</span>
-          {hook.preset === "custom" ? null : <Badge variant="outline">{sender.label}</Badge>}
-          {hook.signed ? (
-            <Badge variant="secondary">
-              <ShieldCheck aria-hidden="true" /> Signed
-            </Badge>
-          ) : null}
-          {sender.senderSecret && !hook.signed ? (
-            <Badge variant="destructive">Needs its signing secret</Badge>
-          ) : null}
-          {filters > 0 ? (
-            <Badge variant="outline">
-              {filters} {filters === 1 ? "filter" : "filters"}
-            </Badge>
-          ) : null}
-        </span>
-        <span className="text-xs text-muted-foreground">
-          {hook.lastAt
-            ? `Last delivery ${new Date(hook.lastAt).toLocaleString()}`
-            : "No deliveries yet"}
-        </span>
-      </div>
-      <ExpandableText className="text-xs text-muted-foreground">{hook.instruction}</ExpandableText>
-      <DeliveriesLog botId={botId} hook={hook} />
-      <div className="flex flex-wrap items-center gap-1">
-        <Button
-          size="sm"
-          variant="ghost"
-          render={<Link to="/bots/$botId" params={{ botId }} search={{ thread: hook.threadId }} />}
-        >
-          Open chat
-        </Button>
-        <Button disabled={busy} size="sm" variant="ghost" onClick={onFilters}>
-          Filters…
-        </Button>
-        <Button disabled={busy} size="sm" variant="ghost" onClick={onRotate}>
-          New URL
-        </Button>
-        {sender.senderSecret ? (
-          <Button disabled={busy} size="sm" variant="ghost" onClick={onPasteSecret}>
-            {hook.signed ? "Replace signing secret" : "Paste signing secret"}
-          </Button>
-        ) : (
-          <Button disabled={busy} size="sm" variant="ghost" onClick={() => onSigning(true)}>
-            {hook.signed ? "New signing secret" : "Require signature"}
-          </Button>
-        )}
-        {hook.signed && !sender.senderSecret ? (
-          <Button disabled={busy} size="sm" variant="ghost" onClick={() => onSigning(false)}>
-            Stop checking signatures
-          </Button>
-        ) : null}
-        <Button
-          size="sm"
-          variant="ghost"
-          className="text-muted-foreground hover:text-destructive"
-          disabled={busy}
-          onClick={onDelete}
-        >
-          Delete
-        </Button>
-      </div>
+    <li>
+      <SettingsRow
+        icon={<WebhookIcon aria-hidden="true" />}
+        title={
+          <span className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="min-w-0 truncate" title={hook.name}>
+              {hook.name}
+            </span>
+            {hook.preset === "custom" ? null : <Badge variant="outline">{sender.label}</Badge>}
+            {hook.signed ? (
+              <Badge variant="secondary">
+                <ShieldCheck aria-hidden="true" /> Signed
+              </Badge>
+            ) : null}
+            {sender.senderSecret && !hook.signed ? (
+              <Badge variant="destructive">Needs its signing secret</Badge>
+            ) : null}
+            {filters > 0 ? (
+              <Badge variant="outline">
+                {filters} {filters === 1 ? "filter" : "filters"}
+              </Badge>
+            ) : null}
+          </span>
+        }
+        description={hook.instruction}
+        status={
+          hook.lastAt ? (
+            <>
+              Last delivery{" "}
+              <time dateTime={new Date(hook.lastAt).toISOString()} title={fullTime(hook.lastAt)}>
+                {timeAgo(hook.lastAt)}
+              </time>
+            </>
+          ) : (
+            "No deliveries yet"
+          )
+        }
+      >
+        <div className="mt-3 grid gap-2 sm:pl-7">
+          <DeliveriesLog botId={botId} hook={hook} />
+          <div className="-ml-2.5 flex flex-wrap items-center gap-1">
+            <Button
+              size="sm"
+              variant="ghost"
+              render={
+                <Link to="/bots/$botId" params={{ botId }} search={{ thread: hook.threadId }} />
+              }
+            >
+              Open chat
+            </Button>
+            <Button disabled={busy} size="sm" variant="ghost" onClick={onFilters}>
+              Filters…
+            </Button>
+            <Button disabled={busy} size="sm" variant="ghost" onClick={onRotate}>
+              Make new URL…
+            </Button>
+            {sender.senderSecret ? (
+              <Button disabled={busy} size="sm" variant="ghost" onClick={onPasteSecret}>
+                {hook.signed ? "Replace signing secret…" : "Paste signing secret…"}
+              </Button>
+            ) : (
+              <Button disabled={busy} size="sm" variant="ghost" onClick={() => onSigning(true)}>
+                {hook.signed ? "Make new signing secret…" : "Require signature…"}
+              </Button>
+            )}
+            {hook.signed && !sender.senderSecret ? (
+              <Button disabled={busy} size="sm" variant="ghost" onClick={() => onSigning(false)}>
+                Stop checking signatures…
+              </Button>
+            ) : null}
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-muted-foreground hover:text-destructive"
+              disabled={busy}
+              onClick={onDelete}
+            >
+              Delete…
+            </Button>
+          </div>
+        </div>
+      </SettingsRow>
     </li>
   )
 }
@@ -506,22 +552,22 @@ function CreateWebhookDialog({
   )
 }
 
-/** How one delivery outcome shows: its words and dot colour. */
+/** How one delivery outcome shows: its words and dot tone. */
 interface DeliveryLook {
   label: string
-  dot: string
+  tone: StatusTone
 }
 
 const DELIVERY_OUTCOME = {
-  accepted: { label: "Ran", dot: "bg-success" },
-  linked: { label: "Went to the chat that follows it", dot: "bg-success" },
-  duplicate: { label: "Repeat, ignored", dot: "bg-muted-foreground/50" },
-  ignored: { label: "Ignored", dot: "bg-muted-foreground/50" },
-  busy: { label: "Busy, sender told to retry", dot: "bg-warning" },
-  paused: { label: "Skipped: the bot was paused", dot: "bg-muted-foreground/50" },
-  unsigned: { label: "Rejected: not signed", dot: "bg-destructive" },
-  bad_signature: { label: "Rejected: wrong signature", dot: "bg-destructive" },
-  stale: { label: "Rejected: too old to trust", dot: "bg-destructive" },
+  accepted: { label: "Ran", tone: "success" },
+  linked: { label: "Went to the chat that follows it", tone: "success" },
+  duplicate: { label: "Repeat, ignored", tone: "neutral" },
+  ignored: { label: "Ignored", tone: "neutral" },
+  busy: { label: "Busy, sender told to retry", tone: "warning" },
+  paused: { label: "Skipped: the bot was paused", tone: "neutral" },
+  unsigned: { label: "Rejected: not signed", tone: "failure" },
+  bad_signature: { label: "Rejected: wrong signature", tone: "failure" },
+  stale: { label: "Rejected: too old to trust", tone: "failure" },
 } satisfies Record<WebhookDelivery["outcome"], DeliveryLook>
 
 /** The newest delivery's outcome, and the recent ones on demand, each run linking to the chat. */
@@ -533,31 +579,32 @@ function DeliveriesLog({ botId, hook }: { botId: Bot["id"]; hook: Webhook }) {
 
   return (
     <details className="group text-xs text-muted-foreground">
-      <summary className="flex cursor-pointer items-center gap-2 select-none hover:text-foreground">
-        <span
-          className={cn("size-2 rounded-full", DELIVERY_OUTCOME[last.outcome].dot)}
-          aria-hidden="true"
-        />
-        Last delivery: {DELIVERY_OUTCOME[last.outcome].label}, {new Date(last.at).toLocaleString()}
+      <summary className="flex w-fit cursor-pointer items-center gap-2 rounded-xs outline-none select-none hover:text-foreground focus-visible:focus-ring">
+        <StatusDot tone={DELIVERY_OUTCOME[last.outcome].tone} />
+        <span>
+          Last delivery: {DELIVERY_OUTCOME[last.outcome].label},{" "}
+          <time dateTime={new Date(last.at).toISOString()} title={fullTime(last.at)}>
+            {timeAgo(last.at)}
+          </time>
+        </span>
       </summary>
       <ul className="mt-2 grid gap-1 pl-4">
         {deliveries.map((delivery) => (
-          <li key={delivery.id} className="flex items-center gap-2">
-            <span
-              className={cn(
-                "size-1.5 shrink-0 rounded-full",
-                DELIVERY_OUTCOME[delivery.outcome].dot,
-              )}
-              aria-hidden="true"
-            />
-            {new Date(delivery.at).toLocaleString()} · {DELIVERY_OUTCOME[delivery.outcome].label}
-            {delivery.reason ? ` · ${delivery.reason}` : ""}
+          <li key={delivery.id} className="flex flex-wrap items-center gap-2">
+            <StatusDot tone={DELIVERY_OUTCOME[delivery.outcome].tone} />
+            <span>
+              <time dateTime={new Date(delivery.at).toISOString()} title={fullTime(delivery.at)}>
+                {timeAgo(delivery.at)}
+              </time>{" "}
+              · {DELIVERY_OUTCOME[delivery.outcome].label}
+              {delivery.reason ? ` · ${delivery.reason}` : ""}
+            </span>
             {delivery.outcome === "accepted" ? (
               <Link
                 to="/bots/$botId"
                 params={{ botId }}
                 search={{ thread: hook.threadId }}
-                className="underline-offset-2 hover:text-foreground hover:underline"
+                className={QUIET_LINK}
               >
                 Open chat
               </Link>

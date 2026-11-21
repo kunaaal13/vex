@@ -6,13 +6,21 @@ import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
 import { Button } from "@/shared/ui/button"
 import { Gauge, History, Loader2, MessageCircleQuestion } from "@/shared/ui/icons"
+import { pickerPillVariants } from "@/shared/ui/picker-pill"
 import { QuietPicker } from "@/shared/ui/quiet-picker"
 import { SchedulePicker } from "@/shared/ui/schedule-picker"
-import { PILL } from "@/shared/ui/setting-pill"
 import { TimezonePicker } from "@/shared/ui/timezone-picker"
 
 import { type RoutineDraft, toSaveInput } from "../../model/routine-draft"
 import { WatchPicker } from "./watch-picker"
+
+/** A pressed setting pill: the pill's look, its set ink, and the selected fill on a 3:1 edge. */
+function togglePill(pressed: boolean): string {
+  return cn(
+    pickerPillVariants({ size: "setting" }),
+    pressed ? "border-control-edge bg-selected" : null,
+  )
+}
 
 /** A routine's fields and setting pills; saving sends the whole routine, then closes. */
 export function RoutineForm({
@@ -124,7 +132,8 @@ export function RoutineForm({
                   type="button"
                   variant="ghost"
                   aria-pressed={field.state.value}
-                  className={cn(PILL, field.state.value && "bg-accent text-foreground")}
+                  data-set={field.state.value ? "" : undefined}
+                  className={togglePill(field.state.value)}
                   onClick={() => field.handleChange(!field.state.value)}
                 >
                   <MessageCircleQuestion aria-hidden="true" />
@@ -138,8 +147,9 @@ export function RoutineForm({
                   type="button"
                   variant="ghost"
                   aria-pressed={field.state.value === "run"}
+                  data-set={field.state.value === "run" ? "" : undefined}
                   title="A run due while the bot was asleep or down: skip it, or run it once when the bot is back"
-                  className={cn(PILL, field.state.value === "run" && "bg-accent text-foreground")}
+                  className={togglePill(field.state.value === "run")}
                   onClick={() => field.handleChange(field.state.value === "run" ? "skip" : "run")}
                 >
                   <History aria-hidden="true" />
@@ -153,8 +163,9 @@ export function RoutineForm({
                   type="button"
                   variant="ghost"
                   aria-pressed={field.state.value === "skip"}
+                  data-set={field.state.value === "skip" ? "" : undefined}
                   title="A run stopped by the engine's usage limit: run it again once the limit resets, or skip it"
-                  className={cn(PILL, field.state.value === "skip" && "bg-accent text-foreground")}
+                  className={togglePill(field.state.value === "skip")}
                   onClick={() => field.handleChange(field.state.value === "skip" ? "wait" : "skip")}
                 >
                   <Gauge aria-hidden="true" />

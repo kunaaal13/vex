@@ -79,7 +79,10 @@ export function InviteLink() {
           model connections.
         </p>
       </form>
-      {sentTo ? <output className="text-xs">Invitation emailed to {sentTo}.</output> : null}
+      {/* Mounted empty so a screen reader hears the confirmation when it arrives. */}
+      <output className="text-xs empty:hidden">
+        {sentTo ? `Invitation emailed to ${sentTo}.` : null}
+      </output>
       {error ? (
         <p role="alert" className="text-xs text-destructive">
           {error}

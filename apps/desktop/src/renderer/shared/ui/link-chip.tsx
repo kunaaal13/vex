@@ -58,7 +58,7 @@ export function SiteFavicon({
         src={faviconUrl(host)}
         alt=""
         aria-hidden="true"
-        className={cn("rounded-[2px] object-contain", className)}
+        className={cn("rounded-xs object-contain", className)}
       />
     )
   }
@@ -81,7 +81,7 @@ export function InlineLinkChip({ url }: { url: string }) {
       target="_blank"
       rel="noopener noreferrer"
       title={url}
-      className="mx-0.5 inline max-w-full font-medium [overflow-wrap:anywhere] text-info underline-offset-2 hover:underline"
+      className="mx-0.5 inline max-w-full rounded-xs font-medium [overflow-wrap:anywhere] text-info underline-offset-2 hover:underline focus-visible:focus-ring"
     >
       <LinkIcon url={url} />
       {describeLink(url).label}

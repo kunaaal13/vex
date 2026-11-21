@@ -22,6 +22,7 @@ import {
 import { Check, Copy, ExternalLink, Loader2 } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
+import { QUIET_LINK } from "@/shared/ui/page-header"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
 type SignIn =
@@ -386,7 +387,7 @@ function DeviceCodeSteps({ prompt }: { prompt: LoginPrompt }) {
   }
 
   return (
-    <ol className="grid gap-4 rounded-lg border bg-secondary p-4 text-sm">
+    <ol className="grid gap-4 divide-y divide-border text-sm [&>li:not(:first-child)]:pt-4">
       <li className="grid gap-2">
         <span className="font-medium">Open the sign-in page and log in</span>
         <SignInLink url={prompt.url} label={prompt.url.replace(/^https:\/\//, "")} />
@@ -394,7 +395,7 @@ function DeviceCodeSteps({ prompt }: { prompt: LoginPrompt }) {
       <li className="grid gap-2">
         <span className="font-medium">Enter this one-time code</span>
         <span className="flex items-center gap-2">
-          <code className="rounded-md border bg-background px-3 py-1.5 font-mono text-lg tracking-[0.3em]">
+          <code className="rounded-md border bg-background px-3 py-1.5 font-mono text-lg tracking-[0.3em] tabular-nums">
             {prompt.code}
           </code>
           <IconTooltip label="Copy code">
@@ -416,7 +417,7 @@ function DeviceCodeSteps({ prompt }: { prompt: LoginPrompt }) {
       <li className="text-xs text-muted-foreground">
         If ChatGPT asks you to enable device code sign-in, turn it on in{" "}
         <a
-          className="underline underline-offset-4"
+          className={QUIET_LINK}
           href="https://chatgpt.com/#settings/Security"
           target="_blank"
           rel="noreferrer"
@@ -446,7 +447,7 @@ function PasteCodeSteps({
   }
 
   return (
-    <ol className="grid gap-4 rounded-lg border bg-secondary p-4 text-sm">
+    <ol className="grid gap-4 divide-y divide-border text-sm [&>li:not(:first-child)]:pt-4">
       <li className="grid gap-2">
         <span className="font-medium">Approve on the sign-in page</span>
         <SignInLink url={prompt.url} label={`Open ${label} sign-in`} />

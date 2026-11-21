@@ -22,12 +22,13 @@ import { errorMessage } from "@vex/core/shared/errors"
 import { ASK_USER } from "@vex/core/tools/ask-user"
 import { REQUEST_SECRET } from "@vex/core/tools/secrets"
 import { cn } from "cn"
-import { memo, type ReactNode, type SyntheticEvent, useState } from "react"
+import { memo, type ReactNode, type SyntheticEvent, useId, useState } from "react"
 
 import { haptic } from "@/shared/lib/haptics"
 import { occurrenceKeys } from "@/shared/lib/occurrence-keys"
 import { Button } from "@/shared/ui/button"
 import { CopyButton } from "@/shared/ui/copy-button"
+import { IconButton } from "@/shared/ui/icon-button"
 import {
   BookOpen,
   BellRing,
@@ -115,9 +116,9 @@ function CallDetails({ call, loaded }: { call: ToolCallView; loaded: LoadedDetai
 
   const notes = (
     <>
-      {loaded.kind === "loading" ? <p className="text-3xs">Loading the whole call…</p> : null}
+      {loaded.kind === "loading" ? <p className="text-2xs">Loading the whole call…</p> : null}
       {loaded.kind === "failed" ? (
-        <p className="text-3xs text-destructive">{loaded.message}</p>
+        <p className="text-2xs text-destructive">{loaded.message}</p>
       ) : null}
     </>
   )
@@ -171,13 +172,13 @@ function callLabel(call: ToolCallView): string {
 }
 
 const ROW =
-  "group/row flex w-full max-w-full min-w-0 cursor-pointer list-none items-center gap-2 rounded-md border-b border-border-light px-1.5 py-[5px] text-[13px] text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:focus-ring [&::-webkit-details-marker]:hidden"
+  "group/row flex w-full max-w-full min-w-0 cursor-pointer list-none items-center gap-2 rounded-md border-b border-border-light px-1.5 py-1.25 text-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:focus-ring [&::-webkit-details-marker]:hidden"
 
 /** The disclosure mark at a row's end: shown on hover or while open. */
 function RowChevron() {
   return (
     <ChevronRight
-      className="size-3 shrink-0 opacity-0 transition-[transform,opacity] group-open:rotate-90 group-open:opacity-100 group-hover/row:opacity-100"
+      className="size-3 shrink-0 opacity-0 transition-[rotate,opacity] group-open:rotate-90 group-open:opacity-100 group-hover/row:opacity-100"
       aria-hidden="true"
     />
   )
@@ -402,11 +403,12 @@ export function ToolRun({
 /**
  * A card the bot waits on: a browser handoff (`browser_handoff`, `browser_teach`), a secret
  * request or a question (`ask_user`). `openBrowser` gives a handoff card its Live View link;
- * `provideSecret` lets a secret card save the value.
+ * `provideSecret` lets a secret card save the value; `botId` links it to that bot's keys.
  */
 export function ApprovalCardView({
   openBrowser,
   provideSecret,
+  botId,
   ...props
 }: {
   card: ApprovalCard
@@ -415,12 +417,18 @@ export function ApprovalCardView({
   shortcuts?: boolean
   openBrowser?: ((threadId: number) => Promise<string>) | undefined
   provideSecret?: ProvideSecret | undefined
+  botId?: number | undefined
   /** Drawn inside a subagent's row, under the step that asked: no indent of its own. */
   nested?: boolean
 }) {
   if (props.card.action === REQUEST_SECRET.name) {
     return (
-      <SecretCardView card={props.card} onAnswer={props.onAnswer} provideSecret={provideSecret} />
+      <SecretCardView
+        card={props.card}
+        onAnswer={props.onAnswer}
+        provideSecret={provideSecret}
+        botId={botId}
+      />
     )
   }
 
@@ -506,7 +514,8 @@ const FOOTER_ACTION = "text-muted-foreground hover:text-foreground"
 
 /**
  * "Save as skill" in a turn's footer, after the bot suggested keeping the run (`skill_suggest`);
- * its reason is the tooltip. Pressing it asks the bot to write the skill up with `skill_save`.
+ * its reason is the tooltip's description, and the button's described-by text for a screen reader,
+ * which never hears a tooltip. Pressing it asks the bot to write the skill up with `skill_save`.
  */
 function SaveSkillButton({
   skill,
@@ -515,18 +524,26 @@ function SaveSkillButton({
   skill: SkillSuggestion
   onSave: (skill: SkillSuggestion) => void
 }) {
+  const reasonId = useId()
+
   return (
-    <IconTooltip label={skill.reason}>
-      <Button
-        variant="ghost"
-        size="xs"
-        className={cn(FOOTER_ACTION, "h-6 px-1.5 text-2xs")}
-        onClick={() => onSave(skill)}
-      >
-        <BookOpen aria-hidden="true" className="size-3" />
-        Save as skill
-      </Button>
-    </IconTooltip>
+    <>
+      <IconTooltip label="Save as skill" description={skill.reason}>
+        <Button
+          variant="ghost"
+          size="xs"
+          aria-describedby={reasonId}
+          className={cn(FOOTER_ACTION, "h-6 px-1.5 text-2xs")}
+          onClick={() => onSave(skill)}
+        >
+          <BookOpen aria-hidden="true" className="size-3" />
+          Save as skill
+        </Button>
+      </IconTooltip>
+      <span id={reasonId} hidden>
+        {skill.reason}
+      </span>
+    </>
   )
 }
 
@@ -570,27 +587,19 @@ export function TurnFooter({
         <CopyButton
           text={copyText}
           label="Copy reply"
-          className={cn(
-            FOOTER_ACTION,
-            "size-7 rounded-lg transition-colors duration-150 sm:size-7",
-          )}
+          className={cn(FOOTER_ACTION, "size-7 rounded-md transition-colors sm:size-7")}
         />
       ) : null}
       {finished && onBranch ? (
-        <IconTooltip label="Branch from here: a new chat with everything up to this point">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className={cn(
-              FOOTER_ACTION,
-              "size-7 rounded-lg transition-colors duration-150 sm:size-7",
-            )}
-            aria-label="Branch from here"
-            onClick={() => onBranch(time.turnId)}
-          >
-            <GitBranch aria-hidden="true" className="size-3" />
-          </Button>
-        </IconTooltip>
+        <IconButton
+          label="Branch from here"
+          description="A new chat with everything up to this point"
+          size="xs"
+          className={cn(FOOTER_ACTION, "size-7 sm:size-7")}
+          onClick={() => onBranch(time.turnId)}
+        >
+          <GitBranch className="size-3" />
+        </IconButton>
       ) : null}
       {finished && skill && onSaveSkill ? (
         <SaveSkillButton skill={skill} onSave={onSaveSkill} />
@@ -611,7 +620,8 @@ export function QuickReplies({
   onSend: (text: string) => void
 }) {
   return (
-    <div className={cn(INDENT, "-mt-2 flex flex-wrap gap-1.5")} aria-label="Suggested replies">
+    <fieldset className={cn(INDENT, "-mt-2 flex flex-wrap gap-1.5")}>
+      <legend className="sr-only">Suggested replies</legend>
       {replies.map((reply) => (
         <Button
           key={reply}
@@ -627,6 +637,6 @@ export function QuickReplies({
           {reply}
         </Button>
       ))}
-    </div>
+    </fieldset>
   )
 }

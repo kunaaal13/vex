@@ -1,26 +1,28 @@
-// Segmented control on Base UI ToggleGroup + Toggle: a sunken track with a raised selected item.
+// Segmented control on Base UI RadioGroup + Radio: a single choice, so it is a radio group to
+// assistive technology (arrow keys move and select, Tab leaves the group). The chosen segment is
+// marked by fill, edge and weight together, not by ink alone: `bg-selected` on a 3:1
+// `border-control-edge`, in medium weight beside normal-weight neighbours.
 
-import { Toggle as TogglePrimitive } from "@base-ui/react/toggle"
-import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group"
+import { Radio as RadioPrimitive } from "@base-ui/react/radio"
+import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group"
 import { isNonEmptyString } from "@vex/core/shared/guards"
 import { cn } from "cn"
 
-/** Track holding the segments; exactly one stays selected. */
+/** Track holding the segments; exactly one stays selected. Name it with `aria-label`. */
 function SegmentedControl({
   className,
   value,
   onValueChange,
   ...props
-}: Omit<ToggleGroupPrimitive.Props, "value" | "defaultValue" | "onValueChange" | "multiple"> & {
+}: Omit<RadioGroupPrimitive.Props<string>, "value" | "defaultValue" | "onValueChange"> & {
   value: string
   onValueChange: (value: string) => void
 }) {
   return (
-    <ToggleGroupPrimitive
+    <RadioGroupPrimitive
       data-slot="segmented-control"
-      value={[value]}
-      // Base UI reports [] when the active segment is pressed again; keep the current choice.
-      onValueChange={([next]) => {
+      value={value}
+      onValueChange={(next) => {
         if (isNonEmptyString(next)) onValueChange(next)
       }}
       className={cn(
@@ -33,12 +35,15 @@ function SegmentedControl({
 }
 
 /** One segment. */
-function SegmentedControlItem({ className, ...props }: TogglePrimitive.Props & { value: string }) {
+function SegmentedControlItem({
+  className,
+  ...props
+}: RadioPrimitive.Root.Props<string> & { value: string }) {
   return (
-    <TogglePrimitive
+    <RadioPrimitive.Root
       data-slot="segmented-control-item"
       className={cn(
-        "inline-flex h-full cursor-pointer items-center justify-center gap-1.5 rounded-sm px-3 text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:focus-ring-inset pointer-coarse:min-w-11 disabled:pointer-events-none disabled:opacity-64 data-pressed:bg-popover data-pressed:text-foreground data-pressed:shadow-xs/5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
+        "inline-flex h-full cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-transparent px-3 text-xs font-normal whitespace-nowrap text-muted-foreground transition-colors outline-none select-none hover:text-foreground focus-visible:focus-ring-inset pointer-coarse:min-w-11 data-disabled:pointer-events-none data-disabled:opacity-64 data-checked:border-control-edge data-checked:bg-selected data-checked:font-medium data-checked:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
         className,
       )}
       {...props}

@@ -69,7 +69,7 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
     "Dracula",
     chrome("#fcf3fe", "#1f1f1f", "#644ac9", "#14710a", "#cb3a2a", "#644ac9"),
     chrome("#282a36", "#f8f8f2", "#ff79c6", "#50fa7b", "#ff5555", "#bd93f9"),
-    "pierre",
+    "dracula",
   ),
   preset(
     "everforest",
@@ -97,7 +97,7 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
     "Nord",
     chrome("#dde5e9", "#2e3440", "#5e81ac", "#4c7a4c", "#b3434c", "#9b6a92"),
     chrome("#2e3440", "#d8dee9", "#88c0d0", "#a3be8c", "#bf616a", "#b48ead"),
-    "pierre",
+    "nord",
   ),
   preset(
     "rose-pine",
@@ -118,6 +118,6 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
     "Tokyo Night",
     chrome("#dbe0ee", "#30509f", "#2e7de9", "#4e6b2f", "#b8204a", "#7a41c8"),
     chrome("#1a1b26", "#a9b1d6", "#7aa2f7", "#9ece6a", "#f7768e", "#bb9af7"),
-    "pierre",
+    "tokyo-night",
   ),
 ]

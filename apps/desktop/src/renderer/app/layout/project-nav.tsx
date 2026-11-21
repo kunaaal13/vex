@@ -2,52 +2,33 @@ import { skipToken, useQuery } from "@tanstack/react-query"
 import { Link, useMatch } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
 import type { ThreadSummary } from "@vex/core/chat/schema"
-import type { Project, UpdateProjectInput } from "@vex/core/projects/schema"
+import type { Project } from "@vex/core/projects/schema"
 import { cn } from "cn"
 import { useState } from "react"
 
 import { TeamFaces, teamBots } from "@/entities/project"
+import { ProjectMenuItems, useProjectActions } from "@/features/manage-project"
 import { NewProjectChatDialog } from "@/features/start-project-chat"
 import { botLiveKeys } from "@/shared/api/bot-realtime"
-import { useHubActions } from "@/shared/api/hub"
-import { hubKeys } from "@/shared/api/hub-keys"
 import { hubQueries } from "@/shared/api/hub-queries"
-import { useActionMutation } from "@/shared/hooks/use-action-mutation"
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@/shared/ui/context-menu"
-import { Archive, Folder, MessageSquarePlus, Pin, PinOff, Plus } from "@/shared/ui/icons"
+import { Folder, Pin, Plus } from "@/shared/ui/icons"
 import {
   SidebarGroup,
   SidebarGroupAction,
   SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuButton,
-  SidebarMenuItem,
 } from "@/shared/ui/sidebar"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
-import { ACTIVE_ROW, RAIL } from "./sidebar-rows"
+import { ACTIVE_ROW, MenuRow, RAIL } from "./sidebar-rows"
 
 /** Project rows: one line like a bot's, a folder glyph and the name. */
 const ROW = cn(
-  "h-10 text-[14px]/5",
+  "h-10",
   RAIL,
-  "group-data-[collapsible=icon]:pl-[13px]! [&>svg:first-child]:mx-1 group-data-[collapsible=icon]:[&>svg:first-child]:mx-0",
+  "group-data-[collapsible=icon]:pl-3.25! [&>svg:first-child]:mx-1 group-data-[collapsible=icon]:[&>svg:first-child]:mx-0",
 )
-
-/** A project with an update's pin or archive applied, for the optimistic row. */
-function withChanges(project: Project, input: UpdateProjectInput): Project {
-  return {
-    ...project,
-    pinned: input.pinned ?? project.pinned,
-    archived: input.archived ?? project.archived,
-  }
-}
 
 /**
  * The project of the chat open on a bot's page, or null: the chat `?thread=` names, else the one
@@ -79,7 +60,6 @@ function useOpenChatProject(userId: string): number | null {
  * is one; Settings → Projects adds them.
  */
 export function ProjectNav({ userId }: { userId: string }) {
-  const { actions } = useHubActions()
   const projects = useQuery(hubQueries.projects(userId))
   const bots = useQuery(hubQueries.bots(userId))
   const openChatProject = useOpenChatProject(userId)
@@ -88,16 +68,6 @@ export function ProjectNav({ userId }: { userId: string }) {
   const [starting, setStarting] = useState(false)
 
   const live = (projects.data ?? []).filter((project) => !project.archived)
-
-  const update = useActionMutation({
-    mutationFn: (input: UpdateProjectInput) => actions.updateProject(input),
-    errorMessage: "Could not change the project",
-    optimistic: {
-      queryKey: hubKeys.resource(userId, "projects"),
-      update: (list: Project[] | undefined, input: UpdateProjectInput) =>
-        list?.map((item) => (item.id === input.projectId ? withChanges(item, input) : item)),
-    },
-  })
 
   function newChat(project: Project) {
     setStartIn(project)
@@ -122,7 +92,6 @@ export function ProjectNav({ userId }: { userId: string }) {
             team={teamBots(project, bots.data ?? [])}
             chatOpen={openChatProject === project.id}
             onNewChat={() => newChat(project)}
-            onUpdate={(input) => update.mutate(input)}
           />
         ))}
       </SidebarMenu>
@@ -139,66 +108,46 @@ export function ProjectNav({ userId }: { userId: string }) {
 }
 
 /**
- * One project: a row that opens its page, with its team's first three faces at its end, and a
- * menu to start a chat in it, pin or archive it.
+ * One project: a row that opens its page, with its team's first three faces at its end, and the
+ * same menu as the project's ⋯ menu elsewhere (new chat, rename, pin, archive, remove).
  */
 function ProjectRow({
   project,
   team,
   chatOpen,
   onNewChat,
-  onUpdate,
 }: {
   project: Project
   team: readonly Bot[]
   /** One of its chats is open: the row is highlighted, as the bot's row is. */
   chatOpen: boolean
   onNewChat: () => void
-  onUpdate: (input: UpdateProjectInput) => void
 }) {
   const page = useMatch({ from: "/_authed/projects/$projectId", shouldThrow: false })
+  const actions = useProjectActions(project)
 
   const current = chatOpen || page?.params.projectId === project.id
 
   return (
-    <SidebarMenuItem>
-      <ContextMenu>
-        <ContextMenuTrigger
-          render={
-            <SidebarMenuButton
-              tooltip={project.name}
-              isActive={current}
-              className={cn(ROW, current ? ACTIVE_ROW.className : null)}
-              render={<Link to="/projects/$projectId" params={{ projectId: project.id }} />}
-            />
-          }
-        >
-          <Folder aria-hidden="true" className="size-4.5! shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate">{project.name}</span>
-          {project.pinned ? (
-            <Pin aria-label="Pinned" className="size-3 shrink-0 text-muted-foreground" />
-          ) : null}
-          <TeamFaces bots={team} />
-        </ContextMenuTrigger>
-        <ContextMenuContent className="w-48">
-          <ContextMenuItem onSelect={onNewChat}>
-            <MessageSquarePlus aria-hidden="true" />
-            New chat in project
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem
-            onSelect={() => onUpdate({ projectId: project.id, pinned: !project.pinned })}
-          >
-            {project.pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
-            {project.pinned ? "Unpin" : "Pin"}
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem onSelect={() => onUpdate({ projectId: project.id, archived: true })}>
-            <Archive aria-hidden="true" />
-            Archive
-          </ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
-    </SidebarMenuItem>
+    <MenuRow
+      name={project.name}
+      menuClassName="w-48"
+      items={<ProjectMenuItems project={project} actions={actions} onNewChat={onNewChat} />}
+      row={
+        <SidebarMenuButton
+          tooltip={project.name}
+          isActive={current}
+          className={cn(ROW, current ? ACTIVE_ROW.className : null)}
+          render={<Link to="/projects/$projectId" params={{ projectId: project.id }} />}
+        />
+      }
+    >
+      <Folder aria-hidden="true" className="size-4.5! shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1 truncate">{project.name}</span>
+      {project.pinned ? (
+        <Pin aria-label="Pinned" className="size-3 shrink-0 text-muted-foreground" />
+      ) : null}
+      <TeamFaces bots={team} />
+    </MenuRow>
   )
 }

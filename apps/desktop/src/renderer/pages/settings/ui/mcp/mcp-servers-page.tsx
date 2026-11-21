@@ -2,18 +2,17 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { FEATURED_MCP_SERVERS } from "@vex/core/connectors/mcp/directory"
 import type { ConnectMcpServerInput, McpDirectoryEntry } from "@vex/core/connectors/mcp/schema"
-import { errorMessage } from "@vex/core/shared/errors"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { Button } from "@/shared/ui/button"
-import { Delayed } from "@/shared/ui/delayed"
 import { Plus, Search } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
+import { PageHeader } from "@/shared/ui/page-header"
+import { ErrorState, LoadingState } from "@/shared/ui/state-view"
 
-import { SettingsHeader } from "../settings-layout"
 import { ConnectedList } from "./connected-list"
 import { type CustomDraft, CustomServerDialog } from "./custom-server-dialog"
 import { Directory } from "./directory"
@@ -28,7 +27,7 @@ export function McpServersPage({ tab }: { tab: "apps" | "connectors" }) {
 
   return (
     <>
-      <SettingsHeader title="Plugins" description="Connect apps and tools your bots can use." />
+      <PageHeader title="Plugins" description="Connect apps and tools your bots can use." />
       <nav aria-label="Plugin sections" className="mb-5 flex gap-2">
         <Button
           variant={tab === "apps" ? "default" : "ghost"}
@@ -126,21 +125,14 @@ function Connectors({ query }: { query: string }) {
 
   return (
     <>
-      {servers.error ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p role="alert" className="text-sm text-destructive">
-            {errorMessage(servers.error, "Could not load connectors.")}
-          </p>
-          <Button variant="outline" size="sm" onClick={() => void servers.refetch()}>
-            Try again
-          </Button>
-        </div>
+      {servers.isError ? (
+        <ErrorState
+          message="Couldn't load connectors."
+          onRetry={() => void servers.refetch()}
+          retrying={servers.isFetching}
+        />
       ) : null}
-      {servers.isPending ? (
-        <Delayed>
-          <output className="text-md text-muted-foreground">Loading connectors…</output>
-        </Delayed>
-      ) : null}
+      {servers.isPending ? <LoadingState>Loading connectors…</LoadingState> : null}
       {!query || visible.length > 0 ? (
         <ConnectedList
           servers={servers.data ? visible : null}

@@ -39,14 +39,14 @@ export function ThisComputerCard({
       <SettingsRow
         icon={<Laptop aria-hidden="true" />}
         title="Run bots on this computer"
-        description="Codex and Claude Code turns run here, with this computer's logins and files. Vex keeps running in the menu bar."
+        description="Codex and Claude Code turns run here, with this computer's logins and files. Vex keeps running in the background when you close the window."
         control={
           <Button disabled={pairing.isPending} onClick={() => pairing.mutate()}>
             Use this computer
           </Button>
         }
       >
-        {status.notice ? <p className="pt-2 text-xs text-warning">{status.notice}</p> : null}
+        {status.notice ? <p className="pt-2 text-xs text-warning-text">{status.notice}</p> : null}
       </SettingsRow>
     </SettingsCard>
   )

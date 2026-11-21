@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { useNavigate } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { ACCEPT } from "@vex/core/attachments/kinds"
 import type { Bot } from "@vex/core/bots/schema"
 import type { ChatMessage } from "@vex/core/chat/messages"
@@ -7,8 +7,9 @@ import { engineById } from "@vex/core/engines/catalog"
 import type { Room, RoomMessage } from "@vex/core/rooms/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 import { isNull } from "@vex/core/shared/guards"
-import { type FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { type FormEvent, memo, useCallback, useEffect, useMemo, useRef } from "react"
 
+import { MessageBubble } from "@/entities/timeline"
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
 import { ChatOutline, turnAnchor } from "@/features/chat-outline"
 import { FindInChat } from "@/features/find-in-chat"
@@ -23,20 +24,35 @@ import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
-import { Delayed } from "@/shared/ui/delayed"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/shared/ui/dialog"
 import { Loader2, Settings2 } from "@/shared/ui/icons"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
+import { PageBody } from "@/shared/ui/page-body"
 import { RoomAvatar } from "@/shared/ui/room-avatar"
 import { SidebarTrigger } from "@/shared/ui/sidebar"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
 import type { Tag } from "@/shared/ui/tag"
+import { PixelLoader } from "@/shared/ui/working-status"
 
 import { LiveTurn } from "./live-turn"
-import { RoomForm } from "./room-form"
+import { ROOM_BEHAVIOUR, RoomForm } from "./room-form"
 
-/** A room: the shared chat between the user and its bots. */
-export function RoomPage({ userId, roomId }: { userId: string; roomId: number }) {
+/**
+ * A room: the shared chat between the user and its bots. `editing` (the route's `?edit`) opens
+ * the Edit room dialog, so the sidebar's "Edit room…" can land on it.
+ */
+export function RoomPage({
+  userId,
+  roomId,
+  editing = false,
+  onEditingChange,
+}: {
+  userId: string
+  roomId: number
+  editing?: boolean
+  onEditingChange: (editing: boolean) => void
+}) {
   const botList = useQuery(hubQueries.bots(userId))
   const roomList = useQuery(hubQueries.rooms(userId))
 
@@ -53,52 +69,64 @@ export function RoomPage({ userId, roomId }: { userId: string; roomId: number })
     [botList.data],
   )
 
+  const retry = () => {
+    void roomList.refetch()
+    void botList.refetch()
+  }
+
   if ((roomList.isError && !roomList.data) || (botList.isError && !botList.data)) {
     return (
-      <div role="alert" className="p-8">
-        <p>{errorMessage(roomList.error ?? botList.error, "Could not load this room.")}</p>
-        <Button
-          onClick={() => {
-            void roomList.refetch()
-            void botList.refetch()
-          }}
-        >
-          Retry
-        </Button>
-      </div>
+      <main data-route-focus className="min-h-0 flex-1 overflow-y-auto">
+        <PageBody>
+          <ErrorState
+            message={errorMessage(roomList.error ?? botList.error, "Could not load this room.")}
+            retrying={roomList.isFetching || botList.isFetching}
+            onRetry={retry}
+          />
+        </PageBody>
+      </main>
     )
   }
 
   if (state.rooms === null) {
     return (
-      <Delayed>
-        <p className="p-8 text-sm text-muted-foreground">Loading…</p>
-      </Delayed>
+      <main data-route-focus className="min-h-0 flex-1 overflow-y-auto">
+        <PageBody>
+          <LoadingState>Loading this room…</LoadingState>
+        </PageBody>
+      </main>
     )
   }
 
   if (!room) {
-    return <p className="p-8 text-sm text-muted-foreground">This room no longer exists.</p>
+    return (
+      <main data-route-focus className="min-h-0 flex-1 overflow-y-auto">
+        <PageBody>
+          <EmptyState
+            title="This room was deleted."
+            action={
+              <Button variant="outline" size="sm" render={<Link to="/inbox" />}>
+                Go to inbox
+              </Button>
+            }
+          />
+        </PageBody>
+      </main>
+    )
   }
 
   return (
-    <>
-      {roomList.isError || botList.isError ? (
-        <div role="alert" className="px-4 text-md text-destructive">
-          Could not refresh this room. Showing the last loaded data.
-          <Button
-            variant="ghost"
-            onClick={() => {
-              void roomList.refetch()
-              void botList.refetch()
-            }}
-          >
-            Retry
-          </Button>
-        </div>
-      ) : null}
-      <RoomChat key={room.id} userId={userId} room={room} members={members} bots={bots} />
-    </>
+    <RoomChat
+      key={room.id}
+      userId={userId}
+      room={room}
+      members={members}
+      bots={bots}
+      refreshFailed={roomList.isError || botList.isError}
+      onRetryRefresh={retry}
+      editing={editing}
+      onEditingChange={onEditingChange}
+    />
   )
 }
 
@@ -107,11 +135,20 @@ function RoomChat({
   room,
   members,
   bots,
+  refreshFailed,
+  onRetryRefresh,
+  editing,
+  onEditingChange,
 }: {
   userId: string
   room: Room
   members: Bot[]
   bots: Bot[]
+  /** The room or bot list failed to refresh; the page shows the last one loaded. */
+  refreshFailed: boolean
+  onRetryRefresh: () => void
+  editing: boolean
+  onEditingChange: (editing: boolean) => void
 }) {
   const {
     state,
@@ -134,11 +171,13 @@ function RoomChat({
   // Members run different models; each reads what its model can and gets a note for the rest.
   const composer = useComposer({ userId, key: `room:${room.id}`, send, accept: ACCEPT })
 
-  const [editing, setEditing] = useState(false)
   const returningToLatest = useRef(false)
+  // The last history read, so a failed one can run again from its error line.
+  const lastLoad = useRef<(() => Promise<unknown>) | null>(null)
 
   const { files } = composer
   const working = state?.working ?? null
+  const memberNames = members.map((bot) => bot.name).join(", ") || "No bots"
   const workingBot = members.find((bot) => bot.id === working?.botId)
 
   const memberTags = useMemo<Tag[]>(
@@ -189,6 +228,28 @@ function RoomChat({
     jump()
   }, [history, jump])
 
+  // Stable for ChatOutline; it remembers the jump so Try again can repeat it.
+  const loadThroughAgain = useCallback(
+    (messageId: number) => {
+      lastLoad.current = () => loadThrough(messageId)
+
+      return loadThrough(messageId)
+    },
+    [loadThrough],
+  )
+
+  function showEarlier() {
+    holdScroll()
+    lastLoad.current = loadEarlier
+    void loadEarlier()
+  }
+
+  function showNewer() {
+    release()
+    lastLoad.current = loadNewer
+    void loadNewer()
+  }
+
   function jumpToLatest() {
     if (!history) {
       showLatest()
@@ -215,56 +276,65 @@ function RoomChat({
   }
 
   return (
-    <main className="relative flex min-h-0 flex-1 flex-col" {...files.dropProps}>
+    <main data-route-focus className="relative flex min-h-0 flex-1 flex-col" {...files.dropProps}>
       <input {...files.inputProps} />
       {files.dragging ? (
-        <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-brand/60 bg-background/80 text-md font-medium backdrop-blur-sm">
+        <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-xl border-2 border-dashed border-brand bg-background text-md font-medium">
           Drop files to attach them
         </div>
       ) : null}
       <header
         data-app-bar
-        className="flex h-(--app-header-height) shrink-0 items-center gap-3 border-b border-app-surface-divider px-4 transition-[padding] duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] max-md:gap-2 max-md:pl-1.5"
+        className="flex h-(--app-header-height) shrink-0 items-center gap-3 border-b border-app-surface-divider px-4 max-md:gap-2 max-md:pl-1.5"
       >
         <SidebarTrigger className="md:hidden" />
         <RoomAvatar avatars={members.map((bot) => bot.avatar)} size={36} />
         <div className="grid min-w-0 flex-1">
-          <h1 className="truncate text-md font-medium">{room.name}</h1>
-          <p className="truncate text-2xs text-muted-foreground">
-            {members.map((bot) => bot.name).join(", ") || "No bots"}
+          <h1 className="truncate text-md font-medium" title={room.name}>
+            {room.name}
+          </h1>
+          <p className="truncate text-2xs text-muted-foreground" title={memberNames}>
+            {memberNames}
             {working ? ` · ${working.name} is answering…` : ""}
           </p>
         </div>
-        <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+        <Button variant="ghost" size="sm" onClick={() => onEditingChange(true)}>
           <Settings2 aria-hidden="true" />
           <span className="max-sm:sr-only">Edit room</span>
         </Button>
       </header>
       <FindInChat className="absolute top-[calc(var(--app-header-height)+0.5rem)] right-3 z-20" />
 
-      {trailError ? (
-        <div role="alert" className="flex items-center gap-2 px-4 text-md text-destructive">
-          {trailError}
-          <Button variant="ghost" onClick={() => void retryTrail()}>
-            Retry
-          </Button>
-        </div>
-      ) : null}
-      {historyError ? (
-        <div role="alert" className="px-4 text-md text-destructive">
-          {historyError} Try selecting the message again.
+      {/* Float over the transcript's top edge, inside the column, so a failure never pushes
+          the conversation down. */}
+      {refreshFailed || trailError || historyError ? (
+        <div className="pointer-events-none absolute inset-x-0 top-(--app-header-height) z-10 grid gap-1 px-4 pt-2">
+          {refreshFailed ? (
+            <RoomAlert
+              message="Could not refresh this room. Showing the last one loaded."
+              onRetry={onRetryRefresh}
+            />
+          ) : null}
+          {trailError ? (
+            <RoomAlert message={`${trailError}.`} onRetry={() => void retryTrail()} />
+          ) : null}
+          {historyError ? (
+            <RoomAlert message={`${historyError}.`} onRetry={() => void lastLoad.current?.()} />
+          ) : null}
         </div>
       ) : null}
 
-      {messages.length === 0 && !working ? (
+      {state === null ? (
+        <div className="mx-auto w-full max-w-(--app-chat-max-width) flex-1 px-4">
+          <LoadingState>Loading messages…</LoadingState>
+        </div>
+      ) : messages.length === 0 && !working ? (
         <div className="grid flex-1 place-items-center p-8">
           <div className="grid max-w-md justify-items-center gap-3 text-center">
             <h2 className="font-display text-xl leading-tight font-medium tracking-[-0.02em]">
               {room.name}
             </h2>
-            <p className="text-sm text-muted-foreground">
-              Bots reply in turn. Use @ to ask one bot.
-            </p>
+            <p className="text-sm text-muted-foreground">{ROOM_BEHAVIOUR}</p>
           </div>
         </div>
       ) : (
@@ -280,10 +350,7 @@ function RoomChat({
                   size="sm"
                   className="justify-self-center text-muted-foreground"
                   disabled={loadingEarlier}
-                  onClick={() => {
-                    holdScroll()
-                    void loadEarlier()
-                  }}
+                  onClick={showEarlier}
                 >
                   {loadingEarlier ? (
                     <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
@@ -298,10 +365,7 @@ function RoomChat({
                   size="sm"
                   className="justify-self-center text-muted-foreground"
                   disabled={loadingEarlier}
-                  onClick={() => {
-                    release()
-                    void loadNewer()
-                  }}
+                  onClick={showNewer}
                 >
                   {loadingEarlier ? (
                     <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
@@ -334,7 +398,7 @@ function RoomChat({
             pinned={pinned}
             onTogglePin={togglePin}
             onJump={release}
-            onLoadThrough={loadThrough}
+            onLoadThrough={loadThroughAgain}
             onOpen={loadOutline}
           />
           <JumpToLatest
@@ -380,7 +444,7 @@ function RoomChat({
         bots={bots}
         members={members}
         open={editing}
-        onClose={() => setEditing(false)}
+        onClose={() => onEditingChange(false)}
       />
     </main>
   )
@@ -465,7 +529,7 @@ const RoomLine = memo(function RoomLine({
         data-room-message-id={message.id}
         className="flex justify-end [contain-intrinsic-size:auto_6rem] [content-visibility:auto]"
       >
-        <div className="grid max-w-[80%] min-w-0 gap-1 rounded-(--radius-user-message) bg-user-message px-3.5 py-2.5 squircle">
+        <MessageBubble>
           <MessageAttachments attachments={message.attachments} />
           {message.text ? (
             <Markdown
@@ -475,7 +539,7 @@ const RoomLine = memo(function RoomLine({
               className="[overflow-wrap:anywhere]"
             />
           ) : null}
-        </div>
+        </MessageBubble>
       </div>
     )
   }
@@ -501,16 +565,27 @@ const RoomLine = memo(function RoomLine({
   )
 })
 
+/** A failed read over the room's transcript: what failed, and Try again. */
+function RoomAlert({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div
+      role="alert"
+      className="pointer-events-auto mx-auto flex w-full max-w-(--app-chat-max-width) flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-destructive-edge bg-destructive-tint px-3 py-1.5 text-md text-destructive"
+    >
+      <p className="min-w-0 flex-1">{message}</p>
+      <Button variant="outline" size="xs" onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
+  )
+}
+
 function Typing({ name, bot }: { name: string; bot: Bot | null }) {
   return (
     <output className="flex items-center gap-3" aria-live="polite">
       {bot ? <BotAvatar avatar={bot.avatar} size={28} /> : null}
-      <span className="flex items-center gap-2 text-sm text-muted-foreground">
-        <span className="flex gap-1" aria-hidden="true">
-          <span className="size-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.3s]" />
-          <span className="size-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.15s]" />
-          <span className="size-1.5 animate-bounce rounded-full bg-current" />
-        </span>
+      <span className="flex items-center gap-2.5 text-sm text-muted-foreground">
+        <PixelLoader />
         {name} is answering…
       </span>
     </output>
@@ -533,19 +608,29 @@ function EditRoomDialog({
   const alert = useAlert()
   const navigate = useNavigate()
   const { actions } = useHubActions()
+  // The same mutation and landing place as the sidebar's Delete room.
+  const deleteRoom = useActionMutation({
+    mutationFn: actions.deleteRoom,
+    onSuccess: async () => {
+      onClose()
+      await navigate({ to: "/inbox" })
+    },
+    loadingMessage: "Deleting room…",
+    successMessage: "Room deleted",
+    errorMessage: "Could not delete room",
+  })
 
   async function onDelete() {
     const remove = await alert.confirm({
       title: `Delete ${room.name}?`,
       description: "Its messages go too; the bots keep their own chats.",
       destructive: true,
-      confirmLabel: "Delete",
+      confirmLabel: "Delete room",
     })
 
     if (!remove) return
 
-    await actions.deleteRoom(room.id)
-    await navigate({ to: "/rooms/new" })
+    deleteRoom.mutate(room.id)
   }
 
   return (
@@ -568,8 +653,13 @@ function EditRoomDialog({
             onClose()
           }}
           aside={
-            <Button variant="destructive-outline" type="button" onClick={() => void onDelete()}>
-              Delete room
+            <Button
+              variant="destructive-outline"
+              type="button"
+              disabled={deleteRoom.isPending}
+              onClick={() => void onDelete()}
+            >
+              Delete room…
             </Button>
           }
         />

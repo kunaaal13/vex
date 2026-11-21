@@ -5,6 +5,7 @@ import { useOnChange } from "@/shared/hooks/use-on-change"
 import { clamp, hexToHsv, type Hsv, hsvToHex } from "@/shared/lib/color"
 
 import { Popover, PopoverContent, PopoverTrigger } from "./popover"
+import { touchTargetClassName } from "./touch-target"
 
 /** The hue strip's rainbow, red to red. */
 const HUE_GRADIENT =
@@ -66,7 +67,7 @@ function HiddenRange({
 
 /** The thumb's look: a white ring filled with the colour under it. */
 const THUMB =
-  "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-background shadow-control ring-1 ring-foreground/20"
+  "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-background shadow-control ring-1 ring-border-heavy"
 
 /** The square: saturation left to right, brightness bottom to top, for the current hue. */
 function SaturationArea({ hsv, onChange }: { hsv: Hsv; onChange: (next: Hsv) => void }) {
@@ -186,7 +187,8 @@ export function ColorPicker({
       <PopoverTrigger
         aria-label={`${label}: ${value}`}
         className={cn(
-          "size-7 shrink-0 cursor-pointer rounded-full border border-border shadow-xs/5 outline-none focus-visible:focus-ring",
+          touchTargetClassName,
+          "size-7 shrink-0 cursor-pointer rounded-full border border-control-edge outline-none focus-visible:focus-ring",
           className,
         )}
         style={{ backgroundColor: value }}

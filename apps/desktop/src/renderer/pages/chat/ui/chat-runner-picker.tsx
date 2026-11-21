@@ -12,13 +12,15 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { useDesktopRunner } from "@/shared/hooks/use-desktop-runner"
 import { Button } from "@/shared/ui/button"
 import { ChevronDown, Cloud, Laptop } from "@/shared/ui/icons"
+import { pickerPillVariants } from "@/shared/ui/picker-pill"
 import { Popover, PopoverTrigger } from "@/shared/ui/popover"
+import { StatusDot } from "@/shared/ui/status-chip"
 
 import { type RunnerChoice, runnerChoices } from "../model/runner-choices"
 import { useChatRunner } from "../model/use-chat-runner"
 
-/** The look of the row over the composer: quiet text that lights up on hover. */
-const PILL = "h-7 max-w-56 min-w-0 shrink-0 gap-1.5 rounded-lg px-2 text-xs font-normal"
+/** The look of the row over the composer: the toolbar picker pill. */
+const PILL = pickerPillVariants({ size: "toolbar" })
 
 /** The trigger's words, telling an unread computer list and a real removal apart. */
 function pickerLabel(
@@ -27,13 +29,13 @@ function pickerLabel(
   choice: RunnerChoice | undefined,
   status: "pending" | "error" | "success",
 ): string {
-  if (current === null) return cloud ? "Cloud" : "Choose a computer"
+  if (current === null) return cloud ? "Vex cloud computer" : "Choose a computer"
 
   if (choice) return choice.name
 
   if (status === "pending") return "Loading computers…"
 
-  if (status === "error") return "Couldn't load computers"
+  if (status === "error") return "Could not load computers"
 
   return "A removed computer"
 }
@@ -101,7 +103,7 @@ export function ChatRunnerPicker({
             aria-label={accessibleLabel}
             title="Where this chat runs; fixed once you send the first message"
             disabled={chatRunner.pending}
-            className={cn(PILL, "text-muted-foreground hover:text-foreground")}
+            className={PILL}
           />
         }
       >
@@ -113,16 +115,8 @@ export function ChatRunnerPicker({
         <span className={cn("min-w-0 truncate", (onCloud || here) && "max-sm:sr-only")}>
           {label}
         </span>
-        {here ? (
-          <span
-            aria-hidden="true"
-            className={cn(
-              "size-1.5 shrink-0 rounded-full",
-              here.online ? "bg-emerald-500" : "bg-muted-foreground/50",
-            )}
-          />
-        ) : null}
-        <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 opacity-60" />
+        {here ? <StatusDot tone={here.online ? "success" : "neutral"} /> : null}
+        <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
       </PopoverTrigger>
       {open ? (
         <Suspense fallback={null}>

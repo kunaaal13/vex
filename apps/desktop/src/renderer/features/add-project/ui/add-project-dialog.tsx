@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { folderName } from "@vex/core/projects/project-path"
 import type { CreateProjectInput, Project } from "@vex/core/projects/schema"
 import type { RunnerSummary } from "@vex/core/protocol/runner"
 import { errorMessage } from "@vex/core/shared/errors"
 import { cn } from "cn"
-import { type FormEvent, useState } from "react"
+import { type FormEvent, type ReactNode, useState } from "react"
 
 import { BranchChip, runnerTakesProjects } from "@/entities/project"
 import { useHubActions } from "@/shared/api/hub"
@@ -14,6 +15,7 @@ import { useDesktopRunner } from "@/shared/hooks/use-desktop-runner"
 import { desktopBridge } from "@/shared/lib/desktop"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
+import { Delayed } from "@/shared/ui/delayed"
 import {
   Dialog,
   DialogContent,
@@ -25,6 +27,7 @@ import {
 import { ArrowLeft, Folder, FolderInput, Loader2 } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
+import { QUIET_LINK } from "@/shared/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
@@ -36,14 +39,26 @@ function firstRunner(runners: readonly RunnerSummary[], thisComputer: string | n
   return (here ?? ready ?? runners[0])?.id ?? null
 }
 
-/** Why a runner cannot be browsed now, or null when it can. */
-function runnerProblem(runner: RunnerSummary | undefined): string | null {
-  if (!runner) return "Add a computer in Settings → Computers first."
+/** The Computers settings, linked from a sentence rather than described as a path. */
+const COMPUTERS_LINK = (
+  <Link to="/settings/runners" className={QUIET_LINK}>
+    Computers settings
+  </Link>
+)
+
+/** Why a computer cannot be browsed now, or null when it can. */
+function runnerProblem(runner: RunnerSummary | undefined): ReactNode {
+  if (!runner) return <>Add a computer in {COMPUTERS_LINK} first.</>
 
   if (!runner.online) return `${runner.name} is offline. Start it, then try again.`
 
   if (!runnerTakesProjects(runner)) {
-    return `${runner.name} needs an update to work in projects. Update it from Settings → Computers, then try again.`
+    return (
+      <>
+        {runner.name} needs an update to work in projects. Update it from {COMPUTERS_LINK}, then try
+        again.
+      </>
+    )
   }
 
   return null
@@ -185,7 +200,7 @@ export function AddProjectDialog({
                 ) : null}
               </div>
               <div className="overflow-hidden rounded-lg border">
-                <div className="flex items-center gap-1 border-b bg-muted/40 px-1.5 py-1">
+                <div className="flex items-center gap-1 border-b bg-muted px-1.5 py-1">
                   <IconTooltip label="Up one folder">
                     <Button
                       type="button"
@@ -205,9 +220,11 @@ export function AddProjectDialog({
                 </div>
                 <ul className="max-h-64 overflow-y-auto py-1" aria-label="Folders">
                   {listing.isPending ? (
-                    <li className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
-                      <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> Loading…
-                    </li>
+                    <Delayed>
+                      <li className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
+                        <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> Loading…
+                      </li>
+                    </Delayed>
                   ) : null}
                   {listing.error ? (
                     <li className="grid gap-1 px-3 py-2 text-xs" role="alert">
@@ -232,7 +249,7 @@ export function AddProjectDialog({
                     <li key={dir.path}>
                       <button
                         type="button"
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-secondary"
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm outline-none hover:bg-hover focus-visible:focus-ring-inset"
                         onClick={() => setPath(dir.path)}
                       >
                         <Folder

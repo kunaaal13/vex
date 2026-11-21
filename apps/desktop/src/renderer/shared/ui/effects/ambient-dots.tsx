@@ -1,5 +1,6 @@
+import { isUndefined } from "@vex/core/shared/guards"
 import { cn } from "cn"
-import { useEffect, useEffectEvent, useRef } from "react"
+import { type CSSProperties, useEffect, useEffectEvent, useRef } from "react"
 
 import { createField, CURSOR_R } from "./ambient-field"
 
@@ -12,38 +13,27 @@ const FRAME_MS = 33
  */
 const STILL_QUERY = "(prefers-reduced-motion: reduce), (max-width: 700px)"
 
-function parseRgb(value: string, fallback: readonly [number, number, number]) {
-  const match = value.match(/\d+/g)
+/** The `--dot-ink` alpha at which the field draws exactly as tuned. */
+const DOT_INK_BASE = 0.5
 
-  if (!match || match.length < 3) return fallback
+/**
+ * The host's text colour is `--dot-ink`, so the browser resolves the token to `rgb()` or `rgba()`
+ * whatever form the built stylesheet wrote it in (the minifier turns it into hex).
+ */
+const INK_STYLE = { color: "var(--dot-ink)" } satisfies CSSProperties
 
-  return [Number(match[0]), Number(match[1]), Number(match[2])] as const
-}
+/** A resolved `rgb()` or `rgba()` colour's channels and alpha, or null when it is not one. */
+export function parseInk(value: string) {
+  const match = value.match(
+    /^\s*rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)\s*(?:[,/]\s*([\d.]+))?\s*\)\s*$/,
+  )
 
-/** Parse RGB or hexadecimal colours, retained for existing callers and tests. */
-export function parseColor(value: string, fallback: readonly [number, number, number]) {
-  const text = value.trim()
+  if (!match) return null
 
-  if (text.startsWith("#")) {
-    const hex = text.slice(1)
-    const full =
-      hex.length === 3
-        ? hex
-            .split("")
-            .map((digit) => digit + digit)
-            .join("")
-        : hex
+  const rgb = [Number(match[1]), Number(match[2]), Number(match[3])] as const
+  const alpha = isUndefined(match[4]) ? 1 : Number(match[4])
 
-    if (full.length !== 6) return fallback
-
-    return [
-      Number.parseInt(full.slice(0, 2), 16),
-      Number.parseInt(full.slice(2, 4), 16),
-      Number.parseInt(full.slice(4, 6), 16),
-    ] as const
-  }
-
-  return parseRgb(text, fallback)
+  return { rgb, alpha }
 }
 
 /**
@@ -89,21 +79,16 @@ export function AmbientDots({
     let rgb: readonly [number, number, number] = [235, 238, 241]
     let alphaScale = 1
 
+    // The field draws in `--dot-ink`, the token every look derives, so a preset tints the field
+    // the way it tints the preview. Its alpha is the field's strength: 0.5 is the field as tuned on
+    // a dark surface, and a light look carries more ink because ink washes out on a light surface.
     const readTheme = () => {
-      rgb = parseRgb(getComputedStyle(document.body).color, [235, 238, 241])
+      const ink = parseInk(getComputedStyle(host).color)
 
-      // Light surfaces wash the ink out — scale alpha so the field keeps the same presence as the
-      // dark theme. Dark dots on white need about 2x.
-      //
-      // The default theme is "system", which sets neither class, so ask the OS too: checking only
-      // for `.light` left the field at half strength on the most common configuration there is.
-      const root = document.documentElement
-      const light =
-        root.classList.contains("light") ||
-        (!root.classList.contains("dark") &&
-          !window.matchMedia("(prefers-color-scheme: dark)").matches)
+      if (!ink) return
 
-      alphaScale = light ? 2 : 1
+      rgb = ink.rgb
+      alphaScale = ink.alpha / DOT_INK_BASE
     }
 
     readTheme()
@@ -205,6 +190,16 @@ export function AmbientDots({
       attributeFilter: ["class", "style"],
     })
 
+    // Under the System appearance the stylesheet switches the token with the OS, and nothing on
+    // <html> changes, so the OS flip is watched as well.
+    const scheme = window.matchMedia("(prefers-color-scheme: dark)")
+    const onScheme = () => {
+      readTheme()
+      paint()
+    }
+
+    scheme.addEventListener("change", onScheme)
+
     paint()
 
     // Only run while someone can be looking and the surface is allowed to move: stop the loop
@@ -297,6 +292,7 @@ export function AmbientDots({
       observer.disconnect()
       visibility.disconnect()
       themeWatcher.disconnect()
+      scheme.removeEventListener("change", onScheme)
       window.removeEventListener("pointermove", onPointer)
       document.documentElement.removeEventListener("pointerleave", onLeave)
       window.removeEventListener("blur", onLeave)
@@ -309,6 +305,8 @@ export function AmbientDots({
     <div
       ref={hostRef}
       aria-hidden="true"
+      data-ambient-dots=""
+      style={INK_STYLE}
       className={cn(
         "pointer-events-none absolute inset-0 h-full w-full [mask-image:radial-gradient(ellipse_85%_85%_at_50%_50%,#000_40%,transparent_82%)]",
         className,

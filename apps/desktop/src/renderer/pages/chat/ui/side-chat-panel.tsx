@@ -14,10 +14,16 @@ import { useBotThread } from "@/shared/api/bot-thread"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useMessageDraft } from "@/shared/hooks/use-message-draft"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
+import { useTimeout } from "@/shared/hooks/use-timeout"
+import { prefersReducedMotion } from "@/shared/lib/motion"
 import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
+import { IconButton } from "@/shared/ui/icon-button"
 import { BringBack, SideChat, X } from "@/shared/ui/icons"
 import { IconTooltip } from "@/shared/ui/tooltip"
+
+/** How long the panel's exit runs (`--motion-exit`), before the page unmounts it. */
+const EXIT_MS = 100
 
 /** What a side chat's timeline draws: its own part of the chat, after the fork. */
 export interface SideTimelineView {
@@ -70,23 +76,20 @@ function SidePanelFrame({
     <aside
       ref={root}
       aria-label="Side chat"
-      className="my-3 mr-3 flex w-[min(28rem,42vw)] shrink-0 animate-in flex-col overflow-hidden rounded-2xl border border-border-light bg-app-content shadow-xl duration-200 fade-in slide-in-from-right-4"
+      className="my-3 mr-3 flex w-[min(28rem,42vw)] shrink-0 animate-in flex-col overflow-hidden rounded-xl border border-border-light bg-app-content shadow-dialog duration-(--motion-dialog) fade-in slide-in-from-right-4"
     >
       <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border-light pr-2 pl-4">
         <SideChat className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h2>
         {actions}
-        <IconTooltip label="Close side chat" side="bottom">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="text-muted-foreground hover:text-foreground"
-            aria-label="Close side chat"
-            onClick={onClose}
-          >
-            <X aria-hidden="true" />
-          </Button>
-        </IconTooltip>
+        <IconButton
+          label="Close side chat"
+          side="bottom"
+          className="text-muted-foreground hover:text-foreground"
+          onClick={onClose}
+        >
+          <X />
+        </IconButton>
       </header>
       {children}
     </aside>
@@ -256,7 +259,8 @@ function OpenSideChat({
       onClose={onClose}
       actions={
         <IconTooltip
-          label={`Fold a short note of what you found into “${parentTitle}”`}
+          label="Bring back"
+          description={`Fold a short note of what you found into “${parentTitle}”`}
           side="bottom"
         >
           <Button
@@ -326,6 +330,8 @@ export function SideChatPanel({
   bringBack,
   onOpened,
   onClose,
+  closing,
+  onExited,
   timeline,
 }: {
   userId: string
@@ -335,33 +341,44 @@ export function SideChatPanel({
   openSide: (text: string) => Promise<ThreadSummary>
   bringBack: (threadId: number) => Promise<void>
   onOpened: (side: ThreadSummary) => void
+  /** Asks the page to close the panel; it plays its exit, then calls `onExited`. */
   onClose: () => void
+  /** The panel is on its way out. */
+  closing: boolean
+  /** The exit finished: the page unmounts the panel. */
+  onExited: () => void
   timeline: SideTimeline
 }) {
-  if (!side) {
-    return (
-      <NewSideChat
-        userId={userId}
-        botId={botId}
-        parent={parent}
-        openSide={openSide}
-        onOpened={onOpened}
-        onClose={onClose}
-      />
-    )
-  }
+  useTimeout(onExited, closing ? (prefersReducedMotion() ? 0 : EXIT_MS) : null)
 
   return (
-    <OpenSideChat
-      key={side.id}
-      userId={userId}
-      botId={botId}
-      side={side}
-      forkedSeq={side.side?.forkedSeq ?? 0}
-      parentTitle={parent.title ?? "New chat"}
-      bringBack={bringBack}
-      timeline={timeline}
-      onClose={onClose}
-    />
+    <div
+      data-closing={closing ? "" : undefined}
+      inert={closing}
+      className="flex shrink-0 transition-[opacity,translate] duration-(--motion-exit) data-closing:translate-x-4 data-closing:opacity-0"
+    >
+      {side ? (
+        <OpenSideChat
+          key={side.id}
+          userId={userId}
+          botId={botId}
+          side={side}
+          forkedSeq={side.side?.forkedSeq ?? 0}
+          parentTitle={parent.title ?? "New chat"}
+          bringBack={bringBack}
+          timeline={timeline}
+          onClose={onClose}
+        />
+      ) : (
+        <NewSideChat
+          userId={userId}
+          botId={botId}
+          parent={parent}
+          openSide={openSide}
+          onOpened={onOpened}
+          onClose={onClose}
+        />
+      )}
+    </div>
   )
 }

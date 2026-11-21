@@ -18,10 +18,11 @@ import {
   CommandList,
 } from "@/shared/ui/command"
 import { Check, ChevronDown, Folder, GitBranch, Plus } from "@/shared/ui/icons"
+import { pickerPillVariants } from "@/shared/ui/picker-pill"
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
 
-/** The look of the row over the composer: quiet text that lights up on hover. */
-const PILL = "h-7 max-w-80 min-w-0 gap-1.5 rounded-lg px-2 text-xs font-normal"
+/** The look of the row over the composer: the toolbar picker pill, quiet until hovered. */
+const PILL = pickerPillVariants({ size: "toolbar" })
 
 /**
  * The project and branch over the composer for a chat already working in a project: where it works and
@@ -78,7 +79,7 @@ export function BranchPicker({
       <span className="max-w-48 truncate max-sm:sr-only">{project?.name ?? "Project"}</span>
       {branch ? (
         <>
-          <GitBranch aria-hidden="true" className="ml-1.5 size-3.5 shrink-0 opacity-70" />
+          <GitBranch aria-hidden="true" className="ml-1.5 size-3.5 shrink-0" />
           <span className="min-w-0 truncate font-mono text-2xs">{branch}</span>
         </>
       ) : null}
@@ -86,9 +87,7 @@ export function BranchPicker({
   )
 
   if (!repo) {
-    return (
-      <span className={cn(PILL, "inline-flex items-center text-muted-foreground")}>{label}</span>
-    )
+    return <span className={cn(PILL, "inline-flex items-center")}>{label}</span>
   }
 
   return (
@@ -100,12 +99,12 @@ export function BranchPicker({
             size="sm"
             aria-label={`Works in ${project?.name ?? "the project"} on ${branch ?? "no branch"}; switch branch`}
             title={project?.path}
-            className={cn(PILL, "text-muted-foreground hover:text-foreground")}
+            className={PILL}
           />
         }
       >
         {label}
-        <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 opacity-60" />
+        <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
       </PopoverTrigger>
       <PopoverContent side="top" align="start" className="w-72 p-0">
         <Command shouldFilter>
@@ -114,7 +113,7 @@ export function BranchPicker({
             onValueChange={setSearch}
             placeholder="Switch or make a branch…"
           />
-          <CommandList>
+          <CommandList label="Branches">
             <CommandEmpty>
               {git.status.isPending ? "Loading branches…" : "No branches"}
             </CommandEmpty>

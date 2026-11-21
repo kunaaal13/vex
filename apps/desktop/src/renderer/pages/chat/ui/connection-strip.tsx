@@ -53,7 +53,7 @@ export function ConnectionStrip({
       </span>
       {connection === "lost" ? (
         <Button variant="ghost" size="xs" onClick={onRetry}>
-          Retry now
+          Try again
         </Button>
       ) : null}
       {connection === "ended" ? (

@@ -1,16 +1,10 @@
-// Popover on Base UI Popover. Floating surfaces use the theme's raised fill and a hairline.
+// Popover on Base UI Popover, on the shared floating surface and motion from `overlay.ts`.
 
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
 import { cn } from "cn"
 import type * as React from "react"
 
-/** Shared raised shell for popovers, selects and tooltips. */
-const floatingSurfaceClassName =
-  "border border-border bg-popover text-popover-foreground shadow-floating"
-
-/** Scale-98 + fade on open and close, driven by Base UI's starting and ending styles. */
-const floatingMotionClassName =
-  "origin-(--transform-origin) transition-[scale,opacity] duration-150 data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0"
+import { overlayMotionClassName, overlaySurfaceClassName } from "@/shared/ui/overlay"
 
 /** Popover root; controls open state. */
 function Popover({ ...props }: PopoverPrimitive.Root.Props) {
@@ -57,9 +51,10 @@ function PopoverContent({
         <PopoverPrimitive.Popup
           data-slot="popover-content"
           className={cn(
-            floatingSurfaceClassName,
-            floatingMotionClassName,
-            "flex w-72 max-w-(--available-width) flex-col gap-2.5 rounded-lg p-4 text-md outline-hidden",
+            overlaySurfaceClassName,
+            overlayMotionClassName,
+            // The popup takes focus only as a container; its controls carry their own rings.
+            "flex w-72 max-w-(--available-width) flex-col gap-2.5 p-4 text-md outline-hidden",
             className,
           )}
           {...props}
@@ -99,8 +94,6 @@ function PopoverDescription({ className, ...props }: PopoverPrimitive.Descriptio
 }
 
 export {
-  floatingMotionClassName,
-  floatingSurfaceClassName,
   Popover,
   PopoverClose,
   PopoverContent,

@@ -35,9 +35,9 @@ export function useChatActions(botId: number) {
   async function remove(chat: ChatRef) {
     const confirmed = await alert.confirm({
       title: `Delete “${chat.title}”?`,
-      description: "It disappears from the list.",
+      description: "Its messages and history go too.",
       destructive: true,
-      confirmLabel: "Delete",
+      confirmLabel: "Delete chat",
     })
 
     if (!confirmed) return

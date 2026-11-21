@@ -1,5 +1,8 @@
+import { cn } from "cn"
 import type { ReactNode } from "react"
 
+import { AmbientBackground } from "./effects/ambient-background"
+import { DISPLAY_TITLE } from "./page-header"
 import { VexLockup } from "./vex-lockup"
 
 /**
@@ -17,19 +20,18 @@ export function AuthLayout({
   footer: ReactNode
 }) {
   return (
-    <main className="relative grid min-h-svh place-items-center px-6 pt-16 pb-16">
+    <main className="relative grid min-h-svh place-items-center overflow-hidden px-6 pt-16 pb-16">
+      <AmbientBackground />
       {/* No title bar on this page: the top strip drags the window. */}
       <div aria-hidden="true" className="absolute inset-x-0 top-0 h-11 [-webkit-app-region:drag]" />
-      <div className="grid w-full max-w-sm gap-9">
+      <div className="relative grid w-full max-w-sm gap-9">
         <div className="grid justify-items-center gap-9">
           <div className="auth-enter [--auth-step:0]">
             <span className="sr-only">Vex</span>
             <VexLockup />
           </div>
           <header className="auth-enter grid justify-items-center gap-2 text-center [--auth-step:1]">
-            <h1 className="font-display text-[2rem] leading-[1.1] font-medium tracking-[-0.025em] text-balance">
-              {title}
-            </h1>
+            <h1 className={cn(DISPLAY_TITLE, "text-4xl")}>{title}</h1>
             {description ? (
               <p className="max-w-[40ch] text-sm leading-normal text-balance text-muted-foreground">
                 {description}

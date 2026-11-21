@@ -9,6 +9,13 @@ const toastStyle: CSSProperties & Record<`--${string}`, string> = {
 
 const toastOptions = { className: "font-sans" }
 
+/**
+ * The duration for a toast that carries an action or the only copy of a failure: it stays until
+ * dismissed (WCAG 2.2.1), since a timer can take the one way to act before it is read. Every
+ * other toast keeps Sonner's timer, which pauses while hovered.
+ */
+export const LASTING_TOAST = Number.POSITIVE_INFINITY
+
 /** One app-wide Sonner viewport, styled with the app's light/dark surface tokens. */
 export function ToastViewport() {
   return (

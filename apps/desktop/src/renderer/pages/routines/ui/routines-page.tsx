@@ -1,18 +1,16 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { BotRoutinesOverview } from "@vex/api/types"
-import { describeSchedule } from "@vex/core/routines/schedule"
 import type { Routine, RoutineOutcome } from "@vex/core/routines/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 import { useState } from "react"
 
-import { RoutinePreview } from "@/entities/routine"
+import { foreignZone, fullTime, RoutinePreview, runTime, scheduleText } from "@/entities/routine"
 import { botKeys } from "@/shared/api/bot-keys"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useBotCommands } from "@/shared/hooks/use-bot-commands"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
-import { Delayed } from "@/shared/ui/delayed"
 import {
   Dialog,
   DialogContent,
@@ -26,14 +24,16 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
-import { MoreHorizontal } from "@/shared/ui/icons"
+import { ChevronRight, MoreHorizontal } from "@/shared/ui/icons"
+import { PageBody } from "@/shared/ui/page-body"
 import { PageHeader } from "@/shared/ui/page-header"
 import {
   SettingsCard,
-  SettingsEmptyState,
+  SettingsList,
   SettingsRow,
   SettingsSection,
 } from "@/shared/ui/settings-panel"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
 
 import { routinesOverviewQuery } from "../api/routines-overview"
 
@@ -48,79 +48,136 @@ const OUTCOMES: Record<RoutineOutcome, string> = {
   watch_failed: "Watch check failed",
 }
 
-function localTime(at: number): string {
-  return new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
-}
-
 /** Cross-bot overview of schedules, results and controls; each bot remains the owner of its routines. */
 export function RoutinesPage({ userId }: { userId: string }) {
   const overview = useQuery(routinesOverviewQuery(userId))
 
-  const state = {
-    bots: overview.data ?? null,
-    error: overview.error ? errorMessage(overview.error, "Could not load routines.") : null,
-  }
-  const visibleBots = state.bots?.filter((bot) => bot.error || (bot.routines?.length ?? 0) > 0)
-  const availableBots = state.bots?.filter((bot) => !bot.error && bot.routines?.length === 0)
+  const bots = overview.data ?? null
+  const visibleBots = bots?.filter((bot) => bot.error || (bot.routines?.length ?? 0) > 0) ?? []
+  const availableBots = bots?.filter((bot) => !bot.error && bot.routines?.length === 0) ?? []
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto w-full max-w-3xl px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
+      <PageBody>
         <PageHeader
           title="Routines"
           description="Scheduled work across your bots. Next runs and results use your local time."
         />
-        {state.error ? (
-          <div role="alert" className="mb-6 flex items-center gap-2 text-md text-destructive">
-            {state.error}
-            <Button variant="outline" size="sm" onClick={() => void overview.refetch()}>
-              Try again
-            </Button>
-          </div>
-        ) : null}
-        {state.bots === null && !state.error ? (
-          <output className="text-md text-muted-foreground">
-            <Delayed>Loading routines…</Delayed>
-          </output>
-        ) : null}
-        {state.bots?.length === 0 ? (
-          <SettingsEmptyState>
-            <p>Create a bot first, then add a routine in its settings.</p>
-            <Button variant="outline" size="sm" render={<Link to="/bots/new" />}>
-              New bot
-            </Button>
-          </SettingsEmptyState>
-        ) : null}
-        <div>
-          {visibleBots?.map((bot) => (
-            <BotRoutines
-              key={bot.botId}
-              userId={userId}
-              bot={bot}
-              reload={() => void overview.refetch()}
-            />
-          ))}
-        </div>
-        {availableBots && availableBots.length > 0 ? (
-          <SettingsSection title="Add a routine">
-            <ul className="flex flex-wrap gap-x-4 gap-y-2">
-              {availableBots.map((bot) => (
-                <li key={bot.botId}>
-                  <Link
-                    to="/bots/$botId/settings/routines"
-                    params={{ botId: bot.botId }}
-                    className="inline-flex min-h-9 items-center text-md underline underline-offset-4 focus-visible:focus-ring"
-                  >
-                    {bot.name}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </SettingsSection>
-        ) : null}
-      </div>
+        <RoutinesBody
+          overview={overview}
+          bots={bots}
+          visibleBots={visibleBots}
+          availableBots={availableBots}
+          userId={userId}
+        />
+      </PageBody>
     </main>
   )
+}
+
+/** The page's body by read state: loading, failed, no bots, or the routines per bot. */
+function RoutinesBody({
+  overview,
+  bots,
+  visibleBots,
+  availableBots,
+  userId,
+}: {
+  overview: UseQueryResult<BotRoutinesOverview[]>
+  bots: BotRoutinesOverview[] | null
+  visibleBots: BotRoutinesOverview[]
+  availableBots: BotRoutinesOverview[]
+  userId: string
+}) {
+  if (bots === null && overview.error) {
+    return (
+      <ErrorState
+        message={errorMessage(overview.error, "Couldn't load routines.")}
+        onRetry={() => void overview.refetch()}
+        retrying={overview.isRefetching}
+      />
+    )
+  }
+
+  if (bots === null) return <LoadingState>Loading routines…</LoadingState>
+
+  if (bots.length === 0) {
+    return (
+      <EmptyState
+        title="No bots yet"
+        description="A routine runs a bot on a schedule. Make a bot first, then add a routine to it."
+        action={
+          <Button variant="outline" size="sm" render={<Link to="/bots/new" />}>
+            New bot
+          </Button>
+        }
+      />
+    )
+  }
+
+  return (
+    <>
+      {overview.error ? (
+        <ErrorState
+          message="Couldn't refresh routines. Showing the last loaded list."
+          onRetry={() => void overview.refetch()}
+          retrying={overview.isRefetching}
+          className="pt-0"
+        />
+      ) : null}
+      {visibleBots.length === 0 ? (
+        <EmptyState
+          title="No routines yet"
+          description="A routine runs a bot on a schedule, like a morning check-in or a watch on a page."
+          className="pt-0"
+        />
+      ) : null}
+      {visibleBots.map((bot) => (
+        <BotRoutines
+          key={bot.botId}
+          userId={userId}
+          bot={bot}
+          reload={() => void overview.refetch()}
+        />
+      ))}
+      {availableBots.length > 0 ? <AddRoutine bots={availableBots} /> : null}
+    </>
+  )
+}
+
+/** Bots with no routine yet, each a row that opens its routine settings. */
+function AddRoutine({ bots }: { bots: BotRoutinesOverview[] }) {
+  return (
+    <SettingsSection title="Add a routine" description="Pick a bot to add a routine to.">
+      <SettingsList>
+        {bots.map((bot) => (
+          <li key={bot.botId}>
+            <Link
+              to="/bots/$botId/settings/routines"
+              params={{ botId: bot.botId }}
+              className="flex min-h-12 items-center justify-between gap-3 px-4 py-3 text-md font-medium text-foreground transition-colors hover:bg-hover focus-visible:focus-ring-inset"
+            >
+              <span className="min-w-0 truncate" title={bot.name}>
+                {bot.name}
+              </span>
+              <span className="flex shrink-0 items-center gap-1 font-normal text-muted-foreground">
+                Add a routine
+                <ChevronRight aria-hidden="true" className="size-4" />
+              </span>
+            </Link>
+          </li>
+        ))}
+      </SettingsList>
+    </SettingsSection>
+  )
+}
+
+/** A routine's schedule line: when it runs, the zone only when it is not the reader's, the next run. */
+function scheduleLine(routine: Routine): string {
+  const zone = foreignZone(routine.timezone)
+  const next = routine.nextAt === null ? "No scheduled run" : `Next: ${runTime(routine.nextAt)}`
+
+  return [scheduleText(routine.schedule), zone, next].filter(Boolean).join(" · ")
 }
 
 function BotRoutines({
@@ -187,14 +244,7 @@ function BotRoutines({
         </Button>
       }
     >
-      {error ? (
-        <div role="alert" className="flex items-center gap-2 px-1 text-md text-destructive">
-          {error}
-          <Button variant="ghost" size="sm" onClick={() => reload()}>
-            Refresh
-          </Button>
-        </div>
-      ) : null}
+      {error ? <ErrorState message={error} onRetry={reload} className="py-2" /> : null}
       {routines && routines.length > 0 ? (
         <SettingsCard>
           {routines.map((routine) => {
@@ -204,19 +254,18 @@ function BotRoutines({
               <SettingsRow
                 key={routine.id}
                 title={routine.name}
-                description={`${describeSchedule(routine.schedule)} · ${routine.timezone} · ${
-                  routine.nextAt === null
-                    ? "No scheduled run"
-                    : `Next: ${localTime(routine.nextAt)}`
-                }`}
+                description={scheduleLine(routine)}
                 status={
                   <>
                     {routine.pausedReason ? (
-                      <p className="text-warning">{routine.pausedReason}</p>
+                      <p className="text-warning-text">{routine.pausedReason}</p>
                     ) : null}
                     {last ? (
                       <p>
-                        Last result: {OUTCOMES[last.outcome]} · {localTime(last.at)}
+                        Last result: {OUTCOMES[last.outcome]} ·{" "}
+                        <time dateTime={new Date(last.at).toISOString()} title={fullTime(last.at)}>
+                          {runTime(last.at)}
+                        </time>
                       </p>
                     ) : (
                       <p>No results yet</p>
@@ -267,6 +316,7 @@ function BotRoutines({
                           Preview schedule
                         </DropdownMenuItem>
                         <DropdownMenuItem
+                          disabled={!last}
                           render={
                             <Link
                               to="/bots/$botId"

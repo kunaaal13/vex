@@ -1,6 +1,6 @@
 import { NotificationMessage } from "@vex/core/notify/schema"
 
-import { toast } from "@/shared/ui/toast"
+import { LASTING_TOAST, toast } from "@/shared/ui/toast"
 
 import { playAttentionSound } from "./attention-sound"
 import { desktopBridge } from "./desktop"
@@ -73,6 +73,8 @@ export function showNotification(data: unknown): void {
         ? { label: "Open", onClick: () => window.location.assign(destination.href) }
         : undefined
 
-    toast(title, { id: eventId, description: body, action })
+    // An "Open" action waits for the reader; a plain notice keeps the timer.
+    if (action) toast(title, { id: eventId, description: body, action, duration: LASTING_TOAST })
+    else toast(title, { id: eventId, description: body })
   }
 }

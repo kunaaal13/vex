@@ -334,7 +334,7 @@ test("a failed replay keeps the chat live, and the next replay reloads the windo
     socket.reply("listQueue", { items: [], paused: false })
     socket.reply("limitState", null)
   })
-  expect(result.current.error).toBe("Could not load this chat. Try again.")
+  expect(result.current.error).toBe("Could not load this chat.")
   expect(result.current.messages[0]?.text).toBe("live")
   act(() => socket.emit("message", { type: "events", threadId: 1, events: [text(6, " more")] }))
   expect(result.current.messages[0]?.text).toBe("live more")

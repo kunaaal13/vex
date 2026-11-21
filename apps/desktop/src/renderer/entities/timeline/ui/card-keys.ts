@@ -1,9 +1,13 @@
+import { isTyping } from "@/shared/lib/hotkeys"
+
 /**
- * Whether a number key may answer the card: only when nothing else has focus (the page itself) or
- * focus is inside this card, so typing elsewhere, or a stray key in another control, never answers.
+ * Whether a number key may answer the card: only while focus is inside this card and not in its
+ * own text field, so a stray digit typed anywhere else never sends an answer.
  */
 export function keysReachCard(card: HTMLElement | null): boolean {
   const active = document.activeElement
 
-  return active === null || active === document.body || Boolean(card?.contains(active))
+  if (!card || !active || !card.contains(active)) return false
+
+  return !isTyping(active)
 }

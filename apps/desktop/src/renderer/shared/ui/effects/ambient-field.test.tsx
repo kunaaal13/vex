@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 
 import { cleanup, render } from "@testing-library/react"
 
@@ -81,20 +81,34 @@ function fake2d(): Record<string, unknown> {
   }
 }
 
-Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
-  configurable: true,
-  value(id: string) {
-    if (id === "2d") return fake2d()
+// The stub lives only while this file runs: left on the prototype, it hands every later test
+// file a 2D context with no `beginPath`, and their avatars throw.
+const realGetContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, "getContext")
 
-    if (id !== "webgl2") return null
-
-    const gl = fakeGl()
-
-    if (brokenShaders) gl.getShaderParameter = () => false
-
-    return gl
-  },
+beforeAll(() => {
+  Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+    configurable: true,
+    value: fakeGetContext,
+  })
 })
+
+afterAll(() => {
+  if (realGetContext)
+    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", realGetContext)
+})
+
+/** The canvas contexts this file's renderers get: a bare 2D one, or a fake WebGL2 one. */
+function fakeGetContext(id: string) {
+  if (id === "2d") return fake2d()
+
+  if (id !== "webgl2") return null
+
+  const gl = fakeGl()
+
+  if (brokenShaders) gl.getShaderParameter = () => false
+
+  return gl
+}
 
 afterEach(() => {
   cleanup()

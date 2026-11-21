@@ -109,13 +109,16 @@ export function FindInChat({
   return (
     <search
       className={cn(
-        "flex items-center gap-1 rounded-lg border border-border bg-popover py-1 pr-1 pl-2.5 text-popover-foreground shadow-md",
+        "flex items-center gap-1 rounded-lg border border-border bg-popover py-1 pr-1 pl-2.5 text-popover-foreground shadow-popover has-[input:focus-visible]:focus-ring-field",
         className,
       )}
     >
       {/*
         A password field because Chromium's find skips them: a plain text field would count the
-        query itself as a match. The text stays visible through -webkit-text-security.
+        query itself as a match and start every search inside the field. The text stays visible
+        through -webkit-text-security; the shell draws the focus ring. A screen reader announces
+        a password field, so this should become type="search" once the main process skips the
+        field itself (cross-cuttings: "Find field announced as a password").
       */}
       <input
         ref={field}

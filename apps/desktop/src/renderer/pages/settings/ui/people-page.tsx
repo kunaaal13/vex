@@ -1,23 +1,22 @@
 import { useQuery } from "@tanstack/react-query"
-import { errorMessage } from "@vex/core/shared/errors"
+import { isUndefined } from "@vex/core/shared/guards"
 import type { Person } from "@vex/core/usage/schema"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
-import { Delayed } from "@/shared/ui/delayed"
+import { PageHeader } from "@/shared/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 import {
   SettingsCard,
-  SettingsEmptyState,
   SettingsRow,
   SettingsSection,
   SettingsStatus,
 } from "@/shared/ui/settings-panel"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
 import { Switch } from "@/shared/ui/switch"
 
 import { InviteLink } from "./invite-link"
-import { SettingsHeader } from "./settings-layout"
 
 /** The monthly turn caps the owner picks from; "none" is no cap. */
 const CAPS = [
@@ -59,7 +58,7 @@ function PersonRow({
         <span className="flex items-center gap-2">
           {person.name || person.email}
           {person.role && person.role !== "member" ? (
-            <span className="rounded bg-secondary px-1.5 py-0.5 text-3xs font-medium text-muted-foreground capitalize">
+            <span className="rounded bg-secondary px-1.5 py-0.5 text-2xs font-medium text-muted-foreground capitalize">
               {person.role}
             </span>
           ) : null}
@@ -109,6 +108,22 @@ function PersonRow({
   )
 }
 
+/** A person's name for a toast, falling back to their email, then to "this person". */
+function nameOf(people: readonly Person[] | null, id: string): string {
+  const person = people?.find((candidate) => candidate.id === id)
+
+  if (!person) return "this person"
+
+  return person.name || person.email
+}
+
+/** The toast for one change: says who changed and what changed for them. */
+function changeMessage(name: string, change: { disabled?: boolean | undefined }): string {
+  if (isUndefined(change.disabled)) return `Limit updated for ${name}`
+
+  return change.disabled ? `${name} is paused` : `${name} can use Vex again`
+}
+
 /**
  * The owner's view of everyone on this Vex: this month's usage, a monthly turn cap each, and a
  * switch to turn someone off. Owner and admins only (the hub refuses anyone else).
@@ -117,38 +132,38 @@ export function PeoplePage({ userId }: { userId: string }) {
   const { actions } = useHubActions()
   const list = useQuery(hubQueries.people(userId))
 
+  const people = list.data ?? null
+
   const update = useActionMutation({
     mutationFn: actions.setPersonLimit,
-    successMessage: "Person updated",
-    errorMessage: "Could not update person",
+    successMessage: (_data, change) => changeMessage(nameOf(people, change.userId), change),
+    errorMessage: "Could not update this person",
   })
-
-  const people = list.data ?? null
-  const error = list.error ? errorMessage(list.error, "Could not load people") : null
 
   return (
     <>
-      <SettingsHeader
+      <PageHeader
         title="People"
-        description="Everyone in this workspace, their recent activity, what they used this month, and their monthly limits."
+        description="Everyone on this Vex, their recent activity, what they used this month, and their monthly limits."
       />
       <SettingsSection title="Invite someone">
         <SettingsCard>
           <InviteLink />
         </SettingsCard>
       </SettingsSection>
-      {error ? (
-        <p role="alert" className="mb-3 text-xs text-destructive">
-          {error}
-        </p>
+      {people === null && list.isError ? (
+        <ErrorState
+          message="Couldn't load people."
+          onRetry={() => void list.refetch()}
+          retrying={list.isFetching}
+        />
       ) : null}
-      {list.isPending ? (
-        <Delayed>
-          <p className="mb-3 text-md text-muted-foreground">Loading…</p>
-        </Delayed>
-      ) : null}
+      {list.isPending ? <LoadingState>Loading people…</LoadingState> : null}
       {people?.length === 0 ? (
-        <SettingsEmptyState>No one has signed up yet.</SettingsEmptyState>
+        <EmptyState
+          title="No one has signed up yet"
+          description="Send the invite link above to add someone."
+        />
       ) : null}
       {people && people.length > 0 ? (
         <SettingsSection title="Members" count={people.length}>

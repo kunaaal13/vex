@@ -1,20 +1,21 @@
 import { useQuery } from "@tanstack/react-query"
 import type { Bot } from "@vex/core/bots/schema"
 import type { BrowserSite } from "@vex/core/browser/schema"
-import { errorMessage } from "@vex/core/shared/errors"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { useNow } from "@/shared/hooks/use-now"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
-import { Delayed } from "@/shared/ui/delayed"
 import { Globe } from "@/shared/ui/icons"
 import { SiteFavicon } from "@/shared/ui/link-chip"
-import { SettingsEmptyState, SettingsList, SettingsLogo } from "@/shared/ui/settings-panel"
+import { PageHeader } from "@/shared/ui/page-header"
+import { SettingsList, SettingsLogo } from "@/shared/ui/settings-panel"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
 import { Switch } from "@/shared/ui/switch"
 
-import { SettingsHeader } from "./settings-layout"
+import { exactTime, timeAgo } from "../model/relative-time"
 
 /**
  * Browser sign-ins: sites a bot's browser was signed in to during a handoff, kept sealed in the
@@ -27,24 +28,27 @@ export function BrowserSitesPage() {
 
   const sites = list.data ?? null
   const bots = roster.data?.filter((bot) => bot.kind === "bot") ?? null
-  const error = list.error ? errorMessage(list.error, "Could not load sign-ins. Try again.") : null
 
   return (
     <>
-      <SettingsHeader
+      <PageHeader
         title="Browser sign-ins"
         description="Sites your bots stay signed in to. You sign in once while taking over a bot's browser, and it is kept here."
       />
       <div className="grid gap-3">
-        {sites === null && !error ? (
-          <Delayed>
-            <p className="text-sm text-muted-foreground">Loading…</p>
-          </Delayed>
+        {sites === null && !list.isError ? <LoadingState>Loading sign-ins…</LoadingState> : null}
+        {sites === null && list.isError ? (
+          <ErrorState
+            message="Couldn't load sign-ins."
+            onRetry={() => void list.refetch()}
+            retrying={list.isFetching}
+          />
         ) : null}
         {sites?.length === 0 ? (
-          <SettingsEmptyState>
-            Sites you sign in to while taking over a bot&apos;s browser show up here.
-          </SettingsEmptyState>
+          <EmptyState
+            title="No sign-ins yet"
+            description="Sites you sign in to while taking over a bot's browser show up here."
+          />
         ) : null}
         {sites && sites.length > 0 ? (
           <SettingsList>
@@ -53,21 +57,12 @@ export function BrowserSitesPage() {
             ))}
           </SettingsList>
         ) : null}
-        {error ? (
-          <div role="alert" className="flex items-center gap-2 text-md text-destructive">
-            <span>{error}</span>
-            <Button variant="ghost" size="sm" onClick={() => void list.refetch()}>
-              Retry
-            </Button>
-          </div>
-        ) : null}
-        {roster.error ? (
-          <div role="alert" className="flex items-center gap-2 text-md text-destructive">
-            <span>Could not load bot access.</span>
-            <Button variant="ghost" size="sm" onClick={() => void roster.refetch()}>
-              Retry
-            </Button>
-          </div>
+        {roster.isError ? (
+          <ErrorState
+            message="Couldn't load which bots use these sign-ins."
+            onRetry={() => void roster.refetch()}
+            retrying={roster.isFetching}
+          />
         ) : null}
       </div>
     </>
@@ -94,6 +89,7 @@ function SiteRow({
 }) {
   const alert = useAlert()
   const { actions } = useHubActions()
+  const now = useNow(60_000)
 
   const share = useActionMutation({
     mutationFn: (botIds: number[]) => actions.setBrowserSiteBots(site.site, botIds),
@@ -123,7 +119,7 @@ function SiteRow({
       description:
         "Bots open it signed out from now on. Tabs open right now keep it until they close.",
       destructive: true,
-      confirmLabel: "Forget",
+      confirmLabel: "Forget sign-in",
     })
 
     if (!remove) return
@@ -156,7 +152,12 @@ function SiteRow({
             <p className="text-xs text-muted-foreground tabular-nums">
               Saved {savedBy ? `by ${savedBy} ` : ""}on{" "}
               {new Date(site.savedAt).toLocaleDateString()} · last used{" "}
-              {new Date(site.refreshedAt).toLocaleString()}
+              <time
+                dateTime={new Date(site.refreshedAt).toISOString()}
+                title={exactTime(site.refreshedAt)}
+              >
+                {timeAgo(site.refreshedAt, now)}
+              </time>
             </p>
             <Button
               size="sm"
@@ -164,14 +165,18 @@ function SiteRow({
               disabled={forget.isPending}
               onClick={() => void onForget()}
             >
-              Forget
+              Forget…
             </Button>
           </div>
           {bots && bots.length > 0 ? (
             <ul className="grid gap-2 sm:grid-cols-2" aria-label={`Bots signed in to ${site.site}`}>
               {bots.map((bot) => (
                 <li key={bot.id} className="flex items-center justify-between gap-3 text-sm">
-                  <label htmlFor={`site-${site.site}-${bot.id}`} className="truncate">
+                  <label
+                    htmlFor={`site-${site.site}-${bot.id}`}
+                    className="truncate"
+                    title={bot.name}
+                  >
                     {bot.name}
                   </label>
                   <Switch

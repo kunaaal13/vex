@@ -12,4 +12,5 @@ export {
   ToolRun,
   TurnFooter,
 } from "./ui/timeline-items"
+export { MessageBubble } from "./ui/message-bubble"
 export { ShowBlocks } from "./ui/show-blocks"

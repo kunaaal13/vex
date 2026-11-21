@@ -1,6 +1,6 @@
 import type { CreatedWebhook, Webhook, WebhookPreset } from "@vex/core/triggers/schema"
 import { WEBHOOK_PRESETS } from "@vex/core/triggers/webhook-presets"
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { apiOrigin } from "@/shared/lib/desktop"
@@ -95,6 +95,20 @@ function EventList({ preset }: { preset: WebhookPreset }) {
   )
 }
 
+/** The shortest signing secret any sender issues; anything shorter is a partial paste. */
+const MIN_SECRET_LENGTH = 8
+
+/** The line under the secret field: why it was refused, or what saving it does. */
+function secretHint(tooShort: boolean, signed: boolean, sender: string): string {
+  if (tooShort) {
+    return `Paste the whole secret from ${sender}: it has at least ${MIN_SECRET_LENGTH} characters.`
+  }
+
+  if (signed) return "A secret is saved. Paste a new one only when you change it in the sender."
+
+  return "Deliveries are turned away until you paste it."
+}
+
 /**
  * Pastes the signing secret a sender made (Linear, Stripe) into the webhook. The secret goes to
  * the bot once and is never shown again.
@@ -107,6 +121,8 @@ export function PasteSecretForm({
   onSave: (secret: string) => Promise<void>
 }) {
   const [secret, setSecret] = useState("")
+  const [tooShort, setTooShort] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
   const save = useActionMutation({
     mutationFn: onSave,
     onSuccess: () => setSecret(""),
@@ -114,35 +130,52 @@ export function PasteSecretForm({
     errorMessage: "Could not save the signing secret",
   })
   const sender = WEBHOOK_PRESETS[hook.preset].label
+  const inputId = `hook-secret-${hook.id}`
 
   return (
     <form
       className="grid gap-1.5"
+      noValidate
       onSubmit={(event) => {
         event.preventDefault()
+        const trimmed = secret.trim()
 
-        if (secret.trim()) save.mutate(secret.trim())
+        if (trimmed.length < MIN_SECRET_LENGTH) {
+          setTooShort(true)
+          field.current?.focus()
+
+          return
+        }
+
+        save.mutate(trimmed)
       }}
     >
-      <Label htmlFor={`hook-secret-${hook.id}`}>{sender}'s signing secret</Label>
+      <Label htmlFor={inputId}>{sender}'s signing secret</Label>
       <div className="flex gap-2">
         <Input
-          id={`hook-secret-${hook.id}`}
+          ref={field}
+          id={inputId}
           type="password"
           value={secret}
-          onChange={(event) => setSecret(event.target.value)}
+          aria-invalid={tooShort || undefined}
+          aria-describedby={`${inputId}-hint`}
+          onChange={(event) => {
+            setSecret(event.target.value)
+            setTooShort(false)
+          }}
           placeholder={hook.preset === "stripe" ? "whsec_…" : "lin_wh_…"}
           readOnly={save.isPending}
         />
-        <Button type="submit" disabled={save.isPending || secret.trim().length < 8}>
+        <Button type="submit" disabled={save.isPending}>
           {save.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
           Save
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">
-        {hook.signed
-          ? "A secret is saved. Paste a new one only when you change it in the sender."
-          : `Deliveries are turned away until you paste it.`}
+      <p
+        id={`${inputId}-hint`}
+        className={tooShort ? "text-xs text-destructive" : "text-xs text-muted-foreground"}
+      >
+        {secretHint(tooShort, hook.signed, sender)}
       </p>
     </form>
   )

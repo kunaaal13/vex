@@ -7,7 +7,7 @@ import { isString } from "@vex/core/shared/guards"
 import { cn } from "cn"
 
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "@/shared/ui/icons"
-import { floatingSurfaceClassName } from "@/shared/ui/popover"
+import { overlayMotionClassName, overlaySurfaceClassName } from "@/shared/ui/overlay"
 
 /**
  * Select root over string values. `SelectValue` shows the raw value unless `items` maps values
@@ -108,8 +108,9 @@ function SelectContent({
         <SelectPrimitive.Popup
           data-slot="select-content"
           className={cn(
-            floatingSurfaceClassName,
-            "relative max-h-[min(var(--available-height),28rem)] min-w-(--anchor-width) origin-(--transform-origin) overflow-hidden rounded-lg transition-[scale,opacity] duration-150 data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0 data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] data-[side=none]:data-ending-style:transition-none data-[side=none]:data-starting-style:scale-100 data-[side=none]:data-starting-style:opacity-100",
+            overlaySurfaceClassName,
+            overlayMotionClassName,
+            "relative max-h-[min(var(--available-height),28rem)] min-w-(--anchor-width) overflow-hidden data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] data-[side=none]:data-ending-style:transition-none data-[side=none]:data-starting-style:scale-100 data-[side=none]:data-starting-style:opacity-100",
             className,
           )}
           {...props}
@@ -145,7 +146,7 @@ function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Prop
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex min-h-7 w-full cursor-default items-center gap-2 rounded-sm py-0.5 ps-2 pe-8 text-md text-foreground outline-hidden select-none pointer-coarse:min-h-11 data-disabled:pointer-events-none data-disabled:opacity-64 data-highlighted:bg-hover [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
+        "relative flex min-h-7 w-full cursor-default items-center gap-2 rounded-sm py-0.5 ps-2 pe-8 text-md text-foreground outline-hidden select-none pointer-coarse:min-h-11 focus-visible:focus-ring-inset data-disabled:pointer-events-none data-disabled:opacity-64 data-highlighted:bg-hover [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
         className,
       )}
       {...props}

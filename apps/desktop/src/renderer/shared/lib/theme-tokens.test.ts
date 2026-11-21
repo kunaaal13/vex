@@ -103,11 +103,9 @@ describe("theme tokens", () => {
         if (!colors) continue
 
         const variables = deriveVariables(colors, variant)
-        const tinted = blend(colors.surface, variables["--warning"], 0.16)
         const brandTint = blend(colors.surface, variables["--brand"], 0.12)
 
         expect(contrast(variables["--warning"], colors.surface)).toBeGreaterThanOrEqual(4.5)
-        expect(contrast(variables["--warning-text"], tinted)).toBeGreaterThanOrEqual(4.5)
         expect(contrast(variables["--brand-text"], brandTint)).toBeGreaterThanOrEqual(4.5)
         expect(
           contrast(variables["--warning-foreground"], variables["--warning"]),
@@ -121,17 +119,7 @@ describe("theme tokens", () => {
         expect(contrast(variables["--info-on-fill"], variables["--info"])).toBeGreaterThanOrEqual(
           4.5,
         )
-        // The tints chips put info text on, as the components name them: a badge's /8, a status
-        // pill's /10 and a tag's /12.
-
-        for (const alpha of [0.08, 0.1, 0.12]) {
-          const tinted = blend(colors.surface, variables["--info"], alpha)
-          const ratio = contrast(variables["--info"], tinted)
-
-          expect(`${preset.id} ${variant} info/${alpha} ${ratio >= 4.5}`).toBe(
-            `${preset.id} ${variant} info/${alpha} true`,
-          )
-        }
+        // Text on the semantic tints is measured over every fill in `theme-contrast.test.ts`.
       }
     }
   })
@@ -394,6 +382,38 @@ describe("theme tokens", () => {
           line.match(TEXT_RAW) ??
           line.match(diluted) ??
           faded(line, colour)
+
+        if (found) offenders.push(`${file}:${index + 1}: ${found[0]}`)
+      }
+    }
+
+    expect(offenders.join("\n")).toBe("")
+  })
+
+  test("a fill, line or mark is a token too, and a surface stays solid", () => {
+    // The text guard above in paint form. A palette shade ignores every look and every contrast
+    // check (the runner's online dot shipped emerald-500, the usage ring red-500). A diluted line or
+    // ink wash is a value the derivation never measured, and a surface at an alpha lets the
+    // ambient texture show through the content it carries. States stay washes over their fill, so
+    // `hover:` and `focus-visible:` alphas, brand tints and full-screen overlays are left alone.
+    const palette =
+      /(?<![\w:-])(?:bg|border|ring|fill|stroke|divide|outline|from|via|to)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/
+    const dilutedLine =
+      /(?<![\w-])(?:border|divide|ring)-(?:border|foreground|muted-foreground)\/\d+/
+    const dilutedInk = /(?<![\w-])bg-muted-foreground\/\d+/
+    const seeThroughSurface =
+      /(?<![\w:-])bg-(?:background|card|control|popover)\/\d+(?![^"]*backdrop-blur)/
+    const offenders: string[] = []
+
+    for (const file of rendererSources()) {
+      const lines = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").split("\n")
+
+      for (const [index, line] of lines.entries()) {
+        const found =
+          line.match(palette) ??
+          line.match(dilutedLine) ??
+          line.match(dilutedInk) ??
+          line.match(seeThroughSurface)
 
         if (found) offenders.push(`${file}:${index + 1}: ${found[0]}`)
       }

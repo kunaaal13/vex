@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { Commitment, CommitmentCheck } from "@vex/core/commitments/schema"
-import { describeSchedule } from "@vex/core/routines/schedule"
 import type { RoutineSchedule } from "@vex/core/routines/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 import { useId } from "react"
 
+import { scheduleText } from "@/entities/routine"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
@@ -15,6 +15,7 @@ import { Button } from "@/shared/ui/button"
 import { Play } from "@/shared/ui/icons"
 import { Label } from "@/shared/ui/label"
 import { SchedulePicker } from "@/shared/ui/schedule-picker"
+import { ErrorState } from "@/shared/ui/state-view"
 import { Switch } from "@/shared/ui/switch"
 import { Textarea } from "@/shared/ui/textarea"
 import { TimezonePicker } from "@/shared/ui/timezone-picker"
@@ -58,7 +59,7 @@ function CheckStatus({ item }: { item: Commitment }) {
   if (item.nextCheckAt !== null) {
     return (
       <p className="text-xs text-muted-foreground">
-        {item.schedule ? describeSchedule(item.schedule) : ""} · next check {when(item.nextCheckAt)}
+        {item.schedule ? scheduleText(item.schedule) : ""} · next check {when(item.nextCheckAt)}
       </p>
     )
   }
@@ -236,7 +237,13 @@ export function CommitmentChecks({
           Save checks
         </Button>
       </form>
-      <CheckHistory checks={checks.data ?? null} error={checks.error} botId={item.botId} />
+      <CheckHistory
+        checks={checks.data ?? null}
+        error={checks.error}
+        retrying={checks.isRefetching}
+        onRetry={() => void checks.refetch()}
+        botId={item.botId}
+      />
     </section>
   )
 }
@@ -245,17 +252,24 @@ export function CommitmentChecks({
 function CheckHistory({
   checks,
   error,
+  retrying,
+  onRetry,
   botId,
 }: {
   checks: readonly CommitmentCheck[] | null
   error: Error | null
+  retrying: boolean
+  onRetry: () => void
   botId: number
 }) {
   if (error) {
     return (
-      <p role="alert" className="text-xs text-destructive">
-        {errorMessage(error, "Could not load checks.")}
-      </p>
+      <ErrorState
+        message={errorMessage(error, "Couldn't load checks.")}
+        onRetry={onRetry}
+        retrying={retrying}
+        className="py-0"
+      />
     )
   }
 
@@ -264,7 +278,7 @@ function CheckHistory({
   return (
     <ol className="grid gap-2" aria-label="Recent checks">
       {checks.map((check) => (
-        <li key={check.id} className="grid gap-1 rounded-lg bg-muted/50 px-3 py-2 text-xs">
+        <li key={check.id} className="grid gap-1 rounded-lg bg-muted px-3 py-2 text-xs">
           <span className="flex flex-wrap items-center gap-2">
             <Badge variant={check.outcome === "failed" ? "destructive" : "secondary"}>
               {checkLabel(check)}

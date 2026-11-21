@@ -15,11 +15,12 @@ import { ExpandableText } from "@/shared/ui/expandable-text"
 import { LogIn, MoreHorizontal, Unplug } from "@/shared/ui/icons"
 import {
   SettingsCard,
-  SettingsEmptyState,
   SettingsRow,
   SettingsSection,
   SettingsStatus,
 } from "@/shared/ui/settings-panel"
+import { EmptyState } from "@/shared/ui/state-view"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 const STATE_TEXT = new Map([
   ["ready", "Connected"],
@@ -67,7 +68,7 @@ export function ConnectedList({
       title: `Disconnect ${server.name}?`,
       description: "Bots that use it lose its tools until you connect it again.",
       destructive: true,
-      confirmLabel: "Disconnect",
+      confirmLabel: "Disconnect connector",
     })
 
     if (!disconnect) return
@@ -80,7 +81,11 @@ export function ConnectedList({
   return (
     <SettingsSection title="Connected">
       {servers.length === 0 ? (
-        <SettingsEmptyState>No connector connected yet.</SettingsEmptyState>
+        <EmptyState
+          className="py-2"
+          title="No connectors yet"
+          description="Add one from the directory below."
+        />
       ) : (
         <SettingsCard>
           {servers.map((server) => {
@@ -107,18 +112,19 @@ export function ConnectedList({
                       />
                     ) : null}
                     <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            className="rounded-full text-muted-foreground"
-                            aria-label={`${server.name} actions`}
-                          />
-                        }
-                      >
-                        <MoreHorizontal aria-hidden="true" />
-                      </DropdownMenuTrigger>
+                      <IconTooltip label={`More for ${server.name}`}>
+                        <DropdownMenuTrigger
+                          render={
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              className="rounded-md text-muted-foreground"
+                            />
+                          }
+                        >
+                          <MoreHorizontal aria-hidden="true" />
+                        </DropdownMenuTrigger>
+                      </IconTooltip>
                       <DropdownMenuContent align="end" className="w-44">
                         {server.authUrl ? (
                           <DropdownMenuItem
@@ -138,7 +144,7 @@ export function ConnectedList({
                           onSelect={() => void onDisconnect(server)}
                         >
                           <Unplug aria-hidden="true" />
-                          Disconnect
+                          Disconnect…
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>

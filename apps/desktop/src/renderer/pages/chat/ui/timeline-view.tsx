@@ -34,6 +34,7 @@ import {
   QuickReplies,
   ShowBlocks,
   EngineSwitchLine,
+  MessageBubble,
   ProgressLine,
   SubagentRun,
   ToolChip,
@@ -49,10 +50,9 @@ import { RoleChangeLine } from "@/features/role-change"
 import { useBotSecretActions } from "@/shared/api/bot-secrets"
 import { useLiveView } from "@/shared/api/live-view"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
-import { Button } from "@/shared/ui/button"
+import { IconButton } from "@/shared/ui/icon-button"
 import { Pencil } from "@/shared/ui/icons"
 import { Markdown } from "@/shared/ui/markdown"
-import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { groupToolRuns, type TimelineEntry, turnReplyTexts } from "../model/chat-timeline"
 import { AgentScreen, isBrowserCall } from "./agent-screen"
@@ -112,51 +112,40 @@ const UserMessage = memo(function UserMessage({
         onToggle={() => onTogglePin(message.firstSeq)}
         className="self-end"
       />
-      <div
-        className={cn(
-          "relative grid max-w-[75%] min-w-0 gap-1 rounded-lg border border-border bg-secondary px-3.5 py-2.5 text-[14px]",
-          reaction && "mb-2.5",
-        )}
-      >
+      <MessageBubble className={cn(reaction && "mb-2.5")}>
         <MessageAttachments attachments={message.attachments} />
         {message.text ? (
           <Markdown
             variant="user"
             text={message.text}
-            className={cn(
-              "text-[14px] leading-5 [overflow-wrap:anywhere]",
-              long && !open && "line-clamp-6",
-            )}
+            className={cn("[overflow-wrap:anywhere]", long && !open && "line-clamp-6")}
           />
         ) : null}
         {long ? (
           <button
             type="button"
-            className="justify-self-end text-xs text-muted-foreground hover:text-foreground"
+            aria-expanded={open}
+            className="justify-self-end rounded-xs text-xs text-muted-foreground hover:text-foreground focus-visible:focus-ring"
             onClick={() => setOpen(!open)}
           >
             {open ? "Show less" : "Show more"}
           </button>
         ) : null}
         {reaction ? (
-          <span className="absolute -bottom-3 left-2 grid h-6 min-w-6 place-items-center rounded-full border border-border-light bg-background px-1 text-sm leading-none shadow-xs">
+          <span className="absolute -bottom-3 left-2 grid h-6 min-w-6 place-items-center rounded-full border border-border-light bg-background px-1 text-sm leading-none">
             <span aria-hidden="true">{reaction}</span>
             <span className="sr-only">The bot reacted with {reaction}</span>
           </span>
         ) : null}
-      </div>
+      </MessageBubble>
       {onEdit ? (
-        <IconTooltip label="Edit and resend in a new branch">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="size-7 self-end rounded-lg text-muted-foreground opacity-0 transition-colors duration-150 group-hover/user:opacity-100 hover:bg-hover hover:text-foreground focus-visible:opacity-100 sm:size-7 pointer-coarse:opacity-100"
-            aria-label="Edit and resend in a new branch"
-            onClick={() => onEdit(message)}
-          >
-            <Pencil aria-hidden="true" />
-          </Button>
-        </IconTooltip>
+        <IconButton
+          label="Edit and resend in a new branch"
+          className="self-end text-muted-foreground opacity-0 transition-[opacity,background-color,color] group-hover/user:opacity-100 hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-100"
+          onClick={() => onEdit(message)}
+        >
+          <Pencil />
+        </IconButton>
       ) : null}
     </div>
   )
@@ -207,8 +196,10 @@ const BotMessage = memo(function BotMessage({
       <div className="min-w-0 flex-1 pt-1">
         {failure ? (
           <>
-            {failure.reply ? (
-              <Markdown text={withoutCliNotices(failure.reply)} className="text-[13px] leading-5" />
+            {/* A failure with no reference was stored as its raw error text, which the note
+                already says in plain words: showing it as the reply would say it twice. */}
+            {failure.reply && failure.ref ? (
+              <Markdown text={withoutCliNotices(failure.reply)} className="text-md leading-5" />
             ) : null}
             <FailedReplyNote
               failure={failure}
@@ -220,7 +211,7 @@ const BotMessage = memo(function BotMessage({
           <Markdown
             text={text}
             streaming={message.status === "streaming"}
-            className="text-[13px] leading-5"
+            className="text-md leading-5"
           />
         )}
       </div>
@@ -388,6 +379,7 @@ function settledRows(input: SettledRowsInput): TranscriptRow[] {
       shortcuts={card.id === firstOpenCard?.id}
       openBrowser={openBrowser}
       provideSecret={provideSecret}
+      botId={bot.id}
       nested={inRow}
     />
   )

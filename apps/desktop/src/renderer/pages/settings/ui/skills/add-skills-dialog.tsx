@@ -182,8 +182,8 @@ function ReviewSkills({
           {pinned}
         </DialogDescription>
       </DialogHeader>
-      <p className="flex gap-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-foreground">
-        <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden="true" />
+      <p className="flex gap-2 rounded-lg border border-warning-edge bg-warning-tint px-3 py-2 text-xs text-foreground">
+        <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-warning-text" aria-hidden="true" />
         Bots follow the skills you give them, so install only ones you trust. Scripts are kept as
         files: Vex never runs them, but a Codex or Claude Code bot may, after asking under its own
         rules.
@@ -240,9 +240,10 @@ function FoundSkillRow({
 
   return (
     <li
+      // The switch carries picked or not; the edge only firms up, so no ink is dimmed below AA.
       className={cn(
         "grid gap-2 rounded-xl border p-3",
-        picked ? "border-foreground/20" : "opacity-80",
+        picked ? "border-control-edge" : "border-border",
       )}
     >
       <div className="flex items-start gap-3">
@@ -261,7 +262,7 @@ function FoundSkillRow({
           onClick={() => setOpen((value) => !value)}
         >
           <ChevronRight
-            className={cn("transition-transform", open ? "rotate-90" : "")}
+            className={cn("transition-[rotate]", open ? "rotate-90" : "")}
             aria-hidden="true"
           />
           Read
@@ -269,7 +270,7 @@ function FoundSkillRow({
       </div>
       {open ? (
         <div className="grid gap-2">
-          <div className="max-h-72 overflow-y-auto rounded-lg bg-muted/50 p-3">
+          <div className="max-h-72 overflow-y-auto rounded-lg bg-muted p-3">
             <Markdown text={skill.body} className="text-sm" />
           </div>
           {skill.files.length > 0 ? (

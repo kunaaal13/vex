@@ -1,22 +1,22 @@
-// Template cards: a rounded glyph tile, a semibold name over a one-line description, flat rows that
-// take the sidebar hover fill.
+// Template cards: the bot's face in a round tile, its name over a short description, flat rows that
+// take the hover wash.
 
 import type { TemplateListing } from "@vex/core/templates/template-schema"
 
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { ChevronRight } from "@/shared/ui/icons"
 
-/** The bot's face in a 44px rounded glyph tile. */
+/** The bot's face in a round tile, the size of a settings row's mark (32px). */
 export function TemplateGlyph({
   template,
-  size = 44,
+  size = 32,
 }: {
   template: TemplateListing
   size?: number
 }) {
   return (
     <span
-      className="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-background"
+      className="inline-flex shrink-0 items-center justify-center self-start overflow-hidden rounded-full bg-secondary ring-1 ring-border"
       style={{ width: size, height: size }}
     >
       {template.hasAvatarPreview !== false ? (
@@ -39,11 +39,14 @@ export function TemplateCard({
       <button
         type="button"
         onClick={() => onOpen(template)}
-        className="group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-start transition-colors outline-none hover:bg-sidebar-accent focus-visible:focus-ring"
+        className="group flex w-full items-center gap-3 rounded-lg px-3 py-3 text-start transition-colors outline-none hover:bg-hover focus-visible:focus-ring"
       >
         <TemplateGlyph template={template} />
         <span className="grid min-w-0 flex-1 gap-0.5">
-          <span className="truncate text-sm leading-snug font-medium text-foreground">
+          <span
+            className="truncate text-md leading-snug font-medium text-foreground"
+            title={template.name}
+          >
             {template.name}
           </span>
           <span
@@ -58,7 +61,7 @@ export function TemplateCard({
         </span>
         <ChevronRight
           aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-muted-foreground"
+          className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
         />
       </button>
     </li>

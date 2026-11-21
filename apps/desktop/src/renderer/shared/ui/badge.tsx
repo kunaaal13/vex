@@ -7,7 +7,7 @@ import { cn } from "cn"
 
 /** Class builder for Badge. */
 const badgeVariants = cva(
-  "relative inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-sm border border-transparent font-medium whitespace-nowrap outline-none transition-shadow focus-visible:focus-ring [a&]:cursor-pointer [button&]:cursor-pointer [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-3",
+  "relative inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-sm border border-transparent font-medium whitespace-nowrap outline-none focus-visible:focus-ring-inset [a&]:cursor-pointer [button&]:cursor-pointer [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-3",
   {
     variants: {
       variant: {
@@ -18,13 +18,13 @@ const badgeVariants = cva(
         link: "text-link underline-offset-4 [a&]:hover:underline",
         /** Solid red, for counts that need action. */
         destructive: "bg-destructive text-destructive-foreground [a&]:hover:bg-destructive/90",
-        error: "bg-destructive/8 text-destructive dark:bg-destructive/16",
-        success: "bg-success/8 text-success dark:bg-success/16",
-        warning: "bg-warning/8 text-warning-text dark:bg-warning/16",
-        info: "bg-info/8 text-info dark:bg-info/16",
+        error: "bg-destructive-tint text-destructive",
+        success: "bg-success-tint text-success",
+        warning: "bg-warning-tint text-warning-text",
+        info: "bg-info-tint text-info",
       },
       size: {
-        sm: "h-5 min-w-5 rounded-sm px-[calc(--spacing(1)-1px)] text-2xs sm:h-4 sm:min-w-4 sm:text-3xs",
+        sm: "h-5 min-w-5 rounded-sm px-[calc(--spacing(1)-1px)] text-2xs sm:h-4 sm:min-w-4",
         default:
           "h-5.5 min-w-5.5 px-[calc(--spacing(1)-1px)] text-xs sm:h-4.5 sm:min-w-4.5 sm:text-2xs",
         lg: "h-6.5 min-w-6.5 px-[calc(--spacing(1.5)-1px)] text-md sm:h-5.5 sm:min-w-5.5 sm:text-xs",

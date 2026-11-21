@@ -19,7 +19,8 @@ import { Label } from "./label"
 export interface ConfirmOptions {
   title: string
   description?: ReactNode
-  confirmLabel?: string
+  /** The action as verb and object ("Delete bot"); a dialog never answers "OK". */
+  confirmLabel: string
   cancelLabel?: string
   /** A destructive action: the confirm button is red. */
   destructive?: boolean
@@ -32,7 +33,10 @@ export interface PromptOptions {
   label?: string
   defaultValue?: string
   placeholder?: string
+  /** The action as a verb ("Rename"); "Save" when omitted. */
   confirmLabel?: string
+  /** The longest answer accepted; the field stops there instead of failing after submit. */
+  maxLength?: number
 }
 
 type Request =
@@ -115,6 +119,7 @@ export function AlertProvider({ children }: { children: ReactNode }) {
                   name="answer"
                   defaultValue={request.options.defaultValue}
                   placeholder={request.options.placeholder}
+                  maxLength={request.options.maxLength}
                   aria-label={request.options.label ?? request.options.title}
                 />
               </div>
@@ -131,7 +136,7 @@ export function AlertProvider({ children }: { children: ReactNode }) {
                     : "default"
                 }
               >
-                {options?.confirmLabel ?? "OK"}
+                {options?.confirmLabel ?? "Save"}
               </Button>
             </DialogFooter>
           </form>
