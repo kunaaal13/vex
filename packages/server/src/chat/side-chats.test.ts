@@ -37,7 +37,7 @@ import {
   lastTurnOf,
   markBroughtBack,
   notesOf,
-  sideChatByRequest,
+  sideChatForRequest,
   sideChatOf,
   turnBefore,
 } from "./side-chat-store"
@@ -290,6 +290,17 @@ describe("side chat store", () => {
     ).toBeNull()
   })
 
+  test("a side-chat receipt replays only from the original parent", () => {
+    const { storage, side } = setupSideChat()
+    const otherParent = createThread(storage, 25, "Other chat")
+    const before = listThreads(storage)
+
+    expect(sideChatForRequest(storage, side.request_id, side.parent_thread_id)).toBe(side.thread_id)
+    expect(sideChatForRequest(storage, side.request_id, otherParent)).toBe("conflict")
+    expect(sideChatForRequest(storage, "unused-request", otherParent)).toBeNull()
+    expect(listThreads(storage)).toEqual(before)
+  })
+
   test.each([
     { step: "receipt", trigger: "BEFORE INSERT ON side_chats" },
     { step: "workspace binding", trigger: "BEFORE UPDATE OF runs_on ON threads" },
@@ -308,7 +319,7 @@ describe("side chat store", () => {
       BEGIN SELECT RAISE(ABORT, 'Fixture side chat write failed'); END`)
 
     expect(() => createSideChat(storage, input)).toThrow("Fixture side chat write failed")
-    expect(sideChatByRequest(storage, input.requestId)).toBeNull()
+    expect(sideChatForRequest(storage, input.requestId, threadId)).toBeNull()
     expect(counts()).toEqual(before)
 
     storage.sql.exec("DROP TRIGGER fail_side_chat")
@@ -316,7 +327,7 @@ describe("side chat store", () => {
 
     if (sideId === null) throw new Error("The retry did not create a side chat")
 
-    expect(sideChatByRequest(storage, input.requestId)?.thread_id).toBe(sideId)
+    expect(sideChatForRequest(storage, input.requestId, threadId)).toBe(sideId)
     expect(threadMessages(storage, sideId).map(({ text }) => text)).toEqual(["Plan Goa", "Ok"])
     expect(chatProjectOf(storage, sideId)).toEqual(PROJECT)
     expect(chatRunnerOf(storage, sideId)).toEqual(RUNNER)

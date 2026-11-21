@@ -38,7 +38,7 @@ import {
   lastTurnOf,
   markBroughtBack,
   notesOf,
-  sideChatByRequest,
+  sideChatForRequest,
   sideChatOf,
   turnBefore,
 } from "@vex/server/chat/side-chat-store"
@@ -59,7 +59,7 @@ const summaryOf = (host: BotHost, threadId: number): ThreadSummary | undefined =
 
 /**
  * Forks `threadId` through its newest finished turn into a side chat and asks `text` there. The
- * chat itself keeps running whatever it was doing. A repeated request returns the same side chat.
+ * chat itself keeps running whatever it was doing. A repeat from the same parent reuses its fork.
  */
 export async function openSideChat(
   host: BotHost,
@@ -67,10 +67,14 @@ export async function openSideChat(
 ): Promise<ThreadSummary> {
   const { threadId, text, requestId, timezone } = OpenSideChatInput.parse(input)
 
-  const done = sideChatByRequest(host.storage, requestId)
+  const receipt = sideChatForRequest(host.storage, requestId, threadId)
 
-  if (done) {
-    const existing = summaryOf(host, done.thread_id)
+  if (receipt === "conflict") {
+    throw socketError("conflict", "This side-chat request was already used for a different chat.")
+  }
+
+  if (receipt !== null) {
+    const existing = summaryOf(host, receipt)
 
     if (!existing) throw socketError("not_found", "That side chat was archived")
 

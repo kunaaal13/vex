@@ -8,16 +8,22 @@ import { toEventRecord } from "./rows"
 
 /** A BotAgent's side chats (`side_chats`) and the notes they brought back, in its SQLite. */
 
-/** The side chat a request already opened, if any. */
-export function sideChatByRequest(
+/** A side-chat request can be replayed only in its original parent. */
+export function sideChatForRequest(
   storage: DurableObjectStorage,
   requestId: string,
-): SideChatRow | null {
-  const [row] = storage.sql
-    .exec("SELECT * FROM side_chats WHERE request_id = ?", requestId)
+  parentThreadId: number,
+): number | "conflict" | null {
+  const [receipt] = storage.sql
+    .exec<{ thread_id: number; parent_thread_id: number }>(
+      "SELECT thread_id, parent_thread_id FROM side_chats WHERE request_id = ?",
+      requestId,
+    )
     .toArray()
 
-  return row ? SideChatRow.parse(row) : null
+  if (!receipt) return null
+
+  return receipt.parent_thread_id === parentThreadId ? receipt.thread_id : "conflict"
 }
 
 /** The side chat row of a chat, or null for an ordinary chat. */
