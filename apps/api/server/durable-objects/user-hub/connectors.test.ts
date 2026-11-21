@@ -316,6 +316,35 @@ async function nativeHub(
   return { calls, connectors, replaceGrant, serverId, storage }
 }
 
+test("replacing a bot's servers ignores duplicate and unknown IDs without changing tool overrides", async () => {
+  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+    "encrypt",
+    "decrypt",
+  ])
+  const { connectors, serverId, storage } = await nativeHub(key, async () => [key])
+  const otherBot = BOT_ID + 1
+  const otherServer = "fixture-other"
+  const toolName = "list_messages"
+
+  storage.sql.exec(
+    "INSERT INTO bots (id, name, role, engine_id, model, created_at) VALUES (?, 'Other', '', 'openai', '', 0)",
+    otherBot,
+  )
+  storage.sql.exec(
+    "INSERT INTO native_connectors (id, name, connector, created_at) VALUES (?, 'Other', 'google-calendar', 0)",
+    otherServer,
+  )
+  connectors.setBotServers({ botId: BOT_ID, serverIds: [serverId, otherServer] })
+  connectors.setBotServers({ botId: otherBot, serverIds: [otherServer] })
+  connectors.setBotTool({ botId: BOT_ID, serverId, toolName, enabled: false })
+
+  connectors.setBotServers({ botId: BOT_ID, serverIds: [serverId, "unknown", serverId] })
+
+  expect(connectors.serverIdsOf(BOT_ID)).toEqual([serverId])
+  expect(connectors.serverIdsOf(otherBot)).toEqual([otherServer])
+  expect(connectors.toolsOffOf(BOT_ID)).toEqual([`${serverId}/${toolName}`])
+})
+
 test("native dispatch accepts the exact current sealed grant version", async () => {
   const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
     "encrypt",

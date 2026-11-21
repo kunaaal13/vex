@@ -393,7 +393,7 @@ export class HubConnectors {
     this.deps.storage.transactionSync(() => {
       this.deps.sql`DELETE FROM bot_mcp_servers WHERE bot_id = ${botId}`
 
-      for (const serverId of serverIds) {
+      for (const serverId of new Set(serverIds)) {
         if (known.has(serverId))
           this.deps
             .sql`INSERT INTO bot_mcp_servers (bot_id, server_id) VALUES (${botId}, ${serverId})`
