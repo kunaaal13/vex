@@ -261,6 +261,33 @@ const unread: InboxItem = {
   at: 900,
 }
 
+test("a newer active item retires only its chat's old working hold", async () => {
+  const { inbox } = pendingReads()
+  const working = { ...unread, kind: "working" as const, text: "First run" }
+  const other = { ...unread, threadId: 3 }
+  const itemOf = async (threadId: number) =>
+    (await inbox.inbox()).find((item) => item.threadId === threadId)
+  const report = (item: InboxItem) => inbox.setBotInbox(bot.id, [item, other])
+
+  inbox.setBotInbox(bot.id, [working, { ...working, threadId: other.threadId }])
+  report({ ...unread, at: 910 })
+  expect(await itemOf(working.threadId)).toMatchObject({ kind: "working", text: "First run" })
+
+  report({ ...unread, kind: "limit", text: "Review usage", at: 920 })
+  expect(await itemOf(working.threadId)).toMatchObject({ kind: "limit", text: "Review usage" })
+
+  report({ ...unread, text: "Finished after review", at: 930 })
+  expect(await itemOf(working.threadId)).toMatchObject({
+    kind: "unread",
+    text: "Finished after review",
+  })
+  expect(await itemOf(other.threadId)).toMatchObject({ kind: "working", text: "First run" })
+
+  report({ ...working, text: "Second run", at: 940 })
+  report({ ...unread, text: "Finished second run", at: 950 })
+  expect(await itemOf(working.threadId)).toMatchObject({ kind: "working", text: "Second run" })
+})
+
 test("inbox asks a bot again after a failed read", async () => {
   const { inbox, reads } = pendingReads()
   const first = inbox.inbox()

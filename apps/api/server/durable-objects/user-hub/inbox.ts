@@ -1,4 +1,5 @@
 import { type Bot } from "@vex/core/bots/schema"
+import { needsYou } from "@vex/core/inbox/inbox"
 import {
   applyInboxStates,
   endedWork,
@@ -116,6 +117,13 @@ export class HubInbox {
   setBotInbox(botId: number, items: InboxItem[]): void {
     const now = this.host.now()
     const ended = endedWork(this.itemsOf(botId), items)
+
+    // New active work supersedes a hold, even after that newer item clears.
+    for (const item of items) {
+      if (item.kind === "working" || needsYou(item.kind)) {
+        this.heldWork.delete(inboxThreadKey(item.botId, item.threadId))
+      }
+    }
 
     for (const item of ended)
       this.heldWork.set(inboxThreadKey(item.botId, item.threadId), {
