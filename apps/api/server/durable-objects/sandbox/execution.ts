@@ -219,13 +219,16 @@ export class SandboxExecution {
         // Keep the CLI's last stderr lines: they explain failures that reach us as bare JSON-RPC errors.
         let stderrTail = ""
 
-        void process.stderr?.pipeThrough(new TextDecoderStream()).pipeTo(
-          new WritableStream({
-            write(chunk) {
-              stderrTail = (stderrTail + chunk).slice(-2000)
-            },
-          }),
-        )
+        void process.stderr
+          ?.pipeThrough(new TextDecoderStream())
+          .pipeTo(
+            new WritableStream({
+              write(chunk) {
+                stderrTail = (stderrTail + chunk).slice(-2000)
+              },
+            }),
+          )
+          .catch(() => undefined)
 
         // The bot's folder before the turn, so the turn's changes can be diffed after it.
         const place = checkpointPlace(turn.cwd)

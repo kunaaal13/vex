@@ -295,3 +295,23 @@ test("a CLI with missing stdio is stopped for both a turn and model listing", as
   expect(listError).toBe("The engine process has no stdio")
   expect(killed).toBe(2)
 })
+
+test("an unavailable diagnostics stream does not leak a rejected promise or the CLI", async () => {
+  let killed = false
+  const container = fileContainer(async () => ({
+    ...exitedCli(),
+    stderr: new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new Error("Diagnostics stream closed"))
+      },
+    }),
+    kill: () => {
+      killed = true
+    },
+  }))
+  const execution = new SandboxExecution(container, deliveries, async () => true)
+
+  await execution.runAcpTurn(turn, bridge).catch(() => undefined)
+
+  expect(killed).toBe(true)
+})
