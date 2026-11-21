@@ -122,9 +122,9 @@ export class SandboxExecution {
         stderr: "ignore",
       })
 
-      if (!process.stdin || !process.stdout) throw new Error("The engine process has no stdio")
-
       try {
+        if (!process.stdin || !process.stdout) throw new Error("The engine process has no stdio")
+
         return await listAcpModels({ stdin: process.stdin, stdout: process.stdout }, cwd)
       } finally {
         process.kill()
@@ -213,24 +213,24 @@ export class SandboxExecution {
         stderr: "pipe",
       })
 
-      if (!process.stdin || !process.stdout) throw new Error("The engine process has no stdio")
-
-      // Keep the CLI's last stderr lines: they explain failures that reach us as bare JSON-RPC errors.
-      let stderrTail = ""
-
-      void process.stderr?.pipeThrough(new TextDecoderStream()).pipeTo(
-        new WritableStream({
-          write(chunk) {
-            stderrTail = (stderrTail + chunk).slice(-2000)
-          },
-        }),
-      )
-
-      // The bot's folder before the turn, so the turn's changes can be diffed after it.
-      const place = checkpointPlace(turn.cwd)
-      const exec = (argv: string[]) => this.container.run(argv)
-
       try {
+        if (!process.stdin || !process.stdout) throw new Error("The engine process has no stdio")
+
+        // Keep the CLI's last stderr lines: they explain failures that reach us as bare JSON-RPC errors.
+        let stderrTail = ""
+
+        void process.stderr?.pipeThrough(new TextDecoderStream()).pipeTo(
+          new WritableStream({
+            write(chunk) {
+              stderrTail = (stderrTail + chunk).slice(-2000)
+            },
+          }),
+        )
+
+        // The bot's folder before the turn, so the turn's changes can be diffed after it.
+        const place = checkpointPlace(turn.cwd)
+        const exec = (argv: string[]) => this.container.run(argv)
+
         const checkpoint = turn.chat
           ? await beginCheckpoint(exec, place, turn.chat, turn.chatTurn)
           : null

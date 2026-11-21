@@ -273,3 +273,25 @@ test("a later launch retries the same login refresh after a temporary save failu
   ])
   expect(container.written.get(auth)).toBe("refreshed login")
 })
+
+test("a CLI with missing stdio is stopped for both a turn and model listing", async () => {
+  let killed = 0
+  const container = fileContainer(async () => ({
+    ...exitedCli(),
+    stdin: null,
+    kill: () => {
+      killed += 1
+    },
+  }))
+  const execution = new SandboxExecution(container, deliveries, async () => true)
+  const turnError = await execution
+    .runAcpTurn(turn, bridge)
+    .catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))
+  const listError = await execution
+    .listModels("codex", turn.credentials)
+    .catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))
+
+  expect(turnError).toBe("The engine process has no stdio")
+  expect(listError).toBe("The engine process has no stdio")
+  expect(killed).toBe(2)
+})
