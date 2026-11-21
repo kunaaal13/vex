@@ -102,7 +102,16 @@ export async function openSideChat(
   copyChatProject(host.storage, threadId, sideId)
 
   publishThreads(host)
-  await host.schedule(new Date(now + SIDE_CHAT_IDLE_MS), "expireSideChat", { threadId: sideId })
+  // Idle cleanup must not block admission of the side chat's first question.
+  host.waitUntil(
+    Promise.resolve()
+      .then(() =>
+        host.schedule(new Date(now + SIDE_CHAT_IDLE_MS), "expireSideChat", { threadId: sideId }),
+      )
+      .catch(() => {
+        console.warn("Could not schedule side chat expiry.")
+      }),
+  )
 
   const sendInput: SendInput = { threadId: sideId, text, clientId: `side:${sideId}` }
 
