@@ -17,6 +17,9 @@ const LEASE_DURATION = 3 * 60_000
 /** Maximum number of leases granted to one review. */
 export const MAX_REVIEW_ATTEMPTS = 3
 
+/** The summary of a queued review a newer commit replaced before any work began on it. */
+export const SUPERSEDED_SUMMARY = "A newer commit replaced this one before its review began."
+
 /** The Vex project that owns a verified GitHub repository. */
 export type GitHubConnection = typeof connections.$inferSelect
 
@@ -271,15 +274,78 @@ export class GitHubAutomationStore {
       : insert.onConflictDoNothing()
     const [row] = await queue.returning({ id: runs.id })
 
+    if (row) await this.supersede(input, now)
+
     return row?.id ?? null
   }
 
+  /**
+   * Cancels the PR's older heads that are still waiting and untouched: no lease taken, no check
+   * written. A head with work started keeps its run, which reconciles its own check when it sees
+   * the PR moved on.
+   */
+  private async supersede(input: RunHead, now: number) {
+    await this.db
+      .update(runs)
+      .set({ status: "cancelled", summary: SUPERSEDED_SUMMARY, leaseUntil: null, updatedAt: now })
+      .where(
+        and(
+          eq(runs.connectionId, input.connectionId),
+          eq(runs.pullNumber, input.pullNumber),
+          sql`${runs.headSha} <> ${input.headSha}`,
+          lt(runs.createdAt, now),
+          eq(runs.status, "queued"),
+          eq(runs.attempts, 0),
+          isNull(runs.checkId),
+          isNull(runs.checkStartedAt),
+          isNull(runs.reviewStartedAt),
+        ),
+      )
+  }
+
+  /**
+   * Puts back a head that was superseded by a delivery that turned out to be older: the PR's real
+   * head is `headSha`, so its review must still run.
+   */
+  async revive(connectionId: string, pullNumber: number, headSha: string, now = Date.now()) {
+    await this.db
+      .update(runs)
+      .set({ status: "queued", summary: null, updatedAt: now })
+      .where(
+        and(
+          eq(runs.connectionId, connectionId),
+          eq(runs.pullNumber, pullNumber),
+          eq(runs.headSha, headSha),
+          eq(runs.status, "cancelled"),
+          eq(runs.summary, SUPERSEDED_SUMMARY),
+          eq(runs.attempts, 0),
+        ),
+      )
+  }
+
+  /**
+   * Runs ready to claim, taking turns between connections: each repository's oldest waiting run
+   * comes before any repository's second, so one busy repository cannot hold up the rest.
+   */
   async pending(now = Date.now()) {
+    const ready = this.db.$with("ready").as(
+      this.db
+        .select({
+          id: runs.id,
+          createdAt: runs.createdAt,
+          turn: sql<number>`row_number() OVER (PARTITION BY ${runs.connectionId} ORDER BY ${runs.createdAt})`.as(
+            "turn",
+          ),
+        })
+        .from(runs)
+        .where(this.ready(now)),
+    )
+
     return this.db
-      .select({ id: runs.id })
-      .from(runs)
-      .where(this.ready(now))
-      .orderBy(runs.createdAt)
+      .with(ready)
+      .select({ id: ready.id })
+      .from(ready)
+      .orderBy(sql`${ready.turn}`, ready.createdAt)
       .limit(8)
   }
 

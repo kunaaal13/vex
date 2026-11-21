@@ -22,8 +22,8 @@ import { type Context, Hono } from "hono"
 import { deleteCookie, getCookie, getSignedCookie, setCookie, setSignedCookie } from "hono/cookie"
 import { z } from "zod"
 
+import { readBody } from "../transport/read-body"
 import { setLandingHint } from "./landing-cookie"
-import { readBody } from "./transport/read-body"
 
 type WorkosContext = Context<{ Bindings: Env & WorkosEnv }>
 
@@ -44,8 +44,15 @@ const LoginState = z.object({
 
 type DesktopHandoff = z.infer<typeof DesktopHandoff>
 
-/** An app or MCP consent path on this origin. */
-const ReturnTo = z.string().regex(/^\/(?![/\\])[A-Za-z0-9/_?=&%.+#-]*$/)
+/**
+ * An app, MCP consent or connector callback path on this origin: any characters a path, query or
+ * fragment may carry unencoded (RFC 3986), but never `//` or `/\` at the start, a backslash or
+ * whitespace, so the browser cannot read it as another origin.
+ */
+export const ReturnTo = z
+  .string()
+  .max(2048)
+  .regex(/^\/(?![/\\])[A-Za-z0-9\-._~!$&'()*+,;=:@/?%#]*$/)
 
 const stateCookieName = (state: string) => `vex_workos_${state}`
 const secureCookie = (env: WorkosEnv) => new URL(env.VEX_ORIGIN).protocol === "https:"
@@ -226,6 +233,8 @@ async function disableAccount(env: Env, userId: string) {
 
   await hub.disconnectSessions()
   await hub.disconnectAccount()
+  // Nobody can sign in to this account again, so its paid cloud computer is deleted now.
+  await env.RUNNER_HUB.getByName(userId).retireManagedComputer()
 }
 
 /**

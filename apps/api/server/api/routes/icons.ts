@@ -2,6 +2,7 @@ import { Hono } from "hono"
 
 import { readBody } from "../../transport/read-body"
 import type { ApiEnv } from "../context"
+import { privateMaxAge } from "../no-store"
 
 /** A bare hostname: labels of letters, digits and hyphens, with a dot somewhere. */
 const HOST = /^(?=.{3,253}$)[a-z0-9-]+(\.[a-z0-9-]+)+$/
@@ -18,6 +19,9 @@ const ICON_TYPES = new Set([
 
 const MAX_ICON_BYTES = 100_000
 const DAY = 86_400
+
+/** Marks a cached answer that the site has no icon, so its sources are not asked again. */
+const NO_ICON = "X-Vex-No-Icon"
 
 /** Where a site's icon comes from, best first. Google answers 404 for sites it has no icon for. */
 const iconSources = (host: string) => [
@@ -41,9 +45,25 @@ async function fetchIcon(source: string): Promise<Response | null> {
   return new Response(bytes, {
     headers: {
       "Content-Type": type,
-      "Cache-Control": `private, max-age=${DAY}`,
+      "Cache-Control": privateMaxAge(DAY),
       "X-Content-Type-Options": "nosniff",
     },
+  })
+}
+
+/** The headers a cached icon goes back with: this browser may keep it a day. */
+function iconHeaders(cached: Response) {
+  return {
+    "Content-Type": cached.headers.get("Content-Type") ?? "application/octet-stream",
+    "Cache-Control": privateMaxAge(DAY),
+    "X-Content-Type-Options": "nosniff",
+  }
+}
+
+function noIcon() {
+  return new Response("No icon", {
+    status: 404,
+    headers: { "Content-Type": "text/plain", "Cache-Control": privateMaxAge(DAY) },
   })
 }
 
@@ -62,7 +82,9 @@ export const icons = new Hono<ApiEnv>()
     const key = new Request(`https://site-favicon.cache/${host}`)
     const cached = await cache.match(key)
 
-    if (cached) return cached
+    if (cached?.headers.has(NO_ICON)) return noIcon()
+
+    if (cached) return new Response(cached.body, { headers: iconHeaders(cached) })
 
     for (const source of iconSources(host)) {
       const icon = await fetchIcon(source)
@@ -77,5 +99,13 @@ export const icons = new Hono<ApiEnv>()
       return icon
     }
 
-    return c.text("No icon", 404, { "Cache-Control": `private, max-age=${DAY}` })
+    // A site with no icon stays without one for a day: no source is asked again for it until then.
+    await cache.put(
+      key,
+      new Response(null, {
+        headers: { [NO_ICON]: "1", "Cache-Control": `public, max-age=${DAY}` },
+      }),
+    )
+
+    return noIcon()
   })

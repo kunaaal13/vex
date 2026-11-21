@@ -22,6 +22,8 @@ declare global {
     EXA_API_KEY?: string
     /** Vex's dedicated InstaBox workspace key. */
     INSTABOX_API_KEY?: string
+    /** JSON mappings of accounts to their own InstaBox pilot computers (see `runner-hub/instabox.ts`). */
+    VEX_INSTABOX_PILOT?: string
     GITHUB_APP_ID?: string
     GITHUB_APP_SLUG?: string
     GITHUB_APP_CLIENT_ID?: string

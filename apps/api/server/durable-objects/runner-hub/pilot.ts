@@ -103,6 +103,8 @@ export class PilotTurns {
     // True from the moment a `turn.start` is sent until the runner says how the turn ended: a turn
     // in this state may still be running on the machine, so its claim has to outlive this call.
     let inFlight = false
+    // Set once this call is done with the claim: a delivery that settles later frees it itself.
+    let returned = false
 
     try {
       if (!this.deps.paired(runnerId)) throw new Error(UNPAIRED)
@@ -161,6 +163,11 @@ export class PilotTurns {
           if (!confirmed) dispatched = true
 
           inFlight = !confirmed
+
+          // The runner showed the turn is gone after the hub had already given up on it.
+          if (confirmed && returned && claimed) {
+            void reservation.release(leaseId).catch(() => undefined)
+          }
         },
       })
     } catch (cause) {
@@ -177,6 +184,8 @@ export class PilotTurns {
 
       throw cause
     } finally {
+      returned = true
+
       try {
         if (leaseAttempted) {
           await this.pilot.release(leaseId).catch(() => {
@@ -200,6 +209,16 @@ export class PilotTurns {
   /** Ends any turn being started: the account was turned off or its runner removed. */
   cancel(): void {
     for (const stop of this.starting.values()) stop.abort(new Error(STOPPED))
+  }
+
+  /**
+   * The runner said hello holding no turns, and the hub relays none to it: nothing can be running
+   * there, so a claim left by a hub that was evicted mid-turn is dropped instead of waiting it out.
+   */
+  async idle(): Promise<void> {
+    if (this.starting.size > 0) return
+
+    await this.forget()
   }
 
   /** Drops the machine's claim: its runner is no longer paired, so no turn of its can be live. */

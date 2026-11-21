@@ -1,9 +1,9 @@
 import { GitHubCiStore } from "@vex/server/github-automation/ci-store"
 import { parseGitHubEvent } from "@vex/server/github-automation/event"
 import { GitHubAutomationStore } from "@vex/server/github-automation/store"
-import { isDisabled } from "@vex/server/usage/monthly-turns"
 
-import { githubApp } from "../github-config"
+import { githubApp } from "../github/config"
+import { projectLive } from "../github/project-live"
 import { readBody } from "./read-body"
 
 const MAX_DELIVERY = 256 * 1024
@@ -51,14 +51,11 @@ export async function githubWebhook(request: Request, env: Env) {
 
   if (!connection) return new Response("Ignored")
 
-  const disabled = await isDisabled(env, connection.userId)
-
-  if (disabled) return new Response("Ignored")
-
-  const projects = await env.USER_HUB.getByName(connection.userId).listProjects()
-  const active = projects.some(
-    (project) => project.id === connection.projectId && !project.archived,
-  )
+  const active = await projectLive(env, {
+    userId: connection.userId,
+    projectId: connection.projectId,
+    runnerId: null,
+  })
 
   if (!active) return new Response("Ignored")
 

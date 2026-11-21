@@ -4,12 +4,12 @@ import { WORKOS_SESSION_COOKIE, identifySession } from "@vex/server/auth/workos"
 import { Hono } from "hono"
 import { getCookie } from "hono/cookie"
 
-import { setLandingHint } from "./landing-cookie"
+import { setLandingHint } from "../auth/landing-cookie"
+import { runnerDevicePages } from "../auth/runner-device"
+import { welcomeDoorFor, welcomeRoutes } from "../auth/welcome"
+import { type SignInPages, signInRoute, workosRoutes } from "../auth/workos"
+import { pluginVerifier } from "../plugins/verifier"
 import { escape, page } from "./page"
-import { pluginVerifier } from "./plugin-verifier"
-import { runnerDevicePages } from "./runner-device"
-import { welcomeDoorFor, welcomeRoutes } from "./welcome"
-import { type SignInPages, signInRoute, workosRoutes } from "./workos"
 
 /** The desktop app's link scheme. */
 const APP_SCHEME = "vex"

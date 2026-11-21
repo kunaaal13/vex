@@ -18,8 +18,8 @@ import { type Context, Hono } from "hono"
 import { getCookie } from "hono/cookie"
 import { z } from "zod"
 
-import { escape, page } from "./page"
-import { readBody } from "./transport/read-body"
+import { escape, page } from "../pages/page"
+import { readBody } from "../transport/read-body"
 
 /** What the welcome page needs from outside itself, so a test can stand in for every call. */
 export interface WelcomeDoor {
@@ -191,7 +191,7 @@ export function welcomeDoorFor(env: WorkosEnv): WelcomeDoor {
 
       if (purchase === "unknown") throw new Error("Could not confirm the Whop payment")
 
-      if (purchase === "unpaid") return
+      if (purchase === "unpaid") return undefined
 
       return invitePaidBuyer(env, email, purchase, analyticsSession)
     },

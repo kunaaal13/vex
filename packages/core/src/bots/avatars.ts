@@ -344,3 +344,22 @@ export function sameLook(a: BotLook, b: BotLook): boolean {
     a.antenna === b.antenna
   )
 }
+
+/**
+ * Old desktops draw the five-field face, not orbs. Map an orb onto a stable preset face so those
+ * fields stay defined; a saved legacy face already has them and passes through.
+ */
+export function legacyAvatar(avatar: BotLook): z.infer<typeof LegacyBotLook> {
+  if ("shape" in avatar) return avatar
+
+  let hash = 0
+
+  for (const char of avatar.preset) {
+    hash = (Math.imul(hash, 31) + (char.codePointAt(0) ?? 0)) >>> 0
+  }
+
+  const presets = Object.keys(BOT_AVATAR_LOOKS)
+  const preset = BotAvatarKind.safeParse(presets[hash % presets.length])
+
+  return lookOf(preset.success ? preset.data : "blue-rectangle")
+}

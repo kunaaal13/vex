@@ -1,4 +1,4 @@
-import { isNull } from "@vex/core/shared/guards"
+import { isNull } from "@vex/core/utils/guards"
 import {
   DEFAULT_REVIEW_MODEL,
   generateReviewText,
@@ -6,42 +6,30 @@ import {
 } from "@vex/engines/review-gen"
 import { GitHubCiStore } from "@vex/server/github-automation/ci-store"
 import { GitHubAutomation, type GitHubPullRequest } from "@vex/server/github-automation/github"
+import {
+  ReviewPublication as Publication,
+  reviewPublication,
+} from "@vex/server/github-automation/publication"
 import { reviewPullRequest } from "@vex/server/github-automation/review"
 import {
   GitHubAutomationStore,
   MAX_REVIEW_ATTEMPTS,
   type GitHubConnection,
 } from "@vex/server/github-automation/store"
-import { isDisabled } from "@vex/server/usage/monthly-turns"
-import { z } from "zod"
 
-import { githubApp } from "./github-config"
+import { githubApp } from "./config"
+import { projectLive } from "./project-live"
 
 const CHECK_NAME = "Vex PR review"
 const REVIEW_TIMEOUT = 70_000
 const RATE_LIMIT_WINDOW = 86_400_000
-const Publication = z.object({
-  summary: z.string().max(1000),
-  failed: z.boolean(),
-  comments: z
-    .array(z.object({ path: z.string(), line: z.int().positive(), body: z.string() }))
-    .max(12),
-})
 
-type Publication = z.infer<typeof Publication>
-
-function reviewBody(text: string) {
-  return text.replace(/@/g, "@\u200b").replace(/<!--/g, "&lt;!--").slice(0, 2000)
-}
-
-async function activeProject(env: Env, connection: GitHubConnection) {
-  const disabled = await isDisabled(env, connection.userId)
-
-  if (disabled) return false
-
-  const projects = await env.USER_HUB.getByName(connection.userId).listProjects()
-
-  return projects.some((project) => project.id === connection.projectId && !project.archived)
+function activeProject(env: Env, connection: GitHubConnection) {
+  return projectLive(env, {
+    userId: connection.userId,
+    projectId: connection.projectId,
+    runnerId: null,
+  })
 }
 
 /** Scheduled execution is independent of the webhook request and can resume after interruption. */
@@ -147,6 +135,10 @@ async function processReview(
         pr.headSha,
         observedAt,
       )
+
+    // A delivery that arrived out of order may have superseded the PR's real head: put it back.
+    if (pr.open && !pr.draft && pr.headSha !== headSha)
+      await store.revive(connection.id, pullNumber, pr.headSha)
 
     await refreshBase(pr)
     const hasReviewIntent = !isNull(run.reviewStartedAt) && !isNull(run.result)
@@ -364,40 +356,5 @@ async function draftReview(
     }
   }
 
-  const comments = result.findings
-    .flatMap((finding) =>
-      finding.side === "RIGHT"
-        ? [
-            {
-              path: finding.path,
-              line: finding.line,
-              body: reviewBody(`**${finding.title}** (${finding.severity})\n\n${finding.body}`),
-            },
-          ]
-        : [],
-    )
-    .slice(0, 12)
-  const coverage =
-    result.status === "completed"
-      ? `Reviewed ${result.reviewedFiles} changed files.`
-      : `Partial review. Reviewed ${result.reviewedFiles} changed files. Some files or checks were unavailable.`
-  const count = comments.length
-    ? `${comments.length} findings are attached to changed lines.`
-    : "No inline findings."
-  const removed = result.findings
-    .flatMap((finding) =>
-      finding.side === "LEFT" ? [`- ${finding.path}:${finding.line} — ${finding.title}`] : [],
-    )
-    .slice(0, 3)
-  const removals = removed.length ? `\n\nFindings on removed lines:\n${removed.join("\n")}` : ""
-  const summary =
-    result.status === "skipped"
-      ? "No reviewable text changes were available."
-      : reviewBody(`${coverage} ${count}${removals}`).slice(0, 1000)
-
-  return {
-    failed: result.status === "skipped",
-    summary,
-    comments,
-  }
+  return reviewPublication(result)
 }

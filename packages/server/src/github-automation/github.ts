@@ -2,6 +2,7 @@ import type { JsonValue } from "@vex/core/utils/json"
 import { z } from "zod"
 
 import { toBase64Url } from "../auth/hmac"
+import { readBoundedText } from "../lib/bounded-body"
 
 const API = "https://api.github.com"
 const OAUTH = "https://github.com/login/oauth/access_token"
@@ -216,6 +217,26 @@ export class GitHubWriteUnconfirmed extends Error {
   }
 }
 
+/** GitHub could not be reached at all: the connection failed or timed out. */
+export class GitHubUnreachable extends Error {
+  constructor() {
+    super("GitHub could not be reached.")
+    this.name = "GitHubUnreachable"
+  }
+}
+
+/**
+ * Whether a GitHub failure may pass on its own: unreachable, timed out, rate limited or a server
+ * error. Anything else (a refusal, a bad or oversized archive) is the answer for this attempt.
+ */
+export function isTransientGitHubFailure(cause: unknown): boolean {
+  if (cause instanceof GitHubUnreachable) return true
+
+  if (!(cause instanceof GitHubRequestError)) return false
+
+  return cause.status === 408 || cause.status === 429 || cause.status >= 500
+}
+
 function rateLimitRetryAt(response: Response, now = Date.now()): number | null {
   const after = response.headers.get("retry-after")
   const remaining = response.headers.get("x-ratelimit-remaining")
@@ -273,38 +294,12 @@ function privateKeyBytes(pem: string): Uint8Array<ArrayBuffer> {
   return result
 }
 
-async function readText(response: Response, limit: number): Promise<string> {
-  const reader = response.body?.getReader()
-
-  if (!reader) return ""
-
-  const parts: string[] = []
-  const decoder = new TextDecoder()
-  let size = 0
-
-  try {
-    for (;;) {
-      const { value, done } = await reader.read()
-
-      if (done) break
-
-      size += value.byteLength
-
-      if (size > limit) {
-        void reader.cancel().catch(() => undefined)
-
-        throw new Error("GitHub response exceeds the review limit.")
-      }
-
-      parts.push(decoder.decode(value, { stream: true }))
-    }
-  } finally {
-    reader.releaseLock()
-  }
-
-  parts.push(decoder.decode())
-
-  return parts.join("")
+function readText(response: Response, limit: number): Promise<string> {
+  return readBoundedText(
+    response,
+    limit,
+    () => new Error("GitHub response exceeds the review limit."),
+  )
 }
 
 function sourceArchiveUrl(location: string | null, repository: GitHubRepository, sha: string): URL {
@@ -528,12 +523,15 @@ export class GitHubAutomation {
 
     if (body) headers.set("Content-Type", "application/json")
 
+    // A failure to connect is not GitHub's answer, so callers can tell it from a refusal.
     return send(url, {
       method: request.method ?? "GET",
       headers,
       body,
       redirect: "manual",
       signal: AbortSignal.timeout(15_000),
+    }).catch(() => {
+      throw new GitHubUnreachable()
     })
   }
 
@@ -743,14 +741,10 @@ export class GitHubAutomation {
     if (source.status !== 302) throw new GitHubRequestError(source.status)
 
     const url = sourceArchiveUrl(source.headers.get("location"), session.repository, pull.head.sha)
-    let download: Response
-
-    try {
-      // The redirect carries a temporary download credential. It does not need the App token.
-      download = await this.requestGitHub(url.toString(), { accept: "application/octet-stream" })
-    } catch {
-      throw new Error("Could not download the GitHub source archive.")
-    }
+    // The redirect carries a temporary download credential. It does not need the App token.
+    const download = await this.requestGitHub(url.toString(), {
+      accept: "application/octet-stream",
+    })
 
     if (download.status !== 200) {
       void download.body?.cancel().catch(() => undefined)

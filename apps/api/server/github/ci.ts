@@ -1,9 +1,10 @@
-import { isNull } from "@vex/core/shared/guards"
+import { isNull } from "@vex/core/utils/guards"
 import { GitHubCiStore } from "@vex/server/github-automation/ci-store"
 import { GitHubAutomation } from "@vex/server/github-automation/github"
-import { isDisabled } from "@vex/server/usage/monthly-turns"
+import { ciCheckOutcome } from "@vex/server/github-automation/publication"
 
-import { githubApp } from "./github-config"
+import { githubApp } from "./config"
+import { projectLive } from "./project-live"
 
 /** Publish the exact head's terminal check. Raw job output stays in the owning Vex project. */
 export async function runGitHubCiPublisher(env: Env) {
@@ -45,14 +46,11 @@ export async function runGitHubCiPublisher(env: Env) {
 
       if (!current || current.ciRunnerId !== job.runnerId) return false
 
-      const disabled = await isDisabled(env, connection.userId)
-
-      if (disabled) return false
-
-      const projects = await env.USER_HUB.getByName(connection.userId).listProjects()
-      const project = projects.find((item) => item.id === connection.projectId)
-
-      return project?.runnerId === job.runnerId && !project.archived
+      return projectLive(env, {
+        userId: connection.userId,
+        projectId: connection.projectId,
+        runnerId: job.runnerId,
+      })
     }
 
     try {
@@ -66,15 +64,7 @@ export async function runGitHubCiPublisher(env: Env) {
 
       const pr = await github.pullRequest(connection, job.pullNumber)
       const stale = !pr.open || pr.draft || pr.headSha !== job.headSha
-      const passed = job.status === "completed" && job.exitCode === 0
-      const cancelled = stale || job.status === "cancelled"
-      const conclusion = cancelled ? "cancelled" : passed ? "success" : "failure"
-      let summary = "The isolated runner did not complete verification. See the Vex project run."
-
-      if (cancelled) summary = "This job was cancelled or the pull request changed."
-      else if (passed) summary = "The selected isolated runner passed verification for this commit."
-      else if (!isNull(job.exitCode))
-        summary = `Verification exited with code ${job.exitCode}. See the Vex project run.`
+      const { conclusion, summary } = ciCheckOutcome(job, stale)
 
       const published = await github.publishCheck(connection, {
         runId: job.id,

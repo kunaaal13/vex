@@ -11,8 +11,8 @@ import { Hono } from "hono"
 import { getCookie } from "hono/cookie"
 import { z } from "zod"
 
-import { escape, page } from "./page"
-import { readBody } from "./transport/read-body"
+import { escape, page } from "../pages/page"
+import { readBody } from "../transport/read-body"
 
 const Start = z.object({
   name: z

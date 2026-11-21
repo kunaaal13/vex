@@ -1,9 +1,9 @@
-import { expect, test } from "bun:test"
+import { expect, jest, test } from "bun:test"
 
 import { FromRunner, RunnerTurn, type ToRunner } from "@vex/core/protocol/runner"
 import type { AcpBridge } from "@vex/engines/acp-client"
 
-import { RunnerTurns } from "./turns"
+import { RunnerTurns, TURN_SILENCE_MS } from "./turns"
 
 const turn = RunnerTurn.parse({
   engineId: "codex",
@@ -22,7 +22,12 @@ async function flush() {
   for (let tick = 0; tick < 10; tick++) await Promise.resolve()
 }
 
-function setup(resumable = true, leased = false, event: AcpBridge["event"] = () => {}) {
+function setup(
+  resumable = true,
+  leased = false,
+  event: AcpBridge["event"] = () => {},
+  permission: AcpBridge["permission"] = () => Promise.resolve(true),
+) {
   const sent: ToRunner[] = []
   const asks: Parameters<AcpBridge["permission"]>[0][] = []
   const deliveries: boolean[] = []
@@ -38,7 +43,7 @@ function setup(resumable = true, leased = false, event: AcpBridge["event"] = () 
     permission: (ask) => {
       asks.push(ask)
 
-      return Promise.resolve(true)
+      return permission(ask)
     },
   }
 
@@ -261,4 +266,87 @@ test("a turn stopped before the runner held it releases its claim with the rejec
   run.hello(false)
   expect(await run.result.catch((cause: Error) => cause.message)).toContain("was stopped")
   expect(run.deliveries.at(-1)).toBe(true)
+})
+
+function askMessage(turnId: string, seq: number) {
+  return FromRunner.parse({
+    type: "permission.ask",
+    turnId,
+    seq,
+    askId: `ask-${seq}`,
+    ask: { callId: "call", title: "Write file", kind: "edit", input: {} },
+  })
+}
+
+test("an open approval card stops the silence clock until it is answered", async () => {
+  jest.useFakeTimers()
+
+  try {
+    const answer = Promise.withResolvers<boolean>()
+    const run = setup(
+      true,
+      false,
+      () => {},
+      () => answer.promise,
+    )
+    let failure = ""
+
+    void run.result.catch((cause: Error) => (failure = cause.message))
+    run.turns.handle("runner", askMessage(run.turnId, 1))
+    await flush()
+    jest.advanceTimersByTime(TURN_SILENCE_MS * 3)
+    await flush()
+    expect(failure).toBe("")
+
+    answer.resolve(true)
+    await flush()
+    expect(run.sent.at(-1)).toEqual({ type: "permission.result", askId: "ask-1", allow: true })
+
+    // Answered: the runner is expected to speak again, so the clock runs once more.
+    jest.advanceTimersByTime(TURN_SILENCE_MS + 1)
+    await flush()
+    expect(failure).toBe("The runner stopped answering")
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test("a leased turn the hub gave up on frees its machine when the runner ends it", async () => {
+  const run = setup(true, true)
+
+  run.done(2)
+  expect(await run.result.catch((cause: Error) => cause.message)).toContain(
+    "lost part of this turn",
+  )
+  // The runner may still be working, so the claim is kept.
+  expect(run.deliveries).toEqual([false])
+
+  run.done(2)
+  expect(run.deliveries).toEqual([false, true])
+})
+
+test("a leased turn the hub gave up on frees its machine once a hello shows it gone", async () => {
+  const run = setup(true, true)
+
+  run.text(1, "a")
+  run.turns.unreadable("runner", run.turnId)
+  expect(await run.result.catch((cause: Error) => cause.message)).toContain("does not understand")
+  expect(run.deliveries).toEqual([false])
+
+  run.hello(true)
+  expect(run.deliveries).toEqual([false])
+  run.hello(false)
+  expect(run.deliveries).toEqual([false, true])
+})
+
+test("an unreadable message from another runner does not end the turn", async () => {
+  const run = setup()
+  let failure = ""
+
+  void run.result.catch((cause: Error) => (failure = cause.message))
+  run.turns.unreadable("other-runner", run.turnId)
+  await flush()
+  expect(failure).toBe("")
+  run.done(1)
+  expect(await run.result).toMatchObject({ resumeCursor: "cursor" })
 })

@@ -10,6 +10,14 @@ import {
 import { isDisabled } from "@vex/server/usage/monthly-turns"
 import { getAgentByName } from "agents"
 
+import { readBody } from "./read-body"
+
+/**
+ * The largest tool request an engine may send: a JSON-RPC call with its arguments. Far above any
+ * real call, far below what a Worker should buffer for one.
+ */
+const GATEWAY_BODY_MAX = 4 * 1024 * 1024
+
 /** `/gw/mcp`: the tool gateway for engines outside the Worker. Auth is the turn token, not a session. */
 export async function gateway(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405 })
@@ -20,8 +28,12 @@ export async function gateway(request: Request, env: Env): Promise<Response> {
   if (!claims || (await isDisabled(env, claims.userId)))
     return new Response("Unauthorized", { status: 401 })
 
+  const bytes = await readBody(request.body, GATEWAY_BODY_MAX)
+
+  if (!bytes) return new Response("Request too large", { status: 413 })
+
+  const body = new TextDecoder().decode(bytes)
   const bot = await getAgentByName(env.BOT_AGENT, botAgentName(claims.userId, claims.botId))
-  const body = await request.text()
   const keepalive = keepaliveOf(body)
   const streams = request.headers.get("Accept")?.includes("text/event-stream") ?? false
 
