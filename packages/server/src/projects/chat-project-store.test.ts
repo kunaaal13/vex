@@ -7,9 +7,12 @@ import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 import {
   bindChatProject,
   bindChatRunner,
+  chatPlacementMatches,
+  chatPlacementOf,
   chatProjectOf,
   chatRunnerOf,
   copyChatProject,
+  setChatBranch,
 } from "./chat-project-store"
 
 const cleanup: (() => void)[] = []
@@ -93,4 +96,57 @@ test("a started chat keeps where it runs, and a branch runs where its chat does"
 
   expect(bindChatRunner(storage, 1, null, false)).toBe("started")
   expect(bindChatRunner(storage, 9, null, false)).toBe("missing")
+})
+
+test("a branch update does not change a chat's workspace placement", () => {
+  const storage = setup()
+
+  bindChatProject(storage, 1, CHECKOUT)
+
+  const placement = chatPlacementOf(storage, 1)
+
+  if (!placement) throw new Error("Expected a chat placement")
+
+  expect(chatPlacementMatches(storage, 1, placement)).toBe(true)
+  setChatBranch(storage, 1, "topic")
+  expect(chatPlacementMatches(storage, 1, placement)).toBe(true)
+})
+
+test("a different project, environment or worktree path invalidates a placement", () => {
+  const storage = setup()
+  const worktree = { ...CHECKOUT, environment: "worktree" as const, worktreePath: "/fixture/one" }
+
+  bindChatProject(storage, 1, worktree)
+
+  const placement = chatPlacementOf(storage, 1)
+
+  if (!placement) throw new Error("Expected a chat placement")
+
+  bindChatProject(storage, 1, { ...worktree, projectId: 5 })
+  expect(chatPlacementMatches(storage, 1, placement)).toBe(false)
+  bindChatProject(storage, 1, { ...worktree, environment: "checkout" })
+  expect(chatPlacementMatches(storage, 1, placement)).toBe(false)
+  bindChatProject(storage, 1, { ...worktree, worktreePath: "/fixture/two" })
+  expect(chatPlacementMatches(storage, 1, placement)).toBe(false)
+})
+
+test("placement distinguishes a missing chat and detects explicit runner changes", () => {
+  const storage = setup()
+  const inherited = chatPlacementOf(storage, 1)
+
+  if (!inherited) throw new Error("Expected an unbound chat placement")
+
+  expect(chatPlacementOf(storage, 9)).toBeNull()
+  expect(chatPlacementMatches(storage, 1, inherited)).toBe(true)
+  bindChatRunner(storage, 1, { kind: "runner", runnerId: "r2" }, false)
+  expect(chatPlacementMatches(storage, 1, inherited)).toBe(false)
+
+  const explicit = chatPlacementOf(storage, 1)
+
+  if (!explicit) throw new Error("Expected a chat placement")
+
+  bindChatRunner(storage, 1, { kind: "runner", runnerId: "r3" }, false)
+  expect(chatPlacementMatches(storage, 1, explicit)).toBe(false)
+  storage.sql.exec("DELETE FROM threads WHERE id = ?", 1)
+  expect(chatPlacementMatches(storage, 1, inherited)).toBe(false)
 })

@@ -32,9 +32,14 @@ import { archiveThread, listThreads, openTurnOf } from "@vex/server/chat/thread-
 import {
   bindChatProject,
   bindChatRunner,
+  type ChatPlacement,
+  chatPlacementMatches,
+  chatPlacementOf,
   chatProjectOf,
   chatRunnerOf,
   setChatBranch,
+  toChatProject,
+  toChatRunner,
 } from "@vex/server/projects/chat-project-store"
 import { getAgentByName } from "agents"
 import type { z } from "zod"
@@ -291,6 +296,7 @@ export async function setChatRunner(host: BotHost, input: SetChatRunnerInput): P
 async function gitPlace(
   host: BotHost,
   threadId: number,
+  captured?: ChatPlacement,
 ): Promise<{ userId: string; runnerId: string; project: RunnerProject }> {
   const owner = parseBotAgentName(host.name)
 
@@ -301,8 +307,11 @@ async function gitPlace(
 
   if (!stored) throw socketError("not_found", "This bot no longer exists")
 
-  const bot = chatBot(host, threadId, stored)
-  const place = await chatWorkFolder(host, owner.userId, threadId, bot)
+  const placement = captured ?? chatPlacementOf(host.storage, threadId)
+  const binding = placement ? toChatProject(placement) : null
+  const bot = withChatRunner(stored, placement ? toChatRunner(placement) : null)
+  const project = binding ? await hub.projectFor(binding.projectId) : null
+  const place = projectTurn(binding, project, projectBot(bot))
   const runnerId = runnerOf(bot)
 
   if (place.kind === "refused") throw socketError("not_found", place.message)
@@ -324,6 +333,12 @@ function requireIdleChat(
   }
 }
 
+function requireGitPlacement(host: BotHost, threadId: number, placement: ChatPlacement): void {
+  if (!chatPlacementMatches(host.storage, threadId, placement)) {
+    throw socketError("busy", "This chat's workspace changed. Check its project and try again.")
+  }
+}
+
 /**
  * A git action the user clicked in a project chat's Changes drawer (status, commit, push, open a
  * pull request), run on the bot's runner in the chat's folder only. No card: the click is the
@@ -335,12 +350,24 @@ export async function chatGit(host: BotHost, input: ChatGitInput): Promise<GitRe
   // A switch under a running reply would move the files the CLI is editing.
   if (action.kind === "switch") requireIdleChat(host, threadId, "switch branches")
 
-  const { userId, runnerId, project } = await gitPlace(host, threadId)
+  const placement = chatPlacementOf(host.storage, threadId)
+
+  if (!placement) throw socketError("not_found", "No such chat")
+
+  const { userId, runnerId, project } = await gitPlace(host, threadId, placement).catch((cause) => {
+    requireGitPlacement(host, threadId, placement)
+
+    throw cause
+  })
   const runner = host.env.RUNNER_HUB.getByName(userId)
+
+  requireGitPlacement(host, threadId, placement)
 
   if (action.kind === "switch") requireIdleChat(host, threadId, "switch branches")
 
   const result = await runner.runGit({ runnerId, project, action })
+
+  if (!chatPlacementMatches(host.storage, threadId, placement)) return result
 
   // The chat shows the branch its folder is on; keep it in step with what git reports.
   if (chatProjectOf(host.storage, threadId)?.branch !== result.status.branch) {
