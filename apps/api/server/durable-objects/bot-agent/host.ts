@@ -2,6 +2,7 @@ import type { CardDecision } from "@vex/core/chat/events"
 import type { SecretRedactor } from "@vex/core/vault/redact"
 import type { BrowserTabs } from "@vex/server/browser/browser-tabs"
 import { type ScreenFrame } from "@vex/server/browser/browser-tabs"
+import type { RoutineLimitRetryPayload } from "@vex/server/routines/routine-store"
 import type { Agent } from "agents"
 
 import type { EdgeRetryPayload } from "./execution/edge-retry"
@@ -70,7 +71,7 @@ export interface TurnRedaction {
 /** The BotAgent methods its modules schedule by name, each with the payload it takes. */
 export interface ScheduledPayloads {
   runRoutine: { id: number; at: number }
-  runRoutineAfterLimit: { id: number; at: number; token?: string }
+  runRoutineAfterLimit: RoutineLimitRetryPayload
   expireCard: { cardId: string }
   remindCard: { cardId: string }
   resumeAfterLimit: { threadId: number; resetsAt: number }

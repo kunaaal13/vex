@@ -45,7 +45,9 @@ import {
   pauseRoutineWithReason,
   quietHoursOf,
   recordRoutineRun,
+  routineForLimitRetry,
   routineIdentityCurrent,
+  type RoutineLimitRetryPayload,
   routineRow,
   routineRows,
   routineRuns,
@@ -515,9 +517,10 @@ export async function routineHitLimit(
 
   if (wait) {
     // After `resumeAfterLimit` (reset + 30 s) has lifted the limit.
-    const payload: { id: number; at: number; token?: string } = {
+    const payload: RoutineLimitRetryPayload = {
       id: row.id,
       at: resetsAt,
+      identity: { threadId: row.thread_id, createdAt: row.created_at },
     }
 
     if (token) payload.token = token
@@ -531,19 +534,21 @@ export async function routineHitLimit(
 /** Scheduled: a routine's run, again, once the usage limit that stopped it has reset. */
 export async function runRoutineAfterLimit(
   host: BotHost,
-  payload: { id: number; at: number; token?: string },
+  payload: RoutineLimitRetryPayload,
 ): Promise<void> {
-  const row = routineRow(host.storage, payload.id)
+  const initial = routineForLimitRetry(host.storage, payload)
 
-  if (!row) return
+  if (!initial || (!payload.token && openTurnOf(host.storage, initial.thread_id))) return
 
-  if (payload.token) {
-    if (row.paused_reason !== ONCE_DONE || row.limit_retry_token !== payload.token) return
-  } else if (row.paused === 1 || openTurnOf(host.storage, row.thread_id)) return
+  // Older alarms can find their row by id, but cannot follow a replacement during this callback.
+  const retry = payload.identity
+    ? payload
+    : { ...payload, identity: { threadId: initial.thread_id, createdAt: initial.created_at } }
 
   const paused = await botPaused(host)
+  const row = routineForLimitRetry(host.storage, retry)
 
-  if (payload.token && routineRow(host.storage, row.id)?.limit_retry_token !== payload.token) return
+  if (!row) return
 
   if (paused) {
     recordRoutineRun(host.storage, row.id, {
@@ -568,11 +573,7 @@ export async function runRoutineAfterLimit(
     const now = Date.now()
 
     if (now < deadline) {
-      await host.schedule(
-        new Date(Math.min(now + 30_000, deadline)),
-        "runRoutineAfterLimit",
-        payload,
-      )
+      await host.schedule(new Date(Math.min(now + 30_000, deadline)), "runRoutineAfterLimit", retry)
     } else {
       recordRoutineRun(host.storage, row.id, {
         at: now,
@@ -589,7 +590,7 @@ export async function runRoutineAfterLimit(
 
   await fireRoutine(host, row, payload.at, routinePrompt(host, row))
 
-  if (payload.token) {
+  if (payload.token && routineIdentityCurrent(host.storage, row)) {
     host.sql`UPDATE routines SET limit_retry_token = NULL
       WHERE id = ${row.id} AND limit_retry_token = ${payload.token}`
   }

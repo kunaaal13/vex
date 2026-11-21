@@ -1,3 +1,4 @@
+import { ONCE_DONE } from "@vex/core/routines/run-rules"
 import {
   type LimitPolicy,
   type MissedRunPolicy,
@@ -170,6 +171,32 @@ export function routineRow(storage: DurableObjectStorage, id: number): RoutineRo
   const [row] = storage.sql.exec("SELECT * FROM routines WHERE id = ?", id).toArray()
 
   return row ? RoutineRow.parse(row) : null
+}
+
+/** A usage-limit retry; older persisted alarms have no routine identity. */
+export interface RoutineLimitRetryPayload {
+  id: number
+  at: number
+  token?: string
+  identity?: { threadId: number; createdAt: number }
+}
+
+/** The current routine this alarm may resume, including the existing one-off token exception. */
+export function routineForLimitRetry(
+  storage: DurableObjectStorage,
+  { id, identity, token }: RoutineLimitRetryPayload,
+): RoutineRow | null {
+  const row = routineRow(storage, id)
+
+  if (!row) return null
+
+  if (identity && (row.thread_id !== identity.threadId || row.created_at !== identity.createdAt)) {
+    return null
+  }
+
+  if (token) return row.paused_reason === ONCE_DONE && row.limit_retry_token === token ? row : null
+
+  return row.paused === 1 ? null : row
 }
 
 type RoutineIdentity = Pick<RoutineRow, "id" | "thread_id" | "created_at">

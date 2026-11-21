@@ -194,7 +194,7 @@ import {
 } from "./bot-agent/execution/queue"
 import { listQueue, resumeQueue, stopDisplayedQueueTurn } from "./bot-agent/execution/queue-state"
 import { backgroundTurn, chatTurn, onStart } from "./bot-agent/execution/turns"
-import { type BotHost, initialState } from "./bot-agent/host"
+import { type BotHost, initialState, type ScheduledPayloads } from "./bot-agent/host"
 import { mcpMessage } from "./bot-agent/mcp"
 import {
   deleteMemoryFile,
@@ -395,7 +395,7 @@ export class BotAgent extends Agent<Env> {
   }
 
   /** Scheduled: a routine's run, again, once the usage limit that stopped it has reset. */
-  async runRoutineAfterLimit(payload: { id: number; at: number; token?: string }): Promise<void> {
+  async runRoutineAfterLimit(payload: ScheduledPayloads["runRoutineAfterLimit"]): Promise<void> {
     return runRoutineAfterLimit(this.host, payload)
   }
 
