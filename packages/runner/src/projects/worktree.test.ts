@@ -32,7 +32,8 @@ test("a chat's worktree is made once, with its setup, then removed with its merg
   )
 
   expect(dir).toBe(worktreeFolder(project, "ada-1-2"))
-  expect(readFileSync(join(dir, "s.txt"), "utf8")).toBe("ready\n")
+  // Trimmed: the setup runs in the user's shell, and cmd writes `echo` as "ready \r\n".
+  expect(readFileSync(join(dir, "s.txt"), "utf8").trim()).toBe("ready")
   expect(readFileSync(join(project, ".git", "info", "exclude"), "utf8")).toContain(".kriya/")
   expect(events.map((event) => event.type)).toEqual([
     "tool_start",
