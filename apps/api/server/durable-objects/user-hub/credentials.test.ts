@@ -24,6 +24,30 @@ function hubSql(storage: DurableObjectStorage): HubCredentialsDependencies["sql"
 
 const emptyMcpRotation = async () => ({ current: 0, resealed: 0, unverified: 0 })
 
+function holdCredentialOpen(storage: DurableObjectStorage) {
+  const opening = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  const credentials = new HubCredentials({
+    name: "test-user",
+    sql: hubSql(storage),
+    storage,
+    env: { MASTER_KEY: Buffer.alloc(32, 1).toString("base64") },
+    verifyMcpTokens: emptyMcpRotation,
+    refreshModels: () => {},
+    checkKey: async () => null,
+  })
+  const openingKeys = credentials.openingKeys.bind(credentials)
+
+  credentials.openingKeys = async () => {
+    opening.resolve()
+    await resume.promise
+
+    return openingKeys()
+  }
+
+  return { credentials, opening: opening.promise, resume: resume.resolve }
+}
+
 test("credentials and browser sign-ins survive master-key rotation with grants intact", async () => {
   const { storage, close } = sqliteStorage()
 
@@ -59,6 +83,7 @@ test("credentials and browser sign-ins survive master-key rotation with grants i
       { provider: "openai", last4: "alue", addedAt: expect.any(Number) },
     ])
     expect(refreshed).toEqual([])
+    await credentials.storeKey("anthropic", "rotation-fixture-key")
 
     storage.sql.exec(
       "INSERT INTO bots (id, name, role, avatar, engine_id, model, created_at) VALUES (1, 'Bot', '', 'orb-1', 'openai', '', 0)",
@@ -114,6 +139,7 @@ test("credentials and browser sign-ins survive master-key rotation with grants i
       openingKeys: () => rotated.openingKeys(),
     })
 
+    expect(await rotated.getApiKey("anthropic")).toBe("rotation-fixture-key")
     await rotated.resealOld()
 
     const keyRow = ApiKeyRow.parse(
@@ -264,6 +290,71 @@ test("a custom endpoint keeps its URL and key together, and only that URL", asyn
 
     credentials.removeCustomProvider()
     expect(await credentials.customCredential()).toBeNull()
+  } finally {
+    close()
+  }
+})
+
+test("a provider key removed while opening is not returned", async () => {
+  const { storage, close } = sqliteStorage()
+
+  try {
+    applyMigrations(storage, USER_HUB_MIGRATIONS)
+
+    const { credentials, opening, resume } = holdCredentialOpen(storage)
+
+    await credentials.storeKey("openai", "fixture-preset-key")
+
+    const reading = credentials.getApiKey("openai")
+
+    await opening
+
+    try {
+      credentials.removeApiKey({ provider: "openai" })
+    } finally {
+      resume()
+    }
+
+    expect(await reading).toBeNull()
+  } finally {
+    close()
+  }
+})
+
+test("a custom credential replaced while opening is not returned with old or new settings", async () => {
+  const { storage, close } = sqliteStorage()
+
+  try {
+    applyMigrations(storage, USER_HUB_MIGRATIONS)
+
+    const { credentials, opening, resume } = holdCredentialOpen(storage)
+
+    await credentials.setCustomProvider({
+      baseUrl: "https://old.test/v1",
+      model: "old-model",
+      key: "fixture-old-key",
+    })
+
+    const reading = credentials.customCredential()
+
+    await opening
+
+    try {
+      await credentials.setCustomProvider({
+        baseUrl: "https://new.test/v1",
+        model: "new-model",
+        key: "fixture-new-key",
+      })
+    } finally {
+      resume()
+    }
+
+    expect(await reading).toBeNull()
+    expect(await credentials.customCredential()).toEqual({
+      baseUrl: "https://new.test/v1",
+      model: "new-model",
+      apiKey: "fixture-new-key",
+    })
   } finally {
     close()
   }

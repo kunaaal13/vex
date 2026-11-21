@@ -40,6 +40,11 @@ interface CredentialRows {
   validate?(plaintext: string, id: RowId): void
 }
 
+interface OpenedStoredKey {
+  plaintext: string
+  sealed: Sealed
+}
+
 const accountCredentials = {
   apiKeys: {
     table: "api_keys",
@@ -448,29 +453,29 @@ export class HubCredentials {
 
     if (!row) return null
 
-    const { plaintext, keyIndex } = await openWithAny(
-      await this.openingKeys(),
-      { ciphertext: row.ciphertext, iv: row.iv },
+    const opened = await this.openStoredKey(
+      accountCredentials.customProvider,
+      1,
+      row,
       CUSTOM_CONTEXT,
     )
 
-    // Sealed with the previous master key (a rotation is under way): seal it again with the new
-    // one, unless another write replaced the row while it was being opened.
-    if (keyIndex > 0) {
-      const sealed = await seal(await this.key(), plaintext, CUSTOM_CONTEXT)
+    if (!opened) return null
 
-      const updated = this.deps.storage.sql.exec(
-        "UPDATE custom_provider SET ciphertext = ?, iv = ? WHERE id = 1 AND ciphertext = ? AND iv = ?",
-        sealed.ciphertext,
-        sealed.iv,
-        row.ciphertext,
-        row.iv,
+    const current = this.deps.storage.sql
+      .exec(
+        `SELECT 1 FROM custom_provider
+         WHERE id = 1 AND base_url = ? AND model = ? AND ciphertext = ? AND iv = ?`,
+        row.base_url,
+        row.model,
+        opened.sealed.ciphertext,
+        opened.sealed.iv,
       )
+      .toArray()
 
-      if (updated.rowsWritten === 0) return this.customCredential()
-    }
-
-    return { baseUrl: row.base_url, model: row.model, apiKey: plaintext }
+    return current.length > 0
+      ? { baseUrl: row.base_url, model: row.model, apiKey: opened.plaintext }
+      : null
   }
 
   private customRow(): CustomProviderRow[] {
@@ -519,30 +524,41 @@ export class HubCredentials {
 
     if (!row) return null
 
-    const context = `api_keys:${provider}`
-
-    const { plaintext, keyIndex } = await openWithAny(
-      await this.openingKeys(),
-      { ciphertext: row.ciphertext, iv: row.iv },
-      context,
+    const opened = await this.openStoredKey(
+      accountCredentials.apiKeys,
+      provider,
+      row,
+      `api_keys:${provider}`,
     )
 
-    // Sealed with the previous master key (a rotation is under way): seal it again with the new one.
-    if (keyIndex > 0) {
-      const sealed = await seal(await this.key(), plaintext, context)
+    if (!opened) return null
 
-      const updated = this.deps.storage.sql.exec(
-        "UPDATE api_keys SET ciphertext = ?, iv = ? WHERE provider = ? AND ciphertext = ? AND iv = ?",
-        sealed.ciphertext,
-        sealed.iv,
+    const current = this.deps.storage.sql
+      .exec(
+        "SELECT 1 FROM api_keys WHERE provider = ? AND ciphertext = ? AND iv = ?",
         provider,
-        row.ciphertext,
-        row.iv,
+        opened.sealed.ciphertext,
+        opened.sealed.iv,
       )
+      .toArray()
 
-      if (updated.rowsWritten === 0) return this.getApiKey(provider)
-    }
+    return current.length > 0 ? opened.plaintext : null
+  }
 
-    return plaintext
+  /** Keeps the opened seal, or the newly committed one when advancing an old key. */
+  private async openStoredKey(
+    family: CredentialRows,
+    id: RowId,
+    original: Sealed,
+    context: string,
+  ): Promise<OpenedStoredKey | null> {
+    const { plaintext, keyIndex } = await openWithAny(await this.openingKeys(), original, context)
+
+    if (keyIndex === 0) return { plaintext, sealed: original }
+
+    const sealed = await seal(await this.key(), plaintext, context)
+    const updated = this.replaceSeal(family, id, original, sealed)
+
+    return updated ? { plaintext, sealed } : null
   }
 }
