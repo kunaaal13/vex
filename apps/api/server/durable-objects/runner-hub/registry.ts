@@ -114,16 +114,18 @@ export class RunnerRegistry {
     const code = pairCode()
     const expiresAt = Date.now() + PAIR_TTL_MS
 
-    this.sql.exec("DELETE FROM pair_codes WHERE expires_at < ?", Date.now())
+    this.storage.transactionSync(() => {
+      this.sql.exec("DELETE FROM pair_codes WHERE expires_at < ?", Date.now())
 
-    if (runnerId) this.sql.exec("DELETE FROM pair_codes WHERE runner_id = ?", runnerId)
+      if (runnerId) this.sql.exec("DELETE FROM pair_codes WHERE runner_id = ?", runnerId)
 
-    this.sql.exec(
-      "INSERT INTO pair_codes (code, expires_at, runner_id) VALUES (?, ?, ?)",
-      code,
-      expiresAt,
-      runnerId,
-    )
+      this.sql.exec(
+        "INSERT INTO pair_codes (code, expires_at, runner_id) VALUES (?, ?, ?)",
+        code,
+        expiresAt,
+        runnerId,
+      )
+    })
 
     return { code, expiresAt }
   }
@@ -207,9 +209,11 @@ export class RunnerRegistry {
 
   /** Forgets a runner: its token stops working and its connection closes. */
   deleteRunner(runnerId: string): void {
+    this.storage.transactionSync(() => {
+      this.sql.exec("DELETE FROM pair_codes WHERE runner_id = ?", runnerId)
+      this.sql.exec("DELETE FROM runners WHERE id = ?", runnerId)
+    })
     this.ciContacts.delete(runnerId)
-    this.sql.exec("DELETE FROM pair_codes WHERE runner_id = ?", runnerId)
-    this.sql.exec("DELETE FROM runners WHERE id = ?", runnerId)
 
     try {
       closeSessionSockets(this.sockets.getWebSockets(runnerId), 4001, "Runner removed")
