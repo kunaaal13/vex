@@ -292,36 +292,44 @@ export async function setChatRunner(host: BotHost, input: SetChatRunnerInput): P
   publishThreads(host)
 }
 
-/** Where a project chat's git actions run: its runner and its folder. Refuses any other chat. */
+/** Resolves Git's runner and folder from a single local placement snapshot. */
 async function gitPlace(
   host: BotHost,
   threadId: number,
-  captured?: ChatPlacement,
-  noPlaceMessage = "Git actions are for chats in a project",
-): Promise<{ userId: string; runnerId: string; project: RunnerProject }> {
+  noPlaceMessage?: string,
+): Promise<{ userId: string; runnerId: string; project: RunnerProject; placement: ChatPlacement }> {
   const owner = parseBotAgentName(host.name)
 
   if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
 
-  const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
-  const stored = await hub.getBot(owner.botId)
+  const placement = chatPlacementOf(host.storage, threadId)
 
-  if (!stored) throw socketError("not_found", "This bot no longer exists")
+  if (!placement) throw socketError("not_found", noPlaceMessage ?? "No such chat")
 
-  const placement = captured ?? chatPlacementOf(host.storage, threadId)
-  const binding = placement ? toChatProject(placement) : null
-  const bot = withChatRunner(stored, placement ? toChatRunner(placement) : null)
-  const project = binding ? await hub.projectFor(binding.projectId) : null
-  const place = projectTurn(binding, project, projectBot(bot))
-  const runnerId = runnerOf(bot)
+  try {
+    const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+    const stored = await hub.getBot(owner.botId)
 
-  if (place.kind === "refused") throw socketError("not_found", place.message)
+    if (!stored) throw socketError("not_found", "This bot no longer exists")
 
-  if (place.kind !== "project" || !runnerId) {
-    throw socketError("not_found", noPlaceMessage)
+    const binding = toChatProject(placement)
+    const bot = withChatRunner(stored, toChatRunner(placement))
+    const project = binding ? await hub.projectFor(binding.projectId) : null
+    const place = projectTurn(binding, project, projectBot(bot))
+    const runnerId = runnerOf(bot)
+
+    if (place.kind === "refused") throw socketError("not_found", place.message)
+
+    if (place.kind !== "project" || !runnerId) {
+      throw socketError("not_found", noPlaceMessage ?? "Git actions are for chats in a project")
+    }
+
+    return { userId: owner.userId, runnerId, project: place.project, placement }
+  } catch (cause) {
+    requireGitPlacement(host, threadId, placement)
+
+    throw cause
   }
-
-  return { userId: owner.userId, runnerId, project: place.project }
 }
 
 function requireIdleChat(
@@ -351,15 +359,7 @@ export async function chatGit(host: BotHost, input: ChatGitInput): Promise<GitRe
   // A switch under a running reply would move the files the CLI is editing.
   if (action.kind === "switch") requireIdleChat(host, threadId, "switch branches")
 
-  const placement = chatPlacementOf(host.storage, threadId)
-
-  if (!placement) throw socketError("not_found", "No such chat")
-
-  const { userId, runnerId, project } = await gitPlace(host, threadId, placement).catch((cause) => {
-    requireGitPlacement(host, threadId, placement)
-
-    throw cause
-  })
+  const { userId, runnerId, project, placement } = await gitPlace(host, threadId)
   const runner = host.env.RUNNER_HUB.getByName(userId)
 
   requireGitPlacement(host, threadId, placement)
@@ -399,13 +399,18 @@ export async function refreshChatGit(host: BotHost, threadId: number): Promise<v
  */
 export async function draftCommitMessage(host: BotHost, input: ThreadIdInput): Promise<string> {
   const { threadId } = ThreadIdInput.parse(input)
-  const { userId, runnerId, project } = await gitPlace(host, threadId)
+  const { userId, runnerId, project, placement } = await gitPlace(host, threadId)
+  const runner = host.env.RUNNER_HUB.getByName(userId)
 
-  const { status } = await host.env.RUNNER_HUB.getByName(userId).runGit({
+  requireGitPlacement(host, threadId, placement)
+
+  const { status } = await runner.runGit({
     runnerId,
     project,
     action: { kind: "status" },
   })
+
+  requireGitPlacement(host, threadId, placement)
 
   if (status.files.length === 0) throw socketError("not_found", "There is nothing to commit")
 
@@ -415,6 +420,8 @@ export async function draftCommitMessage(host: BotHost, input: ThreadIdInput): P
     // Room for the model's reasoning as well as the message (see `NEXT_PROMPT_TOKENS`).
     { purpose: "commit-message", maxOutputTokens: 1_000 },
   ).catch(() => "")
+
+  requireGitPlacement(host, threadId, placement)
 
   return cleanCommitMessage(raw, status.files)
 }
@@ -432,18 +439,9 @@ export async function removeChatWorktree(
 
   requireIdleChat(host, threadId, "remove the worktree")
 
-  const placement = chatPlacementOf(host.storage, threadId)
   const noWorktree = "This chat has no worktree"
 
-  if (!placement) throw socketError("not_found", noWorktree)
-
-  const { userId, runnerId, project } = await gitPlace(host, threadId, placement, noWorktree).catch(
-    (cause) => {
-      requireGitPlacement(host, threadId, placement)
-
-      throw cause
-    },
-  )
+  const { userId, runnerId, project, placement } = await gitPlace(host, threadId, noWorktree)
 
   requireGitPlacement(host, threadId, placement)
 
