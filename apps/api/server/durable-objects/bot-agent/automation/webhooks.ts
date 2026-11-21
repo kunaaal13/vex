@@ -46,6 +46,7 @@ import {
   setWebhookSigningSecret,
   toWebhook,
   updateWebhook,
+  webhookAuthCurrent,
   webhookDeliveries,
   webhookFilters,
   webhookRow,
@@ -230,8 +231,9 @@ async function signatureCheck(
  * Answers with an HTTP status: 202 accepted (or handed to the chats that follow its item), 200 a
  * repeat of a delivery taken lately, one the filters left out or one with nothing to act on, 401 no
  * or a wrong signature on a webhook that requires one, or a signed timestamp outside the replay
- * window, 404 unknown or wrong URL secret, 409 while the webhook's chat is still answering the
- * last delivery. Every answer but 404 is logged, never with the body or a secret.
+ * window, 404 unknown, wrong URL secret or changed authorization, 409 while the webhook's chat is
+ * still answering the last delivery. Changed authorization leaves no new local delivery record.
+ * Delivery logs never contain the raw body or a secret.
  */
 export async function webhookDelivery(
   host: BotHost,
@@ -256,8 +258,9 @@ export async function webhookDelivery(
   })
   const paused = await botPaused(host)
 
-  // Everything up to the routing's await runs in one go, so two copies of a delivery cannot both
-  // pass: the receipt is written before the first await.
+  if (!webhookAuthCurrent(host.storage, row)) return 404
+
+  // Settings cannot interleave with local writes before the next await.
   const now = Date.now()
 
   const log = (outcome: WebhookDeliveryOutcome, reason: string | null) =>
@@ -323,6 +326,8 @@ export async function webhookDelivery(
   if (item) {
     const scopedKey = `${key.startsWith("id:") ? "id:" : "body:"}${await sha256Text(JSON.stringify([host.name, row.id, key]))}`
 
+    if (!webhookAuthCurrent(host.storage, row)) return 404
+
     routedKey = scopedKey
     const flightKey = `${row.id}:${key}`
 
@@ -334,6 +339,9 @@ export async function webhookDelivery(
 
     try {
       const routing = await routeItemEvent(host, item, scopedKey)
+
+      // Routing has already begun; changed settings only block subsequent local effects.
+      if (!webhookAuthCurrent(host.storage, row)) return 404
 
       if (routing.matched > 0) {
         recordReceipt(host.storage, row.id, key, now)
@@ -352,6 +360,8 @@ export async function webhookDelivery(
         return 200
       }
     } catch {
+      if (!webhookAuthCurrent(host.storage, row)) return 404
+
       log("busy", "Linked chat delivery failed; the sender may retry")
 
       return 409
