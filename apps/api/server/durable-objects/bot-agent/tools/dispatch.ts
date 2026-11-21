@@ -95,7 +95,7 @@ import { obsidianPermissionInput, runObsidianTool } from "./obsidian"
 import { notifyMe } from "./progress"
 import { askUser } from "./questions"
 import { listSecretsOutput, requestSecret, runSecretFetch } from "./secrets"
-import { toolOutcome } from "./tool-outcome"
+import { dispatchAfterPreparation, toolOutcome } from "./tool-outcome"
 
 /** Tool calls: rules and cards, then running each built-in, MCP or gateway call. */
 
@@ -157,14 +157,21 @@ export async function dispatch(
   call: ToolCallRequest,
   def: ToolDef,
 ): Promise<ToolCallOutcome> {
-  if (def.origin.kind === "mcp") {
-    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+  const signal = turn.stop.signal
+  const prepareHub = () => getAgentByName(host.env.USER_HUB, turn.userId)
+  const withHub = <Result>(
+    start: (hub: Awaited<ReturnType<typeof prepareHub>>) => Promise<Result>,
+  ) => dispatchAfterPreparation(signal, prepareHub, start)
 
-    const result = await hub.callMcpTool(turn.botId, {
-      serverId: def.origin.serverId,
-      toolName: def.origin.toolName,
-      argsJson: JSON.stringify(call.input ?? {}),
-    })
+  if (def.origin.kind === "mcp") {
+    const { serverId, toolName } = def.origin
+    const result = await withHub((hub) =>
+      hub.callMcpTool(turn.botId, {
+        serverId,
+        toolName,
+        argsJson: JSON.stringify(call.input ?? {}),
+      }),
+    )
 
     return { ok: !result.isError, output: result.text }
   }
@@ -189,15 +196,15 @@ export async function dispatch(
     if (redactor && redactor.text(cardJson) !== cardJson)
       return { ok: false, output: "Cannot safely show this card." }
 
-    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
-
-    return hub.botDeskPost({
-      botId: turn.botId,
-      threadId: turn.threadId,
-      turnId: turn.turnId,
-      callId: publicCallId(host, turn.turnId, call.callId),
-      card,
-    })
+    return withHub((hub) =>
+      hub.botDeskPost({
+        botId: turn.botId,
+        threadId: turn.threadId,
+        turnId: turn.turnId,
+        callId: publicCallId(host, turn.turnId, call.callId),
+        card,
+      }),
+    )
   }
 
   if (def.name === COMMITMENT_REPORT.name) {
@@ -224,17 +231,17 @@ export async function dispatch(
     if (redactor && redactor.text(commandJson) !== commandJson)
       return { ok: false, output: "Cannot safely save this commitment." }
 
-    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
-
-    const output = await hub.botCommitment({
-      actor: {
-        botId: turn.botId,
-        threadId: turn.threadId,
-        turnId: turn.turnId,
-        callId: publicCallId(host, turn.turnId, call.callId),
-      },
-      command,
-    })
+    const output = await withHub((hub) =>
+      hub.botCommitment({
+        actor: {
+          botId: turn.botId,
+          threadId: turn.threadId,
+          turnId: turn.turnId,
+          callId: publicCallId(host, turn.turnId, call.callId),
+        },
+        command,
+      }),
+    )
 
     return { ok: true, output }
   }
@@ -272,12 +279,19 @@ export async function dispatch(
       }
     }
 
-    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
-    const saved = await hub.saveSkill({ markdown })
+    return withHub(async (hub) => {
+      const saved = await hub.saveSkill({ markdown })
 
-    await hub.giveSkillToBot(turn.botId, saved.id)
+      if (signal.aborted)
+        return {
+          ok: false,
+          output: `Saved the skill ${saved.name}, but stopped before assigning it. Do not save it again.`,
+        }
 
-    return { ok: true, output: `Saved the skill ${saved.name} and gave it to this bot.` }
+      await hub.giveSkillToBot(turn.botId, saved.id)
+
+      return { ok: true, output: `Saved the skill ${saved.name} and gave it to this bot.` }
+    })
   }
 
   if (def.name === "message_bot") return askBot(host, turn, call)
@@ -426,14 +440,14 @@ export async function dispatch(
     const content =
       hasKey(call.input, "content") && isString(call.input.content) ? call.input.content : ""
 
-    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
-
-    await hub.botWriteUserMemory({
-      body: redactSecrets(content).slice(0, MEMORY_FILE_LIMIT),
-      botId: turn.botId,
-      threadId: turn.threadId,
-      turnId: turn.turnId,
-    })
+    await withHub((hub) =>
+      hub.botWriteUserMemory({
+        body: redactSecrets(content).slice(0, MEMORY_FILE_LIMIT),
+        botId: turn.botId,
+        threadId: turn.threadId,
+        turnId: turn.turnId,
+      }),
+    )
 
     return { ok: true, output: "Saved USER.md; every bot of this user sees it from now on." }
   }
