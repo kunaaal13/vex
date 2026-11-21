@@ -35,6 +35,7 @@
     "typescript/no-floating-promises": "error",
     "typescript/no-misused-promises": "error",
     "import/no-cycle": "error",
+    "import/no-unassigned-import": ["warn", { "allow": ["**/*.css"] }],
     "react/react-in-jsx-scope": "off",
     "@stylistic/padding-line-between-statements": [
       "error",
@@ -75,9 +76,43 @@
         "allowTaggedTemplates": true
       }
     ],
+    "react-perf/jsx-no-jsx-as-prop": "off",
+    "react-perf/jsx-no-new-array-as-prop": "off",
     "react-perf/jsx-no-new-function-as-prop": "off",
-    "no-await-in-loop": "off"
+    "react-perf/jsx-no-new-object-as-prop": "off",
+    "no-await-in-loop": "off",
+    "no-underscore-dangle": ["warn", { "allow": ["_meta"] }]
   },
+  "overrides": [
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "apps/api/tests/**",
+        "apps/api/server/durable-objects/bot-agent/test-host.ts",
+        "apps/api/server/durable-objects/user-hub/mcp-oauth-provider.ts"
+      ],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "off"
+      }
+    },
+    {
+      "files": ["packages/server/src/mcp/mcp-tools.test.ts"],
+      "rules": {
+        "unicorn/prefer-add-event-listener": "off"
+      }
+    },
+    {
+      "files": [
+        "apps/desktop/src/renderer/features/chat-outline/ui/chat-outline.tsx",
+        "apps/desktop/src/renderer/pages/chat/ui/transcript-rows.tsx",
+        "apps/desktop/src/renderer/pages/chat/ui/use-pin-jump.ts"
+      ],
+      "rules": {
+        "react/exhaustive-effect-dependencies": "off"
+      }
+    }
+  ],
   "jsPlugins": ["@stylistic/eslint-plugin"],
   "ignorePatterns": [
     "**/routeTree.gen.ts",

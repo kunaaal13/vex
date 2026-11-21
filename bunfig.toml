@@ -11,10 +11,14 @@ minimumReleaseAge = 259200
 
 # Packages exempt from the age gate, by name. Keep this list short and give a
 # reason beside each entry: an exception is a hole in the gate.
+# Bun matches these by package name only, so an entry exempts every future version too. Each entry
+# carries the date it stops being needed; remove it then.
 #
 minimumReleaseAgeExcludes = [
   # Chat markdown renderer and its highlighter, adopted on their newest releases for reactive
   # islands and math; Pierre also publishes @pierre/diffs, which the app already trusts.
+  # apps/desktop pins @pierre/words 0.3.0 and @pierre/highlights 0.5.2 exactly, both published
+  # 2026-11-20. Remove both entries on 2026-11-24, once those releases clear the three-day gate.
   "@pierre/words",
   "@pierre/highlights",
 ]

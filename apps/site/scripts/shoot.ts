@@ -13,6 +13,8 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { inflateSync } from "node:zlib"
 
+import { hasKey, isNull, isNumber, isObject, isString } from "@vex/core/utils/guards"
+
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 const args = process.argv.slice(2)
@@ -63,7 +65,7 @@ const chrome = Bun.spawn(
 
 function closeCapture() {
   chrome.kill()
-  server.stop(true)
+  void server.stop(true)
 }
 
 process.once("exit", closeCapture)
@@ -113,21 +115,37 @@ interface DevToolsReply {
 
 const pending = new Map<number, (reply: DevToolsReply) => void>()
 
+/** Reads one DevTools frame; events and malformed frames carry no reply id and are ignored. */
+function devToolsReply(data: string): (DevToolsReply & { id: number }) | null {
+  const message: unknown = JSON.parse(data)
+
+  if (!isObject(message) || !isNumber(message.id)) return null
+
+  const reply: DevToolsReply & { id: number } = { id: message.id, result: message.result }
+  const error = isObject(message.error) ? message.error.message : undefined
+
+  if (isString(error)) reply.error = { message: error }
+
+  return reply
+}
+
 socket.addEventListener("message", (event) => {
-  // SAFETY: this socket is connected to the Chrome process started above.
-  const message = JSON.parse(String(event.data)) as DevToolsReply
-  const settle = message.id === undefined ? undefined : pending.get(message.id)
+  const reply = devToolsReply(String(event.data))
+
+  if (!reply) return
+
+  const settle = pending.get(reply.id)
 
   if (settle) {
-    pending.delete(message.id)
-    settle(message)
+    pending.delete(reply.id)
+    settle(reply)
   }
 })
 
-function send<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+function send(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
   const requestId = ++id
 
-  return new Promise<T>((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(requestId)
       reject(new Error(`devtools did not answer ${method}`))
@@ -142,8 +160,7 @@ function send<T>(method: string, params: Record<string, unknown> = {}): Promise<
         return
       }
 
-      // SAFETY: callers type the result for the named Chrome protocol command.
-      resolve(result as T)
+      resolve(result)
     })
     socket.send(JSON.stringify({ id: requestId, method, params }))
   })
@@ -160,16 +177,47 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
   window.requestAnimationFrame = (callback) => { window.__raf += 1; return raf(callback) }`,
 })
 
-async function evaluate(expression: string) {
-  const reply = await send<{ result?: { value?: unknown }; exceptionDetails?: unknown }>(
-    "Runtime.evaluate",
-    { expression, returnByValue: true, awaitPromise: true },
-  )
+/** One string field of a DevTools result, or an error naming the command that lacked it. */
+function stringField(result: unknown, key: string, method: string): string {
+  const value = hasKey(result, key) ? result[key] : undefined
 
-  if (reply.exceptionDetails)
+  if (!isString(value)) throw new Error(`${method} answered without ${key}`)
+
+  return value
+}
+
+/** A base64 PNG of the page, or of `clip` when given. */
+async function screenshot(clip?: Record<string, number>) {
+  const method = "Page.captureScreenshot"
+  const params: Record<string, unknown> = { format: "png", captureBeyondViewport: false }
+
+  if (clip) params.clip = clip
+
+  return stringField(await send(method, params), "data", method)
+}
+
+async function evaluate(expression: string) {
+  const reply = await send("Runtime.evaluate", {
+    expression,
+    returnByValue: true,
+    awaitPromise: true,
+  })
+
+  if (hasKey(reply, "exceptionDetails") && reply.exceptionDetails)
     throw new Error(`page probe failed: ${JSON.stringify(reply.exceptionDetails)}`)
 
-  return reply.result?.value
+  const result = hasKey(reply, "result") ? reply.result : undefined
+
+  return hasKey(result, "value") ? result.value : undefined
+}
+
+/** A page value the probe must have returned as a number. */
+async function evaluateNumber(expression: string) {
+  const value = await evaluate(expression)
+
+  if (!isNumber(value)) throw new Error(`${expression} is not a number`)
+
+  return value
 }
 
 const PROBE = `(() => {
@@ -420,7 +468,7 @@ function decodePng(buffer: Uint8Array): Bitmap {
 
   const raw = inflateSync(joined)
   const stride = width * channels
-  const out = new Uint8Array(width * height * 4)
+  const rgba = new Uint8Array(width * height * 4)
   let previous = new Uint8Array(stride)
 
   for (let y = 0; y < height; y += 1) {
@@ -453,16 +501,16 @@ function decodePng(buffer: Uint8Array): Bitmap {
       const s = x * channels
       const d = (y * width + x) * 4
 
-      out[d] = current[s]!
-      out[d + 1] = channels > 1 ? current[s + 1]! : current[s]!
-      out[d + 2] = channels > 2 ? current[s + 2]! : current[s]!
-      out[d + 3] = channels === 4 ? current[s + 3]! : 255
+      rgba[d] = current[s]!
+      rgba[d + 1] = channels > 1 ? current[s + 1]! : current[s]!
+      rgba[d + 2] = channels > 2 ? current[s + 2]! : current[s]!
+      rgba[d + 3] = channels === 4 ? current[s + 3]! : 255
     }
 
     previous = current
   }
 
-  return { width, height, data: out }
+  return { width, height, data: rgba }
 }
 
 const linear = (value: number) => {
@@ -490,7 +538,7 @@ function contrastOf(a: number, b: number) {
 function percentile(values: number[], at: number) {
   if (!values.length) return 0
 
-  const sorted = [...values].sort((a, b) => a - b)
+  const sorted = values.toSorted((a, b) => a - b)
 
   return sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * at))]!
 }
@@ -656,7 +704,7 @@ function readMark(bitmap: Bitmap, box: Box): MarkPixels {
     }
   }
 
-  const inkValues = [...inks].sort((a, b) => a - b)
+  const inkValues = [...inks].toSorted((a, b) => a - b)
   const core = inkValues.filter((lum) => Math.abs(lum - backdrop.lum) > 0.18)
   const coreMedian = percentile(core, 0.5)
 
@@ -728,11 +776,11 @@ function readRim(bitmap: Bitmap, field: Box) {
   }
 
   const fill = luminanceAt(bitmap, left + 10, top + height / 2)
-  const page = luminanceAt(bitmap, left + 40, top - 12)
-  const best = samples.map((value) => Math.max(contrastOf(value, page), contrastOf(value, fill)))
+  const pageLum = luminanceAt(bitmap, left + 40, top - 12)
+  const best = samples.map((value) => Math.max(contrastOf(value, pageLum), contrastOf(value, fill)))
 
   return {
-    page: +page.toFixed(3),
+    page: +pageLum.toFixed(3),
     fill: +fill.toFixed(3),
     lum: {
       p05: +percentile(samples, 0.05).toFixed(3),
@@ -790,7 +838,7 @@ interface ProbeResult {
   webgl2: boolean
   faceOpacity: string | null
   focusRing: { width: number; offset: number; vsPage: number } | null
-  mark: Box
+  mark: Box | null
   metal: { opacity: string; width: number; height: number } | null
   orb: { visibility: string; width: number; height: number } | null
   overlaps: string[][]
@@ -810,6 +858,32 @@ interface ProbeResult {
   contentHeight: number
   viewport: { width: number; height: number }
   document: { scrollWidth: number; scrollHeight: number; bodyBackground: string }
+}
+
+function isBox(value: unknown): value is Box {
+  return (
+    isObject(value) &&
+    isNumber(value.top) &&
+    isNumber(value.left) &&
+    isNumber(value.width) &&
+    isNumber(value.height)
+  )
+}
+
+/** Checks the probe fields this script reads; the rest go into the report as the page returned them. */
+function isProbeResult(value: unknown): value is ProbeResult {
+  return (
+    isObject(value) &&
+    isNumber(value.overflow) &&
+    isNumber(value.contentBelowFold) &&
+    isNumber(value.cls) &&
+    (isNull(value.state) || isString(value.state)) &&
+    (isNull(value.faceOpacity) || isString(value.faceOpacity)) &&
+    (isNull(value.mark) || isBox(value.mark)) &&
+    isObject(value.primary) &&
+    (isNull(value.primary.field) || isBox(value.primary.field)) &&
+    (isNull(value.primary.button) || isBox(value.primary.button))
+  )
 }
 
 type State =
@@ -871,31 +945,27 @@ async function grabRegion(box: Box) {
   const margin = 20
   const x = Math.max(0, Math.floor(box.left - margin))
   const y = Math.max(0, Math.floor(box.top - margin))
-  const frame = await send<{ data: string }>("Page.captureScreenshot", {
-    format: "png",
-    captureBeyondViewport: false,
-    clip: {
-      x,
-      y,
-      width: Math.ceil(box.width + margin * 2),
-      height: Math.ceil(box.height + margin * 2),
-      scale: 1,
-    },
+  const frame = await screenshot({
+    x,
+    y,
+    width: Math.ceil(box.width + margin * 2),
+    height: Math.ceil(box.height + margin * 2),
+    scale: 1,
   })
 
   return {
-    bitmap: decodePng(Uint8Array.from(atob(frame.data), (c) => c.charCodeAt(0))),
+    bitmap: decodePng(Uint8Array.from(atob(frame), (c) => c.charCodeAt(0))),
     box: { left: box.left - x, top: box.top - y, width: box.width, height: box.height },
   }
 }
 
 /** Animation frames the page requested over half a second: a still page asks for none. */
 async function framesPerSecond() {
-  const before = (await evaluate("window.__raf")) as number
+  const before = await evaluateNumber("window.__raf")
 
   await Bun.sleep(500)
 
-  const after = (await evaluate("window.__raf")) as number
+  const after = await evaluateNumber("window.__raf")
 
   return Math.round((after - before) / 0.5)
 }
@@ -993,13 +1063,14 @@ for (const item of cases) {
   let blocked = false
 
   if (item.state === "fallback") {
-    const installed = await send<{ identifier: string }>("Page.addScriptToEvaluateOnNewDocument", {
+    const method = "Page.addScriptToEvaluateOnNewDocument"
+    const installed = await send(method, {
       source: `HTMLCanvasElement.prototype.getContext = new Proxy(HTMLCanvasElement.prototype.getContext, {
         apply(target, self, args) { return args[0] === "webgl2" ? null : Reflect.apply(target, self, args) },
       })`,
     })
 
-    blocker = installed
+    blocker = { identifier: stringField(installed, "identifier", method) }
   }
 
   if (item.state === "noOrb") {
@@ -1009,9 +1080,11 @@ for (const item of cases) {
     blocked = true
   }
 
-  const navigation = await send<{ errorText?: string }>("Page.navigate", { url: origin })
+  const navigation = await send("Page.navigate", { url: origin })
+  const navigationError = hasKey(navigation, "errorText") ? navigation.errorText : undefined
 
-  if (navigation.errorText) throw new Error(`could not open ${origin}: ${navigation.errorText}`)
+  if (isString(navigationError) && navigationError)
+    throw new Error(`could not open ${origin}: ${navigationError}`)
 
   await send("Page.bringToFront")
   await Bun.sleep(1400)
@@ -1071,8 +1144,10 @@ for (const item of cases) {
   if (blocker)
     await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: blocker.identifier })
 
-  // SAFETY: PROBE is this file's own script; its literals match ProbeResult.
-  const measured = (await evaluate(PROBE)) as ProbeResult
+  const measured = await evaluate(PROBE)
+
+  if (!isProbeResult(measured))
+    throw new Error(`${item.name}: the page probe returned an unexpected result`)
 
   if (submits) {
     const expected = item.state === "done" || item.state === "reducedDone" ? "done" : "sending"
@@ -1081,11 +1156,8 @@ for (const item of cases) {
       throw new Error(`${item.name}: expected ${expected}, got ${measured.state}`)
   }
 
-  const shot = await send<{ data: string }>("Page.captureScreenshot", {
-    format: "png",
-    captureBeyondViewport: false,
-  })
-  const png = Uint8Array.from(atob(shot.data), (c) => c.charCodeAt(0))
+  const shot = await screenshot()
+  const png = Uint8Array.from(atob(shot), (c) => c.charCodeAt(0))
 
   writeFileSync(join(out, `${item.name}.png`), png)
 
@@ -1097,14 +1169,11 @@ for (const item of cases) {
   if (mark && (item.state === "rest" || item.state.startsWith("reduced"))) {
     await Bun.sleep(520)
 
-    const later = await send<{ data: string }>("Page.captureScreenshot", {
-      format: "png",
-      captureBeyondViewport: false,
-    })
+    const later = await screenshot()
 
     motion = changedPixels(
       bitmap,
-      decodePng(Uint8Array.from(atob(later.data), (c) => c.charCodeAt(0))),
+      decodePng(Uint8Array.from(atob(later), (c) => c.charCodeAt(0))),
       mark,
     )
   }
@@ -1158,7 +1227,7 @@ for (const item of cases) {
     `rim ${rim ? `${rim.lum.p05}-${rim.lum.p95} vs best p50 ${rim.contrast.p50} (<3:1 ${rim.under3}%)` : "—"}`,
     `band ${rimTravel ? `pt ${rimTravel.point.peak} inst ${rimTravel.instant.bright}/${rimTravel.instant.median} still ${rimTravel.still.mean}` : "—"}`,
     `rAF ${String(raf).padStart(3)}/s`,
-    `face ${String(measured?.faceOpacity ?? "?")}`,
+    `face ${measured?.faceOpacity ?? "?"}`,
   ]
 
   console.log(row.join("  "))
