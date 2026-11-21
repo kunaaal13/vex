@@ -1,5 +1,5 @@
 import { QueuedItemInput, type ThreadQueue } from "@vex/core/chat/queue-schema"
-import { ThreadIdInput } from "@vex/core/chat/schema"
+import { StopTurnInput, ThreadIdInput } from "@vex/core/chat/schema"
 import type { ServerMessage } from "@vex/core/protocol/bot-socket"
 import { queuedAttachments } from "@vex/server/chat/attachment-cells"
 import { openTurnOf } from "@vex/server/chat/thread-store"
@@ -23,6 +23,22 @@ export async function pauseAndStopQueue(
   host.state.pausedQueues.add(threadId)
   publishQueueBestEffort(host, threadId)
   await stop(threadId)
+}
+
+/** Stops only the turn the client saw. The check, pause and initial abort are synchronous. */
+export async function stopDisplayedQueueTurn(
+  host: QueueStateHost & Pick<BotHost, "storage">,
+  input: StopTurnInput,
+  stop: (threadId: number) => Promise<void>,
+): Promise<boolean> {
+  const { threadId, turnId } = StopTurnInput.parse(input)
+
+  if (host.state.pendingClosures.has(threadId) || openTurnOf(host.storage, threadId)?.id !== turnId)
+    return false
+
+  await pauseAndStopQueue(host, { threadId }, stop)
+
+  return true
 }
 
 /** The thread's queued messages, and whether the queue waits for the user. */

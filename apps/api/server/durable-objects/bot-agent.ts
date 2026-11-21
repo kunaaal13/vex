@@ -33,6 +33,7 @@ import type {
   RevertFilesInput,
   UndoRevertFilesInput,
   SendInput,
+  StopTurnInput,
   ThreadIdInput,
 } from "@vex/core/chat/schema"
 import { type PinnedMessage, type ThreadSummary } from "@vex/core/chat/schema"
@@ -191,7 +192,7 @@ import {
   unqueue,
   updateQueued,
 } from "./bot-agent/execution/queue"
-import { listQueue, resumeQueue } from "./bot-agent/execution/queue-state"
+import { listQueue, resumeQueue, stopDisplayedQueueTurn } from "./bot-agent/execution/queue-state"
 import { backgroundTurn, chatTurn, onStart } from "./bot-agent/execution/turns"
 import { type BotHost, initialState } from "./bot-agent/host"
 import { mcpMessage } from "./bot-agent/mcp"
@@ -893,6 +894,12 @@ export class BotAgent extends Agent<Env> {
   @callable()
   async stop(input: ThreadIdInput): Promise<void> {
     return stop(this.host, input)
+  }
+
+  /** False if the displayed turn is no longer active. Older desktops use the legacy Stop. */
+  @callable()
+  async stopDisplayedTurn(input: StopTurnInput): Promise<boolean> {
+    return stopDisplayedQueueTurn(this.host, input, (threadId) => stopThread(this.host, threadId))
   }
 
   /** Sends a queued message now: it moves to the front and the running turn stops for it. */

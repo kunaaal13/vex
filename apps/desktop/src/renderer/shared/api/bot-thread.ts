@@ -14,7 +14,7 @@ import {
 import { type ChatMessage, reduce } from "@vex/core/chat/messages"
 import { type PlanView, reducePlans } from "@vex/core/chat/plans"
 import { type ThreadQueue } from "@vex/core/chat/queue-schema"
-import { type SendInput } from "@vex/core/chat/schema"
+import { type SendInput, type StopTurnInput } from "@vex/core/chat/schema"
 import { type ChatNote, reduceNotes } from "@vex/core/chat/side-chats"
 import { reduceToolCalls, type ToolCallView } from "@vex/core/chat/tool-calls"
 import { reduceTurnTimes, type TurnTime } from "@vex/core/chat/turn-times"
@@ -586,9 +586,9 @@ export function useBotThread(
     [bot, threadId],
   )
 
-  /** Runs one queue or stop action on the bot, reporting a failure like a send. */
+  /** Runs one queue action on the bot, reporting a failure like a send. */
   const act = useCallback(
-    async (method: "stop" | "steer" | "unqueue" | "resumeQueue" | "dismissLimit", id?: number) => {
+    async (method: "steer" | "unqueue" | "resumeQueue" | "dismissLimit", id?: number) => {
       try {
         await bot.call(method, [isUndefined(id) ? { threadId } : { threadId, id }])
       } catch (cause) {
@@ -920,7 +920,33 @@ export function useBotThread(
   useEffect(markRead, [markRead])
   useEventListener("visibilitychange", markRead, { enabled: markSeen })
 
-  const stop = useCallback(() => act("stop"), [act])
+  const latest = view.turnTimes.at(-1)
+  const liveTurnId = latest?.endedAt === null ? latest.turnId : undefined
+
+  const stop = useCallback(
+    async (cardTurnId?: number) => {
+      if (prevThread.current !== threadId) return
+
+      const turnId = cardTurnId ?? liveTurnId
+
+      if (turnId === undefined) return
+
+      const epoch = pageEpoch.current
+      const input: StopTurnInput = { threadId, turnId }
+
+      try {
+        const accepted = await bot.call<boolean>("stopDisplayedTurn", [input])
+
+        if (!accepted && pageEpoch.current === epoch)
+          setError("That turn is no longer active. Vex did not stop another turn.")
+      } catch {
+        // Do not retry or fall back to the legacy unscoped Stop.
+        if (pageEpoch.current === epoch)
+          setError("Vex could not confirm the stop request. Check the chat before trying again.")
+      }
+    },
+    [bot, threadId, liveTurnId],
+  )
 
   return {
     ...(historyView?.view ?? view),

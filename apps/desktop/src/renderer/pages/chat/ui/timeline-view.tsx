@@ -341,7 +341,7 @@ interface SettledRowsInput {
   pinned: ReadonlySet<number>
   toolDetail: ToolDetailLoader
   answer: (input: AnswerInput) => Promise<void>
-  stop: () => Promise<void>
+  stop: (turnId: number) => Promise<void>
   onSend: (text: string) => void
   onSaveSkill: (skill: SkillSuggestion) => void
   onRetry: (failed: ChatMessage) => void
@@ -384,7 +384,7 @@ function settledRows(input: SettledRowsInput): TranscriptRow[] {
       key={`c${card.id}`}
       card={card}
       onAnswer={(value) => void answer(value)}
-      onStop={() => void stop()}
+      onStop={() => void stop(card.turnId)}
       shortcuts={card.id === firstOpenCard?.id}
       openBrowser={openBrowser}
       provideSecret={provideSecret}
@@ -691,7 +691,7 @@ export const Timeline = memo(function Timeline({
   cards: readonly ApprovalCard[]
   toolDetail: ToolDetailLoader
   answer: (input: AnswerInput) => Promise<void>
-  stop: () => Promise<void>
+  stop: (turnId: number) => Promise<void>
   /** Sends text as the user's message: a quick reply or a `show` button. */
   onSend: (text: string) => void
   /** Asks the bot to write up the run it suggested keeping as a skill. */

@@ -34,7 +34,7 @@ export interface SideTimelineView {
   followingEnd: RefObject<boolean>
   toolDetail: ToolDetailLoader
   answer: (input: AnswerInput) => Promise<void>
-  stop: () => Promise<void>
+  stop: (turnId: number) => Promise<void>
   /** Sends text as the user's message in the side chat (a quick reply, a `show` button). */
   onSend: (text: string) => void
 }

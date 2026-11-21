@@ -110,6 +110,11 @@ export const ThreadIdInput = z.object({ threadId: ThreadId })
 
 export type ThreadIdInput = z.infer<typeof ThreadIdInput>
 
+/** A Stop request targets one displayed turn, not whichever turn is active on arrival. */
+export const StopTurnInput = ThreadIdInput.extend({ turnId: TurnId })
+
+export type StopTurnInput = z.infer<typeof StopTurnInput>
+
 /** A page of message previews after a sequence number. */
 export const MessageTrailInput = ThreadIdInput.extend({ afterSeq: z.int().nonnegative() })
 

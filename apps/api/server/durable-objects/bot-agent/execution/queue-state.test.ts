@@ -6,7 +6,14 @@ import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import { type BotHost, initialState } from "../host"
-import { listQueue, pauseAndStopQueue, publishQueue, resumeQueue, steerQueue } from "./queue-state"
+import {
+  listQueue,
+  pauseAndStopQueue,
+  publishQueue,
+  resumeQueue,
+  steerQueue,
+  stopDisplayedQueueTurn,
+} from "./queue-state"
 import { finalizeTurn } from "./turn-finalization"
 
 const cleanup: (() => void)[] = []
@@ -95,6 +102,44 @@ test("stop still reports an execution failure and leaves waiting messages paused
 
   expect(failure).toEqual(new Error("execution unavailable"))
   expect(listQueue(host, { threadId }).paused).toBe(true)
+})
+
+test("a delayed Stop does not pause or cancel the next turn", async () => {
+  const { host, threadId, turnId, broadcasts } = fixture()
+  const stopped: number[] = []
+  const stop = async (id: number) => {
+    stopped.push(id)
+  }
+
+  endTurn(host.storage, turnId, "done", 3)
+  const nextTurnId = startTurn(host.storage, threadId, 4)
+  const stale = await stopDisplayedQueueTurn(host, { threadId, turnId }, stop)
+
+  expect(stale).toBe(false)
+  expect(stopped).toEqual([])
+  expect(broadcasts).toEqual([])
+  expect(listQueue(host, { threadId }).paused).toBe(false)
+  expect(openTurnOf(host.storage, threadId)?.id).toBe(nextTurnId)
+
+  const accepted = await stopDisplayedQueueTurn(host, { threadId, turnId: nextTurnId }, stop)
+
+  expect(accepted).toBe(true)
+  expect(stopped).toEqual([threadId])
+  expect(listQueue(host, { threadId }).paused).toBe(true)
+})
+
+test("a pending durable closure is not accepted as an active turn to stop", async () => {
+  const { host, threadId, turnId, broadcasts } = fixture()
+
+  host.state.pendingClosures.set(threadId, { turnId, outcome: "error", endedAt: 3 })
+
+  const accepted = await stopDisplayedQueueTurn(host, { threadId, turnId }, async () => {
+    throw new Error("an ended turn should not be stopped")
+  })
+
+  expect(accepted).toBe(false)
+  expect(host.state.pausedQueues.has(threadId)).toBe(false)
+  expect(broadcasts).toEqual([])
 })
 
 test("explicit resume retries only failed durable closure, preserving outcome and timestamp", async () => {
