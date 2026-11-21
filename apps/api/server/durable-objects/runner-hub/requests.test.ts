@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import type { ToRunner } from "@vex/core/protocol/runner"
+import { RunnerSummary, type ToRunner } from "@vex/core/protocol/runner"
 
 import { RunnerRequests } from "./requests"
 
@@ -64,4 +64,41 @@ test("preview availability and dispatch agree when no desktop is online", async 
       .catch((cause: Error) => cause.message),
   ).toContain("No desktop app is open")
   expect(sent).toHaveLength(0)
+})
+
+test("a guard disconnect returns no score and a later review can complete", async () => {
+  let disconnected = true
+  const sent: ToRunner[] = []
+  const runner = RunnerSummary.parse({
+    id: "runner",
+    name: "review runner",
+    engines: [],
+    online: true,
+    version: null,
+    outdated: false,
+    capabilities: ["guard"],
+    lastSeenAt: null,
+    createdAt: 1,
+  })
+  const requests = new RunnerRequests(
+    { rows: () => [], capable: () => true, listRunners: () => [runner] },
+    () => true,
+    (_runnerId, message) => {
+      if (disconnected) throw new Error("Runner disconnected")
+
+      sent.push(message)
+    },
+  )
+  const failed = await requests.reviewWithGuard("Review an ordinary read").catch(() => "rejected")
+
+  expect(failed).toEqual({ ok: false, error: "Could not reach the runner for review" })
+  disconnected = false
+
+  const result = requests.reviewWithGuard("Review another ordinary read")
+  const message = sent.at(-1)
+
+  if (message?.type !== "guard.review") throw new Error("Guard request was not sent")
+
+  requests.handle({ type: "guard.reviewed", requestId: message.requestId, pDeny: 0.4 }, "runner")
+  expect(await result).toEqual({ ok: true, pDeny: 0.4 })
 })

@@ -66,8 +66,15 @@ export function isUninstallUnresolved(cause: unknown): cause is UninstallUnresol
   return cause instanceof UninstallUnresolved
 }
 
+interface GuardReviewResult {
+  ok: boolean
+  pDeny?: number
+  error?: string
+}
+
 interface PendingGuard {
-  resolve: (result: { ok: boolean; pDeny?: number; error?: string }) => void
+  runnerId: string
+  resolve: (result: GuardReviewResult) => void
 }
 
 /** A runner's answer to one of the hub's requests (folder listings, git actions). */
@@ -155,12 +162,12 @@ export class RunnerRequests {
       case "guard.reviewed": {
         const request = this.guardRequests.get(message.requestId)
 
-        this.guardRequests.delete(message.requestId)
+        if (!request || request.runnerId !== runnerId) break
 
         if (message.pDeny !== undefined) {
-          request?.resolve({ ok: true, pDeny: message.pDeny })
+          request.resolve({ ok: true, pDeny: message.pDeny })
         } else {
-          request?.resolve({ ok: false, error: message.error ?? "Runner guard returned no score" })
+          request.resolve({ ok: false, error: message.error ?? "Runner guard returned no score" })
         }
 
         break
@@ -333,7 +340,7 @@ export class RunnerRequests {
    * Scores one formatted prompt on the runner that can, failing closed: an offline or slow runner
    * reads as no signal, never as an approval.
    */
-  reviewWithGuard(prompt: string): Promise<{ ok: boolean; pDeny?: number; error?: string }> {
+  reviewWithGuard(prompt: string): Promise<GuardReviewResult> {
     const runnerId = this.guardRunner()
 
     if (isNull(runnerId)) {
@@ -342,17 +349,26 @@ export class RunnerRequests {
 
     const requestId = crypto.randomUUID()
 
-    return new Promise<{ ok: boolean; pDeny?: number; error?: string }>((resolve) => {
-      this.guardRequests.set(requestId, { resolve })
-      this.send(runnerId, { type: "guard.review", requestId, prompt })
-      setTimeout(() => {
-        const pending = this.guardRequests.get(requestId)
+    return new Promise<GuardReviewResult>((resolve) => {
+      let timeout: ReturnType<typeof setTimeout> | undefined
 
-        if (pending) {
-          this.guardRequests.delete(requestId)
-          pending.resolve({ ok: false, error: "The runner did not answer in time" })
-        }
-      }, GUARD_ANSWER_MS)
+      const settle = (result: GuardReviewResult) => {
+        clearTimeout(timeout)
+
+        if (this.guardRequests.delete(requestId)) resolve(result)
+      }
+
+      this.guardRequests.set(requestId, { runnerId, resolve: settle })
+      timeout = setTimeout(
+        () => settle({ ok: false, error: "The runner did not answer in time" }),
+        GUARD_ANSWER_MS,
+      )
+
+      try {
+        this.send(runnerId, { type: "guard.review", requestId, prompt })
+      } catch {
+        settle({ ok: false, error: "Could not reach the runner for review" })
+      }
     })
   }
 
