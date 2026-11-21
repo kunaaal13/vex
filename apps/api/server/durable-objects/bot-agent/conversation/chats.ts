@@ -38,7 +38,7 @@ import {
   lastContextTokens,
   saveCompaction,
 } from "@vex/server/chat/compaction-store"
-import { branchThread } from "@vex/server/chat/event-store"
+import { createChatBranch } from "@vex/server/chat/event-store"
 import {
   changesAt,
   eventsAfter,
@@ -61,7 +61,6 @@ import {
   threadExists,
 } from "@vex/server/chat/thread-store"
 import { setResumeCursor } from "@vex/server/engines/session-store"
-import { copyChatProject } from "@vex/server/projects/chat-project-store"
 import { routineRows } from "@vex/server/routines/routine-store"
 
 import { withAttachmentPins } from "../../attachment-pins"
@@ -125,15 +124,17 @@ export function branchChat(host: BotHost, input: BranchThreadInput): ThreadSumma
 
   const now = Date.now()
   const title = `${source.title ?? "Chat"} (branch)`.slice(0, 80)
-  const branch = branchThread(host.storage, { threadId, throughTurnId: turnId, title, now })
+  const branchId = createChatBranch(host.storage, {
+    threadId,
+    throughTurnId: turnId,
+    title,
+    now,
+    requestId,
+  })
 
-  // The branch works where its chat did: the same project folder or worktree.
-  copyChatProject(host.storage, threadId, branch.threadId)
-  host.sql`INSERT INTO branches (request_id, thread_id, source_thread_id, through_turn_id, created_at)
-    VALUES (${requestId}, ${branch.threadId}, ${threadId}, ${turnId}, ${now})`
   publishThreads(host)
 
-  const created = listThreads(host.storage).find((thread) => thread.id === branch.threadId)
+  const created = listThreads(host.storage).find((thread) => thread.id === branchId)
 
   if (!created) throw socketError("not_found", "The branch was not created")
 

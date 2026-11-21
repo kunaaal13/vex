@@ -4,6 +4,7 @@ import type { EventRecord, LogEvent } from "@vex/core/chat/events"
 import { type MessageChange, messageChangeFor } from "@vex/core/chat/messages"
 import { isUndefined } from "@vex/core/utils/guards"
 import { EventRow, MessageRow, TurnRow } from "@vex/server/database/bot-agent"
+import { copyChatProject } from "@vex/server/projects/chat-project-store"
 
 import { toChatMessage, toEventRecord } from "./rows"
 import { createThread, endTurn, startTurn, titleFromFirstMessage } from "./thread-store"
@@ -200,16 +201,20 @@ export function interruptOpenTurns(storage: DurableObjectStorage, now: number): 
 /** Card events stay with the chat they were answered in; a branch carries the conversation only. */
 const UNBRANCHED_EVENTS = new Set(["approval", "answer", "question"])
 
+interface BranchCut {
+  threadId: number
+  throughTurnId: number
+  title: string
+  now: number
+}
+
 /**
  * Copies a chat's turns up to and including `throughTurnId` into a new chat titled `title`: each
  * turn again (same times and outcome) with its events, minus cards. User messages get fresh client
  * ids, since those are unique. Returns the new chat's id and the records it appended, oldest first.
  * The caller refuses a chat with a running turn.
  */
-export function branchThread(
-  storage: DurableObjectStorage,
-  input: { threadId: number; throughTurnId: number; title: string; now: number },
-) {
+export function branchThread(storage: DurableObjectStorage, input: BranchCut) {
   const threadId = createThread(storage, input.now, input.title)
   const records: EventRecord[] = []
 
@@ -249,4 +254,27 @@ export function branchThread(
   }
 
   return { threadId, records }
+}
+
+/** Commits a regular chat branch, its inherited workspace and its request receipt together. */
+export function createChatBranch(
+  storage: DurableObjectStorage,
+  input: BranchCut & { requestId: string },
+): number {
+  return storage.transactionSync(() => {
+    const branch = branchThread(storage, input)
+
+    copyChatProject(storage, input.threadId, branch.threadId)
+    storage.sql.exec(
+      `INSERT INTO branches (request_id, thread_id, source_thread_id, through_turn_id, created_at)
+        VALUES (?, ?, ?, ?, ?)`,
+      input.requestId,
+      branch.threadId,
+      input.threadId,
+      input.throughTurnId,
+      input.now,
+    )
+
+    return branch.threadId
+  })
 }
