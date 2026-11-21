@@ -26,6 +26,7 @@ import type { BotHost, ScheduledPayloads } from "../host"
 import { botPaused } from "../paused"
 import type { BackgroundTurn, BackgroundTurnInput, TurnTools } from "../types"
 import { botThread, chatFiles, turnShares } from "./bots"
+import { claimPreparedRelay, relayAtDeadline } from "./delegation-relay-store"
 import { startDelegationOnce } from "./delegation-start"
 
 /**
@@ -223,15 +224,16 @@ export async function botAnswer(host: BotHost, input: BotAnswerInput): Promise<v
   })
 }
 
-/** Scheduled: a task still unanswered at its deadline ends as blocked. */
+/** At the deadline, finish unanswered tasks or recover a missed relay of an existing answer. */
 export async function expireDelegation(host: BotHost, payload: { taskId: string }): Promise<void> {
-  const [task] = host.sql<{ turn_id: number }>`UPDATE delegations
-    SET status = 'blocked', answered_at = ${Date.now()},
-      answer = ${blockedText("No answer within 6 hours.", "Ask it directly in its own chat.")}
-    WHERE task_id = ${payload.taskId} AND status = 'pending'
-    RETURNING turn_id`
+  const turnId = relayAtDeadline(
+    host.storage,
+    payload.taskId,
+    Date.now(),
+    blockedText("No answer within 6 hours.", "Check the other bot's chat before asking again."),
+  )
 
-  if (task) await relayDelegations(host, { turnId: task.turn_id })
+  if (turnId !== null) await relayDelegations(host, { turnId })
 }
 
 /**
@@ -273,10 +275,32 @@ export async function relayDelegations(host: BotHost, payload: { turnId: number 
   if (!owner) throw new Error("This bot cannot take files")
 
   return withAttachmentPins(host.env, owner.userId, refs, async (files) => {
+    if (
+      openTurnOf(host.storage, first.thread_id) ||
+      host.state.pendingClosures.has(first.thread_id)
+    ) {
+      await retryLater(host, "relayDelegations", payload)
+
+      return
+    }
+
     const clientId = `relay:${payload.turnId}`
     const answering = first.answering
+    const stamp = Date.now()
+    const claim = claimPreparedRelay(
+      host.storage,
+      payload.turnId,
+      new Set(tasks.map((task) => task.task_id)),
+      stamp,
+    )
 
-    host.sql`UPDATE delegations SET relayed_at = ${Date.now()} WHERE turn_id = ${payload.turnId}`
+    if (claim === "changed") {
+      await retryLater(host, "relayDelegations", payload)
+
+      return
+    }
+
+    if (claim !== "claimed") return
 
     if (answering) {
       host.sql`UPDATE bot_requests SET status = 'running', client_id = ${clientId}
@@ -302,9 +326,12 @@ export async function relayDelegations(host: BotHost, payload: { turnId: number 
     const run = await host.backgroundTurn(turn)
 
     if (run.status === "busy") {
-      host.sql`UPDATE delegations SET relayed_at = NULL WHERE turn_id = ${payload.turnId}`
+      host.sql`UPDATE delegations SET relayed_at = NULL
+        WHERE turn_id = ${payload.turnId} AND relayed_at = ${stamp}`
 
-      if (answering) host.sql`UPDATE bot_requests SET status = 'held' WHERE id = ${answering}`
+      if (answering)
+        host.sql`UPDATE bot_requests SET status = 'held'
+          WHERE id = ${answering} AND status = 'running' AND client_id = ${clientId}`
 
       await retryLater(host, "relayDelegations", payload)
 
