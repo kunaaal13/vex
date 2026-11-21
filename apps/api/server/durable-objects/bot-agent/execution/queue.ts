@@ -12,6 +12,7 @@ import { append, publishUserTurn } from "../conversation/events"
 import type { BotHost } from "../host"
 import { settleCard } from "../tools/cards"
 import { pauseAndStopQueue, publishQueue, steerQueue } from "./queue-state"
+import { stopRunningTurn } from "./stop-turn"
 
 /** Each chat's queue of waiting messages, Stop and Steer, and the watch on delegated turns. */
 
@@ -164,16 +165,13 @@ export async function stopThread(host: BotHost, threadId: number): Promise<void>
 
   if (!turn) return
 
-  // Nobody can answer a card for a stopped turn; closing them releases the waiting CLI.
-  for (const card of openCards(host.storage)) {
-    if (card.turn_id === turn.turnId) settleCard(host, card.id, "expired")
-  }
-
-  const key = cliTurnKey(turn.botId, turn.turnId)
-
-  if (turn.cli === "sandbox") await host.env.SANDBOX.getByName(turn.userId).stopTurn(key)
-
-  if (turn.cli === "runner") await host.env.RUNNER_HUB.getByName(turn.userId).stopTurn(key)
+  await stopRunningTurn(host.storage, turn, {
+    expireCard: (cardId) => settleCard(host, cardId, "expired"),
+    stopCli: async (cli, userId, key) => {
+      if (cli === "sandbox") await host.env.SANDBOX.getByName(userId).stopTurn(key)
+      else await host.env.RUNNER_HUB.getByName(userId).stopTurn(key)
+    },
+  })
 }
 
 /** Starts the next queued message when the thread is free and the queue is not paused. */
