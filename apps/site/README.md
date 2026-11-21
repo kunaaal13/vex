@@ -21,6 +21,8 @@ Waitlist is the default. It saves signups to the existing `vex-waitlist` D1 data
 
 In Cloudflare, open **Workers & Pages → vex-site → Settings → Runtime variables and secrets**. Set the production text variable `VEX_SITE_MODE` to `checkout` and deploy the variable change to show the Whop button and buyer welcome redirect. Set it to `waitlist` to reopen the form. Wrangler preserves the dashboard setting.
 
+Set `VEX_EXPECTED_SITE_MODE` in the GitHub `production` environment to the same intended mode. The protected workflow rejects an absent or invalid value before it deploys, then checks that the site returns the exact redirect for that mode without following it.
+
 Before turning on checkout, complete the [paid onboarding checks](../../docs/workos.md#buying-in) with an approved test buyer.
 
 ## Hero mark
@@ -62,7 +64,7 @@ The [release workflow](../../.github/workflows/release.yml) checks PRs and pushe
 Follow [Protect production releases](../../docs/github-automation.md#protect-production-releases)
 for the staging check, required approvals, and activation steps. The protected workflow deploys
 the app and runner downloads first, then the public site. It checks that `/welcome` redirects to
-the waitlist. Desktop binaries use a separate release process.
+the configured waitlist or buyer welcome page. Desktop binaries use a separate release process.
 
 For local testing, run `bun run build` in this directory and verify the homepage and `/welcome`.
 For a fresh local database, run `bunx wrangler d1 migrations apply vex-waitlist --local` before

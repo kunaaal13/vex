@@ -31,6 +31,7 @@ jobs:
       - run: bun run build
       - run: bun run --filter @vex/api test:runtime
       - run: bun --no-env-file .github/scripts/check-production-release-smoke.ts
+      - run: bun --no-env-file .github/scripts/check-site-access-smoke.ts
       - name: Package the verified release
         if: github.repository == 'kunaaal13/vex' && github.ref == 'refs/heads/main'
         id: bundle
@@ -90,6 +91,13 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      - name: Require the intended public site access mode
+        id: site_mode
+        env:
+          VEX_EXPECTED_SITE_MODE: ${{ vars.VEX_EXPECTED_SITE_MODE }}
+        run: |
+          bash .github/scripts/check-site-access.sh --config-only
+          printf 'mode=%s\n' "$VEX_EXPECTED_SITE_MODE" >> "$GITHUB_OUTPUT"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -198,9 +206,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
         run: bunx --no-install wrangler deploy .wrangler/release/index.js --config wrangler.toml --no-bundle --keep-vars
 
-      - name: Smoke test waitlist
+      - name: Smoke test the configured public site access
         if: steps.site_current.outputs.environment_id != ''
+        env:
+          VEX_EXPECTED_SITE_MODE: ${{ steps.site_mode.outputs.mode }}
         run: |
-          curl -fsS --retry 3 --max-time 15 https://tryvex.cc/ -o /dev/null
-          location="$(curl -fsS -o /dev/null --max-time 15 -w '%{redirect_url}' https://tryvex.cc/welcome)"
-          test "$location" = 'https://tryvex.cc/#waitlist'
+          curl --disable -fsS --retry 3 --max-time 15 https://tryvex.cc/ -o /dev/null
+          bash .github/scripts/check-site-access.sh
