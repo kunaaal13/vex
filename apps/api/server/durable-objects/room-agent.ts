@@ -30,6 +30,7 @@ import {
   RoomMessageRow,
   toRoomMessage,
 } from "@vex/server/rooms/room-log"
+import { acceptRoomSend } from "@vex/server/rooms/room-send"
 import { AccountAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import { Agent, type Connection, type ConnectionContext, getAgentByName } from "agents"
 import { z } from "zod"
@@ -227,27 +228,31 @@ export class RoomAgent extends Agent<Env, RoomState> {
     if (!owner) throw new Error("This room cannot take files")
 
     return withAttachmentPins(this.env, owner.userId, claimed, async (attachments) => {
-      const [seen] = this.sql`SELECT 1 AS seen FROM client_ids WHERE client_id = ${clientId}`
+      acceptRoomSend(
+        this.ctx.storage,
+        { text, clientId, attachments, at: Date.now() },
+        {
+          busy: () => {
+            if (this.state.working) return `${this.state.working.name} is still answering`
 
-      if (seen) return
-
-      if (this.state.working) throw new Error(`${this.state.working.name} is still answering`)
-
-      if (this.roundActive) throw new Error("The room is still answering")
-
-      this.sql`INSERT INTO client_ids (client_id) VALUES (${clientId})`
-      this.add(null, "User", text, false, attachments)
-      this.roundActive = true
-      this.ctx.waitUntil(
-        this.round(text, clientId)
-          .catch((cause: unknown) => {
-            console.error("room round failed", cause)
-            this.add(null, "Room", errorMessage(cause, "The bots stopped answering"), true)
-            this.publish(null)
-          })
-          .finally(() => {
-            this.roundActive = false
-          }),
+            return this.roundActive ? "The room is still answering" : null
+          },
+          startRound: () => {
+            this.roundActive = true
+            this.ctx.waitUntil(
+              this.round(text, clientId)
+                .catch((cause: unknown) => {
+                  console.error("room round failed", cause)
+                  this.add(null, "Room", errorMessage(cause, "The bots stopped answering"), true)
+                  this.publish(null)
+                })
+                .finally(() => {
+                  this.roundActive = false
+                }),
+            )
+          },
+          publish: () => this.publish(this.state.working),
+        },
       )
     })
   }
