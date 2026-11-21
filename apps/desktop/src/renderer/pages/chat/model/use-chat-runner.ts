@@ -29,7 +29,7 @@ export function useChatRunner(botId: number, thread: ThreadSummary, chats: BotTh
   const update = useActionMutation({
     mutationFn: (pick: RunnerPick) =>
       chats.setRunner({ threadId: pick.threadId, runner: pick.runner }),
-    scope: { id: `chat-runner-${botId}-${thread.id}` },
+    scope: { id: `chat-placement:${userId}:${botId}:${thread.id}` },
     optimistic: {
       queryKey: botLiveKeys.threads(userId, botId),
       update: (threads: ThreadSummary[] | undefined, pick: RunnerPick) =>
