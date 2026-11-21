@@ -223,9 +223,21 @@ async function disableAccount(env: Env, userId: string) {
   }
 
   const hub = env.USER_HUB.getByName(userId)
+  let failed = false
 
-  await hub.disconnectSessions()
-  await hub.disconnectAccount()
+  try {
+    await hub.disconnectSessions()
+  } catch {
+    failed = true
+  }
+
+  try {
+    await hub.disconnectAccount()
+  } catch {
+    failed = true
+  }
+
+  if (failed) throw new Error("Could not complete account disconnection")
 }
 
 /**

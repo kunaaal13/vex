@@ -35,6 +35,7 @@ import { AccountAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import { Agent, type Connection, type ConnectionContext, getAgentByName } from "agents"
 import { z } from "zod"
 
+import { closeSessionSockets } from "../transport/agent-sockets"
 import {
   SocketSessionHash,
   agentSessionLive,
@@ -102,9 +103,9 @@ export class RoomAgent extends Agent<Env, RoomState> {
     const owner = parseRoomAgentName(this.name)
 
     if (!owner || (await this.access(owner.userId).disabled(Date.now()))) {
-      socket.close(1008, "Account disabled")
-
       if (owner) this.ctx.waitUntil(disconnectBlockedAccount(this.env, owner.userId))
+
+      socket.close(1008, "Account disabled")
 
       return
     }
@@ -129,7 +130,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
 
   /** Closes the user's existing sockets when their account is disabled. */
   disconnectAccount(): void {
-    for (const connection of this.getConnections()) connection.close(1008, "Account disabled")
+    closeSessionSockets(this.getConnections(), 1008, "Account disabled")
   }
 
   private roundActive = false

@@ -94,6 +94,7 @@ import { disconnectBlockedAccount } from "@vex/server/auth/workos"
 import { AccountAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import { Agent, type Connection, type ConnectionContext } from "agents"
 
+import { closeSessionSockets } from "../transport/agent-sockets"
 import {
   SocketSessionHash,
   agentSessionLive,
@@ -286,9 +287,9 @@ export class BotAgent extends Agent<Env> {
     const owner = parseBotAgentName(this.name)
 
     if (!owner || (await this.access(owner.userId).disabled(Date.now()))) {
-      socket.close(1008, "Account disabled")
-
       if (owner) this.ctx.waitUntil(disconnectBlockedAccount(this.env, owner.userId))
+
+      socket.close(1008, "Account disabled")
 
       return
     }
@@ -313,15 +314,17 @@ export class BotAgent extends Agent<Env> {
 
   /** Closes sockets and stops running turns when the user's account is disabled. */
   async disconnectAccount(): Promise<void> {
-    for (const connection of this.getConnections()) connection.close(1008, "Account disabled")
+    try {
+      closeSessionSockets(this.getConnections(), 1008, "Account disabled")
+    } finally {
+      const threads = new Set([...this.host.state.running.values()].map((turn) => turn.threadId))
 
-    const threads = new Set([...this.host.state.running.values()].map((turn) => turn.threadId))
+      for (const stop of this.host.state.turnStops.values()) stop.abort()
 
-    for (const stop of this.host.state.turnStops.values()) stop.abort()
-
-    await Promise.all(
-      [...threads].map((threadId) => stopThread(this.host, threadId).catch(() => undefined)),
-    )
+      await Promise.all(
+        [...threads].map((threadId) => stopThread(this.host, threadId).catch(() => undefined)),
+      )
+    }
   }
 
   constructor(ctx: DurableObjectState, env: Env) {

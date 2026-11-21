@@ -135,6 +135,8 @@ export function broadcastToAgentSessions(
 export function closeAgentSessions(connections: Iterable<Connection>, tokenHash?: string): void {
   closeSessionSockets(
     connections,
+    1008,
+    "Session ended",
     (connection) => !tokenHash || sessionFromTags(connection.tags)?.hash === tokenHash,
   )
 }

@@ -32,6 +32,7 @@ import { AccountAccess, hasPaidComputerAccess, isDisabled } from "@vex/server/us
 import { DurableObject } from "cloudflare:workers"
 import { z } from "zod"
 
+import { closeSessionSockets } from "../transport/agent-sockets"
 import { InstaBoxPilot, type PilotMachine } from "./runner-hub/instabox"
 import { ManagedComputer, type ManagedComputerRemoval } from "./runner-hub/managed-computer"
 import { ManagedInstaBox } from "./runner-hub/managed-instabox"
@@ -301,8 +302,7 @@ export class RunnerHub extends DurableObject<Env> {
 
     this.turns.cancelAll()
 
-    for (const socket of this.ctx.getWebSockets())
-      socket.close(RUNNER_ACCOUNT_DISABLED_CLOSE, "Account disabled")
+    closeSessionSockets(this.ctx.getWebSockets(), RUNNER_ACCOUNT_DISABLED_CLOSE, "Account disabled")
   }
 
   /** `/runner/connect`: a runner's WebSocket, after its secret checks out. */
@@ -346,9 +346,9 @@ export class RunnerHub extends DurableObject<Env> {
       const disabled = await this.access.disabled(Date.now())
 
       if (disabled) {
-        this.disconnectAccount()
-
         if (userId) this.ctx.waitUntil(disconnectBlockedAccount(this.env, userId))
+
+        this.disconnectAccount()
 
         return
       }

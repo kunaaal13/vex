@@ -14,6 +14,7 @@ import { pruneNotices } from "@vex/server/notify/outbox"
 import { listPeople, setLimit } from "@vex/server/usage/monthly-turns"
 import { type Agent, type Connection, getAgentByName } from "agents"
 
+import { closeSessionSockets } from "../../transport/agent-sockets"
 import { closeAgentSessions } from "../../transport/agents"
 
 interface AccountCapabilities {
@@ -115,14 +116,21 @@ export class HubAccount {
   /** Closes all open account sockets after the owner disables the account. */
   async disconnectAccount(): Promise<void> {
     await this.deps.start()
+    let localFailed = false
 
-    for (const connection of this.deps.getConnections()) connection.close(1008, "Account disabled")
+    try {
+      closeSessionSockets(this.deps.getConnections(), 1008, "Account disabled")
+    } catch {
+      localFailed = true
+    }
 
     const bots = this.deps.listBots()
     const rooms = this.deps.listRooms()
+    const closeRunners = async () =>
+      this.deps.env.RUNNER_HUB.getByName(this.deps.name()).disconnectAccount()
 
-    await Promise.all([
-      this.deps.env.RUNNER_HUB.getByName(this.deps.name()).disconnectAccount(),
+    const children = await Promise.allSettled([
+      closeRunners(),
       ...bots.map(async (bot) => {
         const agent = await getAgentByName(
           this.deps.env.BOT_AGENT,
@@ -140,6 +148,10 @@ export class HubAccount {
         await agent.disconnectAccount()
       }),
     ])
+
+    if (localFailed || children.some((result) => result.status === "rejected")) {
+      throw new Error("Could not disconnect all account clients")
+    }
   }
   /** Throws unless this hub's user is the owner or an admin of the instance. */
   private async requireAdmin(): Promise<void> {

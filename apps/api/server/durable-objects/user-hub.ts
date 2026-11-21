@@ -719,9 +719,8 @@ export class UserHub extends Agent<Env> {
     await this.lifecycle.start()
 
     if (await this.access.disabled(Date.now())) {
-      socket.close(1008, "Account disabled")
-
       this.ctx.waitUntil(this.account.disconnectAccount())
+      socket.close(1008, "Account disabled")
 
       return
     }

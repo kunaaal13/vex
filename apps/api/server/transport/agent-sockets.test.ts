@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test"
 
+import { RUNNER_ACCOUNT_DISABLED_CLOSE } from "@vex/core/protocol/runner"
+
 import { broadcastToSessionSockets, closeSessionSockets } from "./agent-sockets"
 
 function socket(id: string, active: boolean, fail?: "send" | "close") {
@@ -77,9 +79,28 @@ test("a failed close still attempts later matching sockets and reports failure",
   const healthy = { ...socket("healthy", true), tokenHash: "ended" }
 
   expect(() =>
-    closeSessionSockets([broken, unrelated, healthy], (peer) => peer.tokenHash === "ended"),
+    closeSessionSockets(
+      [broken, unrelated, healthy],
+      1008,
+      "Session ended",
+      (peer) => peer.tokenHash === "ended",
+    ),
   ).toThrow("Could not close all agent sessions")
   expect(broken.closes).toEqual([[1008, "Session ended"]])
   expect(healthy.closes).toEqual([[1008, "Session ended"]])
   expect(unrelated.closes).toEqual([])
 })
+
+test.each([1008, RUNNER_ACCOUNT_DISABLED_CLOSE])(
+  "account disable tries every socket and preserves close code %i",
+  (code) => {
+    const broken = socket("broken", true, "close")
+    const healthy = socket("healthy", true)
+
+    expect(() => closeSessionSockets([broken, healthy], code, "Account disabled")).toThrow(
+      "Could not close all agent sessions",
+    )
+    expect(broken.closes).toEqual([[code, "Account disabled"]])
+    expect(healthy.closes).toEqual([[code, "Account disabled"]])
+  },
+)
