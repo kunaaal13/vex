@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { broadcastToSessionSockets } from "./agent-broadcast"
+import { broadcastToSessionSockets, closeSessionSockets } from "./agent-sockets"
 
 function socket(id: string, active: boolean, fail?: "send" | "close") {
   const sends: (string | ArrayBuffer | ArrayBufferView)[] = []
@@ -69,4 +69,17 @@ test("skipped sockets do not fail a broadcast and expiry still applies before ex
   expect(excluded.closes).toEqual([])
   expect(expired.sends).toEqual([])
   expect(expired.closes).toEqual([[1008, "Session ended"]])
+})
+
+test("a failed close still attempts later matching sockets and reports failure", () => {
+  const broken = { ...socket("broken", true, "close"), tokenHash: "ended" }
+  const unrelated = { ...socket("unrelated", true), tokenHash: "other" }
+  const healthy = { ...socket("healthy", true), tokenHash: "ended" }
+
+  expect(() =>
+    closeSessionSockets([broken, unrelated, healthy], (peer) => peer.tokenHash === "ended"),
+  ).toThrow("Could not close all agent sessions")
+  expect(broken.closes).toEqual([[1008, "Session ended"]])
+  expect(healthy.closes).toEqual([[1008, "Session ended"]])
+  expect(unrelated.closes).toEqual([])
 })

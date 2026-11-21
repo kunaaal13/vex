@@ -82,10 +82,15 @@ export class HubAccount {
    */
   async disconnectSessions(tokenHash?: string): Promise<void> {
     await this.deps.start()
+    let localFailed = false
 
-    closeAgentSessions(this.deps.getConnections(), tokenHash)
+    try {
+      closeAgentSessions(this.deps.getConnections(), tokenHash)
+    } catch {
+      localFailed = true
+    }
 
-    await Promise.all([
+    const children = await Promise.allSettled([
       ...this.deps
         .listBots()
         .map(async (bot) =>
@@ -101,6 +106,10 @@ export class HubAccount {
           ).disconnectSessions(tokenHash),
         ),
     ])
+
+    if (localFailed || children.some((result) => result.status === "rejected")) {
+      throw new Error("Could not close all agent sessions")
+    }
   }
 
   /** Closes all open account sockets after the owner disables the account. */

@@ -34,3 +34,21 @@ export function broadcastToSessionSockets<Socket extends SessionSocket>(
 
   if (failed && !sent) throw new Error("Could not deliver the broadcast")
 }
+
+/** Try closing every matching socket before reporting any failure. */
+export function closeSessionSockets<Socket extends Pick<SessionSocket, "close">>(
+  connections: Iterable<Socket>,
+  matches: (socket: Socket) => boolean,
+): void {
+  let failed = false
+
+  for (const connection of connections) {
+    try {
+      if (matches(connection)) connection.close(1008, "Session ended")
+    } catch {
+      failed = true
+    }
+  }
+
+  if (failed) throw new Error("Could not close all agent sessions")
+}

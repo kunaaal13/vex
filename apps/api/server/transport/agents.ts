@@ -16,7 +16,7 @@ import {
 } from "agents"
 import { z } from "zod"
 
-import { broadcastToSessionSockets } from "./agent-broadcast"
+import { broadcastToSessionSockets, closeSessionSockets } from "./agent-sockets"
 
 const SESSION_HEADER = "x-vex-agent-session"
 const SESSION_TAG_PREFIX = "vex-session:"
@@ -133,11 +133,10 @@ export function broadcastToAgentSessions(
 
 /** End every open socket for the specified credential, or every socket when omitted. */
 export function closeAgentSessions(connections: Iterable<Connection>, tokenHash?: string): void {
-  for (const connection of connections) {
-    if (!tokenHash || sessionFromTags(connection.tags)?.hash === tokenHash) {
-      connection.close(1008, "Session ended")
-    }
-  }
+  closeSessionSockets(
+    connections,
+    (connection) => !tokenHash || sessionFromTags(connection.tags)?.hash === tokenHash,
+  )
 }
 
 /**
