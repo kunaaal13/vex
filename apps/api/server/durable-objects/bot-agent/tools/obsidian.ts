@@ -1,11 +1,19 @@
 import type { ToolCallOutcome, ToolCallRequest } from "@vex/core/engines/engine"
-import { LIST_OBSIDIAN_VAULTS, ObsidianAction, ObsidianVaultId } from "@vex/core/plugins/obsidian"
+import {
+  LIST_OBSIDIAN_VAULTS,
+  ObsidianAction,
+  type ObsidianVault,
+  ObsidianVaultId,
+} from "@vex/core/plugins/obsidian"
 import { isObject } from "@vex/core/utils/guards"
 import type { JsonValue } from "@vex/core/utils/json"
-import { getAgentByName } from "agents"
+import { getAgentByName } from "agents/routing"
 
 import type { BotHost } from "../host"
 import type { TurnTools } from "../types"
+
+type ObsidianHost = { env: Pick<BotHost["env"], "USER_HUB" | "RUNNER_HUB"> }
+type ObsidianTurn = Pick<TurnTools, "botId" | "userId" | "stop">
 
 const ACTIONS = new Map<string, ObsidianAction["kind"]>([
   ["search_obsidian_vault", "search"],
@@ -15,10 +23,21 @@ const ACTIONS = new Map<string, ObsidianAction["kind"]>([
   ["move_obsidian_file", "move"],
 ])
 
+async function loadVaultGrants(host: ObsidianHost, turn: ObsidianTurn): Promise<ObsidianVault[]> {
+  const signal = turn.stop.signal
+
+  signal.throwIfAborted()
+  const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+
+  signal.throwIfAborted()
+
+  return hub.obsidianVaultsForBot({ botId: turn.botId })
+}
+
 /** Resolves permission targets from the account grant, before evaluating any file action. */
 export async function obsidianPermissionInput(
-  host: BotHost,
-  turn: TurnTools,
+  host: ObsidianHost,
+  turn: ObsidianTurn,
   call: ToolCallRequest,
 ): Promise<JsonValue> {
   if (call.name === LIST_OBSIDIAN_VAULTS) return call.input
@@ -26,10 +45,10 @@ export async function obsidianPermissionInput(
   const input = isObject(call.input) ? call.input : {}
   const id = ObsidianVaultId.parse(input.vaultId)
   const action = ObsidianAction.parse({ ...input, kind: ACTIONS.get(call.name) })
-  const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
-  const vault = (await hub.obsidianVaultsForBot({ botId: turn.botId })).find(
-    (item) => item.id === id,
-  )
+  const vaults = await loadVaultGrants(host, turn)
+
+  turn.stop.signal.throwIfAborted()
+  const vault = vaults.find((item) => item.id === id)
 
   if (!vault) throw new Error("This bot has no access to that Obsidian vault.")
 
@@ -48,13 +67,15 @@ export async function obsidianPermissionInput(
   return proposed
 }
 
+/** Runs an authorized vault action only while its turn is still active. */
 export async function runObsidianTool(
-  host: BotHost,
-  turn: TurnTools,
+  host: ObsidianHost,
+  turn: ObsidianTurn,
   call: ToolCallRequest,
 ): Promise<ToolCallOutcome> {
-  const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
-  const vaults = await hub.obsidianVaultsForBot({ botId: turn.botId })
+  const vaults = await loadVaultGrants(host, turn)
+
+  turn.stop.signal.throwIfAborted()
 
   if (call.name === LIST_OBSIDIAN_VAULTS) {
     return {
