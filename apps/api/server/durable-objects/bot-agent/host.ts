@@ -43,6 +43,8 @@ export interface BotState {
   inboxTimer: ReturnType<typeof setTimeout> | null
   /** Threads whose queue waits for the user (after Stop or a failed turn). In memory only. */
   pausedQueues: Set<number>
+  /** In-flight steer dispatches, by thread. Their replay holds survive a restart in SQLite. */
+  pendingSteers: Set<number>
   /** Linked deliveries currently routing from this bot. */
   routingDeliveries: Set<string>
   /** Latest pending UserHub link-index write for each chat. */
@@ -134,6 +136,7 @@ export function initialState(): BotState {
     vectorCheckInPending: undefined,
     inboxTimer: null,
     pausedQueues: new Set<number>(),
+    pendingSteers: new Set<number>(),
     pendingClosures: new Map<number, PendingClosure>(),
     routingDeliveries: new Set<string>(),
     linkIndexWrites: new Map<number, Promise<void>>(),

@@ -6,6 +6,7 @@ import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import {
+  claimRunClientId,
   clearRunClientId,
   deleteRoutine,
   insertRoutine,
@@ -17,6 +18,8 @@ import {
   routineRuns,
   runsInFlight,
   runTurnFacts,
+  scheduledRoutineConfigMatches,
+  setRoutineNext,
   setRoutinePaused,
   setRunClientId,
   setWatchState,
@@ -235,6 +238,52 @@ function watchRow(storage: DurableObjectStorage, id: number) {
 }
 
 describe("scheduled routine eligibility", () => {
+  test("a callback ignores its own schedule advance but declines a same-row prompt or schedule edit", () => {
+    const storage = setup()
+    const id = insertRoutine(storage, WATCH_FIELDS, 1, 100, 1)
+    const expected = watchRow(storage, id)
+    const target = { id, identity: { threadId: 1, createdAt: 1 } }
+
+    setRoutineNext(storage, id, 200)
+    expect(
+      scheduledRoutineConfigMatches(expected, routineForScheduledRun(storage, target), 200),
+    ).toBe(true)
+
+    updateRoutine(storage, id, { ...WATCH_FIELDS, prompt: "New instructions" }, 200)
+    expect(
+      scheduledRoutineConfigMatches(expected, routineForScheduledRun(storage, target), 200),
+    ).toBe(false)
+
+    updateRoutine(storage, id, WATCH_FIELDS, 300)
+    expect(
+      scheduledRoutineConfigMatches(expected, routineForScheduledRun(storage, target), 200),
+    ).toBe(false)
+  })
+
+  test("a duplicate token callback cannot claim the winner's run or replace its recovery marker", () => {
+    const storage = setup()
+    const id = insertRoutine(storage, WATCH_FIELDS, 1, 100, 1)
+    const token = "fixture-retry-token"
+    const clientId = `routine:${id}:200`
+
+    pauseRoutineWithReason(storage, id, ONCE_DONE)
+    storage.sql.exec("UPDATE routines SET limit_retry_token = ? WHERE id = ?", token, id)
+
+    const winner = watchRow(storage, id)
+    const loser = watchRow(storage, id)
+
+    expect(claimRunClientId(storage, winner, clientId)).toBe(true)
+    expect(claimRunClientId(storage, loser, clientId)).toBe(false)
+    expect(claimRunClientId(storage, loser, "another-run")).toBe(false)
+    expect(runsInFlight(storage)).toEqual([
+      expect.objectContaining({ run_client_id: clientId, limit_retry_token: token }),
+    ])
+
+    expect(clearRunClientId(storage, winner, clientId)).toBe(true)
+    expect(claimRunClientId(storage, loser, "another-run")).toBe(true)
+    expect(clearRunClientId(storage, winner, clientId)).toBe(false)
+  })
+
   test("a bound retry keeps its routine, while an old unbound alarm can still find the initial row", () => {
     const storage = setup()
     const id = insertRoutine(storage, WATCH_FIELDS, 1, 100, 1)

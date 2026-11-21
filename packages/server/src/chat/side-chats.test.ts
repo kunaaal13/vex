@@ -221,6 +221,7 @@ function setupSideChat() {
   const sideId = createSideChat(storage, {
     threadId,
     requestId: "fixture-side-request",
+    questionHash: "fixture-question-hash",
     title: "Fixture side chat",
     now: 20,
   })
@@ -265,6 +266,7 @@ describe("side chat store", () => {
     const sideId = createSideChat(storage, {
       threadId,
       requestId: "req-12345",
+      questionHash: "fixture-question-hash",
       title: "Visa?",
       now: 20,
     })
@@ -286,7 +288,13 @@ describe("side chat store", () => {
     const empty = createThread(storage, 0, "Empty")
 
     expect(
-      createSideChat(storage, { threadId: empty, requestId: "req-abcdef", title: "x", now: 1 }),
+      createSideChat(storage, {
+        threadId: empty,
+        requestId: "req-abcdef",
+        questionHash: "fixture-question-hash",
+        title: "x",
+        now: 1,
+      }),
     ).toBeNull()
   })
 
@@ -295,9 +303,21 @@ describe("side chat store", () => {
     const otherParent = createThread(storage, 25, "Other chat")
     const before = listThreads(storage)
 
-    expect(sideChatForRequest(storage, side.request_id, side.parent_thread_id)).toBe(side.thread_id)
-    expect(sideChatForRequest(storage, side.request_id, otherParent)).toBe("conflict")
-    expect(sideChatForRequest(storage, "unused-request", otherParent)).toBeNull()
+    expect(
+      sideChatForRequest(storage, side.request_id, side.parent_thread_id, "fixture-question-hash"),
+    ).toEqual({
+      threadId: side.thread_id,
+      legacy: false,
+    })
+    expect(sideChatForRequest(storage, side.request_id, side.parent_thread_id, "different")).toBe(
+      "conflict",
+    )
+    expect(sideChatForRequest(storage, side.request_id, otherParent, "fixture-question-hash")).toBe(
+      "conflict",
+    )
+    expect(
+      sideChatForRequest(storage, "unused-request", otherParent, "fixture-question-hash"),
+    ).toBeNull()
     expect(listThreads(storage)).toEqual(before)
   })
 
@@ -306,7 +326,13 @@ describe("side chat store", () => {
     { step: "workspace binding", trigger: "BEFORE UPDATE OF runs_on ON threads" },
   ])("a failed $step rolls back the fork and allows the same request to retry", ({ trigger }) => {
     const { storage, threadId } = setupChat(true)
-    const input = { threadId, requestId: "fixture-retry", title: "Fixture side chat", now: 20 }
+    const input = {
+      threadId,
+      requestId: "fixture-retry",
+      questionHash: "fixture-question-hash",
+      title: "Fixture side chat",
+      now: 20,
+    }
     const counts = () =>
       storage.sql
         .exec(`SELECT (SELECT COUNT(*) FROM threads) AS threads,
@@ -319,7 +345,7 @@ describe("side chat store", () => {
       BEGIN SELECT RAISE(ABORT, 'Fixture side chat write failed'); END`)
 
     expect(() => createSideChat(storage, input)).toThrow("Fixture side chat write failed")
-    expect(sideChatForRequest(storage, input.requestId, threadId)).toBeNull()
+    expect(sideChatForRequest(storage, input.requestId, threadId, input.questionHash)).toBeNull()
     expect(counts()).toEqual(before)
 
     storage.sql.exec("DROP TRIGGER fail_side_chat")
@@ -327,7 +353,10 @@ describe("side chat store", () => {
 
     if (sideId === null) throw new Error("The retry did not create a side chat")
 
-    expect(sideChatForRequest(storage, input.requestId, threadId)).toBe(sideId)
+    expect(sideChatForRequest(storage, input.requestId, threadId, input.questionHash)).toEqual({
+      threadId: sideId,
+      legacy: false,
+    })
     expect(threadMessages(storage, sideId).map(({ text }) => text)).toEqual(["Plan Goa", "Ok"])
     expect(chatProjectOf(storage, sideId)).toEqual(PROJECT)
     expect(chatRunnerOf(storage, sideId)).toEqual(RUNNER)

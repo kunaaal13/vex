@@ -199,6 +199,29 @@ export function routineForScheduledRun(
   return row.paused === 1 ? null : row
 }
 
+/** Compares scheduling and run inputs, not counters or watch results written by the callback. */
+export function scheduledRoutineConfigMatches(
+  expected: RoutineRow,
+  current: RoutineRow | null,
+  expectedNext: number | null,
+): boolean {
+  return (
+    current !== null &&
+    current.next_at === expectedNext &&
+    current.name === expected.name &&
+    current.prompt === expected.prompt &&
+    current.schedule === expected.schedule &&
+    current.timezone === expected.timezone &&
+    current.watch === expected.watch &&
+    current.quiet_start === expected.quiet_start &&
+    current.quiet_end === expected.quiet_end &&
+    current.check_in === expected.check_in &&
+    current.stop_when === expected.stop_when &&
+    current.missed === expected.missed &&
+    current.on_limit === expected.on_limit
+  )
+}
+
 type RoutineIdentity = Pick<RoutineRow, "id" | "thread_id" | "created_at">
 
 const ROUTINE_IDENTITY = "id = ? AND thread_id = ? AND created_at = ?"
@@ -347,6 +370,21 @@ export function setRoutinePaused(storage: DurableObjectStorage, id: number, paus
 /** A routine's run in flight (its client id, before the turn starts), or null once it is logged. */
 export function setRunClientId(storage: DurableObjectStorage, id: number, clientId: string | null) {
   storage.sql.exec("UPDATE routines SET run_client_id = ? WHERE id = ?", clientId, id)
+}
+
+/** Claims the recovery marker before a run begins. A replay cannot claim the same active marker. */
+export function claimRunClientId(
+  storage: DurableObjectStorage,
+  expected: RoutineIdentity,
+  clientId: string,
+): boolean {
+  const updated = storage.sql.exec(
+    `UPDATE routines SET run_client_id = ? WHERE ${ROUTINE_IDENTITY} AND run_client_id IS NULL`,
+    clientId,
+    ...routineIdentityBindings(expected),
+  )
+
+  return updated.rowsWritten === 1
 }
 
 /** Clears only the matching routine's own run marker, never a replacement or newer run. */

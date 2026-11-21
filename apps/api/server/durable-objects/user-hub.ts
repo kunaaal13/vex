@@ -1481,9 +1481,12 @@ export class UserHub extends Agent<Env> {
     return this.credentials.setApiKey(parsed)
   }
 
-  /** Older sandbox workers have no source binding. Keep the existing key instead of guessing. */
+  /**
+   * Older callers cannot prove which sign-in they refreshed. Refuse without changing the vault.
+   * Drain legacy hosted CLI turns and model probes before moving traffic to the checked RPC.
+   */
   resealLogin(_input: SetApiKeyInput): void {
-    // Read and write worker versions can overlap during a deployment.
+    throw new Error("The hosted CLI needs an update before it can save this sign-in. Try again.")
   }
 
   /** Saves the CLI refresh only if the currently stored key matches the source used at launch. */

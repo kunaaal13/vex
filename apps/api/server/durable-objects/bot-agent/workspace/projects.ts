@@ -372,6 +372,20 @@ function requireGitPlacement(host: BotHost, threadId: number, placement: ChatPla
   }
 }
 
+/** A late read must not update the chat or be cached as the current Git status. */
+function requireGitStatusCurrent(
+  host: BotHost,
+  threadId: number,
+  placement: ChatPlacement,
+  branch: string | null,
+): void {
+  requireGitPlacement(host, threadId, placement)
+
+  if (chatProjectOf(host.storage, threadId)?.branch !== branch) {
+    throw socketError("busy", WORKSPACE_CHANGED)
+  }
+}
+
 /**
  * A git action the user clicked in a project chat's Changes drawer (status, commit, push, open a
  * pull request), run on the bot's runner in the chat's folder only. No card: the click is the
@@ -393,12 +407,11 @@ export async function chatGit(host: BotHost, input: ChatGitInput): Promise<GitRe
   const link = action.kind === "status" ? chatLinkOf(host.storage, threadId) : null
   const result = await runner.runGit({ runnerId, project, action })
 
-  if (!chatPlacementMatches(host.storage, threadId, placement)) return result
+  // A read can fail safely, but do not report an already committed action as failed.
+  if (action.kind === "status") requireGitStatusCurrent(host, threadId, placement, placement.branch)
+  else if (!chatPlacementMatches(host.storage, threadId, placement)) return result
 
   const currentBranch = chatProjectOf(host.storage, threadId)?.branch
-
-  // A status read must not overwrite a branch change recorded while it was running.
-  if (action.kind === "status" && currentBranch !== placement.branch) return result
 
   // The chat shows the branch its folder is on; keep it in step with what git reports.
   if (currentBranch !== result.status.branch) {
@@ -412,6 +425,10 @@ export async function chatGit(host: BotHost, input: ChatGitInput): Promise<GitRe
 
   // An open pull request for the branch (or one Open PR just made) becomes the chat's tag.
   await linkFromGit(host, threadId, result).catch(() => undefined)
+
+  if (action.kind === "status") {
+    requireGitStatusCurrent(host, threadId, placement, result.status.branch)
+  }
 
   return result
 }

@@ -193,7 +193,12 @@ import {
   unqueue,
   updateQueued,
 } from "./bot-agent/execution/queue"
-import { listQueue, resumeQueue, stopDisplayedQueueTurn } from "./bot-agent/execution/queue-state"
+import {
+  listQueue,
+  removeQueueItem,
+  resumeQueue,
+  stopDisplayedQueueTurn,
+} from "./bot-agent/execution/queue-state"
 import { backgroundTurn, chatTurn, onStart } from "./bot-agent/execution/turns"
 import { type BotHost, initialState, type ScheduledPayloads } from "./bot-agent/host"
 import { mcpMessage } from "./bot-agent/mcp"
@@ -914,6 +919,12 @@ export class BotAgent extends Agent<Env> {
   @callable()
   unqueue(input: QueuedItemInput): void {
     return unqueue(this.host, input)
+  }
+
+  /** Discards an unconfirmed steer without enabling the client's Undo/resend action. */
+  @callable()
+  discardHeldSteer(input: QueuedItemInput): void {
+    removeQueueItem(this.host, input, true)
   }
 
   /** Rewrites a queued message that has not started; refused once it has. */

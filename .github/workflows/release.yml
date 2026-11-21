@@ -33,18 +33,22 @@ jobs:
       - run: bun --no-env-file .github/scripts/check-production-release-smoke.ts
       - run: bun --no-env-file .github/scripts/check-site-access-smoke.ts
       - name: Package the verified release
-        if: github.repository == 'kunaaal13/vex' && github.ref == 'refs/heads/main'
         id: bundle
         shell: bash
+        env:
+          WRANGLER_SEND_METRICS: "false"
+          VEX_EXPECTED_SITE_MODE: waitlist
         run: |
           (cd apps/site && bunx --no-install wrangler deploy --dry-run --outdir .wrangler/release)
+          test -s apps/site/.wrangler/release/index.js
+          bash .github/scripts/deploy-site-release.sh --dry-run --outdir "$RUNNER_TEMP/site-release-shape"
           bundle="$RUNNER_TEMP/vex-release.tar.gz"
           tar --exclude='*/.dev.vars*' --exclude='*/.env*' -czf "$bundle" \
             apps/api/dist/ssr apps/api/web apps/site/dist apps/site/.wrangler/release
           digest="$(sha256sum "$bundle")"
           printf 'sha256=%s\n' "${digest%% *}" >> "$GITHUB_OUTPUT"
       - name: Upload the verified release
-        if: steps.bundle.outputs.sha256 != ''
+        if: github.repository == 'kunaaal13/vex' && github.ref == 'refs/heads/main' && steps.bundle.outputs.sha256 != ''
         id: artifact
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
@@ -200,11 +204,11 @@ jobs:
 
       - name: Deploy public site
         if: steps.site_current.outputs.environment_id != ''
-        working-directory: apps/site
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
-        run: bunx --no-install wrangler deploy .wrangler/release/index.js --config wrangler.toml --no-bundle --keep-vars
+          VEX_EXPECTED_SITE_MODE: ${{ steps.site_mode.outputs.mode }}
+        run: bash .github/scripts/deploy-site-release.sh
 
       - name: Smoke test the configured public site access
         if: steps.site_current.outputs.environment_id != ''

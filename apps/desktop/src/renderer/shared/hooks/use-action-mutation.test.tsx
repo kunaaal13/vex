@@ -147,6 +147,49 @@ test("a failed optimistic write clears data that did not exist before it", async
   expect(client.getQueryData(SAVE_KEY)).toBeUndefined()
 })
 
+for (const first of ["First", "Second"] as const) {
+  test(`overlapping optimistic failures restore the confirmed data when ${first} fails first`, async () => {
+    const pending = { First: Promise.withResolvers<void>(), Second: Promise.withResolvers<void>() }
+
+    function Edit({ name }: { name: keyof typeof pending }) {
+      const mutation = useActionMutation({
+        mutationFn: () => pending[name].promise,
+        optimistic: { queryKey: SAVE_KEY, update: () => ({ name }) },
+        errorMessage: "Could not save settings",
+      })
+
+      return (
+        <button type="button" onClick={() => mutation.mutate()}>
+          {mutation.isError ? `${name} failed` : name}
+        </button>
+      )
+    }
+
+    const { client } = await renderWithToasts(() => (
+      <>
+        <Edit name="First" />
+        <Edit name="Second" />
+      </>
+    ))
+
+    client.setQueryData(SAVE_KEY, { name: "confirmed" })
+
+    for (const name of ["First", "Second"]) {
+      await act(async () => screen.getByRole("button", { name }).click())
+      expect(client.getQueryData(SAVE_KEY)).toEqual({ name })
+    }
+
+    await act(async () => pending[first].reject(new Error("Write failed")))
+    await screen.findByRole("button", { name: `${first} failed` })
+
+    const second = first === "First" ? "Second" : "First"
+
+    await act(async () => pending[second].reject(new Error("Write failed")))
+    await screen.findByRole("button", { name: `${second} failed` })
+    expect(client.getQueryData(SAVE_KEY)).toEqual({ name: "confirmed" })
+  })
+}
+
 test("a failed fetch warns the write may already have happened", async () => {
   let calls = 0
 

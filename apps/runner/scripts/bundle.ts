@@ -6,11 +6,13 @@ import { join, resolve } from "node:path"
 import { isObject, isString } from "@vex/core/utils/guards"
 import { ADAPTER_PACKAGES } from "@vex/runner/adapter"
 
+import { isReleaseVersion } from "./release-auth"
+
 const runner = join(import.meta.dirname, "..")
 const runtime = join(runner, "..", "desktop", "runtime")
 const out = resolve(process.argv[2] ?? join(runner, "dist"))
 const staging = await mkdtemp(join(tmpdir(), "vex-runner-"))
-const files = ["main.js", "package.json", "install.sh", "vex"]
+const files = ["main.js", "package.json", "install.sh", "vex", "release-version"]
 
 /** The installers published beside the archive: POSIX shells, and PowerShell on Windows. */
 const installers = ["install.sh", "install.ps1"]
@@ -66,6 +68,22 @@ try {
   })
 
   if (!result.success) throw new AggregateError(result.logs, "Could not bundle the runner")
+
+  // Record the executable's version during the build. The signer and deploy job read it as data.
+  const built = Bun.spawnSync([
+    process.execPath,
+    "--no-env-file",
+    join(staging, "main.js"),
+    "--version",
+  ])
+
+  if (built.exitCode !== 0) throw new Error("Could not read the built runner version.")
+
+  const version = built.stdout.toString().trim()
+
+  if (!isReleaseVersion(version)) throw new Error("Invalid built runner version.")
+
+  await Bun.write(join(staging, "release-version"), `${version}\n`)
 
   const auth = await Bun.build({
     entrypoints: [join(runner, "scripts", "release-auth.ts")],

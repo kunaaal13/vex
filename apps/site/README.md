@@ -19,9 +19,7 @@ bun run --filter @vex/site build
 
 Waitlist is the default. It saves signups to the existing `vex-waitlist` D1 database and keeps previous entries. The public form uses a rate limit and stores each email once.
 
-In Cloudflare, open **Workers & Pages → vex-site → Settings → Runtime variables and secrets**. Set the production text variable `VEX_SITE_MODE` to `checkout` and deploy the variable change to show the Whop button and buyer welcome redirect. Set it to `waitlist` to reopen the form. Wrangler preserves the dashboard setting.
-
-Set `VEX_EXPECTED_SITE_MODE` in the GitHub `production` environment to the same intended mode. The protected workflow rejects an absent or invalid value before it deploys, then checks that the site returns the exact redirect for that mode without following it.
+Set `VEX_EXPECTED_SITE_MODE` in the GitHub `production` environment. Use `checkout` to show the Whop button and buyer welcome redirect, or `waitlist` to reopen the form. The protected workflow rejects an absent or invalid value before deployment. It sets the Worker's `VEX_SITE_MODE` to this value, preserves other dashboard variables, and checks the exact redirect for that mode without following it.
 
 Before turning on checkout, complete the [paid onboarding checks](../../docs/workos.md#buying-in) with an approved test buyer.
 

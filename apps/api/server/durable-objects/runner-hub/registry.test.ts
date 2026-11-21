@@ -3,7 +3,7 @@ import { afterEach, expect, spyOn, test } from "bun:test"
 import { errorMessage } from "@vex/core/utils/errors"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
-import { RunnerRegistry } from "./registry"
+import { readRunnerSocketBinding, replaceRunnerSockets, RunnerRegistry } from "./registry"
 
 const cleanups: (() => void)[] = []
 
@@ -11,7 +11,7 @@ afterEach(() => {
   for (const close of cleanups.splice(0)) close()
 })
 
-function socket(fails = false) {
+function socket(fails = false, attachment: unknown = null) {
   const closes: [number, string][] = []
   const close = (code: number, reason: string) => {
     closes.push([code, reason])
@@ -19,8 +19,15 @@ function socket(fails = false) {
     if (fails) throw new Error("Fixture close failed")
   }
 
-  // SAFETY: this registry removal fixture uses only the close method on each socket.
-  return { closes, socket: { close } as WebSocket }
+  // SAFETY: this fixture uses only close, readyState and deserializeAttachment.
+  return {
+    closes,
+    socket: {
+      close,
+      readyState: WebSocket.OPEN,
+      deserializeAttachment: () => attachment,
+    } as WebSocket,
+  }
 }
 
 function fixture() {
@@ -192,4 +199,82 @@ test("a fixed pairing keeps registered runner metadata; an expired pairing is di
   expect(paired.runnerId).toBe("other")
   expect(await registry.verifyRunner(paired.runnerId, paired.secret)).toBe(true)
   expect(registry.listRunners()).toEqual(original)
+})
+
+test("a fixed-ID re-pair fences prior sockets even if their physical close fails", async () => {
+  const { registry, tagged } = fixture()
+  const first = await registry.pair(registry.createPairCode("other").code, "Fixture")
+
+  if (!first) throw new Error("Expected first pairing")
+
+  const old = await registry.verifyPairingGeneration(first.runnerId, first.secret)
+
+  if (!old) throw new Error("Expected the verified generation")
+
+  const oldAttachment = { deserializeAttachment: () => ({ generation: old, helloAt: 123 }) }
+  const legacyAttachment = { deserializeAttachment: () => 123 }
+  const broken = socket(true)
+  const healthy = socket()
+  const warn = spyOn(console, "warn").mockImplementation(() => {})
+
+  try {
+    expect(readRunnerSocketBinding(oldAttachment, old)).toEqual({ generation: old, helloAt: 123 })
+    expect(readRunnerSocketBinding(legacyAttachment, old)).toBeNull()
+
+    tagged.set("other", [broken.socket, healthy.socket])
+    const next = await registry.pair(registry.createPairCode("other").code, "Fixture")
+
+    if (!next) throw new Error("Expected replacement pairing")
+
+    const current = registry.pairingGeneration(next.runnerId)
+
+    if (!current) throw new Error("Expected the replacement generation")
+
+    expect(current).not.toBe(old)
+    expect(readRunnerSocketBinding(oldAttachment, current)).toBeNull()
+    expect(readRunnerSocketBinding(legacyAttachment, current)).toBeNull()
+    expect(
+      readRunnerSocketBinding(
+        { deserializeAttachment: () => ({ generation: current, helloAt: null }) },
+        current,
+      ),
+    ).toEqual({ generation: current, helloAt: null })
+    expect(await registry.verifyPairingGeneration(first.runnerId, first.secret)).toBeNull()
+    expect(await registry.verifyPairingGeneration(next.runnerId, next.secret)).toBe(current)
+    expect(broken.closes).toEqual([[4000, "Runner re-paired"]])
+    expect(healthy.closes).toEqual(broken.closes)
+  } finally {
+    warn.mockRestore()
+  }
+})
+
+test("a legacy token update invalidates the current generation for the next upgraded hub", async () => {
+  const { registry, storage } = fixture()
+  const first = await registry.pair(registry.createPairCode("other").code, "Fixture")
+
+  if (!first) throw new Error("Expected first pairing")
+
+  const original = registry.pairingGeneration(first.runnerId)
+
+  storage.sql.exec("UPDATE runners SET token_hash = 'legacy-fixture-hash' WHERE id = 'other'")
+  expect(original).not.toBeNull()
+  expect(registry.pairingGeneration(first.runnerId)).not.toBe(original)
+  expect(await registry.verifyPairingGeneration(first.runnerId, first.secret)).toBeNull()
+})
+
+test("only a close failure for an open trusted peer blocks a same-generation reconnect", () => {
+  const generation = "a".repeat(32)
+  const trusted = { generation, helloAt: 123 }
+  const current = socket(false, trusted)
+  const broken = socket(true, trusted)
+  const stale = socket(true, { generation: "b".repeat(32), helloAt: 123 })
+
+  expect(replaceRunnerSockets([stale.socket, broken.socket, current.socket], generation)).toBe(
+    false,
+  )
+  expect(current.closes).toEqual([[4000, "Replaced"]])
+  expect(broken.closes).toEqual([[4000, "Replaced"]])
+  expect(stale.closes).toEqual([[4000, "Replaced"]])
+
+  expect(replaceRunnerSockets([stale.socket], generation)).toBe(true)
 })

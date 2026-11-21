@@ -1,8 +1,10 @@
 import assert from "node:assert/strict"
-import { createHash, generateKeyPairSync } from "node:crypto"
+import { createHash, generateKeyPairSync, sign } from "node:crypto"
 import { chmod, mkdir, mkdtemp, readlink, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
+
+import { releaseMetadata } from "./release-auth"
 
 const home = await mkdtemp(join(tmpdir(), "vex-release-smoke-"))
 const remote = join(home, "release")
@@ -28,8 +30,8 @@ async function run(args: string[], input = "") {
   return { status, output, error }
 }
 
-async function signRelease(index: number, version: string, key = fixture.privateKey) {
-  const result = await run(
+function invokeSigner(index: number, version: string, key = fixture.privateKey) {
+  return run(
     [
       process.execPath,
       "--no-env-file",
@@ -40,8 +42,20 @@ async function signRelease(index: number, version: string, key = fixture.private
     ],
     key.export({ type: "pkcs8", format: "pem" }),
   )
+}
+
+async function signRelease(index: number, version: string, key = fixture.privateKey) {
+  const result = await invokeSigner(index, version, key)
 
   assert.equal(result.status, 0, result.error)
+}
+
+async function signUnchecked(index: number, version: string, digest: string) {
+  const metadata = releaseMetadata(index, version, digest)
+  const detached = sign(null, Buffer.from(metadata), fixture.privateKey).toString("base64")
+
+  await Bun.write(manifest, metadata)
+  await Bun.write(signature, `${detached}\n`)
 }
 
 function check() {
@@ -77,9 +91,20 @@ try {
   )
   await Bun.write(join(source, "install.sh"), "#!/bin/bash\n")
   await Bun.write(join(source, "vex"), "#!/bin/bash\n")
+  await Bun.write(join(source, "release-version"), "1.2.3\n")
   await chmod(join(source, "vex"), 0o700)
 
-  const packed = await run(["tar", "-czf", archive, "-C", source, "main.js", "install.sh", "vex"])
+  const packed = await run([
+    "tar",
+    "-czf",
+    archive,
+    "-C",
+    source,
+    "main.js",
+    "install.sh",
+    "vex",
+    "release-version",
+  ])
 
   assert.equal(packed.status, 0, packed.error)
 
@@ -119,6 +144,11 @@ cp "$HOME/release/$item" "$target"
   await Bun.write(join(runner, "release-trust.json"), JSON.stringify(testTrust))
   assert.equal((await check()).status, 0)
 
+  assert.notEqual((await invokeSigner(20, "1.2.4")).status, 0)
+  await signUnchecked(20, "1.2.4", digest)
+  assert.notEqual((await check()).status, 0)
+  await signRelease(20, "1.2.3")
+
   if (process.platform !== "win32" && process.getuid?.()) {
     const originalSignature = await Bun.file(signature).text()
 
@@ -151,10 +181,10 @@ cp "$HOME/release/$item" "$target"
   assert.notEqual((await check()).status, 0)
 
   if (await Bun.file(state).exists()) {
-    await signRelease(20, "1.2.4")
+    await signUnchecked(20, "1.2.4", digest)
     assert.notEqual((await check()).status, 0)
 
-    await signRelease(21, "1.2.2")
+    await signUnchecked(21, "1.2.2", digest)
     assert.notEqual((await check()).status, 0)
 
     await signRelease(21, "1.2.3")

@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 
+import { errorMessage } from "@vex/core/shared/errors"
 import { createThread, endTurn, openTurnOf, startTurn } from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
@@ -10,6 +11,8 @@ import {
   listQueue,
   pauseAndStopQueue,
   publishQueue,
+  queueHasHeldSteer,
+  removeQueueItem,
   resumeQueue,
   steerQueue,
   stopDisplayedQueueTurn,
@@ -292,7 +295,7 @@ test("a stale steer leaves the current turn and the rest of the queue alone", as
     host,
     { threadId, id: remaining.id + 1 },
     {
-      inject: async () => false,
+      inject: async () => "not_admitted",
       stop: async () => {
         stopped = true
       },
@@ -327,7 +330,7 @@ test.each([false, true])(
       host,
       { threadId, id: item.id },
       {
-        inject: async () => false,
+        inject: async () => "not_admitted",
         stop: async (id) => {
           stopRequests.push(id)
         },
@@ -338,3 +341,97 @@ test.each([false, true])(
     expect(stopRequests).toEqual([threadId])
   },
 )
+
+function rejectedMessage(result: Promise<unknown>) {
+  return result.catch((cause: unknown) => errorMessage(cause, "Unexpected error"))
+}
+
+test("an unconfirmed steer survives restart and cannot be steered or drained", async () => {
+  const { host, threadId, turnId, drained } = fixture()
+  const [item] = listQueue(host, { threadId }).items
+
+  if (!item) throw new Error("Expected a queued item")
+
+  const receipt = Promise.withResolvers<"unconfirmed">()
+  let attempts = 0
+  const execution = {
+    inject: async (_thread: number, _item: number, original: number) => {
+      expect(original).toBe(turnId)
+      attempts++
+
+      return receipt.promise
+    },
+    stop: async () => {
+      throw new Error("The uncertain steer must not stop anything")
+    },
+  }
+  const pending = steerQueue(host, { threadId, id: item.id }, execution)
+
+  endTurn(host.storage, turnId, "done", 100)
+  expect(queueHasHeldSteer(host, threadId)).toBe(true)
+  expect(await rejectedMessage(steerQueue(host, { threadId, id: item.id }, execution))).toContain(
+    "waiting",
+  )
+  expect(await rejectedMessage(resumeQueue(host, { threadId }))).toContain("waiting")
+  expect(() => removeQueueItem(host, { threadId, id: item.id }, true)).toThrow("waiting")
+
+  receipt.resolve("unconfirmed")
+  expect(await rejectedMessage(pending)).toContain("may already have this message")
+  expect(drained()).toBe(false)
+  expect(attempts).toBe(1)
+
+  const restarted = { ...host, state: initialState() }
+
+  expect(listQueue(restarted, { threadId })).toEqual({
+    items: [{ ...item, heldBySteer: true }],
+    paused: true,
+  })
+  expect(await rejectedMessage(resumeQueue(restarted, { threadId }))).toContain(
+    "may already have this message",
+  )
+  expect(
+    await rejectedMessage(steerQueue(restarted, { threadId, id: item.id }, execution)),
+  ).toContain("may already have this message")
+  expect(drained()).toBe(false)
+  expect(() => removeQueueItem(restarted, { threadId, id: item.id }, false)).toThrow("changed")
+  restarted.sql`INSERT INTO queued (thread_id, text, client_id, position, created_at)
+    VALUES (${threadId}, 'later', 'later', 5, 102)`
+  removeQueueItem(restarted, { threadId, id: item.id }, true)
+  expect(queueHasHeldSteer(restarted, threadId)).toBe(false)
+  expect(listQueue(restarted, { threadId }).paused).toBe(true)
+  expect(listQueue(restarted, { threadId }).items.map(({ text }) => text)).toEqual(["later"])
+  await resumeQueue(restarted, { threadId })
+  expect(drained()).toBe(true)
+})
+
+test("definitive steer refusal never stops a successor turn", async () => {
+  const { host, threadId, turnId, drained } = fixture()
+  const [item] = listQueue(host, { threadId }).items
+
+  if (!item) throw new Error("Expected a queued item")
+
+  const receipt = Promise.withResolvers<"not_admitted">()
+  let stopped = false
+  const pending = steerQueue(
+    host,
+    { threadId, id: item.id },
+    {
+      inject: async () => receipt.promise,
+      stop: async () => {
+        stopped = true
+      },
+    },
+  )
+
+  endTurn(host.storage, turnId, "done", 100)
+  const successor = startTurn(host.storage, threadId, 101)
+
+  receipt.resolve("not_admitted")
+  await pending
+
+  expect(stopped).toBe(false)
+  expect(drained()).toBe(false)
+  expect(queueHasHeldSteer(host, threadId)).toBe(false)
+  expect(openTurnOf(host.storage, threadId)?.id).toBe(successor)
+  expect(listQueue(host, { threadId }).items).toEqual([item])
+})

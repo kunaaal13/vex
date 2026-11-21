@@ -8,22 +8,30 @@ import { toEventRecord } from "./rows"
 
 /** A BotAgent's side chats (`side_chats`) and the notes they brought back, in its SQLite. */
 
-/** A side-chat request can be replayed only in its original parent. */
+/** A side-chat request can be replayed only in its original parent with its original question. */
 export function sideChatForRequest(
   storage: DurableObjectStorage,
   requestId: string,
   parentThreadId: number,
-): number | "conflict" | null {
+  questionHash: string,
+): { threadId: number; legacy: boolean } | "conflict" | null {
   const [receipt] = storage.sql
-    .exec<{ thread_id: number; parent_thread_id: number }>(
-      "SELECT thread_id, parent_thread_id FROM side_chats WHERE request_id = ?",
+    .exec<{ thread_id: number; parent_thread_id: number; question_hash: string | null }>(
+      "SELECT thread_id, parent_thread_id, question_hash FROM side_chats WHERE request_id = ?",
       requestId,
     )
     .toArray()
 
   if (!receipt) return null
 
-  return receipt.parent_thread_id === parentThreadId ? receipt.thread_id : "conflict"
+  if (
+    receipt.parent_thread_id !== parentThreadId ||
+    (receipt.question_hash !== null && receipt.question_hash !== questionHash)
+  ) {
+    return "conflict"
+  }
+
+  return { threadId: receipt.thread_id, legacy: receipt.question_hash === null }
 }
 
 /** The side chat row of a chat, or null for an ordinary chat. */
@@ -104,7 +112,7 @@ export function turnBefore(
  */
 export function createSideChat(
   storage: DurableObjectStorage,
-  input: { threadId: number; requestId: string; title: string; now: number },
+  input: { threadId: number; requestId: string; questionHash: string; title: string; now: number },
 ): number | null {
   const through = lastEndedTurn(storage, input.threadId)
 
@@ -119,13 +127,14 @@ export function createSideChat(
     })
 
     storage.sql.exec(
-      `INSERT INTO side_chats (thread_id, parent_thread_id, request_id, forked_seq, created_at)
-        VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO side_chats (thread_id, parent_thread_id, request_id, forked_seq, created_at, question_hash)
+        VALUES (?, ?, ?, ?, ?, ?)`,
       fork.threadId,
       input.threadId,
       input.requestId,
       lastSeqOf(storage, fork.threadId),
       input.now,
+      input.questionHash,
     )
     copyChatProject(storage, input.threadId, fork.threadId)
 

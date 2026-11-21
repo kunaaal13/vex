@@ -41,14 +41,18 @@ export function ownerTextOfTurn(storage: DurableObjectStorage, turnId: number): 
   return isString(row?.text) ? row.text.trim() : null
 }
 
-/** Recent conversation with provenance from the exact event that opened each message. */
+/**
+ * Recent conversation with provenance from the exact opening event. The projection inserts
+ * messages in event sequence order, including when branches replay events into a new thread.
+ * Read by message id to use the index on (thread_id, id).
+ */
 export function permissionHistory(storage: DurableObjectStorage, threadId: number, limit: number) {
   return storage.sql
     .exec(
       `SELECT m.*, CASE WHEN e.type = 'user_msg'
          AND json_extract(e.payload, '$.ownerAuthored') = 1 THEN 1 ELSE 0 END AS owner_authored
        FROM messages m LEFT JOIN events e ON e.seq = m.first_seq
-       WHERE m.thread_id = ? ORDER BY m.first_seq DESC LIMIT ?`,
+       WHERE m.thread_id = ? ORDER BY m.id DESC LIMIT ?`,
       threadId,
       limit,
     )

@@ -503,6 +503,67 @@ function enginesRecording(db: ReturnType<typeof fixture>, cli?: CliDiscoveryFixt
   return { engines, tasks }
 }
 
+test("a committed Codex receipt replies before sandbox cleanup and retries a failed cleanup", async () => {
+  const db = fixture()
+  const attempt = { id: "attempt", revision: 1, expiresAt: Date.now() + 1_000 }
+  const cleanup = Promise.withResolvers<void>()
+  const tasks: Promise<void>[] = []
+  const finished: string[] = []
+  const sandbox = discoveryNamespace<SandboxStub>({
+    // SAFETY: the fixture only uses the awaited RPC results, not the DO proxy features.
+    collectDeviceLogin: (() =>
+      Promise.resolve({
+        status: { state: "pending" },
+        attempt,
+        loginFile: "fixture-login",
+      })) as SandboxStub["collectDeviceLogin"],
+    finishLogin: (id) => {
+      finished.push(id)
+
+      return finished.length === 1 ? cleanup.promise : Promise.resolve()
+    },
+  })
+  const engines = new HubEngines({
+    ...db,
+    env: {
+      SANDBOX: sandbox,
+      get AI(): never {
+        throw new Error("Unexpected Workers AI access")
+      },
+      get RUNNER_HUB(): never {
+        throw new Error("Unexpected runner access")
+      },
+    },
+    name: () => "user",
+    waitUntil: (task) => {
+      tasks.push(task)
+    },
+    getApiKey: unexpectedCliDiscovery,
+    setApiKey: unexpectedCliDiscovery,
+    codexLoginRevision: () => 1,
+    acceptCodexLogin: async (receipt, loginFile) => {
+      expect(receipt).toEqual(attempt)
+      expect(loginFile).toBe("fixture-login")
+
+      return "done"
+    },
+    customCredential: unexpectedCliDiscovery,
+    customProvider: unexpectedCliDiscovery,
+  })
+
+  try {
+    expect(await engines.engineLoginStatus({ engineId: "codex" })).toEqual({ state: "done" })
+    expect(finished).toEqual([attempt.id])
+    expect(tasks).toHaveLength(1)
+    cleanup.reject(new Error("Transient test failure"))
+    await Promise.all(tasks)
+    expect(finished).toEqual([attempt.id, attempt.id])
+  } finally {
+    cleanup.resolve()
+    db.close()
+  }
+})
+
 test.each(["codex", "claude-code"] as const)(
   "CLI discovery discards and retries a %s result when its credential pair changes",
   async (engineId) => {

@@ -591,7 +591,10 @@ export function useBotThread(
    * the bot applied it, so a caller can confirm (or offer Undo) only after it really happened.
    */
   const act = useCallback(
-    async (method: "steer" | "unqueue" | "resumeQueue" | "dismissLimit", id?: number) => {
+    async (
+      method: "steer" | "unqueue" | "discardHeldSteer" | "resumeQueue" | "dismissLimit",
+      id?: number,
+    ) => {
       try {
         await bot.call(method, [isUndefined(id) ? { threadId } : { threadId, id }])
 
@@ -946,10 +949,14 @@ export function useBotThread(
 
         if (!accepted && pageEpoch.current === epoch)
           setError("That turn is no longer active. Vex did not stop another turn.")
-      } catch {
+      } catch (cause) {
         // Do not retry or fall back to the legacy unscoped Stop.
         if (pageEpoch.current === epoch)
-          setError("Vex could not confirm the stop request. Check the chat before trying again.")
+          setError(
+            cause instanceof Error && cause.message === "Method stopDisplayedTurn does not exist"
+              ? "The server must be updated before Vex can stop this turn safely."
+              : "Vex could not confirm the stop request. Check the chat before trying again.",
+          )
       }
     },
     [bot, threadId, liveTurnId],
@@ -993,6 +1000,7 @@ export function useBotThread(
     steer: (id: number) => act("steer", id),
     /** Removes a queued message; false (with `error` set) when the bot could not. */
     unqueue: (id: number) => act("unqueue", id),
+    discardHeldSteer: (id: number) => act("discardHeldSteer", id),
     /** Rewrites a queued message that has not started; false (with `error` set) when it had. */
     updateQueued: async (id: number, text: string) => {
       try {

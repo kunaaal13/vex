@@ -23,10 +23,21 @@ export interface SuccessAction {
   onClick: () => void
 }
 
-/** What `onMutate` hands to the error handler: the way back from an optimistic update. */
+/** What `onMutate` hands to the success and error handlers. */
 interface OptimisticResult {
-  rollback: () => void
+  settle: (failed: boolean) => void
 }
+
+interface OptimisticBatch {
+  pending: number
+  failed: boolean
+  saved: boolean
+  revision: number
+  restore(): void
+}
+
+// Share a confirmed baseline across overlapping edits to this exact cache entry.
+const optimisticBatches = new WeakMap<object, OptimisticBatch>()
 
 type Message<TData, TVariables> = string | ((data: TData, variables: TVariables) => string)
 
@@ -118,6 +129,7 @@ export function useActionMutation<TData = unknown, TVariables = void, TCache = u
     mutationFn,
     optimistic,
     onError,
+    onSuccess,
     ...mutation
   } = options
 
@@ -169,41 +181,72 @@ export function useActionMutation<TData = unknown, TVariables = void, TCache = u
         const previous = queryClient.getQueryData<TCache>(queryKey)
         const next = update(previous, variables)
 
-        if (isUndefined(next)) return { rollback: () => undefined }
+        if (isUndefined(next)) return { settle: () => undefined }
 
         const cache = queryClient.getQueryCache()
         const query = cache.build(queryClient, queryClient.defaultQueryOptions({ queryKey }))
-        const revision = query.state.dataUpdateCount + 1
+        const active = optimisticBatches.get(query)
+        const batch: OptimisticBatch =
+          active?.revision === query.state.dataUpdateCount
+            ? active
+            : {
+                pending: 0,
+                failed: false,
+                saved: false,
+                revision: query.state.dataUpdateCount,
+                restore: () => {
+                  // setQueryData(undefined) cannot clear a query without detaching observers.
+                  if (isUndefined(previous)) void queryClient.resetQueries(target)
+                  else queryClient.setQueryData<TCache>(queryKey, () => previous)
+                },
+              }
 
+        batch.pending += 1
+        batch.revision = query.state.dataUpdateCount + 1
+        optimisticBatches.set(query, batch)
         queryClient.setQueryData<TCache>(queryKey, () => next)
 
+        let settled = false
+
         return {
-          rollback: () => {
+          settle: (failed) => {
+            if (settled) return
+
+            settled = true
+            batch.failed ||= failed
+            batch.saved ||= !failed
+            batch.pending -= 1
+
+            if (batch.pending > 0) return
+
+            if (optimisticBatches.get(query) === batch) optimisticBatches.delete(query)
+
+            if (!batch.failed) return
+
             const current = cache.get(query.queryHash)
 
             if (!current) return
 
-            if (current !== query || current.state.dataUpdateCount !== revision) {
+            if (current !== query || current.state.dataUpdateCount !== batch.revision) {
               // Reconcile on the next normal refresh without interrupting a newer write.
               void queryClient.invalidateQueries({ ...target, refetchType: "none" })
-
-              return
+            } else if (!batch.saved) {
+              batch.restore()
+            } else {
+              // Some edits committed. A fresh read resolves their combined effect.
+              void queryClient.invalidateQueries(target)
             }
-
-            if (isUndefined(previous)) {
-              // setQueryData(undefined) does not clear a query, and removal detaches observers.
-              void queryClient.resetQueries(target)
-
-              return
-            }
-
-            queryClient.setQueryData<TCache>(queryKey, () => previous)
           },
         }
       },
     }),
+    onSuccess: (data, variables, result, context) => {
+      result?.settle(false)
+
+      return onSuccess?.(data, variables, result, context)
+    },
     onError: (error, variables, result, context) => {
-      result?.rollback()
+      result?.settle(true)
 
       return onError?.(error, variables, result, context)
     },

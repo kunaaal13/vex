@@ -61,7 +61,7 @@ interface PendingSteer {
   resolve: (outcome: SteerOutcome) => void
 }
 
-/** How long a steer waits for the runner's answer before the bot falls back to stop-and-rerun. */
+/** How long a steer waits before reporting an unconfirmed receipt. */
 const STEER_ANSWER_MS = 10_000
 
 /** Owns delivery, replay, cancellation, and settlement for the hub's live turns. */
@@ -286,8 +286,8 @@ export class RunnerTurns {
 
   /**
    * Sends a message into a turn started with this `stopKey`, on a runner that can steer. A runner
-   * that cannot, or does not answer in time, gets `unsupported` or `failed`: the bot then stops
-   * the turn and runs the message next.
+   * that cannot steer returns `unsupported`. Once send is attempted, a missing receipt returns
+   * `failed` (unconfirmed), never proof that the message was refused.
    */
   steerTurn(stopKey: string, text: string): Promise<SteerOutcome> {
     const turnId = this.stopKeys.get(stopKey)

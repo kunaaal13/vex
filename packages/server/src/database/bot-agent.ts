@@ -484,6 +484,14 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
   )`,
   `ALTER TABLE routines ADD COLUMN limit_retry_token TEXT`,
   `ALTER TABLE queued ADD COLUMN owner_authored INTEGER NOT NULL DEFAULT 0`,
+  // Written before dispatch; an uncertain receipt must not replay after a BotAgent restart.
+  `ALTER TABLE queued ADD COLUMN steer_held INTEGER NOT NULL DEFAULT 0`,
+  // A completed request's terminal answer may still be awaiting a delivery receipt.
+  `ALTER TABLE bot_requests ADD COLUMN answer_payload TEXT`,
+  `ALTER TABLE bot_requests ADD COLUMN answer_attempts INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE bot_requests ADD COLUMN answer_due_at INTEGER`,
+  // Bind the first submitted question to its side-chat receipt; older forks have no fingerprint.
+  `ALTER TABLE side_chats ADD COLUMN question_hash TEXT`,
 ]
 
 /** A side chat's row (`side_chats`). */
@@ -491,6 +499,7 @@ export const SideChatRow = z.object({
   thread_id: z.int().positive(),
   parent_thread_id: z.int().positive(),
   request_id: z.string(),
+  question_hash: z.string().nullable(),
   forked_seq: z.int().nonnegative(),
   brought_back_seq: z.int().nullable(),
   created_at: z.int(),
@@ -683,6 +692,9 @@ export const BotRequestRow = z.object({
   status: z.enum(["waiting", "running", "held", "done"]),
   client_id: z.string().nullable(),
   created_at: z.int(),
+  answer_payload: z.string().nullable(),
+  answer_attempts: z.int().nonnegative(),
+  answer_due_at: z.int().nullable(),
 })
 
 export type BotRequestRow = z.infer<typeof BotRequestRow>

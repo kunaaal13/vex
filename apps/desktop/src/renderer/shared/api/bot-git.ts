@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { GitAction, GitResult } from "@vex/core/projects/schema"
-import { useCallback } from "react"
+import { useCallback, useMemo } from "react"
 
 import { useBotCommands } from "@/shared/hooks/use-bot-commands"
 
@@ -16,7 +16,10 @@ export function useChatGit(botId: number, threadId: number, enabled: boolean) {
   const commands = useBotCommands(botId)
   const client = useQueryClient()
 
-  const queryKey = botLiveKeys.git(userId, botId, threadId)
+  const queryKey = useMemo(
+    () => botLiveKeys.git(userId, botId, threadId),
+    [userId, botId, threadId],
+  )
 
   const status = useQuery({
     queryKey,
@@ -30,11 +33,16 @@ export function useChatGit(botId: number, threadId: number, enabled: boolean) {
     async (action: GitAction) => {
       const result = await commands.call<GitResult>("chatGit", [{ threadId, action }])
 
-      client.setQueryData(botLiveKeys.git(userId, botId, threadId), result)
+      // An older status request may still be in flight, even for a same-branch mutation.
+      if (action.kind !== "status") {
+        await client.cancelQueries({ queryKey, exact: true })
+      }
+
+      client.setQueryData(queryKey, result)
 
       return result
     },
-    [commands, client, userId, botId, threadId],
+    [commands, client, queryKey, threadId],
   )
 
   const draftMessage = useCallback(

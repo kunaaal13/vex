@@ -94,19 +94,24 @@ test("Stop identifies the live turn or the particular approval card's turn", asy
   expect(result.current.error).toContain("did not stop another turn")
   expect(result.current.busy).toBe(true)
 
-  await act(async () => {
-    const stopped = result.current.stop()
-    const index = socket.calls.findIndex((call) => call.method === "stopDisplayedTurn")
-    const [call] = socket.calls.splice(index, 1)
+  for (const [failure, expected] of [
+    ["Method stopDisplayedTurn does not exist", "The server must be updated"],
+    ["Connection dropped after sending", "could not confirm the stop request"],
+  ] as const) {
+    await act(async () => {
+      const stopped = result.current.stop()
+      const index = socket.calls.findIndex((call) => call.method === "stopDisplayedTurn")
+      const [call] = socket.calls.splice(index, 1)
 
-    if (index < 0 || !call) throw new Error("Expected a scoped Stop call")
+      if (index < 0 || !call) throw new Error("Expected a scoped Stop call")
 
-    call.reject(new Error("Method stopDisplayedTurn does not exist"))
-    await stopped
-  })
-  expect(socket.calls.some((call) => call.method === "stop")).toBe(false)
-  expect(result.current.error).toContain("could not confirm the stop request")
-  expect(result.current.busy).toBe(true)
+      call.reject(new Error(failure))
+      await stopped
+    })
+    expect(socket.calls.some((call) => call.method === "stop")).toBe(false)
+    expect(result.current.error).toContain(expected)
+    expect(result.current.busy).toBe(true)
+  }
 })
 
 test("a background subscription does not mark a completed reply seen", async () => {

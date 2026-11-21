@@ -161,11 +161,15 @@ export class HubEngines {
 
     if (decision === "pending") return status
 
-    try {
-      await sandbox.finishLogin(attempt.id)
-    } catch {
-      this.deps.waitUntil(sandbox.finishLogin(attempt.id).catch(() => undefined))
-    }
+    // Cleanup is not part of the receipt. Another credential change can land while the
+    // sandbox is closing; do not delay the reply behind that separate RPC.
+    const clean = async () => sandbox.finishLogin(attempt.id)
+
+    this.deps.waitUntil(
+      clean()
+        .catch(() => clean())
+        .catch(() => undefined),
+    )
 
     if (decision === "done") return { state: "done" }
 

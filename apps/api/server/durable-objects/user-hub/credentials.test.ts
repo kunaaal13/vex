@@ -726,3 +726,33 @@ test("a stale hosted sign-in does not replace a newer key or reopen a cleared sl
     close()
   }
 })
+
+test("a repeated login refresh acknowledges only the still-current sealed row", async () => {
+  const { storage, close } = sqliteStorage()
+
+  try {
+    applyMigrations(storage, USER_HUB_MIGRATIONS)
+    const credentials = new HubCredentials({
+      name: "test-user",
+      sql: hubSql(storage),
+      storage,
+      env: { MASTER_KEY: Buffer.alloc(32, 3).toString("base64") },
+      verifyMcpTokens: emptyMcpRotation,
+      refreshModels: () => {},
+      checkKey: async () => null,
+    })
+    const login = { provider: "codex-auth" as const, key: "fixture current login" }
+    const previous = await sha256Text("fixture prior login")
+
+    await credentials.setApiKey(login)
+    expect(await credentials.resealLogin(login, previous)).toBe(true)
+
+    const replay = credentials.resealLogin(login, previous)
+
+    credentials.removeApiKey({ provider: login.provider })
+    expect(await replay).toBe(false)
+    expect(await credentials.getApiKey(login.provider)).toBeNull()
+  } finally {
+    close()
+  }
+})

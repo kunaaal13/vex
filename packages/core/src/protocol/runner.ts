@@ -193,7 +193,7 @@ export const RunnerCapability = z.enum([
   "uninstall-service",
 ])
 
-/** How a steer went (`SteerOutcome` in `@vex/engines/acp-client`). */
+/** How a steer went. `failed` means unconfirmed, not a definite refusal. */
 export const SteerOutcome = z.enum(["injected", "idle", "unsupported", "failed"])
 
 export type SteerOutcome = z.infer<typeof SteerOutcome>

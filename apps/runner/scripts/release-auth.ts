@@ -20,6 +20,10 @@ function sequence(value: unknown): value is number {
   return isInteger(value) && value > 0 && value <= Number.MAX_SAFE_INTEGER
 }
 
+export function isReleaseVersion(value: unknown): value is string {
+  return isString(value) && value.length <= 48 && value.trim() === value && VERSION.test(value)
+}
+
 function parseRelease(value: unknown): Release {
   if (!isObject(value)) throw new Error("Invalid Vex release metadata.")
 
@@ -28,10 +32,7 @@ function parseRelease(value: unknown): Release {
   if (
     schema !== 1 ||
     !sequence(index) ||
-    !isString(version) ||
-    version.length > 48 ||
-    version.trim() !== version ||
-    !VERSION.test(version) ||
+    !isReleaseVersion(version) ||
     !isString(sha256) ||
     sha256.length !== 64 ||
     !DIGEST.test(sha256)
@@ -46,6 +47,16 @@ export function releaseMetadata(index: number, version: string, digest: string):
   const release = parseRelease({ schema: 1, sequence: index, version, sha256: digest })
 
   return `${JSON.stringify(release)}\n`
+}
+
+/** Read only the packaged version marker; do not unpack or execute the runner. */
+export function checkArchiveVersion(archive: string, version: string): void {
+  const marker = Bun.spawnSync(["tar", "-xOzf", archive, "release-version"], {
+    stderr: "ignore",
+  })
+
+  if (marker.exitCode !== 0 || marker.stdout.toString() !== `${version}\n`)
+    throw new Error("The Vex runner version differs from its archive.")
 }
 
 async function metadata(path: string): Promise<Buffer> {
@@ -156,6 +167,8 @@ async function verifyOrRecord(): Promise<void> {
 
     if (digest !== release.sha256)
       throw new Error("The Vex runner archive differs from its signature.")
+
+    checkArchiveVersion(temporary, release.version)
 
     return
   }

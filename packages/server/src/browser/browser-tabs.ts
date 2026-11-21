@@ -54,6 +54,13 @@ export type ScreenFrame = { frame: string; url: string } | null
 /** How a handoff ended: the user finished, or gave up, timed out or lost the tab (`reason`). */
 export type HandoffResult = { success: true } | { success: false; reason: string }
 
+/** Work bound to one native handoff and its exact tab, never to a replacement. */
+export interface BrowserHandoff {
+  result: Promise<HandoffResult | "unsupported">
+  finish(success: boolean): void
+  isCurrent(): boolean
+}
+
 interface Recording {
   events: TeachEvent[]
   /** Navigation history index of the page the recording started on. */
@@ -81,7 +88,6 @@ interface Tab {
   last: ScreenFrame
   /** True while the user has the tab; it never closes for idleness then. */
   handedOff: boolean
-  endHandoffSoon?: () => void
   recording: Recording | null
   /** Saved sites this tab is signed in to; their sign-ins are refreshed when it closes. */
   restored: Set<string>
@@ -189,7 +195,7 @@ export class BrowserTabs {
    * Failed in Live View). Resolves when they press one, `finishHandoff` is called, the timeout
    * passes or the browser goes away. The tab does not close for idleness meanwhile.
    */
-  async handoff(key: string, instructions: string, timeoutMs: number): Promise<HandoffResult> {
+  handoff(key: string, instructions: string, timeoutMs: number): BrowserHandoff {
     const tab = this.existing(key)
 
     if (tab.handedOff) throw new Error("The tab already has a handoff.")
@@ -197,70 +203,86 @@ export class BrowserTabs {
     clearTimeout(tab.timer)
     tab.handedOff = true
 
-    let resolveHandoff: (result: HandoffResult) => void = () => undefined
+    let resolveHandoff: ((result: HandoffResult) => void) | undefined
     const ended = new Promise<HandoffResult>((resolve) => {
       resolveHandoff = resolve
     })
+    let uncertain = false
+    let finishSoon: (() => void) | undefined
+    let finished = false
+    let settled = false
+    const isCurrent = () => this.tabs.get(key) === tab && tab.browser.connected
     const onEnded = (event: unknown) => {
       const report = HandoffEnded.safeParse(event).data
-      const success = report?.success === true
 
-      resolveHandoff(
-        success ? { success } : { success, reason: report?.reason || "The user could not finish" },
+      if (!report) uncertain = true
+
+      resolveHandoff?.(
+        report?.success
+          ? { success: true }
+          : { success: false, reason: report?.reason || "The user could not finish" },
       )
     }
-    const onDisconnected = () => resolveHandoff({ success: false, reason: "The browser closed" })
-    let uncertain = false
+    const onDisconnected = () => resolveHandoff?.({ success: false, reason: "The browser closed" })
 
-    try {
-      tab.cdp.on("Cloudflare.handoffComplete", onEnded)
-      tab.browser.on("disconnected", onDisconnected)
+    const run = async (): Promise<HandoffResult | "unsupported"> => {
+      try {
+        tab.cdp.on("Cloudflare.handoffComplete", onEnded)
+        tab.browser.on("disconnected", onDisconnected)
 
-      const started = tab.cdp.send("Cloudflare.handoff", { instructions, timeout: timeoutMs })
-      const { result, finishSoon } = handoffDeadline<HandoffResult>({
-        started,
-        ended,
-        deadlineMs: timeoutMs + HANDOFF_END_GRACE_MS,
-        graceMs: HANDOFF_END_GRACE_MS,
-        expire: () => {
-          uncertain = true
+        const started = tab.cdp.send("Cloudflare.handoff", { instructions, timeout: timeoutMs })
+        const deadline = handoffDeadline<HandoffResult>({
+          started,
+          ended,
+          deadlineMs: timeoutMs + HANDOFF_END_GRACE_MS,
+          graceMs: HANDOFF_END_GRACE_MS,
+          expire: () => {
+            uncertain = true
 
-          return { success: false, reason: "Live View did not close in time" }
-        },
-      })
+            return { success: false, reason: "Live View did not close in time" }
+          },
+        })
 
-      tab.endHandoffSoon = finishSoon
+        finishSoon = deadline.finishSoon
 
-      return await result
-    } catch (cause) {
-      // A transport failure may mean the command arrived without its reply. Only the protocol's
-      // definitive unsupported-method response makes card-only use of this tab safe.
-      uncertain = !unavailableNativeHandoff(cause)
+        return await deadline.result
+      } catch (cause) {
+        // Only a definitive unsupported method is safe for a card-only handoff.
+        if (unavailableNativeHandoff(cause)) return "unsupported"
 
-      throw cause
-    } finally {
-      delete tab.endHandoffSoon
-      tab.cdp.off("Cloudflare.handoffComplete", onEnded)
-      tab.browser.off("disconnected", onDisconnected)
-      tab.handedOff = false
+        uncertain = true
 
-      if (uncertain) this.discardUncertainHandoff(key, tab)
-      else if (this.tabs.get(key) === tab) this.keepAlive(key, tab)
+        return { success: false, reason: "Live View could not confirm that it closed" }
+      } finally {
+        settled = true
+        tab.cdp.off("Cloudflare.handoffComplete", onEnded)
+        tab.browser.off("disconnected", onDisconnected)
+        tab.handedOff = false
+
+        if (uncertain) this.discardUncertainHandoff(key, tab)
+        else if (isCurrent()) this.keepAlive(key, tab)
+      }
     }
-  }
+    const result = run()
 
-  /** Ends the chat's handoff from Vex's side (the card's buttons); a no-op without one. */
-  finishHandoff(key: string, success: boolean): void {
-    const tab = this.tabs.get(key)
+    return {
+      result,
+      isCurrent,
+      finish: (success) => {
+        if (settled || finished) return
 
-    if (!tab?.handedOff) return
+        finished = true
+        finishSoon?.()
 
-    const ended: HandoffCompleteRequest = { success }
+        if (!isCurrent()) return
 
-    if (!success) ended.reason = "The user stopped in Vex"
+        const completion: HandoffCompleteRequest = { success }
 
-    tab.endHandoffSoon?.()
-    void tab.cdp.send("Cloudflare.handoffComplete", ended).catch(() => undefined)
+        if (!success) completion.reason = "The user stopped in Vex"
+
+        void tab.cdp.send("Cloudflare.handoffComplete", completion).catch(() => undefined)
+      },
+    }
   }
 
   /** A late event from an uncertain native handoff must not reach any replacement session. */
@@ -282,7 +304,7 @@ export class BrowserTabs {
   async startRecording(
     key: string,
     signal: AbortSignal,
-  ): Promise<(() => Promise<TeachRecording>) | null> {
+  ): Promise<((captureHistory: boolean) => Promise<TeachRecording>) | null> {
     signal.throwIfAborted()
 
     const tab = this.existing(key)
@@ -326,16 +348,22 @@ export class BrowserTabs {
 
     let finished: Promise<TeachRecording> | null = null
 
-    return () => {
+    return (captureHistory) => {
       tracking = false
-      finished ??= this.finishRecording(tab, recording)
+      finished ??= this.finishRecording(tab, recording, captureHistory)
 
       return finished
     }
   }
 
-  private async finishRecording(tab: Tab, recording: Recording): Promise<TeachRecording> {
-    const history = await tab.cdp.send("Page.getNavigationHistory").catch(() => null)
+  private async finishRecording(
+    tab: Tab,
+    recording: Recording,
+    captureHistory: boolean,
+  ): Promise<TeachRecording> {
+    const history = captureHistory
+      ? await tab.cdp.send("Page.getNavigationHistory").catch(() => null)
+      : null
 
     await this.removeRecording(tab, recording)
 
@@ -404,7 +432,7 @@ export class BrowserTabs {
     this.tabs.delete(key)
     this.onFrame(key, null)
 
-    if (this.profiles && tab.restored.size > 0 && tab.browser.connected) {
+    if (this.profiles && !tab.handedOff && tab.restored.size > 0 && tab.browser.connected) {
       const current = await capture(tab).catch(() => null)
 
       if (current)

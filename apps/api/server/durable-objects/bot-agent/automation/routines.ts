@@ -38,6 +38,7 @@ import { recentActivity, threadMessages, turnOfClientId } from "@vex/server/chat
 import { createThread, openTurnOf, renameThread } from "@vex/server/chat/thread-store"
 import type { RoutineRow } from "@vex/server/database/bot-agent"
 import {
+  claimRunClientId,
   clearRunClientId,
   deleteRoutine,
   insertRoutine,
@@ -51,6 +52,7 @@ import {
   routineRow,
   routineRows,
   routineRuns,
+  scheduledRoutineConfigMatches,
   runsInFlight,
   runTurnFacts,
   setRoutineFailures,
@@ -187,25 +189,28 @@ export function runRoutineNow(host: BotHost, input: RoutineIdInput) {
   const at = Date.now()
   const clientId = runClientId(row.id, at)
 
-  setRunClientId(host.storage, row.id, clientId)
+  if (!claimRunClientId(host.storage, row, clientId)) {
+    throw socketError("busy", "This routine is already running")
+  }
 
   host.waitUntil(
     (async () => {
-      if (!row.watch) {
-        await fireRoutine(host, row, at, routinePrompt(host, row))
+      try {
+        if (!row.watch) {
+          await runAndLog(host, row, routinePrompt(host, row), clientId)
 
-        return
-      }
+          return
+        }
 
-      const check = await checkWatch(host, row, true).catch(() => null)
+        const check = await checkWatch(host, row, true).catch(() => null)
 
-      if (check === "stale" || !watchCheckCurrent(host, row, check) || check?.prompt === null) {
+        if (check === "stale" || !watchCheckCurrent(host, row, check) || check?.prompt === null)
+          return
+
+        await runAndLog(host, row, check === null ? row.prompt : check.prompt, clientId)
+      } finally {
         clearRunClientId(host.storage, row, clientId)
-
-        return
       }
-
-      await fireRoutine(host, row, at, check === null ? row.prompt : check.prompt)
     })(),
   )
 
@@ -220,9 +225,11 @@ export async function runRoutine(
   host: BotHost,
   payload: { id: number; at: number },
 ): Promise<void> {
-  let row = routineRow(host.storage, payload.id)
+  const initial = routineRow(host.storage, payload.id)
 
-  if (!row || row.paused === 1 || row.next_at !== payload.at) return
+  if (!initial || initial.paused === 1 || initial.next_at !== payload.at) return
+
+  let row = initial
 
   const target: Pick<RoutineLimitRetryPayload, "id" | "identity" | "token"> = {
     id: row.id,
@@ -234,6 +241,8 @@ export async function runRoutine(
     row.timezone,
     Math.max(Date.now(), payload.at),
   )
+  const configCurrent = () =>
+    scheduledRoutineConfigMatches(row, routineForScheduledRun(host.storage, target), nextAt)
 
   if (nextAt === null) {
     // A one-off: this is its only run, so it pauses itself now and says so.
@@ -247,7 +256,7 @@ export async function runRoutine(
     setRoutineNext(host.storage, row.id, nextAt)
     await host.schedule(new Date(nextAt), "runRoutine", { id: row.id, at: nextAt })
 
-    if (!routineForScheduledRun(host.storage, target)) return
+    if (!configCurrent()) return
   }
 
   // Woken long after the run was due (asleep or down): skip it unless the routine asks for one
@@ -265,7 +274,7 @@ export async function runRoutine(
   // The user paused the whole bot: this run is skipped and logged; the schedule carries on.
   const paused = await botPaused(host)
 
-  if (!routineForScheduledRun(host.storage, target)) return
+  if (!configCurrent()) return
 
   if (paused) {
     recordRoutineRun(host.storage, row.id, {
@@ -295,9 +304,9 @@ export async function runRoutine(
   }
 
   // A watch runs the bot only when its page changed; a first check just records the page.
-  const check = await checkWatch(host, row, false).catch(() => null)
+  const check = await checkWatch(host, row, false, configCurrent).catch(() => null)
 
-  if (check === "stale" || !watchCheckCurrent(host, row, check)) return
+  if (check === "stale" || !configCurrent() || !watchCheckCurrent(host, row, check)) return
 
   if (check === null) {
     recordRoutineRun(host.storage, row.id, {
@@ -310,8 +319,6 @@ export async function runRoutine(
   }
 
   if (check.prompt !== null) {
-    if (!routineForScheduledRun(host.storage, target)) return
-
     await fireRoutine(host, row, payload.at, check.prompt)
 
     return
@@ -348,6 +355,7 @@ export async function checkWatch(
   host: BotHost,
   row: RoutineRow,
   force: boolean,
+  stillCurrent?: () => boolean,
 ): Promise<WatchCheck | "stale"> {
   const watch = RoutineWatch.parse(JSON.parse(row.watch ?? "null"))
 
@@ -356,6 +364,9 @@ export async function checkWatch(
   )
 
   const hash = await sha256Text(text)
+
+  if (stillCurrent && !stillCurrent()) return "stale"
+
   // Even identical results checked in the same millisecond must advance the baseline snapshot.
   const at = Math.max(Date.now(), (row.checked_at ?? -1) + 1)
   const accepted = setWatchState(host.storage, row, { hash, text, at })
@@ -395,17 +406,17 @@ export async function fireRoutine(
   row: RoutineRow,
   at: number,
   prompt: string,
-): Promise<void> {
-  if (!routineIdentityCurrent(host.storage, row)) return
-
+): Promise<boolean> {
   const clientId = runClientId(row.id, at)
 
   // Stored before the turn starts and cleared once the run is logged: a restart in between leaves
   // it set, and `repairRoutineRuns` logs that run against this same turn.
-  setRunClientId(host.storage, row.id, clientId)
+  if (!claimRunClientId(host.storage, row, clientId)) return false
 
   try {
     await runAndLog(host, row, prompt, clientId)
+
+    return true
   } finally {
     clearRunClientId(host.storage, row, clientId)
   }
@@ -563,6 +574,9 @@ export async function runRoutineAfterLimit(
 
   if (!row) return
 
+  // A replay of this alarm cannot clear the winner's token or queue another retry.
+  if (row.run_client_id === runClientId(row.id, payload.at)) return
+
   if (paused) {
     recordRoutineRun(host.storage, row.id, {
       at: Date.now(),
@@ -601,9 +615,9 @@ export async function runRoutineAfterLimit(
     return
   }
 
-  await fireRoutine(host, row, payload.at, routinePrompt(host, row))
+  const claimed = await fireRoutine(host, row, payload.at, routinePrompt(host, row))
 
-  if (payload.token && routineIdentityCurrent(host.storage, row)) {
+  if (claimed && payload.token && routineIdentityCurrent(host.storage, row)) {
     host.sql`UPDATE routines SET limit_retry_token = NULL
       WHERE id = ${row.id} AND limit_retry_token = ${payload.token}`
   }

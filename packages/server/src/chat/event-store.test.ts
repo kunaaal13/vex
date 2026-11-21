@@ -2,9 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test"
 
 import type { EventRecord } from "@vex/core/chat/events"
 import { type ChatMessage, reduce, TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
-import { appendEvent, interruptOpenTurns } from "@vex/server/chat/event-store"
+import { appendEvent, branchThread, interruptOpenTurns } from "@vex/server/chat/event-store"
 import {
   eventsAfter,
+  permissionHistory,
   threadMessageTrail,
   threadMessages,
   threadWindowAfter,
@@ -54,6 +55,52 @@ function turns(count: number) {
 /** Each event as `turn:type`, to assert whole turns and their order. */
 const shape = (records: readonly EventRecord[]) =>
   records.map((record) => `${record.turnId}:${record.event.type}`)
+
+test("permission history keeps event order and provenance within the requested thread", () => {
+  const { storage, threadId } = turns(2)
+  const otherThread = createThread(storage, 30)
+  const turnId = startTurn(storage, threadId, 31)
+  const otherTurn = startTurn(storage, otherThread, 32)
+
+  appendEvent(storage, {
+    threadId,
+    turnId,
+    at: 33,
+    event: { type: "user_msg", text: "owner", clientId: "owner", ownerAuthored: true },
+  })
+  appendEvent(storage, {
+    threadId: otherThread,
+    turnId: otherTurn,
+    at: 34,
+    event: { type: "user_msg", text: "other thread", clientId: "other" },
+  })
+  appendEvent(storage, { threadId, turnId, at: 35, event: { type: "text", delta: "reply" } })
+  endTurn(storage, turnId, "done", 36)
+
+  const branch = branchThread(storage, {
+    threadId,
+    throughTurnId: turnId,
+    title: "branch",
+    now: 37,
+  })
+  const history = permissionHistory(storage, threadId, 2)
+  const copied = permissionHistory(storage, branch.threadId, 2)
+
+  expect(history.map(({ message }) => message.text)).toEqual(["owner", "reply"])
+  expect(history.map(({ ownerAuthored }) => ownerAuthored)).toEqual([true, false])
+  expect(copied.map(({ message }) => message.text)).toEqual(["owner", "reply"])
+  expect(copied.map(({ ownerAuthored }) => ownerAuthored)).toEqual([false, false])
+  expect(history.map(({ message }) => message.firstSeq)).toEqual(
+    threadMessages(storage, threadId)
+      .slice(-2)
+      .map(({ firstSeq }) => firstSeq),
+  )
+  expect(copied.map(({ message }) => message.firstSeq)).toEqual(
+    threadMessages(storage, branch.threadId)
+      .slice(-2)
+      .map(({ firstSeq }) => firstSeq),
+  )
+})
 
 test("retrying interrupted turn closure publishes a single interruption in history", () => {
   const { storage, threadId } = turns(0)

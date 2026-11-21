@@ -505,6 +505,8 @@ export function attachmentIds(host: BotHost): string[] {
     UNION ALL SELECT attachments FROM queued WHERE attachments IS NOT NULL
     UNION ALL SELECT attachments FROM bot_requests
       WHERE attachments IS NOT NULL AND status != 'done'
+    UNION ALL SELECT json_extract(answer_payload, '$.files') AS attachments FROM bot_requests
+      WHERE answer_payload IS NOT NULL
     UNION ALL SELECT files AS attachments FROM delegations
       WHERE files IS NOT NULL AND relayed_at IS NULL`
 

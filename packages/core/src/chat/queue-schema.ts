@@ -9,6 +9,7 @@ export const QueuedMessage = z.object({
   id: z.int().positive(),
   text: z.string(),
   attachments: AttachmentRefs.default([]),
+  heldBySteer: z.literal(true).optional(),
 })
 
 export type QueuedMessage = z.infer<typeof QueuedMessage>

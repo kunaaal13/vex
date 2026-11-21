@@ -66,7 +66,9 @@ Run `vex update` or `vex upgrade` to check now. To turn automatic checks off, ru
 
 For the first signed install, stop an older runner while it is idle. Obtain the installer and verifier from a vetted checkout or other independently verified source. Install `release-trust.json` in `~/.vex/runner` from the separate release authority. It contains the Ed25519 public key in `publicKey` and a positive release floor in `minimumSequence`. Run the trusted Bash installer with `--require-signed`, or the trusted Windows installer with `-RequireSigned`. Keep the trust file and signed release state in place across reinstalls. Automatic updates require trust enrollment.
 
-A release operator supplies the offline PEM private key on stdin to `bun --no-env-file apps/runner/scripts/sign-release.ts <runner-assets> <sequence> <version>`. Use a sequence higher than the last signed release. The script produces `release.json` and `release.sig` for the archive in that directory. Keep the private key with the separate signer.
+The normal copy-and-paste install and managed bootstrap do not provision that independent trust on their own. Before enrollment they use the HTTPS origin and the installer's archive checksum. If a signed release passes verification but service activation fails, the installer can restore the previous local service without lowering the accepted release floor. Retry the same signed release or a newer one rather than deleting the receipt.
+
+A release operator supplies the offline PEM private key on stdin to `bun --no-env-file apps/runner/scripts/sign-release.ts <runner-assets> <sequence> <version>`. Use a sequence higher than the last signed release and use the version stored in the archive’s `release-version` file. The script checks that version and produces `release.json` and `release.sig` for the archive in that directory. Keep the private key with the separate signer.
 
 ### Run project CI
 

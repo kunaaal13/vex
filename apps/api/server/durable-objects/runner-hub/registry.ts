@@ -14,6 +14,14 @@ import { closeSessionSockets } from "../../transport/agent-sockets"
 const PAIR_TTL_MS = 10 * 60_000
 const CI_CONTACT_TTL_MS = 60_000
 
+const PairingGeneration = z.string().regex(/^[a-f0-9]{32}$/u)
+const RunnerSocketBinding = z.object({
+  generation: PairingGeneration,
+  helloAt: z.int().nonnegative().nullable(),
+})
+
+type RunnerSocketBinding = z.infer<typeof RunnerSocketBinding>
+
 const RunnerRow = z.object({
   id: z.string(),
   name: z.string(),
@@ -99,6 +107,21 @@ export class RunnerRegistry {
       this.sql.exec("ALTER TABLE runners ADD COLUMN capabilities TEXT NOT NULL DEFAULT '[]'")
     }
 
+    if (!columns.has("pairing_generation")) {
+      this.sql.exec("ALTER TABLE runners ADD COLUMN pairing_generation TEXT NOT NULL DEFAULT ''")
+    }
+
+    this.sql.exec(
+      "UPDATE runners SET pairing_generation = lower(hex(randomblob(16))) WHERE pairing_generation = ''",
+    )
+    // A temporarily rolled-back writer can rotate a token without this column in its query.
+    this.sql.exec(`CREATE TRIGGER IF NOT EXISTS fence_legacy_runner_repair
+      AFTER UPDATE OF token_hash ON runners
+      WHEN NEW.token_hash <> OLD.token_hash AND NEW.pairing_generation = OLD.pairing_generation
+      BEGIN
+        UPDATE runners SET pairing_generation = lower(hex(randomblob(16))) WHERE id = NEW.id;
+      END`)
+
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS pair_codes (code TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)",
     )
@@ -134,6 +157,7 @@ export class RunnerRegistry {
   async pair(code: string, name: string): Promise<{ runnerId: string; secret: string } | null> {
     const secret = randomToken(32)
     const tokenHash = await sha256Text(secret)
+    const generation = crypto.randomUUID().replaceAll("-", "")
     const runnerId = this.storage.transactionSync(() => {
       const [row] = this.sql
         .exec(
@@ -148,13 +172,15 @@ export class RunnerRegistry {
       const id = fixedId ?? randomToken(9)
       const [saved] = this.sql
         .exec<{ id: string }>(
-          `INSERT INTO runners (id, name, token_hash, created_at) VALUES (?, ?, ?, ?)
-           ON CONFLICT (id) DO UPDATE SET token_hash = excluded.token_hash WHERE ? IS NOT NULL
+          `INSERT INTO runners (id, name, token_hash, created_at, pairing_generation) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (id) DO UPDATE SET token_hash = excluded.token_hash,
+             pairing_generation = excluded.pairing_generation WHERE ? IS NOT NULL
            RETURNING id`,
           id,
           fixedId ? "Vex cloud computer" : name,
           tokenHash,
           Date.now(),
+          generation,
           fixedId,
         )
         .toArray()
@@ -168,6 +194,13 @@ export class RunnerRegistry {
 
     this.ciContacts.delete(runnerId)
 
+    this.closeSockets(
+      runnerId,
+      4000,
+      "Runner re-paired",
+      "Could not close all re-paired runner sockets",
+    )
+
     return { runnerId, secret }
   }
 
@@ -175,9 +208,11 @@ export class RunnerRegistry {
   listRunners(): RunnerSummary[] {
     return this.rows().map((row) => {
       const sockets = this.sockets.getWebSockets(row.id)
+      const generation = this.pairingGeneration(row.id)
 
       // A ping answered by auto-response does not wake the hub to touch `last_seen`.
       const pinged = sockets
+        .filter((socket) => readRunnerSocketBinding(socket, generation) !== null)
         .map((socket) => this.sockets.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? 0)
         .reduce((latest, time) => Math.max(latest, time), 0)
 
@@ -215,21 +250,49 @@ export class RunnerRegistry {
     })
     this.ciContacts.delete(runnerId)
 
+    this.closeSockets(
+      runnerId,
+      4001,
+      "Runner removed",
+      "Could not close all removed runner sockets",
+    )
+  }
+
+  private closeSockets(runnerId: string, code: number, reason: string, warning: string): void {
     try {
-      closeSessionSockets(this.sockets.getWebSockets(runnerId), 4001, "Runner removed")
+      closeSessionSockets(this.sockets.getWebSockets(runnerId), code, reason)
     } catch {
-      console.warn("Could not close all removed runner sockets")
+      console.warn(warning)
     }
+  }
+
+  pairingGeneration(runnerId: string): string | null {
+    const [row] = this.sql
+      .exec("SELECT pairing_generation FROM runners WHERE id = ?", runnerId)
+      .toArray()
+    const generation = PairingGeneration.safeParse(row?.pairing_generation)
+
+    return generation.success ? generation.data : null
+  }
+
+  /** Binds a successful upgrade to the same durable generation as the verified token. */
+  async verifyPairingGeneration(runnerId: string, secret: string): Promise<string | null> {
+    if (!secret) return null
+
+    const tokenHash = await sha256Text(secret)
+    const [row] = this.sql
+      .exec("SELECT token_hash, pairing_generation FROM runners WHERE id = ?", runnerId)
+      .toArray()
+    const generation = PairingGeneration.safeParse(row?.pairing_generation)
+
+    return row?.token_hash === tokenHash && generation.success ? generation.data : null
   }
 
   /** Whether a runner's id and secret match a paired runner: for its plain HTTPS calls. */
   async verifyRunner(runnerId: string, secret: string, ciPoll = false): Promise<boolean> {
-    if (!secret) return false
+    const generation = await this.verifyPairingGeneration(runnerId, secret)
 
-    const tokenHash = await sha256Text(secret)
-    const [row] = this.sql.exec("SELECT token_hash FROM runners WHERE id = ?", runnerId).toArray()
-
-    if (row?.token_hash !== tokenHash) return false
+    if (!generation || this.pairingGeneration(runnerId) !== generation) return false
 
     if (ciPoll) this.ciContacts.set(runnerId, Date.now())
 
@@ -296,5 +359,39 @@ export class RunnerRegistry {
       JSON.stringify(message.capabilities),
       runnerId,
     )
+  }
+}
+
+/** Unbound legacy attachments and peers from a prior pairing never become current. */
+export function readRunnerSocketBinding(
+  socket: Pick<WebSocket, "deserializeAttachment">,
+  generation: string | null,
+): RunnerSocketBinding | null {
+  if (generation === null) return null
+
+  const bound = RunnerSocketBinding.safeParse(socket.deserializeAttachment())
+
+  return bound.success && bound.data.generation === generation ? bound.data : null
+}
+
+/** Never accept a second current peer if closing a still-trusted socket fails. */
+export function replaceRunnerSockets(sockets: WebSocket[], generation: string): boolean {
+  const current = sockets.filter(
+    (socket) => socket.readyState === WebSocket.OPEN && readRunnerSocketBinding(socket, generation),
+  )
+  const trusted = new Set(current)
+
+  try {
+    closeSessionSockets(sockets, 4000, "Replaced", (socket) => !trusted.has(socket))
+  } catch {
+    // Ineligible sockets cannot receive or answer work even when their close fails.
+  }
+
+  try {
+    closeSessionSockets(current, 4000, "Replaced")
+
+    return true
+  } catch {
+    return false
   }
 }

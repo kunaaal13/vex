@@ -396,7 +396,21 @@ export class HubCredentials {
         context,
       )
 
-      if (plaintext.trim() === key.trim()) return true
+      if (plaintext.trim() === key.trim()) {
+        // Replay a lost acknowledgement only while the exact opened row is still current.
+        const current = this.deps.storage.sql
+          .exec(
+            `SELECT 1 FROM api_keys WHERE provider = ? AND ciphertext = ? AND iv = ?`,
+            provider,
+            row.ciphertext,
+            row.iv,
+          )
+          .toArray()
+
+        if (current.length > 0) return true
+
+        continue
+      }
 
       const currentHash = await sha256Text(plaintext.trim())
 

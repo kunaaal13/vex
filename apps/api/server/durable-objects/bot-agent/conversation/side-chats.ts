@@ -67,57 +67,89 @@ export async function openSideChat(
 ): Promise<ThreadSummary> {
   const { threadId, text, requestId, timezone } = OpenSideChatInput.parse(input)
 
-  const receipt = sideChatForRequest(host.storage, requestId, threadId)
+  const questionHash = await sha256Text(text)
+  const receipt = sideChatForRequest(host.storage, requestId, threadId, questionHash)
 
   if (receipt === "conflict") {
-    throw socketError("conflict", "This side-chat request was already used for a different chat.")
-  }
-
-  if (receipt !== null) {
-    const existing = summaryOf(host, receipt)
-
-    if (!existing) throw socketError("not_found", "That side chat was archived")
-
-    return existing
-  }
-
-  const parent = summaryOf(host, threadId)
-
-  if (!parent) throw socketError("not_found", "No such chat")
-
-  const now = Date.now()
-
-  const sideId = createSideChat(host.storage, {
-    threadId,
-    requestId,
-    title: sideChatTitle(text),
-    now,
-  })
-
-  if (sideId === null) {
     throw socketError(
-      "invalid_input",
-      "Side chats fork a chat's context. Wait for its first reply.",
+      "conflict",
+      "This side-chat request was already used for a different chat or question.",
     )
   }
 
-  publishThreads(host)
-  // Idle cleanup must not block admission of the side chat's first question.
-  host.waitUntil(
-    Promise.resolve()
-      .then(() =>
-        host.schedule(new Date(now + SIDE_CHAT_IDLE_MS), "expireSideChat", { threadId: sideId }),
+  let sideId = receipt?.threadId ?? null
+
+  if (sideId === null) {
+    if (!summaryOf(host, threadId)) throw socketError("not_found", "No such chat")
+
+    const now = Date.now()
+
+    sideId = createSideChat(host.storage, {
+      threadId,
+      requestId,
+      questionHash,
+      title: sideChatTitle(text),
+      now,
+    })
+
+    if (sideId === null) {
+      throw socketError(
+        "invalid_input",
+        "Side chats fork a chat's context. Wait for its first reply.",
       )
-      .catch(() => {
-        console.warn("Could not schedule side chat expiry.")
-      }),
-  )
+    }
 
-  const sendInput: SendInput = { threadId: sideId, text, clientId: `side:${sideId}` }
+    const openedId = sideId
 
-  if (timezone) sendInput.timezone = timezone
+    // Idle cleanup and broadcasting must not block admission of the side chat's first question.
+    host.waitUntil(
+      Promise.resolve()
+        .then(() =>
+          host.schedule(new Date(now + SIDE_CHAT_IDLE_MS), "expireSideChat", {
+            threadId: openedId,
+          }),
+        )
+        .catch(() => {
+          console.warn("Could not schedule side chat expiry.")
+        }),
+    )
 
-  await send(host, sendInput, "composer")
+    try {
+      publishThreads(host)
+    } catch {
+      console.warn("Could not publish new side chat.")
+    }
+  } else if (!summaryOf(host, sideId)) {
+    throw socketError("not_found", "That side chat was archived")
+  }
+
+  const clientId = `side:${sideId}`
+  // The fork can survive a failed send. Resume only its first question, not a turn already admitted.
+  const admitted = host.storage.sql
+    .exec(
+      `SELECT 1 FROM events WHERE thread_id = ? AND client_id = ?
+       UNION ALL SELECT 1 FROM queued WHERE thread_id = ? AND client_id = ? LIMIT 1`,
+      sideId,
+      clientId,
+      sideId,
+      clientId,
+    )
+    .toArray()
+
+  if (admitted.length === 0) {
+    if (receipt?.legacy) {
+      throw socketError(
+        "conflict",
+        "This side chat opened, but its first question was not saved. Open the side chat and send it there.",
+      )
+    }
+
+    const sendInput: SendInput = { threadId: sideId, text, clientId }
+
+    if (timezone) sendInput.timezone = timezone
+
+    await send(host, sendInput, "composer")
+  }
 
   const created = summaryOf(host, sideId)
 
