@@ -22,6 +22,12 @@ import { threadMessages } from "@vex/server/chat/history-store"
 import { createThread, endTurn, listThreads, startTurn } from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
+import {
+  bindChatProject,
+  bindChatRunner,
+  chatProjectOf,
+  chatRunnerOf,
+} from "@vex/server/projects/chat-project-store"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import {
@@ -30,6 +36,7 @@ import {
   createSideChat,
   markBroughtBack,
   notesOf,
+  sideChatByRequest,
   sideChatOf,
   turnBefore,
 } from "./side-chat-store"
@@ -171,14 +178,28 @@ test("a note does not move its turn's footer", () => {
   expect(times[0]?.lastSeq).toBe(1)
 })
 
+const PROJECT = {
+  projectId: 4,
+  environment: "worktree",
+  worktreePath: "/fixture/project/.vex/worktrees/chat",
+  branch: "vex/chat",
+} as const
+const RUNNER = { kind: "runner", runnerId: "fixture-runner" } as const
+
 /** A chat with one finished turn: a question and its reply. */
-function setupChat() {
+function setupChat(withWorkspace = false) {
   const { storage, close } = sqliteStorage()
 
   cleanup.push(close)
   applyMigrations(storage, BOT_AGENT_MIGRATIONS)
 
   const threadId = createThread(storage, 0, "Trip")
+
+  if (withWorkspace) {
+    bindChatProject(storage, threadId, PROJECT)
+    bindChatRunner(storage, threadId, RUNNER, false)
+  }
+
   const first = startTurn(storage, threadId, 1)
 
   appendEvent(storage, {
@@ -266,6 +287,38 @@ describe("side chat store", () => {
     expect(
       createSideChat(storage, { threadId: empty, requestId: "req-abcdef", title: "x", now: 1 }),
     ).toBeNull()
+  })
+
+  test.each([
+    { step: "receipt", trigger: "BEFORE INSERT ON side_chats" },
+    { step: "workspace binding", trigger: "BEFORE UPDATE OF runs_on ON threads" },
+  ])("a failed $step rolls back the fork and allows the same request to retry", ({ trigger }) => {
+    const { storage, threadId } = setupChat(true)
+    const input = { threadId, requestId: "fixture-retry", title: "Fixture side chat", now: 20 }
+    const counts = () =>
+      storage.sql
+        .exec(`SELECT (SELECT COUNT(*) FROM threads) AS threads,
+          (SELECT COUNT(*) FROM turns) AS turns, (SELECT COUNT(*) FROM events) AS events,
+          (SELECT COUNT(*) FROM messages) AS messages`)
+        .one()
+    const before = counts()
+
+    storage.sql.exec(`CREATE TRIGGER fail_side_chat ${trigger}
+      BEGIN SELECT RAISE(ABORT, 'Fixture side chat write failed'); END`)
+
+    expect(() => createSideChat(storage, input)).toThrow("Fixture side chat write failed")
+    expect(sideChatByRequest(storage, input.requestId)).toBeNull()
+    expect(counts()).toEqual(before)
+
+    storage.sql.exec("DROP TRIGGER fail_side_chat")
+    const sideId = createSideChat(storage, input)
+
+    if (sideId === null) throw new Error("The retry did not create a side chat")
+
+    expect(sideChatByRequest(storage, input.requestId)?.thread_id).toBe(sideId)
+    expect(threadMessages(storage, sideId).map(({ text }) => text)).toEqual(["Plan Goa", "Ok"])
+    expect(chatProjectOf(storage, sideId)).toEqual(PROJECT)
+    expect(chatRunnerOf(storage, sideId)).toEqual(RUNNER)
   })
 
   test("reads notes back with their turn, and the turn before", () => {

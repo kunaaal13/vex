@@ -2,6 +2,7 @@ import { type ChatNote, sideMessagesAfter } from "@vex/core/chat/side-chats"
 import { branchThread } from "@vex/server/chat/event-store"
 import { lastSeqOf, threadMessages } from "@vex/server/chat/history-store"
 import { EventRow, SideChatRow } from "@vex/server/database/bot-agent"
+import { copyChatProject } from "@vex/server/projects/chat-project-store"
 
 import { toEventRecord } from "./rows"
 
@@ -92,8 +93,8 @@ export function turnBefore(
 
 /**
  * Forks `threadId` through its newest finished turn into a new side chat titled `title` (a
- * running turn stays in the parent). Returns the side chat's id, or null when the chat has no
- * finished turn to fork from.
+ * running turn stays in the parent). The fork, workspace placement and receipt commit together.
+ * Returns null when the chat has no finished turn to fork from.
  */
 export function createSideChat(
   storage: DurableObjectStorage,
@@ -103,24 +104,27 @@ export function createSideChat(
 
   if (through === null) return null
 
-  const fork = branchThread(storage, {
-    threadId: input.threadId,
-    throughTurnId: through,
-    title: input.title,
-    now: input.now,
+  return storage.transactionSync(() => {
+    const fork = branchThread(storage, {
+      threadId: input.threadId,
+      throughTurnId: through,
+      title: input.title,
+      now: input.now,
+    })
+
+    storage.sql.exec(
+      `INSERT INTO side_chats (thread_id, parent_thread_id, request_id, forked_seq, created_at)
+        VALUES (?, ?, ?, ?, ?)`,
+      fork.threadId,
+      input.threadId,
+      input.requestId,
+      lastSeqOf(storage, fork.threadId),
+      input.now,
+    )
+    copyChatProject(storage, input.threadId, fork.threadId)
+
+    return fork.threadId
   })
-
-  storage.sql.exec(
-    `INSERT INTO side_chats (thread_id, parent_thread_id, request_id, forked_seq, created_at)
-      VALUES (?, ?, ?, ?, ?)`,
-    fork.threadId,
-    input.threadId,
-    input.requestId,
-    lastSeqOf(storage, fork.threadId),
-    input.now,
-  )
-
-  return fork.threadId
 }
 
 /** Marks what a side chat brought back, so the next "Bring back" starts after `seq`. */

@@ -43,7 +43,6 @@ import {
   turnBefore,
 } from "@vex/server/chat/side-chat-store"
 import { archiveThread, listThreads, openTurnOf, threadExists } from "@vex/server/chat/thread-store"
-import { copyChatProject } from "@vex/server/projects/chat-project-store"
 import { getAgentByName } from "agents"
 
 import type { BotHost } from "../host"
@@ -97,9 +96,6 @@ export async function openSideChat(
       "Side chats fork a chat's context. Wait for its first reply.",
     )
   }
-
-  // The aside works where its chat does: the same project folder or worktree.
-  copyChatProject(host.storage, threadId, sideId)
 
   publishThreads(host)
   // Idle cleanup must not block admission of the side chat's first question.
