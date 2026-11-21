@@ -24,6 +24,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
+import { AmbientBackground } from "@/shared/ui/effects/ambient-background"
 import { IconButton } from "@/shared/ui/icon-button"
 import {
   AlarmClock,
@@ -397,7 +398,12 @@ const ALL_CLEAR = {
 function AllClear({ filter }: { filter: Filter }) {
   const copy = ALL_CLEAR[filter]
 
-  return <EmptyState title={copy.title} description={copy.description} className="py-2" />
+  return (
+    <div className="relative min-h-64 overflow-hidden">
+      <AmbientBackground />
+      <EmptyState title={copy.title} description={copy.description} className="relative py-2" />
+    </div>
+  )
 }
 
 /** One chat's row; `children` (a waiting card's answer) sits under it, aligned with the text. */

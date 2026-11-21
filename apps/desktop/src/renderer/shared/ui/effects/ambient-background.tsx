@@ -6,24 +6,29 @@ import { type BackgroundStyle, useBackgroundStyle } from "@/shared/hooks/use-bac
 import { AmbientDots } from "./ambient-dots"
 
 /**
- * The ambient texture behind Home and empty chats: none, the dot matrix field, or the dithered
- * artwork. It draws in the theme's own ink at a tokenised strength, so a preset tints its own
- * background and the layer fades out before it reaches anything anyone has to read.
+ * Where the dot field shows: brightest around the middle of the surface, gone before its edges. One
+ * shape for every surface that carries the texture, so Home, an empty chat and sign-in match.
  */
-export function AmbientBackground({ dotMask }: { dotMask: string }) {
+const DOT_MASK = "[mask-image:radial-gradient(ellipse_75%_65%_at_50%_44%,#000_28%,transparent_78%)]"
+
+/**
+ * The ambient texture behind open, empty surfaces (Home, an empty chat, sign-in, an all-clear
+ * inbox): none, the dot matrix field, or the dithered artwork, as chosen in Appearance. It draws in
+ * the theme's own ink at a tokenised strength, so a preset tints its own background. Place it in a
+ * `relative` box outside any scroller, so it stays behind the window rather than scrolling away.
+ */
+export function AmbientBackground() {
   const [style] = useBackgroundStyle()
 
-  return <AmbientTexture style={style} dotMask={dotMask} />
+  return <AmbientTexture style={style} />
 }
 
 /** The texture alone, at the size of the surface it draws on. */
 export function AmbientTexture({
   style,
-  dotMask,
   className,
 }: {
   style: BackgroundStyle
-  dotMask?: string
   className?: string
 }) {
   const [hasShownDots, setHasShownDots] = useState(style === "dots")
@@ -33,7 +38,7 @@ export function AmbientTexture({
   return (
     <>
       {hasShownDots ? (
-        <AmbientDots enabled={style === "dots"} className={cn(dotMask, className)} />
+        <AmbientDots enabled={style === "dots"} className={cn(DOT_MASK, className)} />
       ) : null}
       {style === "dither" ? (
         <div
@@ -47,7 +52,7 @@ export function AmbientTexture({
 
 /**
  * A still sample of a texture for a preview: CSS only, so a grid of previews runs no canvas and no
- * animation loop.
+ * animation loop. It matches the live texture's grain and ink, cropped to the preview's size.
  */
 export function TextureSample({
   style,
@@ -59,7 +64,12 @@ export function TextureSample({
   if (style === "plain") return null
 
   if (style === "dither")
-    return <div aria-hidden="true" className={cn("ambient-texture absolute inset-0", className)} />
+    return (
+      <div
+        aria-hidden="true"
+        className={cn("ambient-texture ambient-texture-sample absolute inset-0", className)}
+      />
+    )
 
   return (
     <div aria-hidden="true" className={cn("ambient-dot-preview absolute inset-0", className)} />

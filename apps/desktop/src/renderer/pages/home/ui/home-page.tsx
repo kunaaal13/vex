@@ -233,66 +233,72 @@ export function HomePage({ user }: { user: SessionUser }) {
   const period = greetingPeriod(hour)
 
   return (
-    <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <AmbientBackground dotMask="[mask-image:radial-gradient(ellipse_75%_65%_at_50%_42%,#000_30%,transparent_78%)]" />
-      {/* The hero inset lifts the greeting and box a little above the middle. */}
-      <PageBody inset="hero" className="relative flex-1">
-        <section aria-label={vector ? "Ask Vector" : "Home"} className="grid gap-7">
-          <NeedsYou count={needsYou} />
-          <div className="min-w-0 text-center">
-            <HomeGreeting
-              key={`${userId}:${period}`}
-              name={name}
-              userId={userId}
-              hour={hour}
-              period={period}
-            />
-          </div>
-          {showDraft ? <HomeComposerDraft draft={pendingDraft} /> : null}
-          {vector ? (
-            <Suspense fallback={null}>
-              <VectorComposer userId={userId} vector={vector} pendingDraft={pendingDraft} />
-            </Suspense>
-          ) : null}
-          {start.kind === "failed" ? (
-            <div role="alert" className="grid justify-items-center gap-2 text-md text-destructive">
-              <p>Could not load Vector.</p>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={bots.isFetching}
-                onClick={() => void bots.refetch()}
-              >
-                Try again
-              </Button>
+    <main className="relative flex min-h-0 flex-1 flex-col">
+      {/* Outside the scroller, so the texture stays behind the window instead of scrolling away. */}
+      <AmbientBackground />
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {/* The hero inset lifts the greeting and box a little above the middle. */}
+        <PageBody inset="hero" className="relative flex-1">
+          <section aria-label={vector ? "Ask Vector" : "Home"} className="grid gap-7">
+            <NeedsYou count={needsYou} />
+            <div className="min-w-0 text-center">
+              <HomeGreeting
+                key={`${userId}:${period}`}
+                name={name}
+                userId={userId}
+                hour={hour}
+                period={period}
+              />
             </div>
-          ) : null}
-          {start.kind === "first-bot" ? (
-            <StartBlock
-              title="No bots yet"
-              line="Bots do the work in Vex. Tell one what you need and it takes it from there."
-            >
-              <Button render={<Link to="/bots/new" />}>New bot</Button>
-            </StartBlock>
-          ) : null}
-          {start.kind === "no-vector" ? (
-            <StartBlock
-              title="Vector isn't available right now"
-              line="Reload your bots, or open one from the sidebar."
-            >
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={bots.isFetching}
-                onClick={() => void bots.refetch()}
+            {showDraft ? <HomeComposerDraft draft={pendingDraft} /> : null}
+            {vector ? (
+              <Suspense fallback={null}>
+                <VectorComposer userId={userId} vector={vector} pendingDraft={pendingDraft} />
+              </Suspense>
+            ) : null}
+            {start.kind === "failed" ? (
+              <div
+                role="alert"
+                className="grid justify-items-center gap-2 text-md text-destructive"
               >
-                Reload bots
-              </Button>
-            </StartBlock>
-          ) : null}
-          {yours ? <BotShortcuts bots={yours} inbox={inboxItems} /> : null}
-        </section>
-      </PageBody>
+                <p>Could not load Vector.</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={bots.isFetching}
+                  onClick={() => void bots.refetch()}
+                >
+                  Try again
+                </Button>
+              </div>
+            ) : null}
+            {start.kind === "first-bot" ? (
+              <StartBlock
+                title="No bots yet"
+                line="Bots do the work in Vex. Tell one what you need and it takes it from there."
+              >
+                <Button render={<Link to="/bots/new" />}>New bot</Button>
+              </StartBlock>
+            ) : null}
+            {start.kind === "no-vector" ? (
+              <StartBlock
+                title="Vector isn't available right now"
+                line="Reload your bots, or open one from the sidebar."
+              >
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={bots.isFetching}
+                  onClick={() => void bots.refetch()}
+                >
+                  Reload bots
+                </Button>
+              </StartBlock>
+            ) : null}
+            {yours ? <BotShortcuts bots={yours} inbox={inboxItems} /> : null}
+          </section>
+        </PageBody>
+      </div>
     </main>
   )
 }

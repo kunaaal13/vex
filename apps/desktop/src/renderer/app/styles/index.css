@@ -228,7 +228,7 @@
   --sidebar-primary: #2e2e2e;
   --sidebar-primary-foreground: #f7f7f7;
   --composer-surface: #f7f7f7;
-  --dot-ink: rgb(46 46 46 / 0.55);
+  --dot-ink: rgb(46 46 46 / 1);
   --dither-ink: rgb(46 46 46 / 0.24);
   --app-shadow-control: 0 1px 2px rgb(0 0 0 / 0.08);
   --app-shadow-composer: 0 4px 18px -6px rgb(46 46 46 / 0.07);
@@ -248,7 +248,9 @@
 
   /* ── Aliases ─────────────────────────────────────────── */
   --dither-artwork: url("../../shared/assets/backgrounds/dither.png");
-  --dither-vignette: radial-gradient(ellipse 78% 72% at 50% 40%, #000 32%, transparent 82%);
+  --dither-size: 1440px 900px;
+  --dither-position: 70% 72%;
+  --dither-vignette: radial-gradient(ellipse 85% 80% at 62% 58%, #000 35%, transparent 85%);
   --app-surface-divider: var(--border);
   --surface-border: var(--border-heavy);
   --sidebar-border: var(--border);
@@ -323,7 +325,7 @@
     --sidebar-primary: #f2f2f2;
     --sidebar-primary-foreground: #0a0a0a;
     --composer-surface: #0a0a0a;
-    --dot-ink: rgb(242 242 242 / 0.55);
+    --dot-ink: rgb(242 242 242 / 0.5);
     --dither-ink: rgb(242 242 242 / 0.24);
     --app-shadow-control: 0 1px 2px rgb(0 0 0 / 0.24);
     --app-shadow-composer: 0 6px 24px -10px rgb(0 0 0 / 0.3);
@@ -1024,39 +1026,54 @@ html:active-view-transition-type(tab) {
 
 /*
  * The ambient texture: an ordered-dither field drawn in the theme's own ink, so a preset tints its
- * own background. The artwork fades out through a vignette, which keeps the busy part of the
- * pattern where the page is empty and the edges quiet behind text.
+ * own background. The artwork is drawn at its own pixel size, never scaled to the page: a Bayer
+ * cell is exactly 2 CSS pixels, and `pixelated` keeps every cell a hard edge rather than a blur. A
+ * scaled mask lands cells on fractional pixels, which blurs the pattern into a grey haze (smoothed)
+ * or bands it with moiré (pixelated). The artwork leans right and low, toward its ridges and halo,
+ * and fades out through a vignette before the page's edges.
  */
 .ambient-texture {
   background-color: var(--dither-ink);
+  image-rendering: pixelated;
   -webkit-mask-image: var(--dither-artwork), var(--dither-vignette);
-  -webkit-mask-position:
-    64% 50%,
-    center;
+  -webkit-mask-position: var(--dither-position), center;
   -webkit-mask-size:
-    cover,
+    var(--dither-size),
     100% 100%;
   -webkit-mask-repeat: no-repeat, no-repeat;
   -webkit-mask-composite: source-in;
   mask-image: var(--dither-artwork), var(--dither-vignette);
-  mask-position:
-    64% 50%,
-    center;
+  mask-position: var(--dither-position), center;
   mask-size:
-    cover,
+    var(--dither-size),
     100% 100%;
   mask-repeat: no-repeat, no-repeat;
   mask-composite: intersect;
 }
 
-.ambient-dot-preview {
-  background-image: radial-gradient(circle, var(--dot-ink) 0.6px, transparent 1px);
-  background-size: 7px 7px;
-  mask-image: radial-gradient(ellipse at center, black 20%, transparent 74%);
+/* A still sample for a preview: one device-independent pixel per cell, so a tile shows a stretch of
+   ridges rather than the whole artwork squeezed into mush. */
+.ambient-texture-sample {
+  --dither-size: 720px 450px;
+  --dither-vignette: linear-gradient(#000, #000);
 }
 
+/* The live field's grid in CSS: 8px pitch and 2px square dots, in the same ink at about the
+   field's average strength, so a preview promises what the page draws. */
+.ambient-dot-preview {
+  /* One 2px square in the corner of each 8px cell. */
+  background-image: conic-gradient(from 270deg at 2px 2px, var(--dot-ink) 25%, transparent 0);
+  background-position: 3px 3px;
+  background-size: 8px 8px;
+  opacity: 0.35;
+  mask-image: radial-gradient(ellipse at center, #000 20%, transparent 74%);
+}
+
+/* The texture is decoration; a forced palette has no ink to tint it with. */
 @media (forced-colors: active) {
-  .ambient-texture {
+  .ambient-texture,
+  .ambient-dot-preview,
+  [data-ambient-dots] {
     display: none;
   }
 }

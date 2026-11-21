@@ -39,12 +39,12 @@ try {
   // than painted: it would carry names this build no longer sets or reads. The runtime writes the
   // current one during this launch.
   try {
-    localStorage.removeItem("vex-theme-variables-v3")
+    localStorage.removeItem("vex-theme-variables-v4")
   } catch {
     // Storage blocked: nothing to clear.
   }
 
-  var saved = JSON.parse(localStorage.getItem("vex-theme-variables-v4") || "null")
+  var saved = JSON.parse(localStorage.getItem("vex-theme-variables-v5") || "null")
   var variables = saved && saved[dark ? "dark" : "light"]
 
   if (variables) {

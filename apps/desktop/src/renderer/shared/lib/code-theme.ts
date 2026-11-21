@@ -33,6 +33,10 @@ export const CODE_THEMES = {
   gruvbox: { name: "Gruvbox", light: "gruvbox-light-medium", dark: "gruvbox-dark-medium" },
   kanagawa: { name: "Kanagawa", light: "kanagawa-lotus", dark: "kanagawa-wave" },
   solarized: { name: "Solarized", light: "solarized-light", dark: "solarized-dark" },
+  // Dark-only schemes: the scheme's own theme in dark, and a neutral light theme beside it.
+  dracula: { name: "Dracula", light: "github-light", dark: "dracula" },
+  nord: { name: "Nord", light: "github-light", dark: "nord" },
+  "tokyo-night": { name: "Tokyo Night", light: "github-light", dark: "tokyo-night" },
 } satisfies Record<string, CodeTheme>
 
 export type CodeThemeId = keyof typeof CODE_THEMES
