@@ -106,6 +106,7 @@ export class HubCredentials {
   private userKey: Promise<CryptoKey> | undefined
   private rotation: Promise<CredentialRotationReport> | undefined
   private customProviderIntent = 0
+  private readonly apiKeyIntents = new Map<ApiKeyProvider, symbol>()
 
   constructor(private readonly deps: HubCredentialsDependencies) {}
 
@@ -226,23 +227,44 @@ export class HubCredentials {
 
   async setApiKey(input: SetApiKeyInput): Promise<ApiKeySummary> {
     const { provider, key } = input
+    const intent = this.markApiKeyIntent(provider)
+    const assertCurrent = () => {
+      if (intent && this.apiKeyIntents.get(provider) !== intent) {
+        throw new Error("A newer API key change superseded this save.")
+      }
+    }
     const gateway =
       input.provider === "cloudflare-gateway" ? CloudflareGatewayCredential.parse(input) : null
     const refused = gateway ? null : await this.deps.checkKey(provider, key)
+
+    assertCurrent()
 
     // A provider that answers and refuses the key means the key is wrong: say so instead of
     // storing something the first turn will fail on. An unreachable provider is stored as it is.
     if (refused) throw new Error(refused)
 
-    const summary = await this.storeKey(
+    const { summary, sealed } = await this.prepareApiKey(
       provider,
       gateway ? JSON.stringify(gateway) : key,
       key.slice(-4),
     )
 
+    assertCurrent()
+    this.storeSealedKey(summary, sealed)
     this.refreshKeyModels(provider)
 
     return summary
+  }
+
+  /** Orders explicit changes to one standard provider during this hub's lifetime. */
+  private markApiKeyIntent(provider: ApiKeyProvider): symbol | undefined {
+    if (provider === CODEX_LOGIN_PROVIDER || provider === "claude-auth") return undefined
+
+    const intent = Symbol()
+
+    this.apiKeyIntents.set(provider, intent)
+
+    return intent
   }
 
   private refreshKeyModels(provider: ApiKeyProvider): void {
@@ -369,16 +391,30 @@ export class HubCredentials {
     key: string,
     last4 = key.slice(-4),
   ): Promise<ApiKeySummary> {
+    const { summary, sealed } = await this.prepareApiKey(provider, key, last4)
+
+    this.storeSealedKey(summary, sealed)
+
+    return summary
+  }
+
+  private async prepareApiKey(
+    provider: ApiKeyProvider,
+    key: string,
+    last4: string,
+  ): Promise<{ summary: ApiKeySummary; sealed: Sealed }> {
     const sealed = await seal(await this.key(), key, `api_keys:${provider}`)
     const summary: ApiKeySummary = { provider, last4, addedAt: Date.now() }
 
+    return { summary, sealed }
+  }
+
+  private storeSealedKey(summary: ApiKeySummary, sealed: Sealed): void {
     this.deps.storage.transactionSync(() => {
       this.writeSealedKey(summary, sealed)
 
-      if (provider === CODEX_LOGIN_PROVIDER) this.advanceCodexLoginFence(null)
+      if (summary.provider === CODEX_LOGIN_PROVIDER) this.advanceCodexLoginFence(null)
     })
-
-    return summary
   }
 
   private writeSealedKey(summary: ApiKeySummary, sealed: Sealed): void {
@@ -493,6 +529,7 @@ export class HubCredentials {
   removeApiKey(input: RemoveApiKeyInput): void {
     const { provider } = input
 
+    this.markApiKeyIntent(provider)
     this.deps.storage.transactionSync(() => {
       this.deps.sql`DELETE FROM api_keys WHERE provider = ${provider}`
 

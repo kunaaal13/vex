@@ -381,6 +381,103 @@ test.each(["remove", "replace"])(
   },
 )
 
+test.each(["remove", "replace", "another provider"])(
+  "a pending provider key save respects a later change: %s",
+  async (change) => {
+    const { storage, close } = sqliteStorage()
+
+    try {
+      applyMigrations(storage, USER_HUB_MIGRATIONS)
+
+      const preparing = Promise.withResolvers<void>()
+      const resume = Promise.withResolvers<void>()
+      const older = "fixture-key-older"
+      const newer = "fixture-key-newer"
+      const hold = async () => {
+        preparing.resolve()
+        await resume.promise
+      }
+      const credentials = new HubCredentials({
+        name: "test-user",
+        sql: hubSql(storage),
+        storage,
+        env: { MASTER_KEY: Buffer.alloc(32, 1).toString("base64") },
+        verifyMcpTokens: emptyMcpRotation,
+        refreshModels: () => {},
+        checkKey: async (_provider, key) => {
+          if (change !== "replace" && key === older) await hold()
+
+          return null
+        },
+      })
+      const seedModels = (model: string) => {
+        storage.sql.exec(
+          "INSERT INTO model_lists (engine_id, models, fetched_at) VALUES ('openai', ?, 0)",
+          JSON.stringify([model]),
+        )
+      }
+      const modelRows = () =>
+        storage.sql.exec("SELECT models FROM model_lists WHERE engine_id = 'openai'").toArray()
+
+      await credentials.storeKey("openai", "initial-fixture-key")
+      seedModels("initial-model")
+
+      if (change === "replace") {
+        const key = await credentials.key()
+        let held = false
+
+        credentials.key = async () => {
+          if (held) return key
+
+          held = true
+          await hold()
+
+          return key
+        }
+      }
+
+      const delayed = credentials
+        .setApiKey({ provider: "openai", key: older })
+        .catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))
+
+      try {
+        await preparing.promise
+
+        if (change === "remove") credentials.removeApiKey({ provider: "openai" })
+
+        if (change === "replace") {
+          await credentials.setApiKey({ provider: "openai", key: newer })
+          expect(modelRows()).toEqual([])
+          seedModels("new-model")
+        }
+
+        if (change === "another provider") {
+          await credentials.setApiKey({ provider: "anthropic", key: newer })
+        }
+      } finally {
+        resume.resolve()
+      }
+
+      if (change === "another provider") {
+        expect(await delayed).toMatchObject({ provider: "openai", last4: older.slice(-4) })
+        expect(await credentials.getApiKey("openai")).toBe(older)
+        expect(await credentials.getApiKey("anthropic")).toBe(newer)
+        expect(modelRows()).toEqual([])
+
+        return
+      }
+
+      expect(await delayed).toBe("A newer API key change superseded this save.")
+      expect(await credentials.getApiKey("openai")).toBe(change === "remove" ? null : newer)
+      expect(modelRows()).toEqual(
+        change === "remove" ? [] : [{ models: JSON.stringify(["new-model"]) }],
+      )
+    } finally {
+      close()
+    }
+  },
+)
+
 test("a provider key removed while opening is not returned", async () => {
   const { storage, close } = sqliteStorage()
 
