@@ -87,6 +87,7 @@ function setup() {
     env: { VEX_ORIGIN: "https://app.tryvex.cc" },
     sql,
     hasBot: (id) => id === bot.id,
+    hasRoom: () => false,
     hasConnections: () => true,
     hasOpenCard: async () => false,
     hasOpenPermissionRequest: async () => false,

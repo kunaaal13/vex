@@ -373,6 +373,7 @@ export class UserHub extends Agent<Env> {
       sql: this.sql.bind(this),
       getBot: (id) => this.bots.getBot(id),
       hasBot: (id) => this.bots.hasBot(id),
+      hasRoom: (id) => this.rooms.hasRoom(id),
       hasConnections: () => [...this.getConnections()].length > 0,
       hasOpenCard: async (botId, cardId) => {
         const bot = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, botId))

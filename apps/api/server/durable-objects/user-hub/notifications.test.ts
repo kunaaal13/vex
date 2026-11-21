@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 
-import { deskNotice } from "@vex/core/notify/push-messages"
+import { deskNotice, type PushNotice, roomNotice } from "@vex/core/notify/push-messages"
+import { NotificationMessage } from "@vex/core/notify/schema"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { dismissDeskCard, markActed, postDeskCard, snoozeDeskCard } from "@vex/server/desk/store"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
@@ -8,6 +9,7 @@ import { nextNoticeDue, notificationRecords } from "@vex/server/notify/outbox"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import { HubNotifications } from "./notifications"
+import { UserHubRooms } from "./rooms"
 
 const cleanups: (() => void)[] = []
 
@@ -15,7 +17,7 @@ afterEach(() => {
   for (const close of cleanups.splice(0)) close()
 })
 
-function fixture(legacy = false) {
+function fixture(legacy = false, hasConnections = () => true) {
   const { storage, close } = sqliteStorage()
   const messages: string[] = []
   const sql = <T>(
@@ -30,13 +32,15 @@ function fixture(legacy = false) {
 
   cleanups.push(close)
   applyMigrations(storage, USER_HUB_MIGRATIONS)
+  const rooms = new UserHubRooms({ storage, sql, destroyRoom: async () => {} })
   const hub = new HubNotifications({
     env: { VEX_ORIGIN: "https://example.com" },
     storage,
     sql,
     getBot: () => null,
     hasBot: () => true,
-    hasConnections: () => true,
+    hasRoom: (id) => rooms.hasRoom(id),
+    hasConnections,
     hasOpenCard: async () => false,
     hasOpenPermissionRequest: async () => false,
     sessionCanNotify: async () => false,
@@ -79,8 +83,88 @@ function fixture(legacy = false) {
     hub.queueNotice(notice)
   }
 
-  return { storage, card, notice, hub, messages }
+  return { storage, card, notice, hub, messages, rooms }
 }
+
+test("a room reply retry is suppressed only for a recognized notice of a deleted room", async () => {
+  let connected = false
+  const { storage, notice: desk, hub, messages, rooms } = fixture(false, () => connected)
+
+  storage.sql.exec(
+    `INSERT INTO bots (id, name, role, avatar, engine_id, model, created_at)
+     VALUES (1, 'Fixture Bot', '', 'orb', 'openai', '', 0)`,
+  )
+
+  const removed = rooms.createRoom({ name: "Removed fixture room", botIds: [1] })
+  const current = rooms.createRoom({ name: "Current fixture room", botIds: [1] })
+  const deletedNotice = roomNotice(
+    removed,
+    [{ name: "Fixture Bot", text: "Do not deliver this fixture preview" }],
+    "fixture-removed",
+  )
+  const currentNotice = roomNotice(
+    current,
+    [{ name: "Fixture Bot", text: "Current fixture preview" }],
+    "fixture-current",
+  )
+  const similar = { ...deletedNotice, title: "Fixture update", body: "An unrelated fixture update" }
+  const prefix = `room:${removed.id}:`
+  const lookalikes: PushNotice[] = [
+    { ...similar, eventId: "fixture:unrelated" },
+    { ...similar, eventId: prefix },
+    { ...similar, eventId: `${prefix}tag`, tag: "fixture-unrelated" },
+    { ...similar, eventId: `${prefix}url`, url: `${similar.url}/settings` },
+    { ...similar, eventId: `${prefix}kind`, kind: "outcome" },
+    { ...similar, eventId: `${prefix}subject`, subject: { kind: "chat", botId: 1, threadId: 2 } },
+    {
+      ...similar,
+      eventId: "room:9007199254740992:fixture",
+      url: "/rooms/9007199254740992",
+      tag: "room-9007199254740992",
+    },
+  ]
+
+  for (const queued of [deletedNotice, currentNotice, ...lookalikes]) hub.queueNotice(queued)
+
+  await hub.drainNotifications()
+
+  expect(messages).toEqual([])
+  expect(notificationRecords(storage).find(({ id }) => id === deletedNotice.eventId)).toMatchObject(
+    {
+      pending: 1,
+      suppressed: 0,
+    },
+  )
+
+  await rooms.deleteRoom({ roomId: removed.id })
+  connected = true
+  storage.sql.exec(
+    "UPDATE notification_deliveries SET next_at = ? WHERE status = 'pending'",
+    Date.now(),
+  )
+  await hub.drainNotifications()
+
+  const delivered = NotificationMessage.array().parse(
+    messages.map((message) => JSON.parse(message)),
+  )
+
+  expect(delivered.map(({ eventId }) => eventId).toSorted()).toEqual(
+    [desk, currentNotice, ...lookalikes].map(({ eventId }) => eventId).toSorted(),
+  )
+  expect(delivered.find(({ eventId }) => eventId === currentNotice.eventId)).toMatchObject({
+    body: currentNotice.body,
+    url: currentNotice.url,
+    tag: currentNotice.tag,
+  })
+  expect(delivered.map(({ body }) => body)).not.toContain(deletedNotice.body)
+  expect(notificationRecords(storage).find(({ id }) => id === deletedNotice.eventId)).toMatchObject(
+    {
+      pending: 0,
+      sent: 0,
+      suppressed: 1,
+    },
+  )
+})
 
 test("a queued Desk notice is suppressed if the card was dismissed", async () => {
   const { storage, card, hub, messages } = fixture()
