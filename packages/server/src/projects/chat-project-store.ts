@@ -99,6 +99,22 @@ export function chatRunnerOf(storage: DurableObjectStorage, threadId: number): C
 /** Why a chat's project cannot change now: it does not exist, or a message was already sent. */
 export type BindRefusal = "missing" | "started"
 
+/** Runs one chat's placement settings in call order, including their async checks. */
+export function queueChatPlacement(
+  pending: Map<number, Promise<void>>,
+  threadId: number,
+  apply: () => Promise<void>,
+): Promise<void> {
+  const previous = pending.get(threadId) ?? Promise.resolve()
+  const current = previous.then(apply, apply).finally(() => {
+    if (pending.get(threadId) === current) pending.delete(threadId)
+  })
+
+  pending.set(threadId, current)
+
+  return current
+}
+
 /** Why a chat's project or runner cannot change now, or null when it can. */
 function bindRefusal(storage: DurableObjectStorage, threadId: number): BindRefusal | null {
   const exists = storage.sql.exec("SELECT id FROM threads WHERE id = ?", threadId).toArray()

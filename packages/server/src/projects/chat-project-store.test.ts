@@ -12,6 +12,7 @@ import {
   chatProjectOf,
   chatRunnerOf,
   copyChatProject,
+  queueChatPlacement,
   setChatBranch,
 } from "./chat-project-store"
 
@@ -37,6 +38,52 @@ const CHECKOUT = {
   worktreePath: null,
   branch: null,
 }
+
+test("placement picks run in call order in one chat without delaying another", async () => {
+  const storage = setup()
+  const pending = new Map<number, Promise<void>>()
+  const allowRunner = Promise.withResolvers<void>()
+  const runner = { kind: "runner" as const, runnerId: "fixture-runner" }
+  const runnerPick = queueChatPlacement(pending, 1, async () => {
+    await allowRunner.promise
+    expect(bindChatRunner(storage, 1, runner, false)).toBeNull()
+  })
+  const projectPick = queueChatPlacement(pending, 1, async () => {
+    expect(chatRunnerOf(storage, 1)).toEqual(runner)
+    expect(bindChatProject(storage, 1, CHECKOUT)).toBeNull()
+  })
+
+  await queueChatPlacement(pending, 2, async () => {
+    expect(bindChatProject(storage, 2, CHECKOUT)).toBeNull()
+  })
+
+  expect(chatProjectOf(storage, 2)).toEqual(CHECKOUT)
+  expect(chatProjectOf(storage, 1)).toBeNull()
+  expect(pending.get(1)).toBe(projectPick)
+
+  allowRunner.resolve()
+  await Promise.all([runnerPick, projectPick])
+  expect(chatProjectOf(storage, 1)).toEqual(CHECKOUT)
+  expect(pending.size).toBe(0)
+})
+
+test("a refused placement pick reports its own error and leaves its successor queued", async () => {
+  const pending = new Map<number, Promise<void>>()
+  const first = Promise.withResolvers<void>()
+  const second = Promise.withResolvers<void>()
+  const refusal = new Error("Fixture runner disconnected")
+  const runnerPick = queueChatPlacement(pending, 1, () => first.promise)
+  const projectPick = queueChatPlacement(pending, 1, () => second.promise)
+  const outcome = runnerPick.catch((cause: unknown) => cause)
+
+  first.reject(refusal)
+  expect(await outcome).toBe(refusal)
+  expect(pending.get(1)).toBe(projectPick)
+
+  second.resolve()
+  await projectPick
+  expect(pending.size).toBe(0)
+})
 
 test("a chat without messages takes a project, and gives it back", () => {
   const storage = setup()

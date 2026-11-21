@@ -47,6 +47,8 @@ export interface BotState {
   routingDeliveries: Set<string>
   /** Latest pending UserHub link-index write for each chat. */
   linkIndexWrites: Map<number, Promise<void>>
+  /** Latest pending project or runner settings write for each chat. */
+  placementWrites: Map<number, Promise<void>>
   /** Failed durable finalizations. Only explicit queue resume retries these exact closures. */
   pendingClosures: Map<number, PendingClosure>
   /** Per chat: when its last screen frame went out, and the newest one waiting for the next slot. */
@@ -135,6 +137,7 @@ export function initialState(): BotState {
     pendingClosures: new Map<number, PendingClosure>(),
     routingDeliveries: new Set<string>(),
     linkIndexWrites: new Map<number, Promise<void>>(),
+    placementWrites: new Map<number, Promise<void>>(),
     screens: new Map<
       number,
       { sentAt: number; pending: ScreenFrame; timer: ReturnType<typeof setTimeout> | null }

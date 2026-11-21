@@ -37,6 +37,7 @@ import {
   chatPlacementOf,
   chatProjectOf,
   chatRunnerOf,
+  queueChatPlacement,
   setChatBranch,
   toChatProject,
   toChatRunner,
@@ -181,7 +182,17 @@ export async function chatWorkFolder(
  * take no new chats. A bound bot joins the project's team.
  */
 export async function setChatProject(host: BotHost, input: SetChatProjectInput): Promise<void> {
-  const { threadId, projectId, environment } = SetChatProjectInput.parse(input)
+  const pick = SetChatProjectInput.parse(input)
+
+  return queueChatPlacement(host.state.placementWrites, pick.threadId, () =>
+    applyChatProject(host, pick),
+  )
+}
+
+async function applyChatProject(
+  host: BotHost,
+  { threadId, projectId, environment }: z.output<typeof SetChatProjectInput>,
+): Promise<void> {
   const owner = parseBotAgentName(host.name)
   let binding: ChatProject | null = null
 
@@ -250,7 +261,17 @@ export async function setChatProject(host: BotHost, input: SetChatProjectInput):
  * is a folder on one computer.
  */
 export async function setChatRunner(host: BotHost, input: SetChatRunnerInput): Promise<void> {
-  const { threadId, runner } = SetChatRunnerInput.parse(input)
+  const pick = SetChatRunnerInput.parse(input)
+
+  return queueChatPlacement(host.state.placementWrites, pick.threadId, () =>
+    applyChatRunner(host, pick),
+  )
+}
+
+async function applyChatRunner(
+  host: BotHost,
+  { threadId, runner }: z.output<typeof SetChatRunnerInput>,
+): Promise<void> {
   const owner = parseBotAgentName(host.name)
 
   if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
