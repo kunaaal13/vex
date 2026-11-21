@@ -10,7 +10,12 @@ import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import type { Sealed } from "@vex/server/vault/sealing"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
-import { commitSecretCard, replaceSealedSecret, saveSealedSecret } from "./secret-card-store"
+import {
+  commitSecretCard,
+  replaceSealedSecret,
+  saveSealedSecret,
+  secretStillMatches,
+} from "./secret-card-store"
 
 const cleanups: Array<() => void> = []
 const request: SecretRequest = {
@@ -146,4 +151,18 @@ test("a settings replacement that matches the original row preserves its binding
   const result = replaceSealedSecret(storage, expected, sealed(2), 5)
 
   expect(result).toEqual({ ...expected, ...sealed(2), updated_at: 5 })
+})
+
+test("the outbound check accepts only the currently stored sealed identity", () => {
+  const { storage, stored } = fixture()
+  const original = stored()
+
+  expect(secretStillMatches(storage, original.name, original)).toBe(true)
+
+  const next = replaceSealedSecret(storage, original, sealed(2), 5)
+
+  expect(secretStillMatches(storage, original.name, original)).toBe(false)
+  expect(secretStillMatches(storage, next.name, next)).toBe(true)
+  storage.sql.exec("DELETE FROM secrets WHERE name = ?", next.name)
+  expect(secretStillMatches(storage, next.name, next)).toBe(false)
 })

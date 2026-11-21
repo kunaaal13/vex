@@ -32,7 +32,12 @@ import { pushInbox } from "../conversation/inbox"
 import type { BotHost } from "../host"
 import type { TurnTools } from "../types"
 import { pushCard } from "./cards"
-import { checkSecretCard, commitSecretCard, replaceSealedSecret } from "./secret-card-store"
+import {
+  checkSecretCard,
+  commitSecretCard,
+  replaceSealedSecret,
+  secretStillMatches,
+} from "./secret-card-store"
 
 /**
  * Masked secrets: `request_secret` cards, the values the user enters on them (sealed in `secrets`,
@@ -121,28 +126,23 @@ async function verifySecret(
       row.iv,
     )
 
-    return updated.rowsWritten === 1 ? ({ plaintext, outcome: "resealed" } as const) : null
+    return updated.rowsWritten === 1 ? ({ plaintext, sealed, outcome: "resealed" } as const) : null
   }
 
-  const current = host.storage.sql.exec(
-    "SELECT 1 FROM secrets WHERE name = ? AND ciphertext = ? AND iv = ?",
-    row.name,
-    row.ciphertext,
-    row.iv,
-  )
-
-  return current.toArray().length ? ({ plaintext, outcome: "current" } as const) : null
+  return secretStillMatches(host.storage, row.name, row)
+    ? ({ plaintext, sealed: row, outcome: "current" } as const)
+    : null
 }
 
 /** Opens a stored secret for one call, rejecting snapshots changed during the read. */
-async function openSecret(host: BotHost, row: SecretRow): Promise<string> {
+async function openSecret(host: BotHost, row: SecretRow) {
   const { userId, botId } = ownerOf(host)
   const keys = await openingKeys(host, userId)
   const verified = await verifySecret(host, row, botId, keys)
 
   if (!verified) throw new Error("The secret changed. Try the request again.")
 
-  return verified.plaintext
+  return verified
 }
 
 /** Verifies this bot's own stored secrets without returning names, bindings, or values. */
@@ -179,7 +179,13 @@ export async function secretValues(host: BotHost): Promise<string[]> {
 
   if (rows.length === 0) return []
 
-  const values = await Promise.all(rows.map((row) => openSecret(host, row).catch(() => null)))
+  const values = await Promise.all(
+    rows.map((row) =>
+      openSecret(host, row)
+        .then((opened) => opened.plaintext)
+        .catch(() => null),
+    ),
+  )
 
   return values.filter((value) => isNonEmptyString(value))
 }
@@ -417,6 +423,7 @@ export async function requestSecret(
 /** `secret_fetch`: opens the named secret and sends the request only to its own origin. */
 export async function runSecretFetch(
   host: BotHost,
+  turn: TurnTools,
   call: ToolCallRequest,
 ): Promise<ToolCallOutcome> {
   const parsed = parseSecretFetch(call.input)
@@ -432,14 +439,31 @@ export async function runSecretFetch(
     }
   }
 
-  const value = await openSecret(host, row)
+  const signal = turn.stop.signal
+  const opened = await openSecret(host, row).catch((cause: unknown) => {
+    if (signal.aborted) return null
 
-  return secretFetch(parsed, {
-    name: row.name,
-    origin: row.origin,
-    placement: SecretPlacement.parse(JSON.parse(row.placement)),
-    value,
+    throw cause
   })
+
+  if (!opened || signal.aborted)
+    return { ok: false, output: "This turn stopped before the request was sent." }
+
+  // Do not attach an old value if Settings changed it after the asynchronous open completed.
+  if (!secretStillMatches(host.storage, row.name, opened.sealed)) {
+    return { ok: false, output: "The secret changed before the request was sent." }
+  }
+
+  return secretFetch(
+    parsed,
+    {
+      name: row.name,
+      origin: row.origin,
+      placement: SecretPlacement.parse(JSON.parse(row.placement)),
+      value: opened.plaintext,
+    },
+    { signal },
+  )
 }
 
 /** `list_secrets`: names, origins and placements; never values. */

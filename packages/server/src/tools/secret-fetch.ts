@@ -63,9 +63,18 @@ async function responseText(response: Response, secret: OpenedSecret): Promise<s
 export async function secretFetch(
   call: SecretFetchCall,
   secret: OpenedSecret,
-  fetcher: Fetcher = fetch,
+  options: { fetcher?: Fetcher; signal?: AbortSignal } = {},
 ): Promise<{ ok: boolean; output: string }> {
   const hide = (text: string) => redactSecret(text, secret.value, secret.placement)
+  const { fetcher = fetch, signal } = options
+  const stoppedAfterStart = {
+    ok: false,
+    output:
+      "Stop was requested after the request started. Its outcome could not be confirmed; it was not repeated.",
+  }
+
+  if (signal?.aborted)
+    return { ok: false, output: "This turn stopped before the request was sent." }
 
   if (!onOrigin(call.url, secret.origin)) {
     return {
@@ -90,41 +99,65 @@ export async function secretFetch(
 
   const request = injectSecret({ url: call.url, headers }, secret.placement, secret.value)
 
-  let response: Response
+  const deadline = AbortSignal.timeout(SECRET_FETCH_TIMEOUT_MS)
+  const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline
+  let received = false
 
   try {
-    response = await fetcher(request.url, {
+    const response = await fetcher(request.url, {
       method: call.method,
       headers: request.headers,
       body: call.body,
       redirect: "manual",
-      signal: AbortSignal.timeout(SECRET_FETCH_TIMEOUT_MS),
+      signal: requestSignal,
     })
+
+    received = true
+
+    if (signal?.aborted) {
+      void response.body?.cancel().catch(() => undefined)
+
+      return stoppedAfterStart
+    }
+
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel()
+
+      if (signal?.aborted) return stoppedAfterStart
+
+      const location = redactSecret(
+        response.headers.get("location") ?? "(no location)",
+        secret.value,
+        secret.placement,
+      )
+
+      return {
+        ok: false,
+        output: hide(
+          `HTTP ${response.status}: redirected to ${location}. Not followed; call that URL yourself if it is on ${secret.origin}.`,
+        ),
+      }
+    }
+
+    const body = await responseText(response, secret)
+
+    if (signal?.aborted) return stoppedAfterStart
+
+    return { ok: response.ok, output: hide(`HTTP ${response.status}\n\n${body}`) }
   } catch (cause) {
+    if (signal?.aborted) return stoppedAfterStart
+
     const timedOut = isError(cause) && cause.name === "TimeoutError"
-
-    return { ok: false, output: hide(timedOut ? "No answer in 20 s" : "Could not connect") }
-  }
-
-  if (response.status >= 300 && response.status < 400) {
-    await response.body?.cancel()
-
-    const location = redactSecret(
-      response.headers.get("location") ?? "(no location)",
-      secret.value,
-      secret.placement,
-    )
 
     return {
       ok: false,
       output: hide(
-        `HTTP ${response.status}: redirected to ${location}. Not followed; call that URL yourself if it is on ${secret.origin}.`,
+        timedOut
+          ? "No answer in 20 s"
+          : received
+            ? "Could not read the response"
+            : "Could not connect",
       ),
     }
-  }
-
-  return {
-    ok: response.ok,
-    output: hide(`HTTP ${response.status}\n\n${await responseText(response, secret)}`),
   }
 }

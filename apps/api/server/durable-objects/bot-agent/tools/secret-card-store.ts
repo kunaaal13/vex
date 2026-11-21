@@ -64,6 +64,22 @@ export function replaceSealedSecret(
   return SecretRow.parse(row)
 }
 
+/** Checks the captured encrypted version without opening the value again. */
+export function secretStillMatches(
+  storage: DurableObjectStorage,
+  name: string,
+  sealed: Sealed,
+): boolean {
+  const rows = storage.sql.exec(
+    "SELECT 1 FROM secrets WHERE name = ? AND ciphertext = ? AND iv = ?",
+    name,
+    sealed.ciphertext,
+    sealed.iv,
+  )
+
+  return rows.toArray().length === 1
+}
+
 /** Checks the original approval, not another card or a turn that continued after the seal. */
 export function checkSecretCard(
   storage: DurableObjectStorage,

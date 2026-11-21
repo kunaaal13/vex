@@ -441,7 +441,7 @@ export async function dispatch(
   if (isBrowserTool(def.name))
     return runBrowserTool(host, turn.threadId, def.name, browserArgs(call.input))
 
-  if (def.name === SECRET_FETCH.name) return runSecretFetch(host, call)
+  if (def.name === SECRET_FETCH.name) return runSecretFetch(host, turn, call)
 
   if (def.name === LIST_SECRETS.name) return listSecretsOutput(host)
 
