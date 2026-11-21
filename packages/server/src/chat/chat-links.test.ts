@@ -8,11 +8,13 @@ import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import {
   chatLinkOf,
+  deleteChatLink,
   linkHealth,
   linkWakesSince,
   recordLinkWake,
   saveChatLink,
   saveLinkHealth,
+  syncChatLinkIndex,
 } from "./chat-link-store"
 
 const cleanup: (() => void)[] = []
@@ -106,4 +108,112 @@ describe("chat link store", () => {
     expect(linkWakesSince(storage, threadId, 0)).toBe(1)
     expect(listThreads(storage)[0]?.link).toMatchObject({ ref: "Acme/Widgets#12", ci: "failing" })
   })
+})
+
+function indexFixture() {
+  const db = sqliteStorage()
+
+  cleanup.push(db.close)
+  applyMigrations(db.storage, BOT_AGENT_MIGRATIONS)
+  db.storage.sql.exec(
+    "INSERT INTO threads (id, title, created_at) VALUES (1, NULL, 0), (2, NULL, 0)",
+  )
+
+  const pending = new Map<number, Promise<void>>()
+  const index = new Map<number, string[]>()
+  const put = (threadId: number, ref: string) =>
+    saveChatLink(
+      db.storage,
+      threadId,
+      {
+        kind: "linear_issue",
+        ref,
+        url: `https://fixture.test/${ref}`,
+        branch: null,
+        source: "user",
+      },
+      1,
+    )
+
+  const writer = (threadId: number) => async (keys: string[]) => {
+    index.set(threadId, keys)
+  }
+
+  return { storage: db.storage, pending, index, put, writer }
+}
+
+test("chat link indexing waits only for the same thread and reads after resolving the writer", async () => {
+  const { storage, pending, index, put, writer } = indexFixture()
+  const sendingOld = Promise.withResolvers<void>()
+  const finishOld = Promise.withResolvers<void>()
+  const resolvingNew = Promise.withResolvers<void>()
+  const finishLookup = Promise.withResolvers<void>()
+  const writes: Promise<void>[] = []
+
+  try {
+    put(1, "FIX-1")
+    put(2, "FIX-9")
+
+    const first = syncChatLinkIndex(storage, pending, 1, async () => async (keys) => {
+      sendingOld.resolve()
+      await finishOld.promise
+      await writer(1)(keys)
+    })
+
+    writes.push(first)
+
+    await sendingOld.promise
+    put(1, "FIX-2")
+
+    let resolving = false
+    const second = syncChatLinkIndex(storage, pending, 1, async () => {
+      resolving = true
+      resolvingNew.resolve()
+      await finishLookup.promise
+
+      return writer(1)
+    })
+
+    writes.push(second)
+
+    await syncChatLinkIndex(storage, pending, 2, async () => writer(2))
+    expect(index.get(2)).toEqual(["linear:FIX-9"])
+    expect(resolving).toBe(false)
+
+    finishOld.resolve()
+    await resolvingNew.promise
+    expect(index.get(1)).toEqual(["linear:FIX-1"])
+    expect(pending.get(1)).toBe(second)
+
+    deleteChatLink(storage, 1)
+    finishLookup.resolve()
+    await Promise.all([first, second])
+
+    expect(index.get(1)).toEqual([])
+    expect(pending.size).toBe(0)
+  } finally {
+    finishOld.resolve()
+    finishLookup.resolve()
+    await Promise.allSettled(writes)
+  }
+})
+
+test("a failed index write rejects its own caller without blocking the next one", async () => {
+  const { storage, pending, index, put, writer } = indexFixture()
+  const failure = new Error("Index write failed")
+
+  put(1, "FIX-1")
+
+  const first = syncChatLinkIndex(storage, pending, 1, async () => async () => {
+    throw failure
+  })
+  const next = syncChatLinkIndex(storage, pending, 1, async () => writer(1))
+  const results = await Promise.allSettled([first, next])
+
+  expect(results).toEqual([
+    { status: "rejected", reason: failure },
+    { status: "fulfilled", value: undefined },
+  ])
+  expect(index.get(1)).toEqual(["linear:FIX-1"])
+  expect(pending.size).toBe(0)
 })

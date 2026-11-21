@@ -1,4 +1,4 @@
-import type { LinkHealth, ParsedLink } from "@vex/core/chat/chat-links"
+import { type LinkHealth, linkKeys, type ParsedLink } from "@vex/core/chat/chat-links"
 import type { ChatLink, LinkSource } from "@vex/core/chat/links-schema"
 import { ChatLinkRow } from "@vex/server/database/bot-agent"
 
@@ -43,6 +43,31 @@ export function chatLinkOf(storage: DurableObjectStorage, threadId: number): Cha
   const [row] = storage.sql.exec("SELECT * FROM chat_links WHERE thread_id = ?", threadId).toArray()
 
   return row ? ChatLinkRow.parse(row) : null
+}
+
+/** Syncs one chat's current link keys after its previous index write (if any) has settled. */
+export function syncChatLinkIndex(
+  storage: DurableObjectStorage,
+  pending: Map<number, Promise<void>>,
+  threadId: number,
+  resolveWriter: () => Promise<(keys: string[]) => Promise<void>>,
+): Promise<void> {
+  const previous = pending.get(threadId) ?? Promise.resolve()
+  const current = previous
+    .catch(() => undefined)
+    .then(async () => {
+      const write = await resolveWriter()
+      const row = chatLinkOf(storage, threadId)
+
+      return write(row ? linkKeys(row) : [])
+    })
+    .finally(() => {
+      if (pending.get(threadId) === current) pending.delete(threadId)
+    })
+
+  pending.set(threadId, current)
+
+  return current
 }
 
 /** Every link of the bot's chats that are not archived. */

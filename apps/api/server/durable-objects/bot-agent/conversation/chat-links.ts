@@ -21,6 +21,7 @@ import {
   saveChatLink,
   saveLinkHealth,
   setLinkAutoFix,
+  syncChatLinkIndex,
   toChatLink,
 } from "@vex/server/chat/chat-link-store"
 import { openTurnOf } from "@vex/server/chat/thread-store"
@@ -50,13 +51,15 @@ function ownerOf(host: BotHost) {
 }
 
 /** Writes the chat's routing keys to the user's hub (none when it follows nothing). */
-async function syncLinkKeys(host: BotHost, threadId: number): Promise<void> {
-  const owner = ownerOf(host)
-  const row = chatLinkOf(host.storage, threadId)
-  const keys = row ? linkKeys(row) : []
-  const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+function syncLinkKeys(host: BotHost, threadId: number): Promise<void> {
+  return syncChatLinkIndex(host.storage, host.state.linkIndexWrites, threadId, async () => {
+    const owner = ownerOf(host)
+    const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
 
-  await hub.setChatLinkKeys({ botId: owner.botId, threadId, keys })
+    return async (keys) => {
+      await hub.setChatLinkKeys({ botId: owner.botId, threadId, keys })
+    }
+  })
 }
 
 /** Links a chat to the pull request or issue at a GitHub or Linear address. */
