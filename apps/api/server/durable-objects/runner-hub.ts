@@ -79,7 +79,7 @@ export class RunnerHub extends DurableObject<Env> {
       ctx.getWebSockets(runnerId).some((socket) => socket.readyState === WebSocket.OPEN)
     const send = (runnerId: string, message: ToRunner) => this.send(runnerId, message)
 
-    this.registry = new RunnerRegistry(ctx.storage.sql, ctx, online)
+    this.registry = new RunnerRegistry(ctx.storage, ctx, online)
 
     this.requests = new RunnerRequests(this.registry, online, send)
     this.turns = new RunnerTurns(this.registry, online, send)

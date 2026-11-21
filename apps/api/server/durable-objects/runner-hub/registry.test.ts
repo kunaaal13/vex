@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 
+import { errorMessage } from "@vex/core/utils/errors"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import { RunnerRegistry } from "./registry"
@@ -29,7 +30,7 @@ function fixture() {
   cleanups.push(close)
 
   const registry = new RunnerRegistry(
-    storage.sql,
+    storage,
     {
       getWebSockets: (tag) => tagged.get(tag ?? "") ?? [],
       getWebSocketAutoResponseTimestamp: () => null,
@@ -84,4 +85,58 @@ test("a registry delete failure does not pretend to remove the runner or close i
   expect(() => registry.deleteRunner("removed")).toThrow("Fixture registry delete failed")
   expect(registry.isPaired("removed")).toBe(true)
   expect(live.closes).toEqual([])
+})
+
+test.each([
+  {
+    kind: "fails",
+    expression: "ABORT, 'Fixture insert failed'",
+    message: "Fixture insert failed",
+  },
+  {
+    kind: "writes nothing",
+    expression: "IGNORE",
+    message: "Could not register the runner. Try again.",
+  },
+])("a pairing code stays usable when registration $kind", async ({ expression, message }) => {
+  const { registry, storage } = fixture()
+  const { code } = registry.createPairCode()
+  const original = registry.listRunners()
+
+  storage.sql.exec(`CREATE TRIGGER fail_runner_pair BEFORE INSERT ON runners
+    BEGIN SELECT RAISE(${expression}); END`)
+  const outcome = await registry
+    .pair(code, "Local fixture")
+    .catch((cause: unknown) => errorMessage(cause, "Unexpected pairing failure"))
+
+  expect(typeof outcome === "string" && outcome === message).toBe(true)
+  expect(registry.listRunners()).toEqual(original)
+
+  storage.sql.exec("DROP TRIGGER fail_runner_pair")
+  const retry = await registry.pair(code.toLowerCase(), "Local fixture")
+
+  if (!retry) throw new Error("Pairing code was lost after the rejected write")
+
+  expect(await registry.verifyRunner(retry.runnerId, retry.secret)).toBe(true)
+  expect(registry.listRunners().filter(({ id }) => id !== retry.runnerId)).toEqual(original)
+  expect((await registry.pair(code, "Local fixture")) === null).toBe(true)
+})
+
+test("a fixed pairing keeps registered runner metadata; an expired pairing is discarded", async () => {
+  const { registry, storage } = fixture()
+  const expired = registry.createPairCode().code
+
+  storage.sql.exec("UPDATE pair_codes SET expires_at = 0 WHERE code = ?", expired)
+  expect((await registry.pair(expired, "Expired fixture")) === null).toBe(true)
+  expect(storage.sql.exec("SELECT 1 FROM pair_codes WHERE code = ?", expired).toArray()).toEqual([])
+
+  const original = registry.listRunners()
+  const { code } = registry.createPairCode("other")
+  const paired = await registry.pair(code, "Ignore this new name")
+
+  if (!paired) throw new Error("Expected fixed runner pairing")
+
+  expect(paired.runnerId).toBe("other")
+  expect(await registry.verifyRunner(paired.runnerId, paired.secret)).toBe(true)
+  expect(registry.listRunners()).toEqual(original)
 })

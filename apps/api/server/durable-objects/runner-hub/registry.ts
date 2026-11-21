@@ -61,15 +61,17 @@ function pairCode(): string {
 /** Paired runner credentials and advertised capabilities, backed by the hub's durable SQL. */
 export class RunnerRegistry {
   private readonly ciContacts = new Map<string, number>()
+  private readonly sql: SqlStorage
 
   constructor(
-    private readonly sql: SqlStorage,
+    private readonly storage: Pick<DurableObjectStorage, "sql" | "transactionSync">,
     private readonly sockets: Pick<
       DurableObjectState,
       "getWebSockets" | "getWebSocketAutoResponseTimestamp"
     >,
     private readonly online: (runnerId: string) => boolean,
   ) {
+    this.sql = storage.sql
     this.sql.exec(`CREATE TABLE IF NOT EXISTS runners (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -130,27 +132,38 @@ export class RunnerRegistry {
   async pair(code: string, name: string): Promise<{ runnerId: string; secret: string } | null> {
     const secret = randomToken(32)
     const tokenHash = await sha256Text(secret)
+    const runnerId = this.storage.transactionSync(() => {
+      const [row] = this.sql
+        .exec(
+          "DELETE FROM pair_codes WHERE code = ? RETURNING expires_at, runner_id",
+          code.toUpperCase(),
+        )
+        .toArray()
 
-    const [row] = this.sql
-      .exec("SELECT expires_at, runner_id FROM pair_codes WHERE code = ?", code.toUpperCase())
-      .toArray()
+      if (!row || Number(row.expires_at) < Date.now()) return null
 
-    this.sql.exec("DELETE FROM pair_codes WHERE code = ?", code.toUpperCase())
+      const fixedId = z.string().nullable().parse(row.runner_id)
+      const id = fixedId ?? randomToken(9)
+      const [saved] = this.sql
+        .exec<{ id: string }>(
+          `INSERT INTO runners (id, name, token_hash, created_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT (id) DO UPDATE SET token_hash = excluded.token_hash WHERE ? IS NOT NULL
+           RETURNING id`,
+          id,
+          fixedId ? "Vex cloud computer" : name,
+          tokenHash,
+          Date.now(),
+          fixedId,
+        )
+        .toArray()
 
-    if (!row || Number(row.expires_at) < Date.now()) return null
+      if (!saved) throw new Error("Could not register the runner. Try again.")
 
-    const fixedId = z.string().nullable().parse(row.runner_id)
-    const runnerId = fixedId ?? randomToken(9)
+      return saved.id
+    })
 
-    this.sql.exec(
-      `INSERT INTO runners (id, name, token_hash, created_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT (id) DO UPDATE SET token_hash = excluded.token_hash WHERE ? IS NOT NULL`,
-      runnerId,
-      fixedId ? "Vex cloud computer" : name,
-      tokenHash,
-      Date.now(),
-      fixedId,
-    )
+    if (runnerId === null) return null
+
     this.ciContacts.delete(runnerId)
 
     return { runnerId, secret }
