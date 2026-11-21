@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 
 import { VECTOR_ORB } from "@vex/core/bots/avatars"
 import { Bot } from "@vex/core/bots/schema"
@@ -234,15 +234,18 @@ interface PendingRead {
 }
 
 /** An inbox whose reads from the bot answer when the test says. */
-function pendingReads(knownBots?: () => Bot[]) {
-  const { storage, sql, listBots, broadcast, schedule } = setup()
+function pendingReads(knownBots?: () => Bot[], afterBroadcast?: () => void) {
+  const { storage, sql, listBots, broadcast, broadcasts, schedule } = setup()
   const reads: PendingRead[] = []
   const timers: { callback: () => void; ms: number; canceled: boolean }[] = []
   const inbox = new HubInbox({
     storage,
     sql,
     listBots: knownBots ?? listBots,
-    broadcast,
+    broadcast(message) {
+      broadcast(message)
+      afterBroadcast?.()
+    },
     schedule,
     now: () => 1000,
     defer(callback, ms) {
@@ -254,13 +257,13 @@ function pendingReads(knownBots?: () => Bot[]) {
         timer.canceled = true
       }
     },
-    inboxItems: async () =>
+    inboxItems: () =>
       new Promise<InboxItem[]>((resolve, reject) => {
         reads.push({ resolve, reject })
       }),
   })
 
-  return { inbox, reads, timers, storage }
+  return { inbox, reads, timers, storage, broadcasts }
 }
 
 const unread: InboxItem = {
@@ -436,4 +439,54 @@ test("one timed-out bot does not hide other results and can be retried", async (
   reads[2]?.resolve([{ ...unread, text: "Fresh result" }])
   expect((await retry).map(({ text }) => text)).toEqual(["Fresh result", "Other result"])
   expect(timers[2]?.canceled).toBe(true)
+})
+
+test.each(["works", "fails"] as const)(
+  "a timed-out read restores its late result without retry even when broadcast %s",
+  async (delivery) => {
+    const { inbox, reads, timers, broadcasts } = pendingReads(undefined, () => {
+      if (delivery === "fails") throw new Error("Fixture broadcast failed")
+    })
+    const first = inbox.inbox()
+    const warning = spyOn(console, "warn").mockImplementation(() => {})
+
+    try {
+      timers[0]?.callback()
+      expect(await first).toEqual([])
+      expect(broadcasts).toHaveLength(0)
+
+      const needsYou = { ...unread, kind: "limit" as const, text: "Review usage" }
+
+      reads[0]?.resolve([needsYou])
+      await Promise.resolve()
+
+      expect(broadcasts).toHaveLength(1)
+      expect(InboxMessage.parse(JSON.parse(broadcasts[0] ?? "null")).items).toEqual([
+        { ...needsYou, pinned: false },
+      ])
+      expect(await inbox.inbox()).toEqual([{ ...needsYou, pinned: false }])
+      expect(reads).toHaveLength(1)
+      expect(warning.mock.calls).toEqual(
+        delivery === "fails" ? [["Could not broadcast the updated inbox"]] : [],
+      )
+    } finally {
+      warning.mockRestore()
+    }
+  },
+)
+
+test("a timed-out read's late answer cannot replace a pushed report", async () => {
+  const { inbox, reads, timers, broadcasts } = pendingReads()
+  const first = inbox.inbox()
+
+  timers[0]?.callback()
+  expect(await first).toEqual([])
+
+  inbox.setBotInbox(bot.id, [{ ...unread, text: "Pushed result" }])
+  reads[0]?.resolve([unread])
+  await Promise.resolve()
+
+  expect(broadcasts).toHaveLength(1)
+  expect((await inbox.inbox()).map(({ text }) => text)).toEqual(["Pushed result"])
+  expect(reads).toHaveLength(1)
 })

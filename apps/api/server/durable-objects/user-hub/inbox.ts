@@ -42,9 +42,12 @@ interface LoadingInbox {
 
 /**
  * What the hub holds of one bot's inbox. A bot with no entry was never asked; `failed` is asked
- * again on the next read, so an empty list always means the bot reported nothing.
+ * again on the next read. A timed-out read can still answer until something replaces its slot.
  */
-type BotInbox = LoadingInbox | { status: "loaded"; items: InboxItem[] } | { status: "failed" }
+type BotInbox =
+  | LoadingInbox
+  | { status: "loaded"; items: InboxItem[] }
+  | { status: "failed"; timedOut?: LoadingInbox }
 
 /** UserHub Inbox workflows; the Durable Object retains the RPC facade. */
 export class HubInbox {
@@ -88,10 +91,11 @@ export class HubInbox {
     const loading: LoadingInbox = { status: "loading", done, finish }
 
     this.inboxes.set(botId, loading)
-    const cancelTimer = this.host.defer(
-      () => this.finishInboxRead(botId, loading, null),
-      INBOX_READ_TIMEOUT_MS,
-    )
+    const cancelTimer = this.host.defer(() => {
+      if (this.inboxes.get(botId) === loading) {
+        this.replaceInbox(botId, { status: "failed", timedOut: loading })
+      }
+    }, INBOX_READ_TIMEOUT_MS)
 
     void done.then(cancelTimer)
     void this.readInbox(botId, loading)
@@ -113,10 +117,20 @@ export class HubInbox {
   }
 
   private finishInboxRead(botId: number, loading: LoadingInbox, items: InboxItem[] | null): void {
-    // A push, timeout or roster removal may already have retired this slot.
-    if (this.inboxes.get(botId) !== loading) return
+    const current = this.inboxes.get(botId)
+    const late = current?.status === "failed" && current.timedOut === loading
+
+    if (current !== loading && !late) return
 
     this.replaceInbox(botId, items ? { status: "loaded", items } : { status: "failed" })
+
+    if (late && items) {
+      try {
+        this.broadcastInbox()
+      } catch {
+        console.warn("Could not broadcast the updated inbox")
+      }
+    }
   }
 
   private replaceInbox(botId: number, next: BotInbox | null): void {
