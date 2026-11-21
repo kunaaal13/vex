@@ -128,19 +128,21 @@ export function saveChatLink(
     return
   }
 
-  storage.sql.exec("DELETE FROM chat_links WHERE thread_id = ?", threadId)
-  storage.sql.exec(
-    `INSERT INTO chat_links (thread_id, kind, ref, url, branch, source, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    threadId,
-    link.kind,
-    link.ref,
-    link.url,
-    link.branch,
-    link.source,
-    now,
-    now,
-  )
+  storage.transactionSync(() => {
+    storage.sql.exec("DELETE FROM chat_links WHERE thread_id = ?", threadId)
+    storage.sql.exec(
+      `INSERT INTO chat_links (thread_id, kind, ref, url, branch, source, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      threadId,
+      link.kind,
+      link.ref,
+      link.url,
+      link.branch,
+      link.source,
+      now,
+      now,
+    )
+  })
 }
 
 /** Stores a link's health after an update (see `nextHealth`). */

@@ -15,6 +15,7 @@ import {
   recordLinkWake,
   saveChatLink,
   saveLinkHealth,
+  setLinkAutoFix,
   syncChatLinkIndex,
 } from "./chat-link-store"
 
@@ -149,6 +150,69 @@ describe("chat link store", () => {
 
     deleteChatLink(storage, threadId)
     expect(chatLinkIdentityMatches(storage, threadId, snapshot)).toBe(false)
+  })
+
+  test("a failed replacement keeps the old link and a retry starts with fresh health", () => {
+    const { storage, close } = sqliteStorage()
+
+    cleanup.push(close)
+    applyMigrations(storage, BOT_AGENT_MIGRATIONS)
+
+    const threadId = createThread(storage, 1)
+    const first = parseLinkUrl("https://github.com/fixture/project/pull/1")
+    const next = parseLinkUrl("https://github.com/fixture/project/pull/2")
+
+    if (!first || !next) throw new Error("expected PR links")
+
+    saveChatLink(storage, threadId, { ...first, branch: "topic", source: "user" }, 10)
+
+    const original = chatLinkOf(storage, threadId)
+
+    if (!original) throw new Error("expected a link row")
+
+    saveLinkHealth(
+      storage,
+      threadId,
+      {
+        ...linkHealth(original),
+        title: "Old fixture PR",
+        state: "closed",
+        ci: "failing",
+        ciSha: "head",
+        review: "approved",
+      },
+      11,
+    )
+    setLinkAutoFix(storage, threadId, true)
+    recordLinkWake(storage, threadId, { at: 12, sha: "head", fix: true })
+
+    const before = chatLinkOf(storage, threadId)
+    const replacement = { ...next, branch: "topic", source: "branch" } as const
+
+    storage.sql.exec(`CREATE TRIGGER fail_link_insert BEFORE INSERT ON chat_links
+      BEGIN SELECT RAISE(ABORT, 'Fixture link insert failed'); END`)
+    expect(() => saveChatLink(storage, threadId, replacement, 13)).toThrow(
+      "Fixture link insert failed",
+    )
+    expect(chatLinkOf(storage, threadId)).toEqual(before)
+    expect(linkWakesSince(storage, threadId, 0)).toBe(1)
+
+    storage.sql.exec("DROP TRIGGER fail_link_insert")
+    saveChatLink(storage, threadId, replacement, 13)
+    expect(chatLinkOf(storage, threadId)).toMatchObject({
+      ref: next.ref,
+      source: "branch",
+      state: "open",
+      title: null,
+      ci: null,
+      ci_sha: null,
+      review: null,
+      auto_fix: 0,
+      fix_attempts: 0,
+      woke_sha: null,
+      created_at: 13,
+    })
+    expect(linkWakesSince(storage, threadId, 0)).toBe(1)
   })
 })
 
