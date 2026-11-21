@@ -14,7 +14,7 @@ import type {
 } from "@vex/core/browser/schema"
 import { type BrowserSite } from "@vex/core/browser/schema"
 import { BrowserSiteRow } from "@vex/server/database/user-hub"
-import { openWithAny, seal } from "@vex/server/vault/sealing"
+import { openWithAny, type Sealed, seal } from "@vex/server/vault/sealing"
 import { type Agent } from "agents"
 
 /** Capabilities used by the browser workflows. */
@@ -23,6 +23,11 @@ export interface HubBrowserDependencies {
   storage: Pick<DurableObjectStorage, "sql" | "transactionSync">
   key(): Promise<CryptoKey>
   openingKeys(): Promise<CryptoKey[]>
+}
+
+interface OpenedBrowserSite extends Sealed {
+  site: string
+  profile: BrowserProfile
 }
 
 /** Owns this user's browser workflows and their local state. */
@@ -125,13 +130,29 @@ export class HubBrowser {
   /** DO RPC from a BotAgent opening a tab: the sign-ins it may use (BrowserProfile JSON), or null. */
   async browserProfile(input: DeleteBotInput): Promise<string | null> {
     const { botId } = input
-    const profiles: BrowserProfile[] = []
+    const opened: OpenedBrowserSite[] = []
 
     for (const site of this.botSites(botId)) {
-      const profile = await this.openSite(site).catch(() => null)
+      const result = await this.readSealedSite(site).catch(() => null)
 
-      if (profile) profiles.push(profile)
+      if (result && result !== "changed") opened.push(result)
     }
+
+    // Later opens can outlast a change to an earlier grant or saved sign-in.
+    const profiles = opened.flatMap(({ site, profile, ciphertext, iv }) => {
+      const current = this.deps.storage.sql
+        .exec(
+          `SELECT 1 FROM browser_sites JOIN bot_browser_sites USING (site)
+          WHERE site = ? AND bot_id = ? AND ciphertext = ? AND iv = ?`,
+          site,
+          botId,
+          ciphertext,
+          iv,
+        )
+        .toArray()
+
+      return current.length > 0 ? [profile] : []
+    })
 
     if (profiles.length === 0) return null
 
@@ -146,6 +167,15 @@ export class HubBrowser {
 
   /** A saved site's profile, or null; re-sealed with the new key during a rotation. */
   async openSite(site: string): Promise<BrowserProfile | null> {
+    const opened = await this.readSealedSite(site)
+
+    if (opened === "changed") return this.openSite(site)
+
+    return opened?.profile ?? null
+  }
+
+  /** Opens one sealed version; a lost reseal CAS cannot be exported. */
+  private async readSealedSite(site: string): Promise<OpenedBrowserSite | "changed" | null> {
     const [row] = BrowserSiteRow.array().parse(
       this.deps.sql`SELECT * FROM browser_sites WHERE site = ${site}`,
     )
@@ -173,10 +203,12 @@ export class HubBrowser {
         row.iv,
       )
 
-      if (updated.rowsWritten === 0) return this.openSite(site)
+      if (updated.rowsWritten === 0) return "changed"
+
+      return { site, profile, ...sealed }
     }
 
-    return profile
+    return { site, profile, ciphertext: row.ciphertext, iv: row.iv }
   }
 
   /** Seals and writes a site's profile; `savedBy` marks a new sign-in, null only a refresh. */
