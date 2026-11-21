@@ -91,10 +91,11 @@ function applyCardChange(storage: DurableObjectStorage, change: CardChange): voi
   }
 }
 
-/** Appends one event and folds it into `messages` and `cards`, atomically. Returns the stored record. */
+/** Appends an event, its projections and an optional synchronous SQL write in one transaction. */
 export function appendEvent(
   storage: DurableObjectStorage,
   entry: { threadId: number; turnId: number; event: LogEvent; at: number },
+  writeWithEvent?: (storage: DurableObjectStorage) => undefined,
 ): EventRecord {
   return storage.transactionSync(() => {
     const clientId = entry.event.type === "user_msg" ? entry.event.clientId : null
@@ -129,6 +130,7 @@ export function appendEvent(
       messageChangeFor(record, open ? toChatMessage(MessageRow.parse(open)) : undefined),
     )
     applyCardChange(storage, cardChangeFor(record))
+    writeWithEvent?.(storage)
 
     return record
   })

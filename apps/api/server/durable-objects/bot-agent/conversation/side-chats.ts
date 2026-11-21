@@ -170,12 +170,15 @@ export async function bringBack(host: BotHost, input: ThreadIdInput): Promise<vo
     throw socketError("invalid_input", "The side chat changed before its note was ready")
   }
 
-  append(host, side.parent_thread_id, turnId, {
-    type: "note",
-    text,
-    from: { threadId, title: title.slice(0, 200) },
-  })
-  markBroughtBack(host.storage, threadId, through)
+  append(
+    host,
+    side.parent_thread_id,
+    turnId,
+    { type: "note", text, from: { threadId, title: title.slice(0, 200) } },
+    (storage) => {
+      markBroughtBack(storage, threadId, through)
+    },
+  )
 }
 
 /** Scheduled: archives a side chat idle for a day, or looks again when it would next be. */

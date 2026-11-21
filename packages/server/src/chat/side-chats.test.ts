@@ -34,6 +34,7 @@ import {
   bringBackSource,
   bringBackSourceCurrent,
   createSideChat,
+  lastTurnOf,
   markBroughtBack,
   notesOf,
   sideChatByRequest,
@@ -367,6 +368,46 @@ describe("side chat store", () => {
       "Fixture question 40",
       "Later fixture reply",
     ])
+  })
+
+  test("a failed Bring back cursor write leaves no note and the same work can retry", () => {
+    const { storage, side } = setupSideChat()
+
+    appendSideReply(storage, side.thread_id, 30, "Fixture side answer")
+
+    const { through } = bringBackSource(storage, side)
+    const turnId = lastTurnOf(storage, side.parent_thread_id)
+
+    if (turnId === null) throw new Error("Expected a parent turn")
+
+    const text = "Fixture note"
+    const persist = () =>
+      appendEvent(
+        storage,
+        {
+          threadId: side.parent_thread_id,
+          turnId,
+          at: 35,
+          event: { type: "note", text, from: { threadId: side.thread_id, title: "Fixture" } },
+        },
+        (sameStorage) => {
+          markBroughtBack(sameStorage, side.thread_id, through)
+        },
+      )
+
+    storage.sql.exec(`CREATE TRIGGER fail_bring_back BEFORE UPDATE OF brought_back_seq ON side_chats
+      BEGIN SELECT RAISE(ABORT, 'Fixture cursor write failed'); END`)
+
+    expect(persist).toThrow("Fixture cursor write failed")
+    expect(notesOf(storage, side.parent_thread_id)).toEqual([])
+    expect(bringBackSourceCurrent(storage, side)).toBe(true)
+
+    storage.sql.exec("DROP TRIGGER fail_bring_back")
+    persist()
+
+    expect(notesOf(storage, side.parent_thread_id).map((entry) => entry.text)).toEqual([text])
+    expect(sideChatOf(storage, side.thread_id)?.brought_back_seq).toBe(through)
+    expect(bringBackSourceCurrent(storage, side)).toBe(false)
   })
 
   test("an old Bring back snapshot does not match a missing or different side chat", () => {
