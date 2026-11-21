@@ -10,7 +10,7 @@ import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import type { Sealed } from "@vex/server/vault/sealing"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
-import { commitSecretCard, saveSealedSecret } from "./secret-card-store"
+import { commitSecretCard, replaceSealedSecret, saveSealedSecret } from "./secret-card-store"
 
 const cleanups: Array<() => void> = []
 const request: SecretRequest = {
@@ -109,4 +109,41 @@ test("successful commit stores the bytes and emits only a secret-free answer", (
   expect(saved.record.event).toEqual({ type: "answer", cardId: card.id, decision: "allow" })
   expect(stored().ciphertext).toEqual(sealed(2).ciphertext)
   expect(cardById(storage, card.id)?.state).toBe("allowed")
+})
+
+test("a settings replacement finishing after deletion cannot recreate the value", async () => {
+  const { storage, stored } = fixture()
+  const expected = stored()
+  const sealing = Promise.withResolvers<Sealed>()
+  const save = sealing.promise
+    .then((box) => replaceSealedSecret(storage, expected, box, 10))
+    .catch((cause: unknown) => cause)
+
+  storage.sql.exec("DELETE FROM secrets WHERE name = ?", expected.name)
+  sealing.resolve(sealed(2))
+
+  expect(await save).toEqual(
+    new Error("conflict: This secret changed or was removed. Refresh Settings and try again."),
+  )
+  expect(storage.sql.exec("SELECT name FROM secrets").toArray()).toEqual([])
+})
+
+test("a settings replacement cannot overwrite a newer commit and its binding", () => {
+  const { storage, stored } = fixture()
+  const expected = stored()
+  const binding = { ...request, origin: "https://example.org" }
+
+  saveSealedSecret(storage, binding, sealed(2), 5)
+
+  expect(() => replaceSealedSecret(storage, expected, sealed(3), 6)).toThrow("conflict")
+  expect(stored().origin).toBe(binding.origin)
+  expect(stored().ciphertext).toEqual(sealed(2).ciphertext)
+})
+
+test("a settings replacement that matches the original row preserves its binding", () => {
+  const { storage, stored } = fixture()
+  const expected = stored()
+  const result = replaceSealedSecret(storage, expected, sealed(2), 5)
+
+  expect(result).toEqual({ ...expected, ...sealed(2), updated_at: 5 })
 })

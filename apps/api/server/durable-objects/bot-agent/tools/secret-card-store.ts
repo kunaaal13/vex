@@ -35,6 +35,35 @@ export function saveSealedSecret(
   )
 }
 
+/** Settings replacements never recreate a deleted row or overwrite a newer sealed value. */
+export function replaceSealedSecret(
+  storage: DurableObjectStorage,
+  expected: SecretRow,
+  sealed: Sealed,
+  now: number,
+): SecretRow {
+  const [row] = storage.sql
+    .exec(
+      `UPDATE secrets SET ciphertext = ?, iv = ?, updated_at = ?
+        WHERE name = ? AND ciphertext = ? AND iv = ? RETURNING *`,
+      sealed.ciphertext,
+      sealed.iv,
+      now,
+      expected.name,
+      expected.ciphertext,
+      expected.iv,
+    )
+    .toArray()
+
+  if (!row)
+    throw socketError(
+      "conflict",
+      "This secret changed or was removed. Refresh Settings and try again.",
+    )
+
+  return SecretRow.parse(row)
+}
+
 /** Checks the original approval, not another card or a turn that continued after the seal. */
 export function checkSecretCard(
   storage: DurableObjectStorage,

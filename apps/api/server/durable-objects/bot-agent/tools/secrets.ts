@@ -32,7 +32,7 @@ import { pushInbox } from "../conversation/inbox"
 import type { BotHost } from "../host"
 import type { TurnTools } from "../types"
 import { pushCard } from "./cards"
-import { checkSecretCard, commitSecretCard, saveSealedSecret } from "./secret-card-store"
+import { checkSecretCard, commitSecretCard, replaceSealedSecret } from "./secret-card-store"
 
 /**
  * Masked secrets: `request_secret` cards, the values the user enters on them (sealed in `secrets`,
@@ -266,15 +266,8 @@ export async function replaceSecret(
 
   if (!row) throw socketError("not_found", "No such secret")
 
-  const { origin, placement, purpose } = toSummary(row)
-
   const sealed = await sealSecret(host, name, value)
-  const saved = saveSealedSecret(
-    host.storage,
-    { name, origin, placement, purpose },
-    sealed,
-    Date.now(),
-  )
+  const saved = replaceSealedSecret(host.storage, row, sealed, Date.now())
 
   maskNewSecret(host, value)
 
