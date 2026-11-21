@@ -8,6 +8,8 @@ import { isNull } from "@vex/core/utils/guards"
 import { sha256Text } from "@vex/core/utils/hash"
 import { z } from "zod"
 
+import { closeSessionSockets } from "../../transport/agent-sockets"
+
 /** How long a pairing code works. */
 const PAIR_TTL_MS = 10 * 60_000
 const CI_CONTACT_TTL_MS = 60_000
@@ -185,13 +187,22 @@ export class RunnerRegistry {
     return this.sql.exec("UPDATE runners SET name = ? WHERE id = ?", name, runnerId).rowsWritten > 0
   }
 
+  /** Whether this socket's runner is still registered, without reading its credential. */
+  isPaired(runnerId: string): boolean {
+    return this.sql.exec("SELECT 1 FROM runners WHERE id = ?", runnerId).toArray().length > 0
+  }
+
   /** Forgets a runner: its token stops working and its connection closes. */
   deleteRunner(runnerId: string): void {
     this.ciContacts.delete(runnerId)
     this.sql.exec("DELETE FROM pair_codes WHERE runner_id = ?", runnerId)
     this.sql.exec("DELETE FROM runners WHERE id = ?", runnerId)
 
-    for (const socket of this.sockets.getWebSockets(runnerId)) socket.close(4001, "Runner removed")
+    try {
+      closeSessionSockets(this.sockets.getWebSockets(runnerId), 4001, "Runner removed")
+    } catch {
+      console.warn("Could not close all removed runner sockets")
+    }
   }
 
   /** Whether a runner's id and secret match a paired runner: for its plain HTTPS calls. */

@@ -353,12 +353,19 @@ export class RunnerHub extends DurableObject<Env> {
         return
       }
 
-      await this.handleMessage(socket, data)
+      const [runnerId] = this.ctx.getTags(socket)
+
+      if (!runnerId || !this.registry.isPaired(runnerId)) return
+
+      await this.handleMessage(socket, runnerId, data)
     })
   }
 
-  private async handleMessage(socket: WebSocket, data: string | ArrayBuffer): Promise<void> {
-    const [runnerId = ""] = this.ctx.getTags(socket)
+  private async handleMessage(
+    socket: WebSocket,
+    runnerId: string,
+    data: string | ArrayBuffer,
+  ): Promise<void> {
     let message: FromRunner
 
     try {
