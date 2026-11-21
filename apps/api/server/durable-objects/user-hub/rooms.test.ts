@@ -50,7 +50,7 @@ function setup() {
 
   const rooms = new UserHubRooms({ storage, sql, destroyRoom: async () => {} })
 
-  return { rooms, queries }
+  return { rooms, queries, storage }
 }
 
 test("listing rooms reads memberships once, keeping member order and empty rooms", () => {
@@ -82,4 +82,36 @@ test("a room made after one is deleted never takes the deleted room's id", async
 
   expect(replacement.id).not.toBe(deleted.id)
   expect(rooms.getRoom(deleted.id)).toBeNull()
+})
+
+test("a failed roster change preserves the old name and complete member order", () => {
+  const { rooms, storage } = setup()
+  const original = rooms.createRoom({ name: "Original", botIds: [3, 1] })
+  const update = { roomId: original.id, name: "New name", botIds: [1, 2, 3] }
+
+  storage.sql.exec(
+    "CREATE TRIGGER reject_member BEFORE INSERT ON room_members WHEN NEW.bot_id = 2 BEGIN SELECT RAISE(ABORT, 'member write unavailable'); END",
+  )
+  expect(() => rooms.updateRoom(update)).toThrow("member write unavailable")
+  expect(rooms.getRoom(original.id)).toEqual(original)
+
+  storage.sql.exec("DROP TRIGGER reject_member")
+  expect(rooms.updateRoom(update)).toEqual({
+    ...original,
+    name: update.name,
+    botIds: update.botIds,
+  })
+})
+
+test("failed room creation does not leave a room or partial roster behind", () => {
+  const { rooms, storage } = setup()
+
+  storage.sql.exec(
+    "CREATE TRIGGER reject_member BEFORE INSERT ON room_members WHEN NEW.bot_id = 2 BEGIN SELECT RAISE(ABORT, 'member write unavailable'); END",
+  )
+  expect(() => rooms.createRoom({ name: "New room", botIds: [1, 2] })).toThrow(
+    "member write unavailable",
+  )
+  expect(rooms.listRooms()).toEqual([])
+  expect(storage.sql.exec("SELECT room_id FROM room_members").toArray()).toEqual([])
 })

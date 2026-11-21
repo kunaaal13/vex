@@ -35,38 +35,43 @@ export class UserHubRooms {
 
   createRoom(input: CreateRoomInput): Room {
     const { name, botIds } = input
+    const { storage } = this.dependencies
 
-    const [row] = RoomRow.array().parse(
-      this.dependencies.storage.sql
-        .exec(
-          `INSERT INTO rooms (id, name, created_at) VALUES (${NEXT_ROOM_ID}, ?, ?) RETURNING *`,
-          name,
-          Date.now(),
-        )
-        .toArray(),
-    )
+    return storage.transactionSync(() => {
+      const [row] = RoomRow.array().parse(
+        storage.sql
+          .exec(
+            `INSERT INTO rooms (id, name, created_at) VALUES (${NEXT_ROOM_ID}, ?, ?) RETURNING *`,
+            name,
+            Date.now(),
+          )
+          .toArray(),
+      )
 
-    if (!row) throw new Error("Room insert returned no row")
+      if (!row) throw new Error("Room insert returned no row")
 
-    this.setMembers(row.id, botIds)
+      this.setMembers(row.id, botIds)
 
-    return toRoom(row, this.memberIds(row.id))
+      return toRoom(row, this.memberIds(row.id))
+    })
   }
 
   updateRoom(input: UpdateRoomInput): Room {
     const { roomId, name, botIds } = input
 
-    if (!this.getRoom(roomId)) throw new Error("No such room")
+    return this.dependencies.storage.transactionSync(() => {
+      if (!this.getRoom(roomId)) throw new Error("No such room")
 
-    if (name) this.dependencies.sql`UPDATE rooms SET name = ${name} WHERE id = ${roomId}`
+      if (name) this.dependencies.sql`UPDATE rooms SET name = ${name} WHERE id = ${roomId}`
 
-    if (botIds) this.setMembers(roomId, botIds)
+      if (botIds) this.setMembers(roomId, botIds)
 
-    const room = this.getRoom(roomId)
+      const room = this.getRoom(roomId)
 
-    if (!room) throw new Error("No such room")
+      if (!room) throw new Error("No such room")
 
-    return room
+      return room
+    })
   }
 
   /** Deletes the room and its log. The members' "Room · …" chats stay with each bot. */
