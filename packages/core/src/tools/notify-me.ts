@@ -42,10 +42,10 @@ export function notifyPushAllowed(lastPushAt: number | undefined, now: number): 
   return isUndefined(lastPushAt) || now - lastPushAt >= NOTIFY_ME_PUSH_GAP_MS
 }
 
-/** What the model reads after an update, by whether it also went out as a push. Pure. */
-export function notifyMeOutput(pushed: boolean): string {
-  return pushed
-    ? "Shown in the chat and sent to the user's devices. Carry on."
+/** The hub may queue or suppress an alert; its RPC does not confirm device delivery. */
+export function notifyMeOutput(requested: boolean): string {
+  return requested
+    ? "Shown in the chat. A device notification was requested; delivery is not confirmed. Carry on."
     : "Shown in the chat. Carry on."
 }
 
