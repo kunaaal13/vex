@@ -2,8 +2,10 @@ import { expect, test } from "bun:test"
 
 import { BrowserProfile } from "@vex/core/browser/browser-profile"
 import { CUSTOM_ENGINE_ID } from "@vex/core/engines/catalog"
+import type { EngineFailureReason } from "@vex/core/engines/status"
 import { errorMessage } from "@vex/core/shared/errors"
 import { sha256Text } from "@vex/core/utils/hash"
+import { engineFailures, noteEngineFailure } from "@vex/server/chat/engine-fallback-store"
 import { ApiKeyRow, BrowserSiteRow, USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { openWithAny } from "@vex/server/vault/sealing"
@@ -24,6 +26,27 @@ function hubSql(storage: DurableObjectStorage): HubCredentialsDependencies["sql"
 }
 
 const emptyMcpRotation = async () => ({ current: 0, resealed: 0, unverified: 0 })
+
+function recordFailure(
+  storage: DurableObjectStorage,
+  engineId: string,
+  reason: EngineFailureReason = "signin",
+) {
+  noteEngineFailure(storage, {
+    engineId,
+    reason,
+    model: reason === "provider" ? "fixture-model" : "",
+    at: 1,
+    until: 2,
+  })
+}
+
+function failureReasons(storage: DurableObjectStorage, engineId: string): EngineFailureReason[] {
+  return engineFailures(storage, 0)
+    .filter((failure) => failure.engineId === engineId)
+    .map((failure) => failure.reason)
+    .toSorted()
+}
 
 function holdCredentialOpen(storage: DurableObjectStorage) {
   const opening = Promise.withResolvers<void>()
@@ -224,12 +247,18 @@ test("a custom endpoint keeps its URL and key together, and only that URL", asyn
     expect(credentials.customProvider()).toBeNull()
     expect(await credentials.customCredential()).toBeNull()
 
+    recordFailure(storage, CUSTOM_ENGINE_ID)
+    recordFailure(storage, CUSTOM_ENGINE_ID, "provider")
+    recordFailure(storage, "openai")
+
     const summary = await credentials.setCustomProvider({
       baseUrl: "https://api.example.com/v1",
       model: "some-model",
       key: "sk-test-secret-value",
     })
 
+    expect(failureReasons(storage, CUSTOM_ENGINE_ID)).toEqual(["provider"])
+    expect(failureReasons(storage, "openai")).toEqual(["signin"])
     expect(summary).toEqual({
       baseUrl: "https://api.example.com/v1",
       model: "some-model",
@@ -482,7 +511,7 @@ test.each([
   { provider: "openai", cli: "codex", unrelated: ["anthropic", "claude-code"] },
   { provider: "anthropic", cli: "claude-code", unrelated: ["codex", "openai"] },
 ] as const)(
-  "saving and removing the $provider key clears its API and fallback CLI model lists only",
+  "saving the $provider key clears its own sign-in cooldown and both related model lists",
   async ({ provider, cli, unrelated }) => {
     const { storage, close } = sqliteStorage()
 
@@ -513,13 +542,20 @@ test.each([
 
       await credentials.storeKey(provider, "initial-fixture-key")
       seedModels([provider, cli, ...unrelated])
+      recordFailure(storage, provider)
+      recordFailure(storage, provider, "provider")
+      recordFailure(storage, cli)
 
       await credentials.setApiKey({ provider, key: "replacement-fixture-key" })
       expect(cached()).toEqual(preserved)
+      expect(failureReasons(storage, provider)).toEqual(["provider"])
+      expect(failureReasons(storage, cli)).toEqual(["signin"])
 
       seedModels([provider, cli])
+      recordFailure(storage, provider)
       credentials.removeApiKey({ provider })
       expect(cached()).toEqual(preserved)
+      expect(failureReasons(storage, provider)).toEqual(["provider", "signin"])
       expect(refreshed).toEqual([])
     } finally {
       close()
@@ -624,15 +660,21 @@ test("a hosted sign-in can retry a failed save and replay durable acceptance wit
       expiresAt: Date.now() + 60_000,
     }
 
+    recordFailure(storage, "codex")
+    recordFailure(storage, "codex", "provider")
+
     const failed = await credentials
       .acceptCodexLogin(attempt, "synthetic login")
       .catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))
 
     expect(failed).toBe("Storage unavailable")
     expect(await credentials.getApiKey("codex-auth")).toBeNull()
+    expect(failureReasons(storage, "codex")).toEqual(["provider", "signin"])
 
     failing = false
     expect(await credentials.acceptCodexLogin(attempt, "synthetic login")).toBe("done")
+    expect(failureReasons(storage, "codex")).toEqual(["provider"])
+    recordFailure(storage, "codex")
     expect(await credentials.acceptCodexLogin(attempt, null)).toBe("done")
     expect(await credentials.acceptCodexLogin(attempt, "replayed content")).toBe("done")
     expect(await credentials.getApiKey("codex-auth")).toBe("synthetic login")
@@ -641,6 +683,7 @@ test("a hosted sign-in can retry a failed save and replay durable acceptance wit
     await credentials.resealLogin({ provider: "codex-auth", key: "refreshed login" }, oldHash)
     expect(await credentials.acceptCodexLogin({ ...attempt, expiresAt: 0 }, null)).toBe("done")
     expect(await credentials.getApiKey("codex-auth")).toBe("refreshed login")
+    expect(failureReasons(storage, "codex")).toEqual(["provider", "signin"])
     expect(refreshed).toBe(1)
   } finally {
     close()

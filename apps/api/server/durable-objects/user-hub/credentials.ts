@@ -251,8 +251,13 @@ export class HubCredentials {
     )
 
     assertCurrent()
-    this.storeSealedKey(summary, sealed)
-    this.refreshKeyModels(provider)
+    const engines = this.deps.storage.transactionSync(() => {
+      this.writeSealedKey(summary, sealed)
+
+      return this.resetSavedKeyState(provider)
+    })
+
+    this.refreshCliModels(engines)
 
     return summary
   }
@@ -268,10 +273,26 @@ export class HubCredentials {
     return intent
   }
 
-  private refreshKeyModels(provider: ApiKeyProvider): void {
-    for (const engine of this.invalidateKeyModels(provider)) {
-      // Only a hosted login save starts CLI discovery now; fallback keys refresh on the next read.
-      if (engine.kind === "cli" && engine.keyProvider === provider) this.deps.refreshModels(engine)
+  private resetSavedKeyState(provider: ApiKeyProvider): EngineProfile[] {
+    // A fallback key affects CLI model discovery, but does not replace the hosted sign-in.
+    const direct = this.invalidateKeyModels(provider).filter(
+      (engine) => engine.keyProvider === provider,
+    )
+
+    for (const { id } of direct) {
+      this.clearSigninFailure(id)
+    }
+
+    return direct
+  }
+
+  private clearSigninFailure(engineId: string): void {
+    this.deps.sql`DELETE FROM engine_failures WHERE engine_id = ${engineId} AND reason = 'signin'`
+  }
+
+  private refreshCliModels(direct: EngineProfile[]): void {
+    for (const engine of direct) {
+      if (engine.kind === "cli") this.deps.refreshModels(engine)
     }
   }
 
@@ -312,20 +333,19 @@ export class HubCredentials {
       last4: loginFile.slice(-4),
       addedAt: Date.now(),
     }
-    let saved = false
+    let engines: EngineProfile[] = []
     const status = this.deps.storage.transactionSync<DeviceLoginAcceptance>(() => {
       const current = this.codexLoginStatus(attempt)
 
       if (current !== "pending") return current
 
-      this.writeSealedKey(summary, sealed)
-      this.advanceCodexLoginFence(attempt.id)
-      saved = true
+      this.writeSealedKey(summary, sealed, attempt.id)
+      engines = this.resetSavedKeyState(CODEX_LOGIN_PROVIDER)
 
       return "done"
     })
 
-    if (saved) this.refreshKeyModels(CODEX_LOGIN_PROVIDER)
+    this.refreshCliModels(engines)
 
     return status
   }
@@ -409,7 +429,7 @@ export class HubCredentials {
   ): Promise<ApiKeySummary> {
     const { summary, sealed } = await this.prepareApiKey(provider, key, last4)
 
-    this.storeSealedKey(summary, sealed)
+    this.deps.storage.transactionSync(() => this.writeSealedKey(summary, sealed))
 
     return summary
   }
@@ -425,15 +445,11 @@ export class HubCredentials {
     return { summary, sealed }
   }
 
-  private storeSealedKey(summary: ApiKeySummary, sealed: Sealed): void {
-    this.deps.storage.transactionSync(() => {
-      this.writeSealedKey(summary, sealed)
-
-      if (summary.provider === CODEX_LOGIN_PROVIDER) this.advanceCodexLoginFence(null)
-    })
-  }
-
-  private writeSealedKey(summary: ApiKeySummary, sealed: Sealed): void {
+  private writeSealedKey(
+    summary: ApiKeySummary,
+    sealed: Sealed,
+    acceptedAttempt: string | null = null,
+  ): void {
     this.deps.storage.sql.exec(
       `INSERT INTO api_keys (provider, ciphertext, iv, last4, added_at) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT (provider) DO UPDATE SET
@@ -444,6 +460,8 @@ export class HubCredentials {
       summary.last4,
       summary.addedAt,
     )
+
+    if (summary.provider === CODEX_LOGIN_PROVIDER) this.advanceCodexLoginFence(acceptedAttempt)
   }
 
   /** Stores the user's own endpoint: its URL, its model and its key, sealed together. */
@@ -478,6 +496,7 @@ export class HubCredentials {
 
       // The old endpoint's models no longer describe this engine.
       this.deps.storage.sql.exec("DELETE FROM model_lists WHERE engine_id = ?", CUSTOM_ENGINE_ID)
+      this.clearSigninFailure(CUSTOM_ENGINE_ID)
     })
 
     return summary
