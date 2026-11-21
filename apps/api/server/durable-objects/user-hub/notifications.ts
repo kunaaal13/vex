@@ -1,5 +1,6 @@
 import { type Bot } from "@vex/core/bots/schema"
 import { commitmentNoticeCurrent } from "@vex/core/commitments/lifecycle"
+import { cardNeedsUser } from "@vex/core/desk/desk"
 import {
   deliveryAction,
   type DeliveryOutcome,
@@ -9,11 +10,17 @@ import {
   parseQuietHours,
 } from "@vex/core/notify/outbox-policy"
 import type { PushNotice } from "@vex/core/notify/push-messages"
-import { commitmentNoticeReason, noticeBotId, testNotice } from "@vex/core/notify/push-messages"
+import {
+  commitmentNoticeReason,
+  deskNoticeCardId,
+  noticeBotId,
+  testNotice,
+} from "@vex/core/notify/push-messages"
 import type { NotificationSettings } from "@vex/core/notify/schema"
 import { type NotificationMessage, type NotificationRecord } from "@vex/core/notify/schema"
 import { isTimezone } from "@vex/core/routines/schedule"
 import { findCommitment } from "@vex/server/commitments/store"
+import { getDeskCard } from "@vex/server/desk/store"
 import {
   claimNotices,
   deferNotice,
@@ -114,9 +121,11 @@ export class HubNotifications {
 
     const item =
       subject?.kind === "commitment" ? findCommitment(this.host.storage, subject.id) : null
+    const deskId = deskNoticeCardId(notice)
+    const desk = deskId ? getDeskCard(this.host.storage, deskId) : null
 
     return deliveryTiming(notice.kind, now, this.notificationSettings(), {
-      notBefore: item?.snoozedUntil ?? null,
+      notBefore: item?.snoozedUntil ?? (desk?.status === "snoozed" ? desk.snoozeUntil : null),
       quiet: item ? { quietHours: item.quietHours, timezone: item.timezone } : null,
     })
   }
@@ -235,6 +244,13 @@ export class HubNotifications {
   private async deliverCurrentNotice(delivery: NoticeDelivery): Promise<DeliveryOutcome> {
     const { notice, endpoint, expiresAt } = delivery
     const subject = notice.subject
+    const deskId = deskNoticeCardId(notice)
+
+    if (deskId) {
+      const current = getDeskCard(this.host.storage, deskId)
+
+      if (!current || !cardNeedsUser(current, Date.now())) return "suppressed"
+    }
 
     if (subject?.kind === "commitment") {
       const current = findCommitment(this.host.storage, subject.id)
