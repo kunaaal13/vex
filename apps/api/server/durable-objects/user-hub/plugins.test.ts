@@ -82,7 +82,7 @@ function wire(answers: { status?: number; body: unknown }[]) {
 }
 
 /** The agents SDK seam: the servers it was given, keyed by the id it handed back. */
-function sdk(seed: Record<string, HubMcpServer> = {}) {
+function fakeSdk(seed: Record<string, HubMcpServer> = {}) {
   const servers = { ...seed }
   const transports: Record<string, ComposioClient["fetchMcp"]> = {}
 
@@ -105,7 +105,7 @@ function hub(deps: {
 }) {
   const db = fakeSql(deps.seed ?? {})
   const line = wire(deps.answers)
-  const servers = sdk(deps.servers)
+  const servers = fakeSdk(deps.servers)
   const composio =
     deps.configured === false
       ? null

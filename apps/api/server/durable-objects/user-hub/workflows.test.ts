@@ -2,9 +2,11 @@ import { afterEach, expect, test } from "bun:test"
 
 import { VECTOR_ORB } from "@vex/core/bots/avatars"
 import { Bot } from "@vex/core/bots/schema"
+import { CHECK_LEASE_MS } from "@vex/core/commitments/checks"
 import { WORKING_GRACE_MS } from "@vex/core/inbox/lifecycle"
 import type { InboxItem } from "@vex/core/inbox/schema"
 import { approvalNotice } from "@vex/core/notify/push-messages"
+import { checkHistory, claimCheck, setCommitmentChecks } from "@vex/server/commitments/check-store"
 import { createCommitment, getCommitment } from "@vex/server/commitments/store"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
@@ -37,6 +39,13 @@ const bot = Bot.parse({
   kind: "bot",
 })
 
+/** The hub's scheduler, which these tests never fire. */
+const noSchedule = async () => {}
+const noSchedules = async () => []
+const noCancel = async () => {}
+const onlyBot = () => bot
+const allBots = () => [bot]
+
 function setup() {
   const { storage, close } = sqliteStorage()
 
@@ -61,26 +70,21 @@ function setup() {
   }
   const broadcasts: string[] = []
   const background: Promise<void>[] = []
-  const schedule = async () => {}
-  const listSchedules = async () => []
-  const cancelSchedule = async () => {}
   const broadcast = (message: string) => {
     broadcasts.push(message)
   }
   const waitUntil = (task: Promise<void>) => {
     background.push(task)
   }
-  const getBot = () => bot
-  const listBots = () => [bot]
   const shared = {
     storage,
-    getBot,
-    listBots,
+    getBot: onlyBot,
+    listBots: allBots,
     broadcast,
     waitUntil,
-    schedule,
-    listSchedules,
-    cancelSchedule,
+    schedule: noSchedule,
+    listSchedules: noSchedules,
+    cancelSchedule: noCancel,
   }
   const notifications = new HubNotifications({
     ...shared,
@@ -127,7 +131,7 @@ test("commitment transition and its notice roll back together if synchronous enq
   const commitments = new HubCommitments({
     ...setupResult,
     commitmentChat: async () => ({ threadId: 2 }),
-    runCommitmentCheck: async () => ({ report: null, threadId: null }),
+    runCommitmentCheck: async () => ({ report: null, threadId: null, running: false }),
     queueNotice: (notice) => {
       notifications.queueNotice(notice)
 
@@ -159,6 +163,57 @@ test("commitment transition and its notice roll back together if synchronous enq
   expect(getCommitment(storage, item.id)).toEqual(item)
   expect(notifications.notificationHistory()).toEqual([])
   expect(broadcasts).toEqual([])
+})
+
+test("a check still running stays leased until its bot hands over the report", async () => {
+  const setupResult = setup()
+  const { storage } = setupResult
+  const actor = { botId: 1, threadId: 2, turnId: 3, callId: "create" }
+  const created = createCommitment(
+    storage,
+    { title: "Refund", condition: "Received", waitingOn: "external" },
+    actor,
+    Date.now(),
+  )
+  const item = setCommitmentChecks(
+    storage,
+    {
+      id: created.id,
+      revision: created.revision,
+      checkPrompt: "Look for the refund",
+      schedule: null,
+      timezone: "UTC",
+      paused: false,
+    },
+    Date.now(),
+  )
+  const asked: string[] = []
+  const commitments = new HubCommitments({
+    ...setupResult,
+    commitmentChat: async () => ({ threadId: 2 }),
+    runCommitmentCheck: async (_botId, input) => {
+      asked.push(input.checkId)
+
+      return { report: null, threadId: 2, running: true }
+    },
+    queueNotice: () => {},
+    kickNotifications: () => {},
+  })
+  // Leased long enough ago that the scheduled run takes it now.
+  const check = claimCheck(storage, item, Date.now() - CHECK_LEASE_MS - 1)
+
+  await commitments.runCommitmentChecks()
+
+  expect(asked).toEqual([check.id])
+  expect(checkHistory(storage, item.id)[0]?.state).toBe("running")
+
+  commitments.finishCheck({
+    checkId: check.id,
+    report: { outcome: "progress", note: "Refund is processing", evidence: "" },
+    threadId: 2,
+  })
+
+  expect(checkHistory(storage, item.id)[0]?.state).toBe("finished")
 })
 
 test("inbox retains ended work only through the grace timer and keeps pushed reports", async () => {

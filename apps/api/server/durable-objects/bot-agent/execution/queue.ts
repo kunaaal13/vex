@@ -5,12 +5,11 @@ import { socketError } from "@vex/core/protocol/socket-error"
 import { DELEGATION_CHECK_MS, isStuck } from "@vex/core/tools/delegation"
 import { queuedAttachments } from "@vex/server/chat/attachment-cells"
 import { openCards } from "@vex/server/chat/card-queries"
-import { type AdmittedTurn, admitUserTurn } from "@vex/server/chat/event-store"
 import { openTurnOf } from "@vex/server/chat/thread-store"
 
-import { append, publishUserTurn } from "../conversation/events"
 import type { BotHost } from "../host"
 import { settleCard } from "../tools/cards"
+import { drainQueue, steerIntoTurn } from "./queue-admission"
 import { publishQueue } from "./queue-state"
 
 /** Each chat's queue of waiting messages, Stop and Steer, and the watch on delegated turns. */
@@ -51,41 +50,6 @@ export async function steer(host: BotHost, input: QueuedItemInput): Promise<void
 
   if (openTurnOf(host.storage, threadId)) await stopThread(host, threadId)
   else await drainQueue(host, threadId)
-}
-
-/**
- * Sends a queued message into the chat's running CLI turn. True when the CLI took it: the item
- * leaves the queue and joins the turn's log as the user's message. Files need the next turn.
- */
-async function steerIntoTurn(host: BotHost, threadId: number, id: number): Promise<boolean> {
-  const turn = [...host.state.running.values()].find((running) => running.threadId === threadId)
-
-  const [item] = host.sql<{ text: string; client_id: string; attachments: string | null }>`
-    SELECT text, client_id, attachments FROM queued WHERE id = ${id} AND thread_id = ${threadId}`
-
-  if (!turn?.cli || !item || queuedAttachments(item.attachments).length > 0) return false
-
-  const key = cliTurnKey(turn.botId, turn.turnId)
-
-  const outcome =
-    turn.cli === "sandbox"
-      ? await host.env.SANDBOX.getByName(turn.userId).steerTurn(key, item.text)
-      : await host.env.RUNNER_HUB.getByName(turn.userId).steerTurn(key, item.text)
-
-  if (outcome !== "injected") return false
-
-  // The CLI has the message; the turn it joined may have ended while the answer came back, and
-  // its log still records it there.
-  host.sql`DELETE FROM queued WHERE id = ${id}`
-  append(host, threadId, turn.turnId, {
-    type: "user_msg",
-    text: item.text,
-    clientId: item.client_id,
-  })
-  turn.lastActivity = Date.now()
-  publishQueue(host, threadId)
-
-  return true
 }
 
 export function unqueue(host: BotHost, input: QueuedItemInput): void {
@@ -153,11 +117,11 @@ export function stopForTurn(host: Pick<BotHost, "state">, turnId: number): Abort
 
   if (existing) return existing
 
-  const stop = new AbortController()
+  const controller = new AbortController()
 
-  host.state.turnStops.set(turnId, stop)
+  host.state.turnStops.set(turnId, controller)
 
-  return stop
+  return controller
 }
 
 /** Aborts setup or execution, cancels a CLI prompt and closes its cards. */
@@ -182,57 +146,4 @@ export async function stopThread(host: BotHost, threadId: number): Promise<void>
   if (turn.cli === "sandbox") await host.env.SANDBOX.getByName(turn.userId).stopTurn(key)
 
   if (turn.cli === "runner") await host.env.RUNNER_HUB.getByName(turn.userId).stopTurn(key)
-}
-
-/** Starts the next queued message when the thread is free and the queue is not paused. */
-export async function drainQueue(host: BotHost, threadId: number): Promise<void> {
-  if (
-    host.state.pendingClosures.has(threadId) ||
-    host.state.pausedQueues.has(threadId) ||
-    openTurnOf(host.storage, threadId)
-  )
-    return
-
-  const [next] = host.sql<{
-    id: number
-    text: string
-    client_id: string
-    attachments: string | null
-  }>`
-    SELECT id, text, client_id, attachments FROM queued WHERE thread_id = ${threadId}
-    ORDER BY position, id LIMIT 1`
-
-  if (!next) return
-
-  let admitted: AdmittedTurn
-
-  try {
-    admitted = admitUserTurn(
-      host.storage,
-      threadId,
-      next.text,
-      next.client_id,
-      queuedAttachments(next.attachments),
-      next.id,
-    )
-  } catch (cause) {
-    host.state.pausedQueues.add(threadId)
-
-    try {
-      publishQueue(host, threadId)
-    } catch {
-      console.warn("Could not publish paused queue after admission failure")
-    }
-
-    throw cause
-  }
-
-  try {
-    publishQueue(host, threadId)
-  } catch {
-    console.warn("Could not publish queue after turn admission")
-  }
-
-  publishUserTurn(host, admitted)
-  await host.runTurn(threadId, admitted.record.turnId, true)
 }

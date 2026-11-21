@@ -11,24 +11,28 @@ import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import {
   consumePendingConsent,
-  deleteStandingPermission,
   expireStaleConsents,
   legacyBlockedActionClasses,
+  MAX_AUDITS_KEPT,
   openPendingConsents,
   openRuleProposals,
   pendingConsentsOf,
   recentPermissionAudits,
   recordDisplayedAsk,
   recordPermissionAudit,
-  revokeMatchingStandingAllow,
   savePendingConsent,
   saveRuleProposal,
-  saveStandingPermission,
+  SETTLED_ASK_RETENTION_MS,
   settlePendingConsentsWithArgs,
   settleRuleProposal,
+} from "./consent-store"
+import {
+  deleteStandingPermission,
+  revokeMatchingStandingAllow,
+  saveStandingPermission,
   standingPermissionsOf,
   updateStandingPermission,
-} from "./permission-store"
+} from "./standing-permission-store"
 import { createThread } from "./thread-store"
 
 const GMAIL_SEND: ToolDef = {
@@ -226,6 +230,10 @@ describe("binding a rule", () => {
   })
 })
 
+/** Where the first BotAgent migration containing `needle` sits in the ledger. */
+const migrationIndex = (needle: string) =>
+  BOT_AGENT_MIGRATIONS.findIndex((entry) => entry.includes(needle))
+
 describe("migration ledger", () => {
   /** The entries this branch adds; an object that predates them has applied the rest. */
   const ADDED_ENTRIES = 6
@@ -267,14 +275,12 @@ describe("migration ledger", () => {
   })
 
   test("the entries that add permission objects keep their positions", () => {
-    const at = (needle: string) => BOT_AGENT_MIGRATIONS.findIndex((entry) => entry.includes(needle))
-
     // A Ledger entry is its position, so an object that already applied the rest re-runs only
     // these: a new entry goes on the end, and nothing is ever inserted above them.
     expect([
-      at("ADD COLUMN basis"),
-      at("pending_rule_proposals"),
-      at("ADD COLUMN displayed_seq"),
+      migrationIndex("ADD COLUMN basis"),
+      migrationIndex("pending_rule_proposals"),
+      migrationIndex("ADD COLUMN displayed_seq"),
     ]).toEqual([84, 85, 88])
   })
 })
@@ -765,5 +771,89 @@ describe("the targets column", () => {
     })
 
     expect(standingPermissionsOf(storage)[0]?.enabled).toBe(false)
+  })
+})
+
+describe("keeping the permission tables small", () => {
+  test("a settled consent loses its arguments, and a month later the row itself", () => {
+    const { storage, threadId } = setupBotAgent()
+    const now = 10_000
+    const consent = savePendingConsent(
+      storage,
+      proposedConsent({ threadId, turnId: 1, argsHash: "h1", argsJson: '{"to":"a"}', now }),
+    )
+
+    settlePendingConsentsWithArgs(storage, { threadId, status: "rejected", now: now + 1 })
+
+    const args = () =>
+      storage.sql.exec("SELECT args_json FROM pending_consents WHERE id = ?", consent.id).toArray()
+
+    expect(args()).toEqual([{ args_json: "null" }])
+
+    savePendingConsent(
+      storage,
+      proposedConsent({
+        threadId,
+        turnId: 2,
+        argsHash: "h2",
+        argsJson: "{}",
+        now: now + SETTLED_ASK_RETENTION_MS + 2,
+      }),
+    )
+
+    expect(args()).toEqual([])
+  })
+
+  test("audits are capped per bot and expire after their retention", () => {
+    const { storage, threadId } = setupBotAgent()
+    const audit = (createdAt: number) =>
+      recordPermissionAudit(storage, {
+        threadId,
+        turnId: 1,
+        toolName: "web_fetch",
+        category: "external_communication",
+        summary: "Fetch",
+        verdict: "hard_block",
+        reason: "No",
+        reviewer: "invariant",
+        createdAt,
+      })
+
+    for (let at = 1; at <= MAX_AUDITS_KEPT + 5; at++) audit(at)
+
+    const count = () =>
+      storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM permission_audits").one().n
+
+    expect(count()).toBe(MAX_AUDITS_KEPT)
+
+    audit(10 ** 12)
+
+    expect(count()).toBe(1)
+  })
+
+  test("a row this version cannot read is left out instead of failing the list", () => {
+    const { storage, threadId } = setupBotAgent()
+
+    recordPermissionAudit(storage, {
+      threadId,
+      turnId: 1,
+      toolName: "web_fetch",
+      category: "external_communication",
+      summary: "Fetch",
+      verdict: "hard_block",
+      reason: "No",
+      reviewer: "invariant",
+      createdAt: 5,
+    })
+    storage.sql.exec(
+      `INSERT INTO permission_audits (id, thread_id, turn_id, tool_name, category, summary, verdict,
+        reason, reviewer, basis, created_at)
+        VALUES ('bad', ?, 1, 'x', 'not-a-category', 's', 'allow', 'r', 'invariant', '{', 6)`,
+      threadId,
+    )
+
+    expect(recentPermissionAudits(storage, { threadId }).map((row) => row.toolName)).toEqual([
+      "web_fetch",
+    ])
   })
 })

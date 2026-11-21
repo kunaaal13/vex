@@ -43,9 +43,9 @@ import {
   markRoutineRun,
   pauseRoutineWithReason,
   quietHoursOf,
+  readableRoutines,
   recordRoutineRun,
   routineRow,
-  routineRows,
   routineRuns,
   runsInFlight,
   runTurnFacts,
@@ -71,11 +71,7 @@ import type { BackgroundTurnInput } from "../types"
 /** Routines: scheduled prompts in their own chats, watches, and how each run ends. */
 
 export function listRoutines(host: BotHost): Routine[] {
-  const botId = botIdOf(host)
-
-  return routineRows(host.storage).map((row) =>
-    toRoutine(row, botId, routineRuns(host.storage, row.id)),
-  )
+  return readableRoutines(host.storage, botIdOf(host))
 }
 
 /** Creates a routine (with its own chat) or changes one, and schedules its next run. */
@@ -261,13 +257,19 @@ export async function runRoutine(
     return
   }
 
+  // The run goes on after this alarm returns, so one long turn never holds up the bot's other
+  // schedules; its client id is stored before the turn starts, so a replayed alarm finds it.
   if (!row.watch) {
-    await fireRoutine(host, row, payload.at, routinePrompt(host, row))
+    host.waitUntil(fireRoutine(host, row, payload.at, routinePrompt(host, row)))
 
     return
   }
 
-  // A watch runs the bot only when its page changed; a first check just records the page.
+  host.waitUntil(watchAndFire(host, row, payload.at))
+}
+
+/** A watch run: the bot runs only when its page changed; a first check just records the page. */
+async function watchAndFire(host: BotHost, row: RoutineRow, at: number): Promise<void> {
   const check = await checkWatch(host, row, false).catch(() => {
     recordRoutineRun(host.storage, row.id, {
       at: Date.now(),
@@ -278,7 +280,7 @@ export async function runRoutine(
     return null
   })
 
-  if (check?.prompt) await fireRoutine(host, row, payload.at, check.prompt)
+  if (check?.prompt) await fireRoutine(host, row, at, check.prompt)
 }
 
 /**
@@ -332,7 +334,10 @@ export async function commandOutput(host: BotHost, command: string): Promise<str
   return exitCode === 0 ? output : `${output}\n(exit code ${exitCode})`
 }
 
-/** Posts the routine's prompt (with a watch's changes) into its chat; runs it in the background. */
+/**
+ * Posts the routine's prompt (with a watch's changes) into its chat; runs it in the background.
+ * The turn is admitted before the first await, so a caller may hand the rest to `waitUntil`.
+ */
 export async function fireRoutine(
   host: BotHost,
   row: RoutineRow,
@@ -367,6 +372,8 @@ async function runAndLog(
     threadId: row.thread_id,
     text: row.stop_when ? `${prompt}\n\n${stopWhenNote(row.stop_when)}` : prompt,
     clientId,
+    // The user wrote the prompt, but a background run trusts nothing it is told anyway.
+    origin: "synthetic",
     label: row.name,
     reportsFailure: true,
   }
@@ -538,12 +545,19 @@ export async function runRoutineAfterLimit(
     return
   }
 
-  await fireRoutine(host, row, payload.at, routinePrompt(host, row))
+  // Admitted now, run after this alarm returns; the once-token clears when the run is logged.
+  const fired = fireRoutine(host, row, payload.at, routinePrompt(host, row))
 
-  if (payload.token) {
-    host.sql`UPDATE routines SET limit_retry_token = NULL
-      WHERE id = ${row.id} AND limit_retry_token = ${payload.token}`
+  const clearToken = async () => {
+    await fired
+
+    if (payload.token) {
+      host.sql`UPDATE routines SET limit_retry_token = NULL
+        WHERE id = ${row.id} AND limit_retry_token = ${payload.token}`
+    }
   }
+
+  host.waitUntil(clearToken())
 }
 
 /** A run's client id: one per routine and due time, so a replayed alarm finds the same turn. */

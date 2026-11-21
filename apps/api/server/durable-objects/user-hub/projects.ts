@@ -219,7 +219,7 @@ export class UserHubProjects {
       }),
     )
 
-    return lists.flat().sort((a, b) => b.lastAt - a.lastAt)
+    return lists.flat().toSorted((a, b) => b.lastAt - a.lastAt)
   }
 
   /**

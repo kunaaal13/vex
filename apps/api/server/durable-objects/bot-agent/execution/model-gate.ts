@@ -21,6 +21,12 @@ export const MODEL_CHECK_MS = 1_500
 export const choiceKey = (choice: { engineId: string; model: string }) =>
   `${choice.engineId}\u0000${choice.model}`
 
+/** The stop listener a lookup holds until its race is set up. */
+function notStopping(): void {}
+
+/** A stop listener that takes a lookup out of the race as unknown. */
+const settleUnknown = (resolve: (value: null) => void) => () => resolve(null)
+
 /**
  * The Workers AI choices this turn may not dispatch. A hub that cannot answer in time, or that
  * does not know the model, marks nothing: only a positive no refuses a choice.
@@ -32,7 +38,6 @@ export async function unsupportedModels(
 ): Promise<Set<string>> {
   const refused = new Set<string>()
   const timeouts: ReturnType<typeof setTimeout>[] = []
-  const stop = (resolve: (value: null) => void) => () => resolve(null)
 
   try {
     await Promise.all(
@@ -41,9 +46,9 @@ export async function unsupportedModels(
 
         // A waiting lookup cannot be cancelled, only left behind: a stop or the timer takes it out
         // of the race, and a throw from the stub becomes unknown rather than failing the turn.
-        let onStop: () => void = () => undefined
+        let onStop: () => void = notStopping
         const stopped = new Promise<null>((resolve) => {
-          onStop = stop(resolve)
+          onStop = settleUnknown(resolve)
 
           if (signal?.aborted) onStop()
           else signal?.addEventListener("abort", onStop, { once: true })

@@ -1,5 +1,4 @@
 import {
-  AddStandingPermissionInput,
   type ActionCategory,
   type PendingConsent,
   type PendingRuleProposal,
@@ -7,39 +6,47 @@ import {
   PermissionBasis,
   type PermissionReviewer,
   type PermissionVerdict,
-  globMatchesText,
-  type StandingPermission,
   StandingRuleDraft,
-  UpdateStandingPermissionInput,
 } from "@vex/core/protocol/permissions"
-import { bindStandingRule } from "@vex/core/rules/bind"
 import { canonicalJson } from "@vex/core/rules/context"
-import { RULE_TOOLS } from "@vex/core/tools/builtin-catalog"
-import type { ToolDef } from "@vex/core/tools/schema"
 import {
   PendingConsentRow,
   PendingRuleProposalRow,
   PermissionAuditRow,
 } from "@vex/server/database/bot-agent"
-import {
-  StandingPermissionRow,
-  targetGlobsOf,
-  toStandingPermission,
-} from "@vex/server/database/user-hub"
+import type { z } from "zod"
+
+import { storedJson } from "./rows"
+
+/**
+ * A BotAgent's permission conversation: consents waiting for the person's yes, standing-allow
+ * proposals, the audit of every verdict, and the retired per-class rules. List reads skip a row
+ * this version cannot read; settled rows are pruned as new ones are written.
+ */
 
 /** Default window (30 minutes) during which a conversational confirmation remains valid. */
 export const DEFAULT_CONSENT_TTL_MS = 30 * 60 * 1000
 
 const MAX_AUDITS_KEPT_READ = 100
 
-/** The first target a rule names, kept in `target_glob` for readers written before the list. */
-function firstTarget(targets: readonly string[]): string | null {
-  return targets[0] ?? null
-}
+/** How long a settled consent or rule proposal is kept after it settled. */
+export const SETTLED_ASK_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 
-/** The JSON array a row carries, or null when the rule names no target. */
-function storedTargets(targets: readonly string[]): string | null {
-  return targets.length === 0 ? null : JSON.stringify(targets)
+/** How long an audit row is kept, and the most one bot keeps. */
+export const AUDIT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
+
+export const MAX_AUDITS_KEPT = 1000
+
+/** Rows through `schema`, leaving out any this version cannot read. */
+function readableRows<T>(
+  raw: readonly Record<string, SqlStorageValue>[],
+  schema: z.ZodType<T>,
+): T[] {
+  return raw.flatMap((row) => {
+    const parsed = schema.safeParse(row)
+
+    return parsed.success ? [parsed.data] : []
+  })
 }
 
 /** Converts a SQLite `pending_consents` row to the camelCase protocol shape. */
@@ -74,18 +81,23 @@ export function toPermissionAudit(row: PermissionAuditRow): PermissionAudit {
     verdict: row.verdict,
     reason: row.reason,
     reviewer: row.reviewer,
-    basis: row.basis ? PermissionBasis.parse(JSON.parse(row.basis)) : null,
+    basis: row.basis ? storedJson(PermissionBasis, row.basis) : null,
     createdAt: row.created_at,
   }
 }
 
-function toRuleProposal(row: PendingRuleProposalRow): PendingRuleProposal {
+/** A proposal row, or null when its draft no longer reads (it can then never be accepted). */
+function toRuleProposal(row: PendingRuleProposalRow): PendingRuleProposal | null {
+  const draft = storedJson(StandingRuleDraft, row.draft)
+
+  if (!draft) return null
+
   return {
     id: row.id,
     threadId: row.thread_id,
     turnId: row.turn_id,
     botId: row.bot_id,
-    draft: StandingRuleDraft.parse(JSON.parse(row.draft)),
+    draft,
     createdAt: row.created_at,
     expiresAt: row.expires_at,
     status: row.status,
@@ -93,288 +105,14 @@ function toRuleProposal(row: PendingRuleProposalRow): PendingRuleProposal {
   }
 }
 
-function parseRows<T>(
-  raw: readonly Record<string, SqlStorageValue>[],
-  parse: (row: unknown) => T,
-): T[] {
-  const out: T[] = []
-
-  for (const row of raw) {
-    out.push(parse(row))
-  }
-
-  return out
-}
-
-/** Lists standing permissions in UserHub (all rules, or team + one bot when `botId` is passed). */
-export function standingPermissionsOf(
-  storage: DurableObjectStorage,
-  botId?: number,
-): StandingPermission[] {
-  const rows =
-    botId === undefined
-      ? storage.sql
-          .exec(
-            `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, target_globs,
-              source, enabled, bound, created_at, updated_at
-               FROM standing_permissions
-               ORDER BY CASE WHEN scope = 'team' THEN 0 ELSE 1 END, updated_at DESC`,
-          )
-          .toArray()
-      : storage.sql
-          .exec(
-            `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, target_globs,
-              source, enabled, bound, created_at, updated_at
-               FROM standing_permissions
-               WHERE scope = 'team' OR bot_id = ?
-               ORDER BY CASE WHEN effect = 'deny' THEN 0 ELSE 1 END, updated_at DESC`,
-            botId,
-          )
-          .toArray()
-
-  return parseRows(rows, (row) => toStandingPermission(StandingPermissionRow.parse(row)))
-}
-
 /**
- * Saves a rule only once its words are bound to something the gate can check: the tool they name,
- * a target they name, or (for a Never) the category they are about. Throws in the person's words
- * when nothing in `opts.tools` matches, because a rule the gate cannot match must not exist.
+ * Marks any expired pending or approved consents as `expired` across a BotAgent. A settled
+ * consent's arguments are never read again, so they go with it.
  */
-export function saveStandingPermission(
-  storage: DurableObjectStorage,
-  rawInput: AddStandingPermissionInput,
-  now = Date.now(),
-  tools: readonly ToolDef[] = RULE_TOOLS,
-): StandingPermission {
-  const input = AddStandingPermissionInput.parse(rawInput)
-  const binding = bindStandingRule(input.policy, { effect: input.effect, tools })
-
-  if (!binding.ok) throw new Error(binding.reason)
-
-  const id = crypto.randomUUID()
-  const { toolPattern, targetGlobs, category } = binding
-
-  storage.sql.exec(
-    `INSERT INTO standing_permissions (
-      id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, target_globs, source,
-      enabled, bound, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`,
-    id,
-    input.scope,
-    input.botId,
-    input.effect,
-    input.policy,
-    category,
-    toolPattern,
-    firstTarget(targetGlobs),
-    storedTargets(targetGlobs),
-    input.source,
-    now,
-    now,
-  )
-
-  return {
-    id,
-    scope: input.scope,
-    botId: input.botId,
-    effect: input.effect,
-    policy: input.policy,
-    category,
-    toolPattern,
-    targetGlobs: [...targetGlobs],
-    source: input.source,
-    enabled: true,
-    bound: true,
-    createdAt: now,
-    updatedAt: now,
-  }
-}
-
-/** Updates an existing standing permission's enabled toggle, wording, or effect. */
-export function updateStandingPermission(
-  storage: DurableObjectStorage,
-  rawInput: UpdateStandingPermissionInput,
-  now = Date.now(),
-  tools: readonly ToolDef[] = RULE_TOOLS,
-): StandingPermission | null {
-  const input = UpdateStandingPermissionInput.parse(rawInput)
-  const [existingRaw] = storage.sql
-    .exec(
-      `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, target_globs,
-              source, enabled, bound, created_at, updated_at
-         FROM standing_permissions WHERE id = ?`,
-      input.id,
-    )
-    .toArray()
-
-  if (!existingRaw) return null
-
-  const current = StandingPermissionRow.parse(existingRaw)
-  const nextEnabled = input.enabled === undefined ? current.enabled : input.enabled ? 1 : 0
-  const nextPolicy = input.policy ?? current.policy
-  const nextEffect = input.effect ?? current.effect
-  // Reworded rules are bound again from their new words, and refused when the new words bind to
-  // nothing: a rule the gate cannot match must never exist, however it was edited.
-  const effectChanged = nextEffect !== current.effect
-  const needsBinding = input.policy !== undefined || effectChanged
-  const rebound = needsBinding ? bindStandingRule(nextPolicy, { effect: nextEffect, tools }) : null
-
-  if (rebound && !rebound.ok) throw new Error(rebound.reason)
-
-  const currentTargets = targetGlobsOf(current)
-
-  if (
-    effectChanged &&
-    input.policy === undefined &&
-    rebound?.ok &&
-    (rebound.toolPattern !== current.tool_pattern ||
-      rebound.category !== current.category ||
-      rebound.targetGlobs.length !== currentTargets.length ||
-      rebound.targetGlobs.some((target) => !currentTargets.includes(target)))
-  ) {
-    throw new Error("Enter the rule again to change what it allows or blocks.")
-  }
-
-  const nextCategory = rebound?.ok ? rebound.category : current.category
-  const nextToolPattern = rebound?.ok ? rebound.toolPattern : current.tool_pattern
-  const nextTargetGlobs = rebound?.ok ? rebound.targetGlobs : currentTargets
-  const nextBound = rebound?.ok ? 1 : current.bound
-
-  storage.sql.exec(
-    `UPDATE standing_permissions
-       SET enabled = ?, policy = ?, effect = ?, category = ?, tool_pattern = ?, target_glob = ?,
-           target_globs = ?, bound = ?, updated_at = ?
-       WHERE id = ?`,
-    nextEnabled,
-    nextPolicy,
-    nextEffect,
-    nextCategory,
-    nextToolPattern,
-    firstTarget(nextTargetGlobs),
-    storedTargets(nextTargetGlobs),
-    nextBound,
-    now,
-    input.id,
-  )
-
-  return toStandingPermission({
-    ...current,
-    enabled: nextEnabled,
-    policy: nextPolicy,
-    effect: nextEffect,
-    category: nextCategory,
-    tool_pattern: nextToolPattern,
-    target_glob: firstTarget(nextTargetGlobs),
-    target_globs: storedTargets(nextTargetGlobs),
-    bound: nextBound,
-    updated_at: now,
-  })
-}
-
-/** Deletes a standing permission row by id, returning true when a row was removed. */
-export function deleteStandingPermission(storage: DurableObjectStorage, id: string): boolean {
-  const cursor = storage.sql.exec("DELETE FROM standing_permissions WHERE id = ?", id)
-
-  return cursor.rowsWritten > 0
-}
-
-/** What a revocation does to one rule: turns all of it off, or takes named targets out of it. */
-type RevokeOutcome = { kind: "off" } | { kind: "narrowed"; globs: string[] }
-
-/** What a revocation names: one tool, some targets, or, naming neither, a category. */
-interface RevokeQuery {
-  category: ActionCategory
-  toolPattern?: string | null | undefined
-  targetGlobs?: readonly string[] | undefined
-}
-
-/**
- * Turns off the enabled allow rules a revocation names: the rules about one tool, the targets it
- * names inside the rules about them, or, when the words name neither, the rules about that category.
- * A rule that guarded several targets keeps the ones the person did not mention.
- */
-export function revokeMatchingStandingAllow(
-  storage: DurableObjectStorage,
-  opts: RevokeQuery & { botId: number; now?: number | undefined },
-): StandingPermission[] {
-  const now = opts.now ?? Date.now()
-  const rows = storage.sql
-    .exec(
-      `SELECT id, scope, bot_id, effect, policy, category, tool_pattern, target_glob, target_globs,
-              source, enabled, bound, created_at, updated_at
-         FROM standing_permissions
-         WHERE enabled = 1 AND effect = 'allow' AND (scope = 'team' OR bot_id = ?)`,
-      opts.botId,
-    )
-    .toArray()
-
-  const revoked: StandingPermission[] = []
-
-  for (const raw of rows) {
-    const row = StandingPermissionRow.parse(raw)
-
-    const outcome = revokeOutcome(row, opts)
-
-    if (outcome === null) continue
-
-    const kept = outcome.kind === "narrowed" ? outcome.globs : targetGlobsOf(row)
-    const enabled = outcome.kind === "narrowed" ? 1 : 0
-
-    storage.sql.exec(
-      `UPDATE standing_permissions
-         SET enabled = ?, target_glob = ?, target_globs = ?, updated_at = ?
-       WHERE id = ?`,
-      enabled,
-      firstTarget(kept),
-      storedTargets(kept),
-      now,
-      row.id,
-    )
-    revoked.push(
-      toStandingPermission({
-        ...row,
-        enabled,
-        target_glob: firstTarget(kept),
-        target_globs: storedTargets(kept),
-        updated_at: now,
-      }),
-    )
-  }
-
-  return revoked
-}
-
-/** What the revocation's words name in this rule, or null when the rule is not what was revoked. */
-function revokeOutcome(row: StandingPermissionRow, opts: RevokeQuery): RevokeOutcome | null {
-  const globs = opts.targetGlobs ?? []
-
-  if (opts.toolPattern) {
-    const aboutTool =
-      Boolean(row.tool_pattern) && globMatchesText(row.tool_pattern ?? "", opts.toolPattern)
-
-    if (!aboutTool) return null
-
-    if (globs.length === 0) return { kind: "off" }
-  }
-
-  if (globs.length === 0) return row.category === opts.category ? { kind: "off" } : null
-
-  const stored = targetGlobsOf(row)
-
-  if (stored.length === 0 && opts.toolPattern) return { kind: "off" }
-
-  const kept = stored.filter((glob) => !globs.includes(glob))
-
-  if (kept.length === stored.length) return null
-
-  return kept.length === 0 ? { kind: "off" } : { kind: "narrowed", globs: kept }
-}
-
-/** Marks any expired pending or approved consents as `expired` across a BotAgent. */
 export function expireStaleConsents(storage: DurableObjectStorage, now = Date.now()): number {
   const cursor = storage.sql.exec(
     `UPDATE pending_consents
-       SET status = 'expired', settled_at = ?
+       SET status = 'expired', settled_at = ?, args_json = 'null'
        WHERE status IN ('pending', 'approved') AND expires_at <= ?`,
     now,
     now,
@@ -403,7 +141,7 @@ export function pendingConsentsOf(
     )
     .toArray()
 
-  return parseRows(rows, (row) => toPendingConsent(PendingConsentRow.parse(row)))
+  return readableRows(rows, PendingConsentRow).map(toPendingConsent)
 }
 
 /** Returns only waiting `pending` proposals in one chat thread. */
@@ -426,7 +164,7 @@ export function openPendingConsents(
     )
     .toArray()
 
-  return parseRows(rows, (row) => toPendingConsent(PendingConsentRow.parse(row)))
+  return readableRows(rows, PendingConsentRow).map(toPendingConsent)
 }
 
 /** Reads the exact arguments for a consent that is still pending in this chat. */
@@ -468,6 +206,9 @@ export function savePendingConsent(
 ): PendingConsent {
   const now = opts.now ?? Date.now()
   const expiresAt = now + (opts.ttlMs ?? DEFAULT_CONSENT_TTL_MS)
+
+  pruneSettledAsks(storage, now)
+
   const [existingRaw] = storage.sql
     .exec(
       `SELECT id, thread_id, turn_id, tool_name, action_class, category, summary, detail,
@@ -482,8 +223,10 @@ export function savePendingConsent(
     )
     .toArray()
 
-  if (existingRaw) {
-    const existing = PendingConsentRow.parse(existingRaw)
+  const readable = existingRaw ? PendingConsentRow.safeParse(existingRaw) : null
+
+  if (readable?.success) {
+    const existing = readable.data
 
     // A refresh is a new ask: it gets the new turn and loses its display record, so it is bound
     // only once a message shows it again.
@@ -542,6 +285,25 @@ export function savePendingConsent(
 }
 
 /**
+ * Deletes consents and rule proposals settled more than `SETTLED_ASK_RETENTION_MS` ago; runs as
+ * new asks are saved, so the tables never grow past a month of asks.
+ */
+export function pruneSettledAsks(storage: DurableObjectStorage, now = Date.now()): void {
+  const before = now - SETTLED_ASK_RETENTION_MS
+
+  storage.sql.exec(
+    `DELETE FROM pending_consents
+      WHERE status NOT IN ('pending', 'approved') AND settled_at IS NOT NULL AND settled_at < ?`,
+    before,
+  )
+  storage.sql.exec(
+    `DELETE FROM pending_rule_proposals
+      WHERE status != 'pending' AND settled_at IS NOT NULL AND settled_at < ?`,
+    before,
+  )
+}
+
+/**
  * Saves a standing allow a reply proposed, replacing any older pending proposal in the same chat:
  * a person can only accept one rule at a time, and the note the assistant sends names this one.
  */
@@ -559,6 +321,7 @@ export function saveRuleProposal(
   const now = opts.now ?? Date.now()
   const expiresAt = now + (opts.ttlMs ?? DEFAULT_CONSENT_TTL_MS)
 
+  pruneSettledAsks(storage, now)
   storage.sql.exec(
     `UPDATE pending_rule_proposals SET status = 'expired', settled_at = ?
       WHERE thread_id = ? AND status = 'pending'`,
@@ -618,7 +381,7 @@ export function openRuleProposals(
     )
     .toArray()
 
-  return parseRows(rows, (row) => toRuleProposal(PendingRuleProposalRow.parse(row)))
+  return readableRows(rows, PendingRuleProposalRow).flatMap((row) => toRuleProposal(row) ?? [])
 }
 
 /**
@@ -728,15 +491,17 @@ export function settlePendingConsentsWithArgs(
 
   const updated: SettledConsentRecord[] = []
 
-  for (const raw of rows) {
-    const row = PendingConsentRow.parse(raw)
-
+  for (const row of readableRows(rows, PendingConsentRow)) {
     if (opts.consentId !== undefined && row.id !== opts.consentId) continue
 
+    // Only an approval runs the call later; any other ending never reads its arguments again.
     storage.sql.exec(
-      "UPDATE pending_consents SET status = ?, settled_at = ? WHERE id = ?",
+      `UPDATE pending_consents SET status = ?, settled_at = ?,
+         args_json = CASE WHEN ? = 'approved' THEN args_json ELSE 'null' END
+       WHERE id = ?`,
       opts.status,
       now,
+      opts.status,
       row.id,
     )
     updated.push({
@@ -776,7 +541,7 @@ export function consumePendingConsent(
   status: "approved" | "pending" = "approved",
 ): boolean {
   const cursor = storage.sql.exec(
-    `UPDATE pending_consents SET status = 'consumed', settled_at = ?
+    `UPDATE pending_consents SET status = 'consumed', settled_at = ?, args_json = 'null'
       WHERE id = ? AND status = ? AND expires_at > ?`,
     now,
     id,
@@ -828,6 +593,13 @@ export function recordPermissionAudit(
     opts.verdict === "allow" ? canonicalJson(opts.basis) : null,
     createdAt,
   )
+  // Kept for `AUDIT_RETENTION_MS`, and never more than `MAX_AUDITS_KEPT` rows for the bot.
+  storage.sql.exec(
+    `DELETE FROM permission_audits WHERE created_at < ? OR id IN (
+       SELECT id FROM permission_audits ORDER BY created_at DESC, id LIMIT -1 OFFSET ?)`,
+    createdAt - AUDIT_RETENTION_MS,
+    MAX_AUDITS_KEPT,
+  )
 
   return {
     id,
@@ -871,5 +643,5 @@ export function recentPermissionAudits(
           )
           .toArray()
 
-  return parseRows(rows, (row) => toPermissionAudit(PermissionAuditRow.parse(row)))
+  return readableRows(rows, PermissionAuditRow).map(toPermissionAudit)
 }

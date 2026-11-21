@@ -84,6 +84,8 @@ export async function roomMessage(
       threadId,
       text,
       clientId,
+      // Only its `User:` lines are the person's; the other lines are bots'.
+      origin: "room",
       attachments: files,
       label: `Room · ${room.name}`,
       hops: 1,

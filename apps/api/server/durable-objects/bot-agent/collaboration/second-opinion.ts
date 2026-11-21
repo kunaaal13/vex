@@ -26,7 +26,7 @@ import {
 import { engineById } from "@vex/core/engines/catalog"
 import { type ServerMessage } from "@vex/core/protocol/bot-socket"
 import { errorMessage } from "@vex/core/utils/errors"
-import { isString } from "@vex/core/utils/guards"
+import { hasKey, isString } from "@vex/core/utils/guards"
 import { workersAiText } from "@vex/engines/summary-gen"
 import { appendEvent } from "@vex/server/chat/event-store"
 import { threadMessages, threadToolEvents, turnOfClientId } from "@vex/server/chat/history-store"
@@ -38,6 +38,7 @@ import { compactedOf } from "../conversation/chats"
 import { append, publish, publishThreads } from "../conversation/events"
 import type { BotHost } from "../host"
 import { namedThread } from "./bots"
+import { answerGuestRound } from "./guest-round"
 
 /**
  * Second opinion. Host side: a chat's guest answers once per round (`runSecondOpinion`, scheduled),
@@ -140,13 +141,29 @@ export async function closeSecondOpinion(host: BotHost, input: ThreadIdInput): P
   await host.schedule(new Date(), "runSecondOpinion", { id: row.id })
 }
 
-/** Scheduled: the step a second opinion is waiting on: the guest's answer, or its conclusions. */
-export async function runSecondOpinion(host: BotHost, payload: { id: number }): Promise<void> {
+/**
+ * Scheduled: the step a second opinion is waiting on: the guest's answer, or its conclusions. The
+ * step runs on after this alarm returns, so a guest's whole turn (and the host's answer to it)
+ * never holds up the bot's other schedules. A replayed step is harmless: the guest answers a
+ * round it already has with `running` or its answer, and each post checks its client id first.
+ */
+export function runSecondOpinion(host: BotHost, payload: { id: number }): void {
   const row = rowById(host, payload.id)
 
-  if (row?.phase === "guest") await askGuest(host, row)
+  if (!row) return
 
-  if (row?.phase === "closing") await conclude(host, row)
+  host.waitUntil(
+    stepOpinion(host, row).catch(() => {
+      console.warn("A second opinion's step failed.")
+    }),
+  )
+}
+
+/** The guest's answer, or the conclusions, whichever the row waits on. */
+async function stepOpinion(host: BotHost, row: SecondOpinionRow): Promise<void> {
+  if (row.phase === "guest") await askGuest(host, row)
+
+  if (row.phase === "closing") await conclude(host, row)
 }
 
 /**
@@ -178,6 +195,8 @@ async function askGuest(host: BotHost, row: SecondOpinionRow): Promise<void> {
     // Closed, or asked again, while the guest was answering: this answer is no longer wanted.
     if (now?.phase !== "guest" || now.round !== row.round || now.attempt !== row.attempt) return
 
+    if (hasKey(answer, "running")) return
+
     if (!isString(answer)) {
       if (move(host, now, { type: "guest_failed", reason: answer.failed.slice(0, 500) })) {
         publishOpinion(host, row.thread_id)
@@ -196,9 +215,12 @@ async function askGuest(host: BotHost, row: SecondOpinionRow): Promise<void> {
 async function answerOf(
   host: BotHost,
   row: SecondOpinionRow,
-): Promise<string | { failed: string }> {
+): Promise<string | { failed: string } | { running: true }> {
   try {
     const opinion = await callGuest(host, row)
+
+    // Asked twice (a replayed step): the first ask is still waiting on the answer and posts it.
+    if (opinion.running) return { running: true }
 
     return opinion.text.trim() || "The guest gave no answer."
   } catch (cause) {
@@ -286,6 +308,7 @@ async function postGuestAnswer(host: BotHost, id: number): Promise<void> {
     text: row.reply.slice(0, MAX_MESSAGE_LENGTH),
     clientId,
     speaker,
+    origin: "synthetic",
   }
 
   const posted = append(host, row.thread_id, turnId, message)
@@ -361,6 +384,7 @@ function postConclusions(
     text: text.slice(0, MAX_MESSAGE_LENGTH),
     clientId,
     speaker: { kind: "conclusions", name: guestName },
+    origin: "synthetic",
   })
 
   // Logged directly (not through `append`): nothing is running, so nothing waits for it.
@@ -402,34 +426,9 @@ export async function guestOpinion(host: BotHost, input: GuestOpinionInput): Pro
 
   const threadId = namedThread(host, `Second opinion · ${hostName}`)
   const engine = engineId !== null && model !== null ? { engineId, model } : null
+  const clientId = `opinion:${hostBotId}:${opinionId}:${round}:${attempt}`
 
-  host.state.guestTurns.set(threadId, engine)
-
-  try {
-    const run = await host.backgroundTurn({
-      threadId,
-      text,
-      clientId: `opinion:${hostBotId}:${opinionId}:${round}:${attempt}`,
-      label: "Second opinion",
-      notify: false,
-      watched: true,
-    })
-
-    if (run.status === "busy")
-      throw new Error("The guest is busy in that chat. Continue to ask again.")
-
-    if (run.status === "duplicate") throw new Error("This round was already asked.")
-
-    const failed = threadMessages(host.storage, threadId).find(
-      (message) => message.turnId === run.turnId && message.status === "error",
-    )
-
-    if (failed) throw new Error(failed.text)
-
-    return { text: run.reply }
-  } finally {
-    host.state.guestTurns.delete(threadId)
-  }
+  return answerGuestRound(host, { threadId, clientId, text, engine })
 }
 
 /** The guest as the chat shows it, with the engine and model it answers on. */

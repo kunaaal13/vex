@@ -305,10 +305,11 @@ export async function linkEvent(host: BotHost, input: LinkEventInput): Promise<L
 
 /** Puts a wake at the back of the chat's queue; a repeat of the same client id is ignored. */
 function queueWake(host: BotHost, threadId: number, clientId: string, text: string): void {
-  host.sql`INSERT OR IGNORE INTO queued (thread_id, text, client_id, position, created_at)
+  // What woke the chat was sent from outside, so it informs the turn and never authorises it.
+  host.sql`INSERT OR IGNORE INTO queued (thread_id, text, client_id, position, created_at, origin)
     SELECT ${threadId}, ${text}, ${clientId},
       COALESCE((SELECT MAX(position) FROM queued WHERE thread_id = ${threadId}), 0) + 1,
-      ${Date.now()}`
+      ${Date.now()}, 'external'`
 }
 
 /** How routing an item event to its linked chats went, for the delivery's log line. */

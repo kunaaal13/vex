@@ -1,3 +1,5 @@
+import { MANY_ANSWERS_LEAD, ONE_ANSWER_LEAD, RETRY_LEAD } from "../chat/provenance"
+
 /**
  * Watching work one bot hands another (`message_bot`, room turns): a delegated turn that goes
  * quiet is stopped and tried once more, then given up on with a clear message. Pure.
@@ -16,7 +18,7 @@ export function isStuck(turn: { lastActivity: number; waitingOnUser: boolean }, 
 
 /** The second attempt's text: the same request, saying the first went quiet. */
 export function retryText(text: string): string {
-  return `[Your first attempt at this went quiet for 10 minutes and was stopped. Try again, more directly.]\n\n${text}`
+  return `${RETRY_LEAD}\n\n${text}`
 }
 
 /** The reply a delegation that went quiet twice ends with, in the stuck bot's own words. */
@@ -79,10 +81,7 @@ export function answersMessage(answers: readonly DelegationAnswer[]): string {
     )
     .join("\n\n")
 
-  const lead =
-    answers.length === 1
-      ? "[The answer to what you asked another bot. Carry on with the task in this chat; do not ask for what it already answered.]"
-      : "[The answers to what you asked other bots. Carry on with the task in this chat; do not ask for what they already answered.]"
+  const lead = answers.length === 1 ? ONE_ANSWER_LEAD : MANY_ANSWERS_LEAD
 
   return `${lead}\n\n${body}`
 }
