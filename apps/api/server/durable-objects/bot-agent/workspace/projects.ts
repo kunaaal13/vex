@@ -363,9 +363,11 @@ function requireIdleChat(
   }
 }
 
+const WORKSPACE_CHANGED = "This chat's workspace changed. Check its project and try again."
+
 function requireGitPlacement(host: BotHost, threadId: number, placement: ChatPlacement): void {
   if (!chatPlacementMatches(host.storage, threadId, placement)) {
-    throw socketError("busy", "This chat's workspace changed. Check its project and try again.")
+    throw socketError("busy", WORKSPACE_CHANGED)
   }
 }
 
@@ -427,8 +429,15 @@ export async function draftCommitMessage(host: BotHost, input: ThreadIdInput): P
   const { threadId } = ThreadIdInput.parse(input)
   const { userId, runnerId, project, placement } = await gitPlace(host, threadId)
   const runner = host.env.RUNNER_HUB.getByName(userId)
+  const requireDraftPlacement = () => {
+    requireGitPlacement(host, threadId, placement)
 
-  requireGitPlacement(host, threadId, placement)
+    if (chatProjectOf(host.storage, threadId)?.branch !== placement.branch) {
+      throw socketError("busy", WORKSPACE_CHANGED)
+    }
+  }
+
+  requireDraftPlacement()
 
   const { status } = await runner.runGit({
     runnerId,
@@ -436,7 +445,7 @@ export async function draftCommitMessage(host: BotHost, input: ThreadIdInput): P
     action: { kind: "status" },
   })
 
-  requireGitPlacement(host, threadId, placement)
+  requireDraftPlacement()
 
   if (status.files.length === 0) throw socketError("not_found", "There is nothing to commit")
 
@@ -447,7 +456,7 @@ export async function draftCommitMessage(host: BotHost, input: ThreadIdInput): P
     { purpose: "commit-message", maxOutputTokens: 1_000 },
   ).catch(() => "")
 
-  requireGitPlacement(host, threadId, placement)
+  requireDraftPlacement()
 
   return cleanCommitMessage(raw, status.files)
 }
