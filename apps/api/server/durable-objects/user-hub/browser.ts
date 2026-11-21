@@ -121,9 +121,31 @@ export class HubBrowser {
 
       if (part.cookies.length === 0) continue
 
-      const old = await this.openSite(site)
+      const old = await this.readSealedSite(site)
 
-      if (old) await this.storeSite(site, mergeProfiles(old, part), null)
+      if (!old || old === "changed") continue
+
+      const now = Date.now()
+      const tidy = tidyProfile(mergeProfiles(old.profile, part), now)
+      const sealed = await seal(
+        await this.deps.key(),
+        JSON.stringify(tidy),
+        `browser_sites:${site}`,
+      )
+
+      // Closing a tab cannot replace a newer sign-in or write after its bot grant ends.
+      this.deps.storage.sql.exec(
+        `UPDATE browser_sites SET ciphertext = ?, iv = ?, refreshed_at = ?
+         WHERE site = ? AND ciphertext = ? AND iv = ?
+         AND EXISTS (SELECT 1 FROM bot_browser_sites WHERE bot_id = ? AND site = browser_sites.site)`,
+        sealed.ciphertext,
+        sealed.iv,
+        now,
+        site,
+        old.ciphertext,
+        old.iv,
+        botId,
+      )
     }
   }
 
@@ -174,7 +196,7 @@ export class HubBrowser {
     return opened?.profile ?? null
   }
 
-  /** Opens one sealed version; a lost reseal CAS cannot be exported. */
+  /** Opens one sealed version; reports a lost reseal without retrying. */
   private async readSealedSite(site: string): Promise<OpenedBrowserSite | "changed" | null> {
     const [row] = BrowserSiteRow.array().parse(
       this.deps.sql`SELECT * FROM browser_sites WHERE site = ${site}`,
@@ -211,23 +233,11 @@ export class HubBrowser {
     return { site, profile, ciphertext: row.ciphertext, iv: row.iv }
   }
 
-  /** Seals and writes a site's profile; `savedBy` marks a new sign-in, null only a refresh. */
-  private async storeSite(site: string, profile: BrowserProfile, savedBy: number | null) {
+  /** Seals and writes a site's profile after an explicit save. */
+  private async storeSite(site: string, profile: BrowserProfile, savedBy: number) {
     const now = Date.now()
     const tidy = tidyProfile(profile, now)
     const sealed = await seal(await this.deps.key(), JSON.stringify(tidy), `browser_sites:${site}`)
-
-    if (savedBy === null) {
-      this.deps.storage.sql.exec(
-        "UPDATE browser_sites SET ciphertext = ?, iv = ?, refreshed_at = ? WHERE site = ?",
-        sealed.ciphertext,
-        sealed.iv,
-        now,
-        site,
-      )
-
-      return
-    }
 
     this.deps.storage.sql.exec(
       `INSERT INTO browser_sites (site, ciphertext, iv, saved_by_bot, saved_at, refreshed_at)

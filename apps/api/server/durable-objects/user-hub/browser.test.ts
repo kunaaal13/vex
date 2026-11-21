@@ -49,8 +49,8 @@ function browserFixture() {
       .toArray()
   }
 
-  return (key: CryptoKey, openingKeys = async () => [key]) =>
-    new HubBrowser({ storage, sql, key: async () => key, openingKeys })
+  return (key: CryptoKey, openingKeys = async () => [key], sealingKey = async () => key) =>
+    new HubBrowser({ storage, sql, key: sealingKey, openingKeys })
 }
 
 function fixtureKey(): Promise<CryptoKey> {
@@ -59,6 +59,25 @@ function fixtureKey(): Promise<CryptoKey> {
 
 function fixtureProfile(site: string, value = "fixture"): BrowserProfile {
   return { cookies: [], storage: { [`https://${site}`]: { marker: value } } }
+}
+
+function fixtureCookieProfile(value: string): string {
+  const profile: BrowserProfile = {
+    cookies: [
+      {
+        name: "fixture",
+        value,
+        domain: FIRST_SITE,
+        path: "/",
+        expires: -1,
+        httpOnly: true,
+        secure: true,
+      },
+    ],
+    storage: {},
+  }
+
+  return JSON.stringify(profile)
 }
 
 test.each(["revoked", "replaced", "deleted"])(
@@ -126,3 +145,82 @@ test("an export can use the newly committed sealed version after key rotation", 
   ).toBe(profile)
   expect(await useBrowser(newKey).browserProfile({ botId: BOT_ID })).toBe(profile)
 })
+
+test("refresh updates a granted site without changing who saved it", async () => {
+  const useBrowser = browserFixture()
+  const browser = useBrowser(await fixtureKey())
+  const original = fixtureCookieProfile("initial fixture")
+  const updated = fixtureCookieProfile("closing fixture")
+
+  await browser.saveBrowserSites({ botId: OTHER_BOT_ID, sites: [FIRST_SITE], profile: original })
+  browser.setBrowserSiteBots({ site: FIRST_SITE, botIds: [BOT_ID, OTHER_BOT_ID] })
+
+  const [before] = browser.listBrowserSites()
+
+  await browser.refreshBrowserSites({
+    botId: BOT_ID,
+    profile: JSON.stringify(fixtureProfile(FIRST_SITE)),
+  })
+  expect(await browser.browserProfile({ botId: OTHER_BOT_ID })).toBe(original)
+
+  await browser.refreshBrowserSites({ botId: BOT_ID, profile: updated })
+
+  expect(await browser.browserProfile({ botId: OTHER_BOT_ID })).toBe(updated)
+  expect(browser.listBrowserSites()[0]).toMatchObject({
+    savedByBotId: OTHER_BOT_ID,
+    savedAt: before?.savedAt,
+  })
+})
+
+test.each(["revoked", "replaced"])(
+  "a refresh leaves the saved profile unchanged when its grant or row is %s during sealing",
+  async (change) => {
+    const useBrowser = browserFixture()
+    const key = await fixtureKey()
+    const writer = useBrowser(key)
+    const sealing = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    const refresher = useBrowser(
+      key,
+      async () => [key],
+      async () => {
+        sealing.resolve()
+        await resume.promise
+
+        return key
+      },
+    )
+    const original = fixtureCookieProfile("initial fixture")
+    const replacement = fixtureCookieProfile("newly saved fixture")
+
+    await writer.saveBrowserSites({ botId: OTHER_BOT_ID, sites: [FIRST_SITE], profile: original })
+    writer.setBrowserSiteBots({ site: FIRST_SITE, botIds: [BOT_ID, OTHER_BOT_ID] })
+
+    const refreshing = refresher.refreshBrowserSites({
+      botId: BOT_ID,
+      profile: fixtureCookieProfile("closing fixture"),
+    })
+
+    try {
+      await sealing.promise
+
+      if (change === "revoked") {
+        writer.setBrowserSiteBots({ site: FIRST_SITE, botIds: [OTHER_BOT_ID] })
+      } else {
+        await writer.saveBrowserSites({
+          botId: OTHER_BOT_ID,
+          sites: [FIRST_SITE],
+          profile: replacement,
+        })
+      }
+    } finally {
+      resume.resolve()
+    }
+
+    await refreshing
+
+    expect(await writer.browserProfile({ botId: OTHER_BOT_ID })).toBe(
+      change === "revoked" ? original : replacement,
+    )
+  },
+)
