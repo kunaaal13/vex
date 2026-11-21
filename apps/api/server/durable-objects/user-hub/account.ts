@@ -162,7 +162,10 @@ export class HubAccount {
 
     if (!isUndefined(patch.disabled)) limit.disabled = patch.disabled
 
-    await setLimit(await accountUsageDatabase(this.deps.env, patch.userId), patch.userId, limit)
+    const usageDb = await accountUsageDatabase(this.deps.env, patch.userId)
+
+    await this.requireAdmin()
+    await setLimit(usageDb, patch.userId, limit)
 
     if (patch.disabled) {
       const hub = await getAgentByName(this.deps.env.USER_HUB, patch.userId)
