@@ -16,10 +16,10 @@ import {
   commitmentNotice,
   testNotice,
 } from "@vex/core/notify/push-messages"
-import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
-import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
+import { USER_HUB_MIGRATIONS } from "../database/user-hub"
+import { applyMigrations } from "../lib/sqlite/migrations"
 import {
   claimNotices,
   deferNotice,

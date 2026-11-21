@@ -15,12 +15,9 @@ import {
 } from "@vex/core/commitments/schema"
 import { errorMessage } from "@vex/core/utils/errors"
 import { isUndefined } from "@vex/core/utils/guards"
-import {
-  CommitmentCommandRow,
-  CommitmentEventRow,
-  CommitmentRow,
-} from "@vex/server/database/user-hub"
 import { z } from "zod"
+
+import { CommitmentCommandRow, CommitmentEventRow, CommitmentRow } from "../database/user-hub"
 
 /** A stored snapshot, or `null` (logged by id) when the row no longer parses. */
 function readSnapshot(json: string, id: string): Commitment | null {

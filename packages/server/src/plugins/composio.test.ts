@@ -122,14 +122,16 @@ test("a refusal shows only the HTTP status", async () => {
   expect(String(cause)).toBe("Error: Composio answered 401.")
 })
 
-test("a body that is not JSON is refused instead of parsed", async () => {
-  const transport: ComposioTransport = async () =>
-    new Response("<html>oops</html>", { status: 200 })
+/** A transport whose every answer is an HTML page. */
+const htmlPage: ComposioTransport = async () => new Response("<html>oops</html>", { status: 200 })
 
-  const cause = await new ComposioClient({ apiKey: KEY, transport }).session("user_1").then(
-    () => null,
-    (error: unknown) => error,
-  )
+test("a body that is not JSON is refused instead of parsed", async () => {
+  const cause = await new ComposioClient({ apiKey: KEY, transport: htmlPage })
+    .session("user_1")
+    .then(
+      () => null,
+      (error: unknown) => error,
+    )
 
   expect(String(cause)).toContain("not JSON")
 })
@@ -184,4 +186,29 @@ test("the key is read from the deployment's secrets, or plugins stay off", () =>
   expect(composioKeyOf({ COMPOSIO_API_KEY: "" })).toBeNull()
   expect(composioKeyOf({ COMPOSIO_API_KEY: "  " })).toBeNull()
   expect(composioKeyOf({ COMPOSIO_API_KEY: KEY })).toBe(KEY)
+})
+
+/** Composio answering with a body larger than any REST answer Vex reads. */
+const oversized: ComposioTransport = async () =>
+  new Response(new Uint8Array(5 * 1024 * 1024), {
+    headers: { "content-type": "application/json" },
+  })
+
+test("a REST answer past the read limit is refused instead of buffered", async () => {
+  const composio = new ComposioClient({ apiKey: KEY, transport: oversized })
+
+  expect(composio.session("user_01J9F4M2K8")).rejects.toBeInstanceOf(ComposioRefused)
+})
+
+test("a stalled Composio call is refused once its deadline passes", async () => {
+  let deadline: AbortSignal | null = null
+  const transport: ComposioTransport = async (request) => {
+    deadline = request.signal
+
+    throw new DOMException("The operation timed out.", "TimeoutError")
+  }
+  const composio = new ComposioClient({ apiKey: KEY, transport })
+
+  expect(composio.session("user_01J9F4M2K8")).rejects.toThrow("did not answer in time")
+  expect(deadline).not.toBeNull()
 })

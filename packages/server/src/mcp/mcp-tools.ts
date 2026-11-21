@@ -10,7 +10,7 @@ import { z } from "zod"
 /** See bots, rooms, chats and the inbox. The wire name is part of existing OAuth grants. */
 export const READ_SCOPE = "kriyabot:read"
 
-/** Message bots and rooms, answer cards, run routines, as the user. */
+/** Message bots and rooms, deny approval cards, run routines, as the user. */
 export const ACT_SCOPE = "kriyabot:act"
 
 export const MCP_SCOPES = [READ_SCOPE, ACT_SCOPE] as const
@@ -29,6 +29,7 @@ export interface VexMcpApi {
     text: string,
     chatId: number | null,
   ): Promise<{ chatId: number; reply: string | null; status: "replied" | "working" | "queued" }>
+  /** MCP tools only ever pass `allow: false`; allowing a card stays inside Vex. */
   answerCard(botId: number, cardId: string, allow: boolean): Promise<void>
   runRoutine(botId: number, routineId: number): Promise<{ chatId: number }>
   messageRoom(roomId: number, text: string): Promise<void>
@@ -217,25 +218,23 @@ export function buildMcpServer(api: VexMcpApi, scopes: readonly string[]): McpSe
     },
   )
 
+  // An outside client may deny a card but never allow one: approving a tool call stays with the
+  // user in Vex, so a prompt-injected client cannot approve its own bot's request.
   server.registerTool(
-    "answer_card",
+    "deny_card",
     {
       description:
-        "Allow or deny a bot's pending approval card, as the user. Find cards with inbox (kind card).",
-      inputSchema: z.object({
-        bot: BotArg,
-        card: z.string().describe("The card id"),
-        allow: z.boolean(),
-      }),
+        "Deny a bot's pending approval card, as the user. Find cards with inbox (kind card). Allowing a card is done in Vex itself.",
+      inputSchema: z.object({ bot: BotArg, card: z.string().describe("The card id") }),
     },
-    async ({ bot, card, allow }) => {
+    async ({ bot, card }) => {
       const found = await findBot(api, bot)
 
       if (!found) return unknownBot(bot)
 
-      await api.answerCard(found.id, card, allow)
+      await api.answerCard(found.id, card, false)
 
-      return text(allow ? "Allowed." : "Denied.")
+      return text("Denied.")
     },
   )
 

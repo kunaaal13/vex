@@ -1,6 +1,6 @@
 import type { MemoryAuthor } from "@vex/core/memory/history-schema"
-import { MemoryRow } from "@vex/server/database/bot-agent"
 
+import { MemoryRow } from "../database/bot-agent"
 import { recordMemoryRevision } from "./history"
 
 /** The largest memory file a bot may write. */

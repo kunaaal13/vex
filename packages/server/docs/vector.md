@@ -10,5 +10,7 @@ Vector, the built-in bot that sets up the user's Vex by conversation: its fixed 
 | `@vex/core/vector/role-change` | `roleChangeOf(bot, patch)`: the `RoleChange` a `bot_update` makes (text before and after, for the chat's View / Undo), or null when the role stays                                                                                                                                                                                               | pure                    |
 | `@vex/server/vector/run`       | `runVectorTool(deps, name, input)` → `{ ok, output, roleChange? }` for bots, routines, skills, chats, services (vetted directory only), templates and rooms; `VectorDeps`, `BotHandle`, `RoomUpdate` (the UserHub and BotAgent calls it needs, injected by the BotAgent)                                                                         | pure (effects injected) |
 
+- People tools pick a person by email, or by a name only one person has; a shared name refuses and asks for the email. Nobody can turn the owner's account off (UserHub's `setPersonLimit` refuses it too) or turn themselves off.
+- `bot_create` makes the bot, then sets its engine, skills, services and routines. UserHub has no single create-with-plan, so a failure after the bot exists deletes it and reports an error the model can retry.
 - Reads (`vector-read`) run on their own, changes (`vector`) ask on a card, deletes (`vector-delete`) ask every time.
 - Everything the model reads here (role, tool descriptions) is written by the writing-for-agents skill.

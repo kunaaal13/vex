@@ -1,14 +1,18 @@
+import { isPrivateHost } from "@vex/core/utils/private-host"
 import { z } from "zod"
 
-/** Hosts a bot's browser may not open: this machine and private networks. */
+/**
+ * Hosts a bot's browser may not open: everything `isPrivateHost` refuses, plus the ranges a page
+ * has no reason to reach that it allows: multicast and reserved IPv4, the benchmarking block, and
+ * IPv6 outside global unicast (2000::/3) or through a 6to4 or Teredo tunnel, which can embed a
+ * private IPv4 address.
+ */
 function privateHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, "")
 
-  if (host === "localhost" || /\.(localhost|local|internal)$/.test(host)) return true
+  if (isPrivateHost(host)) return true
 
   if (host.startsWith("[")) {
-    // Keep globally routed IPv6 addresses; mapped IPv4, loopback, link-local and unique-local
-    // addresses are outside 2000::/3. 6to4 and teredo can embed private IPv4 addresses.
     const first = Number.parseInt(host.slice(1).split(":")[0] ?? "", 16) || 0
 
     return (
@@ -26,17 +30,7 @@ function privateHost(hostname: string): boolean {
 
   const [a = 0, b = 0] = parts
 
-  return (
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    a >= 224 ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 198 && (b === 18 || b === 19))
-  )
+  return a >= 224 || (a === 198 && (b === 18 || b === 19))
 }
 
 /** An IPv4 or bracketed IPv6 address needs no DNS query; the literal check already ran. */
@@ -57,6 +51,8 @@ function ipLiteral(hostname: string): boolean {
 type Resolve = (hostname: string) => Promise<readonly string[]>
 
 const DOH_ENDPOINT = "https://cloudflare-dns.com/dns-query"
+/** A DNS answer slower than this fails the check rather than holding the request open. */
+const DOH_TIMEOUT_MS = 5_000
 /** Only A (1) and AAAA (28) records carry addresses; CNAME records are skipped. */
 const DOH_RECORD_TYPE = { A: 1, AAAA: 28 } as const
 const DOH_BODY = z.object({
@@ -69,7 +65,11 @@ async function dohAddresses(
   type: keyof typeof DOH_RECORD_TYPE,
 ): Promise<string[]> {
   const url = `${DOH_ENDPOINT}?name=${encodeURIComponent(hostname)}&type=${type}`
-  const response = await fetch(url, { headers: { accept: "application/dns-json" } })
+  const response = await fetch(url, {
+    headers: { accept: "application/dns-json" },
+    redirect: "manual",
+    signal: AbortSignal.timeout(DOH_TIMEOUT_MS),
+  })
 
   if (!response.ok) throw new Error(`DNS ${type} query failed (${response.status})`)
 

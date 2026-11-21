@@ -1,9 +1,11 @@
 import { RESULT_CHAR_LIMIT } from "@vex/core/connectors/mcp/results"
 import { injectSecret, onOrigin, redactSecret, type SecretFetchCall } from "@vex/core/tools/secrets"
+import { cutText } from "@vex/core/utils/cut-text"
 import { isError } from "@vex/core/utils/guards"
 import type { SecretPlacement } from "@vex/core/vault/schema"
 
-import { htmlToText } from "./web-fetch"
+import { BodyTooLarge, readBoundedText } from "../lib/bounded-body"
+import { htmlToText } from "./html-text"
 
 /** A stored secret opened for one call: where it may go, how, and its value. */
 export interface OpenedSecret {
@@ -18,6 +20,9 @@ export type Fetcher = (url: string, init: RequestInit) => Promise<Response>
 
 /** How long one `secret_fetch` waits for an answer. */
 const SECRET_FETCH_TIMEOUT_MS = 20_000
+
+/** The most of an answer `secret_fetch` reads; the model sees far less. */
+const SECRET_FETCH_BYTE_LIMIT = 2 * 1024 * 1024
 
 /** Whether a body is JSON, so a POST without a Content-Type says so. */
 function looksLikeJson(body: string): boolean {
@@ -40,7 +45,15 @@ async function responseText(response: Response, secret: OpenedSecret): Promise<s
     return `(not text: ${redactSecret(type, secret.value, secret.placement)})`
   }
 
-  const body = await response.text()
+  let body: string
+
+  try {
+    body = await readBoundedText(response, SECRET_FETCH_BYTE_LIMIT)
+  } catch (cause) {
+    if (cause instanceof BodyTooLarge) return "(the answer is larger than 2 MB, so it was not read)"
+
+    throw cause
+  }
 
   // Redact after HTML decoding, so an entity-encoded copy is hidden too, and before the cut, so a
   // cut never leaves part of the value.
@@ -50,9 +63,7 @@ async function responseText(response: Response, secret: OpenedSecret): Promise<s
     secret.placement,
   )
 
-  return text.length > RESULT_CHAR_LIMIT
-    ? `${text.slice(0, RESULT_CHAR_LIMIT)}\n… [${text.length - RESULT_CHAR_LIMIT} more characters cut]`
-    : text
+  return cutText(text, RESULT_CHAR_LIMIT)
 }
 
 /**

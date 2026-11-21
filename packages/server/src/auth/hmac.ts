@@ -20,13 +20,17 @@ export function fromBase64Url(value: string): Uint8Array<ArrayBuffer> {
   return bytes
 }
 
-function hmacKey(secret: string): Promise<CryptoKey> {
+/** An HMAC-SHA256 key from a text secret, for the given uses. */
+export function hmacKey(
+  secret: string,
+  usages: ("sign" | "verify")[] = ["sign", "verify"],
+): Promise<CryptoKey> {
   return crypto.subtle.importKey(
     "raw",
     encoder.encode(secret),
     { name: "HMAC", hash: "SHA-256" },
     false,
-    ["sign", "verify"],
+    usages,
   )
 }
 

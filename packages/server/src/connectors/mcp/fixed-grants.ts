@@ -8,6 +8,10 @@ import {
 } from "@vex/core/connectors/mcp/oauth-clients"
 import { z } from "zod"
 
+import { toBase64Url } from "../../auth/hmac"
+import { readBoundedText } from "../../lib/bounded-body"
+import { fetchBounded } from "../../lib/bounded-fetch"
+
 /** A token endpoint's answer: the access token, how long it lives, and maybe a refresh token. */
 const TokenAnswer = z.object({
   access_token: z.string().min(1),
@@ -29,23 +33,22 @@ export type GrantTokens = z.infer<typeof GrantTokens>
 /** The token endpoint refused the grant (revoked, expired or wrong client): sign in again. */
 export class GrantRefusedError extends Error {}
 
-function base64Url(bytes: Uint8Array): string {
-  return btoa(String.fromCodePoint(...bytes))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replaceAll("=", "")
-}
+/** How long a token endpoint has to answer. */
+const TOKEN_TIMEOUT_MS = 15_000
+
+/** The most of a token answer read; a real one is a few kilobytes. */
+const TOKEN_BYTE_LIMIT = 64 * 1024
 
 /** A random URL-safe value for a sign-in's nonce or PKCE verifier. */
 export function randomToken(bytes = 32): string {
-  return base64Url(crypto.getRandomValues(new Uint8Array(bytes)))
+  return toBase64Url(crypto.getRandomValues(new Uint8Array(bytes)))
 }
 
 /** The S256 PKCE challenge for `verifier`. */
 export async function pkceChallenge(verifier: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))
 
-  return base64Url(new Uint8Array(digest))
+  return toBase64Url(new Uint8Array(digest))
 }
 
 /** Posts a form to the issuer's token endpoint and parses the tokens it returns. */
@@ -54,11 +57,16 @@ async function requestTokens(
   form: Record<string, string>,
   now: number,
 ): Promise<GrantTokens> {
-  const response = await fetch(ISSUER_ENDPOINTS[issuer].token, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-    body: new URLSearchParams(form),
-  })
+  // The form carries the client secret and the grant, so a redirect is never followed.
+  const response = await fetchBounded(
+    ISSUER_ENDPOINTS[issuer].token,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+      body: new URLSearchParams(form),
+    },
+    { timeoutMs: TOKEN_TIMEOUT_MS },
+  )
 
   // A 400 or 401 means the grant itself is no good; anything else may pass.
   if (response.status === 400 || response.status === 401) {
@@ -67,7 +75,7 @@ async function requestTokens(
 
   if (!response.ok) throw new Error(`The ${issuer} token endpoint answered ${response.status}`)
 
-  const answer = TokenAnswer.parse(await response.json())
+  const answer = TokenAnswer.parse(JSON.parse(await readBoundedText(response, TOKEN_BYTE_LIMIT)))
 
   return {
     accessToken: answer.access_token,

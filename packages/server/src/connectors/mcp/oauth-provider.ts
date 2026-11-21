@@ -3,9 +3,10 @@
 
 import type { OAuthClientInformationContext, StoredOAuthTokens } from "@modelcontextprotocol/client"
 import { isObject } from "@vex/core/utils/guards"
-import { openWithAny, type Sealed, seal } from "@vex/server/vault/sealing"
-import { DurableObjectOAuthClientProvider } from "agents"
+import { DurableObjectOAuthClientProvider } from "agents/mcp/do-oauth-client-provider"
 import { z } from "zod"
+
+import { openWithAny, type Sealed, seal } from "../../vault/sealing"
 
 /** What the provider needs from its hub. */
 export interface McpOAuthDeps {
@@ -24,7 +25,7 @@ const StoredTokens = z.object({
   issuer: z.string().optional(),
 })
 
-/** Tokens sealed in DO storage. Older hubs stored them in the clear, which `tokens()` still reads. */
+/** Tokens sealed in DO storage. Older hubs stored them in the clear; `tokens()` seals those on read. */
 interface SealedTokens extends Sealed {
   sealed: 1
 }
@@ -52,7 +53,16 @@ export class SealedMcpOAuthProvider extends DurableObjectOAuthClientProvider {
   ): Promise<StoredOAuthTokens | undefined> {
     const stored: unknown = await super.tokens(context)
 
-    if (!isSealedTokens(stored)) return stored ? StoredTokens.parse(stored) : undefined
+    if (!stored) return undefined
+
+    if (!isSealedTokens(stored)) {
+      // A token an older hub stored in the clear is sealed the first time it is read.
+      const legacy = StoredTokens.parse(stored)
+
+      await this.writeTokens(legacy)
+
+      return legacy
+    }
 
     const { plaintext, keyIndex } = await openWithAny(
       await this.deps.keys(),

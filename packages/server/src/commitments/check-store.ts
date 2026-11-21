@@ -13,8 +13,8 @@ import type {
   SetCommitmentChecksInput,
   SnoozeCommitmentInput,
 } from "@vex/core/commitments/schema"
-import { CommitmentCheckRow } from "@vex/server/database/user-hub"
 
+import { CommitmentCheckRow } from "../database/user-hub"
 import { findCommitment, getCommitment, listCommitments, saveCommitment } from "./store"
 
 /** Checks shown in a commitment's check history, newest first. */
