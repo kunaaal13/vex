@@ -98,3 +98,31 @@ test("devServerUrl keeps a request on the dev server's own origin", () => {
     "http://127.0.0.1:5174//evil.example/x",
   )
 })
+
+test("a packaged app takes a --url or env override only over https", () => {
+  const baked = "https://app.tryvex.cc"
+
+  expect(
+    resolveAppUrl({
+      argv: ["--url", "http://evil.example"],
+      env: undefined,
+      baked,
+      packaged: true,
+    }),
+  ).toBe(baked)
+  expect(resolveAppUrl({ argv: [], env: "http://localhost:3000", baked, packaged: true })).toBe(
+    baked,
+  )
+  expect(
+    resolveAppUrl({
+      argv: ["--url", "https://staging.example/x"],
+      env: undefined,
+      baked,
+      packaged: true,
+    }),
+  ).toBe("https://staging.example")
+  // A development build still talks to a local server over http.
+  expect(resolveAppUrl({ argv: ["--url", "http://localhost:8787"], env: undefined, baked })).toBe(
+    "http://localhost:8787",
+  )
+})

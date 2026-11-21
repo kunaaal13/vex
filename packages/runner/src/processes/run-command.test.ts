@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 
 import { runCommand } from "./run-command"
 
@@ -35,5 +35,34 @@ describe("runCommand", () => {
     )
 
     expect(failure).toContain("exited with 3: bad")
+  })
+
+  test("stops a command past its deadline, with the children it started", async () => {
+    // The parent starts a child that would outlive it, then both hang.
+    const hang = script(
+      "require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); setInterval(() => {}, 1000)",
+    )
+    const started = Date.now()
+    const failure = await runCommand(hang, { timeoutMs: 300 }).then(
+      () => null,
+      (cause) => errorMessage(cause, "unknown"),
+    )
+
+    expect(failure).toContain("did not finish")
+    expect(Date.now() - started).toBeLessThan(10_000)
+  })
+
+  test("stops a command when its signal aborts", async () => {
+    const stop = new AbortController()
+    const running = runCommand(script("setInterval(() => {}, 1000)"), { signal: stop.signal })
+
+    setTimeout(() => stop.abort(), 100)
+
+    const failure = await running.then(
+      () => null,
+      (cause) => errorMessage(cause, "unknown"),
+    )
+
+    expect(failure).toContain("cancelled")
   })
 })

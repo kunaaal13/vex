@@ -17,3 +17,7 @@ test("mergePath puts the shell's entries first and drops duplicates", () => {
     "/opt/homebrew/bin:/usr/bin:/bin",
   )
 })
+
+test("mergePath drops relative and empty entries", () => {
+  expect(mergePath(".:/opt/bin::node_modules/.bin", "bin:/usr/bin")).toBe("/opt/bin:/usr/bin")
+})

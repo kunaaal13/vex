@@ -1,10 +1,16 @@
 import { afterEach, expect, test } from "bun:test"
-import { mkdtempSync, realpathSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { FromRunner, RunnerTurn, type ToRunner } from "@vex/core/protocol/runner"
+import {
+  FromRunner,
+  RUNNER_ACCOUNT_DISABLED_CLOSE,
+  RunnerTurn,
+  type ToRunner,
+} from "@vex/core/protocol/runner"
 
+import type { AdapterLauncher } from "./processes/adapter"
 import { type RunnerHandle, startRunner } from "./runner"
 
 /** A loopback RunnerHub: welcomes the runner, then records everything it sends. */
@@ -15,6 +21,8 @@ interface FakeHub {
   send: (message: ToRunner) => void
   /** Resolves with the first message the runner sends that `match` accepts. */
   next: (match: (message: FromRunner) => boolean) => Promise<FromRunner>
+  /** Closes the runner's socket with `code`, as the hub does on disablement. */
+  closeSocket: (code: number) => void
   close: () => void
 }
 
@@ -78,6 +86,7 @@ function fakeHub(): FakeHub {
 
       return answer.promise
     },
+    closeSocket: (code) => socket?.close(code, "closed by the test"),
     close: () => void server.stop(true),
   }
 }
@@ -88,15 +97,17 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).toReversed()) await cleanup()
 })
 
-/** A runner with no adapters installed, connected to a fresh fake hub. */
-async function connectedRunner(): Promise<{ hub: FakeHub; runner: RunnerHandle }> {
+/** A runner (with no adapters installed, unless `launch` starts one), connected to a fresh fake hub. */
+async function connectedRunner(
+  launch: AdapterLauncher = () => null,
+): Promise<{ hub: FakeHub; runner: RunnerHandle; root: string }> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "vex-runner-lease-")))
   const hub = fakeHub()
   const runner = startRunner({
     config: { url: hub.url, userId: "user", runnerId: "runner", secret: "test", name: "test" },
     root,
     version: "test",
-    launch: () => null,
+    launch,
     log: { info: () => {}, error: () => {} },
   })
 
@@ -107,7 +118,7 @@ async function connectedRunner(): Promise<{ hub: FakeHub; runner: RunnerHandle }
   )
   await hub.ready
 
-  return { hub, runner }
+  return { hub, runner, root }
 }
 
 const restore = (requestId: string): ToRunner => ({
@@ -155,4 +166,70 @@ test("a second restore of the same folder is refused while the first runs", asyn
   expect(second).toMatchObject({
     error: "Another change to this folder is still running. Try again in a moment.",
   })
+})
+
+/** A turn message for the bot folder `bot`. */
+const plainTurn = (): RunnerTurn =>
+  RunnerTurn.parse({
+    engineId: "codex",
+    folder: "bot",
+    model: "default",
+    text: "hi",
+    persona: "",
+    transcript: "",
+    resumeCursor: null,
+    mcpServers: [],
+  })
+
+test("a turn of a disabled account is ended gently: its adapter's stdin closes before any signal", async () => {
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "vex-runner-adapter-")))
+  const record = join(scratch, "ended")
+  const script = join(scratch, "adapter.cjs")
+
+  cleanups.push(() => rmSync(scratch, { recursive: true, force: true }))
+  // A fake adapter: says it started, never answers, and records how it was asked to stop.
+  writeFileSync(
+    script,
+    `const fs = require("fs")
+fs.writeFileSync(${JSON.stringify(join(scratch, "started"))}, "")
+process.on("SIGTERM", () => { fs.writeFileSync(${JSON.stringify(record)}, "sigterm"); process.exit(0) })
+process.stdin.on("end", () => { fs.writeFileSync(${JSON.stringify(record)}, "stdin"); process.exit(0) })
+process.stdin.resume()
+`,
+  )
+
+  const { hub } = await connectedRunner(() => ({
+    command: process.execPath,
+    args: [script],
+    env: {},
+  }))
+
+  hub.send({ type: "turn.start", turnId: "t1", turn: plainTurn() })
+
+  while (!existsSync(join(scratch, "started"))) await Bun.sleep(20)
+
+  hub.closeSocket(RUNNER_ACCOUNT_DISABLED_CLOSE)
+
+  while (!existsSync(record)) await Bun.sleep(20)
+
+  expect(readFileSync(record, "utf8")).toBe("stdin")
+})
+
+test("a turn for a folder that is not one plain name never starts", async () => {
+  const { hub } = await connectedRunner()
+  const turn = { ...plainTurn(), folder: "../outside" }
+
+  // Sent raw: the runner's own schema refuses it before anything runs.
+  hub.send({ type: "turn.start", turnId: "t2", turn })
+  hub.send(restore("r9"))
+
+  const restored = await hub.next((message) => message.type === "files.restored")
+
+  expect(restored).toMatchObject({ requestId: "r9" })
+  expect(
+    await Promise.race([
+      hub.next((message) => message.type === "turn.failed").then(() => "failed"),
+      Bun.sleep(200).then(() => "ignored"),
+    ]),
+  ).toBe("ignored")
 })

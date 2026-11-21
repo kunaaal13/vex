@@ -22,26 +22,16 @@ import {
 } from "electron"
 import { z } from "zod"
 
+import { pushTarget, trustedSender } from "./ipc-trust"
 import type { RunnerHost } from "./local-execution/runner-host"
 import { answerQuit, pendingQuit } from "./quit-dialog"
 import { asksOnQuit, setAsksOnQuit } from "./quit-prompt"
 import type { AppUpdater } from "./updater"
 import { isPageUrl, isSafeExternalUrl } from "./window/urls"
 
-/**
- * Whether a call came from the main window's top frame while it shows the app's own page.
- * Child windows, iframes (bot-rendered views) and any other page get nothing.
- */
-function trustedSender(event: IpcMainInvokeEvent, window: () => BrowserWindow | null): boolean {
-  const main = window()
-  const frame = event.senderFrame
-
-  if (!main || !frame) return false
-
-  const sameWindow = event.sender.id === main.webContents.id
-  const topFrame = frame === main.webContents.mainFrame
-
-  return sameWindow && topFrame && isPageUrl(frame.url)
+/** Whether a call came from the main window's own page (see {@link trustedSender}). */
+function fromMainPage(event: IpcMainInvokeEvent, window: () => BrowserWindow | null): boolean {
+  return trustedSender(event, window()?.webContents)
 }
 
 /** Answers the preload's calls; pushes runner status changes and ready updates to the main window. */
@@ -62,7 +52,7 @@ export function registerIpc(options: {
   /** Registers a handler that takes no input and refuses untrusted senders. */
   const handle = <Output>(channel: string, run: () => Promise<Output> | Output) => {
     ipcMain.handle(channel, (event) => {
-      if (!trustedSender(event, window)) throw new Error("Not allowed")
+      if (!fromMainPage(event, window)) throw new Error("Not allowed")
 
       return run()
     })
@@ -75,7 +65,7 @@ export function registerIpc(options: {
     run: (input: Input) => Promise<Output> | Output,
   ) => {
     ipcMain.handle(channel, (event, input: unknown) => {
-      if (!trustedSender(event, window)) throw new Error("Not allowed")
+      if (!fromMainPage(event, window)) throw new Error("Not allowed")
 
       return run(schema.parse(input))
     })
@@ -130,7 +120,7 @@ export function registerIpc(options: {
 
   handle(
     DESKTOP_CHANNELS.accessibility,
-    () => process.platform !== "darwin" || app.accessibilitySupportEnabled !== false,
+    () => process.platform !== "darwin" || app.accessibilitySupportEnabled,
   )
   app.on("accessibility-support-changed", (_event, enabled) => {
     const contents = window()?.webContents
@@ -171,18 +161,10 @@ export function registerIpc(options: {
   })
 
   runner.onStatus((status) => {
-    const contents = window()?.webContents
-
-    if (!contents || contents.isDestroyed()) return
-
-    contents.send(DESKTOP_CHANNELS.runnerStatusChanged, status)
+    pushTarget(window()?.webContents)?.send(DESKTOP_CHANNELS.runnerStatusChanged, status)
   })
 
   updater.onReady((update) => {
-    const contents = window()?.webContents
-
-    if (!contents || contents.isDestroyed()) return
-
-    contents.send(DESKTOP_CHANNELS.updateReady, update)
+    pushTarget(window()?.webContents)?.send(DESKTOP_CHANNELS.updateReady, update)
   })
 }

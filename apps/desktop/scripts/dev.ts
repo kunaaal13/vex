@@ -202,9 +202,12 @@ process.on("exit", () => vite.kill())
 
 let stopped = false
 
-void vite.exited.then(() => {
+async function watchExit() {
+  await vite.exited
   stopped = true
-})
+}
+
+void watchExit()
 
 const bound = await Promise.race([
   announceAddress(vite.stdout, EXPECTED),

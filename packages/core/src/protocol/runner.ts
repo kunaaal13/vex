@@ -56,11 +56,14 @@ export const RunnerProject = z.object({
 
 export type RunnerProject = z.infer<typeof RunnerProject>
 
+/** A bot's folder, as in `RunnerTurn.folder`: one plain name under the runner's root. */
+const BotFolder = z.string().regex(/^[\w-]+$/)
+
 /** One turn, as the runner runs it (the cloud sandbox's turn, minus credentials). */
 export const RunnerTurn = z.object({
   engineId: RunnerEngine,
-  /** The bot's folder, relative to the runner's workspace root. */
-  folder: z.string(),
+  /** The bot's folder, relative to the runner's workspace root: one plain name, never a path. */
+  folder: BotFolder,
   /**
    * Set for a project chat: the turn runs in the project's folder instead of `folder`, with its
    * checkpoints kept under the runner's root. Only sent to runners with the `projects` capability.
@@ -73,6 +76,11 @@ export const RunnerTurn = z.object({
   transcript: z.string(),
   resumeCursor: z.string().nullable(),
   mcpServers: z.array(McpServer),
+  /**
+   * The Vex tools this turn's gateway serves. Only a gateway call naming one of them is hidden and
+   * has its CLI ask answered for the gateway. Absent from older hubs: the gateway prefix alone.
+   */
+  gatewayTools: z.array(z.string().max(200)).max(1000).optional(),
   /** The chat the turn belongs to, for checkpoints of the bot's folder; absent from older hubs. */
   chat: z.string().optional(),
   /** The turn's id in its chat, so its before-capture is kept for a revert; absent from older hubs. */
@@ -216,13 +224,10 @@ const LiveTurn = z.object({
   asks: z.array(z.string()).default([]),
 })
 
-/** A bot's folder, as in `RunnerTurn.folder`: one plain name under the runner's root. */
-const RestoreFolder = z.string().regex(/^[\w-]+$/)
-
 /** `RunnerHub.restoreFiles`: put a bot's folder on a runner back to a checkpoint. */
 export const RunnerRestoreInput = z.object({
   runnerId: z.string().min(1),
-  folder: RestoreFolder,
+  folder: BotFolder,
   ref: CheckpointRef,
   /** A project chat's folder instead of the bot's. */
   project: RunnerProject.optional(),
@@ -271,7 +276,7 @@ export const ToRunner = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("files.restore"),
     requestId: z.string(),
-    folder: RestoreFolder,
+    folder: BotFolder,
     ref: CheckpointRef,
     /** A project chat's folder; only to runners with the `projects` capability. */
     project: RunnerProject.optional(),

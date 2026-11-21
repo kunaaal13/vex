@@ -1,18 +1,15 @@
-import { execFile } from "node:child_process"
 import { constants } from "node:fs"
 import { lstat, open, realpath } from "node:fs/promises"
 import { isAbsolute, join, relative, sep } from "node:path"
-import { promisify } from "node:util"
 
 import type { GitAction, GitResult, GitStatus } from "@vex/core/projects/schema"
 import { errorMessage } from "@vex/core/utils/errors"
 import type { Exec } from "@vex/engines/checkpoints"
 
 import { childEnvironment } from "../processes/child-env"
+import { NETWORK_TIMEOUT_MS, runProcess } from "../processes/run-command"
 import { parsePrView, PR_VIEW_FIELDS } from "./pr-view"
 import { currentBranch } from "./project"
-
-const execFileAsync = promisify(execFile)
 
 /**
  * The Changes drawer's git actions in a project chat's folder: status, commit everything, push the
@@ -139,19 +136,81 @@ async function untrackedPatch(
   return parts.join("\n")
 }
 
-/** Runs the GitHub CLI in `dir` with the user's environment; its stdout, or a rejection. */
+/**
+ * Runs the GitHub CLI in `dir` with the user's environment; its stdout, or a rejection. It talks
+ * to GitHub, so it gets the network deadline, and its whole tree is stopped when that passes.
+ */
 async function gh(dir: string, args: readonly string[]): Promise<string> {
-  const { stdout } = await execFileAsync("gh", [...args], {
+  return runProcess(["gh", ...args], {
     cwd: dir,
-    env: childEnvironment(process.env, { GH_PROMPT_DISABLED: "1" }),
+    env: childEnvironment(process.env, { GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" }),
     maxBuffer: 4 * 1024 * 1024,
+    timeoutMs: NETWORK_TIMEOUT_MS,
   })
-
-  return stdout
 }
 
 /** `git … ` in `dir`. */
 const inDir = (dir: string, args: readonly string[]) => ["git", "-C", dir, ...args]
+
+/**
+ * Where a folder sits in its repository: `prefix` is its path from the repository's top with a
+ * trailing slash (empty at the top), and `pathspec` limits a command to the folder, so a project
+ * folder inside a bigger repository never stages, shows or commits the files around it.
+ */
+interface FolderScope {
+  prefix: string
+  pathspec: string[]
+}
+
+/** The folder's place in its repository; refuses when git cannot say where it is. */
+async function folderScope(exec: Exec, dir: string): Promise<FolderScope> {
+  const top = (await exec(inDir(dir, ["rev-parse", "--show-toplevel"]))).trim()
+  const [realTop, realDir] = await Promise.all([realpath(top), realpath(dir)])
+
+  if (realTop === realDir) return { prefix: "", pathspec: [] }
+
+  const prefix = (await exec(inDir(dir, ["rev-parse", "--show-prefix"]))).trim()
+
+  if (!prefix) throw new Error("Could not tell where this folder is in its Git repository.")
+
+  return { prefix, pathspec: ["--", "."] }
+}
+
+/** Porcelain paths made relative to the folder; anything outside it is left out. Pure. */
+export function scopedPaths(paths: readonly string[], prefix: string): string[] {
+  return paths.flatMap((path) => (path.startsWith(prefix) ? [path.slice(prefix.length)] : []))
+}
+
+/**
+ * Refuses to push from a folder inside a bigger repository when the branch carries commits, not
+ * yet on any remote, that change files outside the folder: pushing would publish work the
+ * Changes drawer never showed.
+ */
+async function assertPushStaysInFolder(exec: Exec, dir: string, scope: FolderScope) {
+  if (!scope.prefix) return
+
+  const outside = await exec(
+    inDir(dir, [
+      "log",
+      "--format=",
+      "--name-only",
+      "HEAD",
+      "--not",
+      "--remotes",
+      "--",
+      ":/",
+      `:(top,exclude)${scope.prefix}`,
+    ]),
+  ).catch(() => {
+    throw new Error("Could not check what this push would publish. Push the branch with Git.")
+  })
+
+  if (outside.trim()) {
+    throw new Error(
+      "This branch has unpushed commits that change files outside the project folder. Push it with Git.",
+    )
+  }
+}
 
 /** The output of a command that may fail, or `fallback` when it does. */
 async function orElse(exec: Exec, argv: string[], fallback: string): Promise<string> {
@@ -170,6 +229,7 @@ async function pushRemote(exec: Exec, dir: string): Promise<string | null> {
 
 /** Where the folder's git stands: branch, upstream, what is not committed, and what can be done. */
 export async function gitStatus(exec: Exec, dir: string): Promise<GitStatus> {
+  const scope = await folderScope(exec, dir)
   const branch = await currentBranch(exec, dir)
   const upstream = await orElse(
     exec,
@@ -183,16 +243,17 @@ export async function gitStatus(exec: Exec, dir: string): Promise<GitStatus> {
 
   const [behind = 0, ahead = 0] = counts.split(/\s+/).map((count) => Number(count) || 0)
   const porcelain = await exec(
-    inDir(dir, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]),
+    inDir(dir, ["status", "--porcelain=v1", "-z", "--untracked-files=all", ...scope.pathspec]),
   )
+  // `--relative` keeps the diff to this folder, with its paths from here.
   const tracked = await orElse(
     exec,
-    inDir(dir, ["diff", "HEAD", "--no-color", "--no-ext-diff"]),
+    inDir(dir, ["diff", "HEAD", "--relative", "--no-color", "--no-ext-diff"]),
     "",
   )
   const added = await untrackedPatch(
     dir,
-    untrackedPaths(porcelain),
+    scopedPaths(untrackedPaths(porcelain), scope.prefix),
     MAX_STATUS_PATCH - tracked.length,
   )
   const diff = [tracked, added].filter(Boolean).join("\n")
@@ -217,7 +278,7 @@ export async function gitStatus(exec: Exec, dir: string): Promise<GitStatus> {
     upstream: upstream || null,
     ahead,
     behind,
-    files: porcelainPaths(porcelain),
+    files: scopedPaths(porcelainPaths(porcelain), scope.prefix),
     patch: diff.slice(0, MAX_STATUS_PATCH),
     remote: (await pushRemote(exec, dir)) !== null,
     gh: hasGh,
@@ -310,7 +371,8 @@ async function push(
   dir: string,
   destination: Awaited<ReturnType<typeof pushDestination>>,
 ) {
-  await exec(["env", "GIT_TERMINAL_PROMPT=0", ...inDir(dir, destination.args)])
+  // `runCommand` already turns git's credential prompt off, on every platform.
+  await exec(inDir(dir, destination.args), { timeoutMs: NETWORK_TIMEOUT_MS })
 
   return `Pushed ${destination.branch}.`
 }
@@ -372,6 +434,8 @@ async function prHead(exec: Exec, dir: string, remote: string, branch: string) {
 
 /** Opens a pull request for the branch (pushing it first), or finds the one already open. */
 async function openPr(exec: Exec, dir: string): Promise<{ output: string; url: string | null }> {
+  await assertPushStaysInFolder(exec, dir, await folderScope(exec, dir))
+
   const destination = await pushDestination(exec, dir)
   const { head, repo } = await prHead(exec, dir, destination.remote, destination.target)
   const pushed = await push(exec, dir, destination)
@@ -401,14 +465,18 @@ export async function runGitAction(exec: Exec, dir: string, action: GitAction): 
     }
 
     case "commit": {
-      await exec(inDir(dir, ["add", "--all"]))
-      output = await exec(inDir(dir, ["commit", "--quiet", "--message", action.message])).then(
-        (out) => out.trim() || "Committed.",
-      )
+      const { pathspec } = await folderScope(exec, dir)
+
+      await exec(inDir(dir, ["add", "--all", ...pathspec]))
+      output = await exec(
+        inDir(dir, ["commit", "--quiet", "--message", action.message, ...pathspec]),
+      ).then((out) => out.trim() || "Committed.")
       break
     }
 
     case "push": {
+      await assertPushStaysInFolder(exec, dir, await folderScope(exec, dir))
+
       const destination = await pushDestination(exec, dir)
 
       output = await push(exec, dir, destination)

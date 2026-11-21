@@ -2,6 +2,7 @@ import { existsSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import { app, BrowserWindow, type Session } from "electron"
+import { z } from "zod"
 
 import { LEGACY_PAGE_ORIGIN, PAGE_ORIGIN } from "./urls"
 
@@ -17,6 +18,9 @@ export const MIGRATED_MARKER = "vex-origin-migrated"
  * instead of booting a hidden document at the new origin to look for `MIGRATED_MARKER`.
  */
 const MIGRATED_FILE = "origin-migrated"
+
+/** An origin's storage as `JSON.stringify(localStorage)` returns it: string keys to string values. */
+const OriginEntries = z.record(z.string(), z.string())
 
 /**
  * Moves the page's stored settings from the origin this app used before the rename
@@ -60,7 +64,7 @@ export async function adoptPreviousOriginStorage(target: Session): Promise<void>
 
   const pairs = Object.entries(previous)
     .filter(([key]) => isCarried(key))
-    .sort(
+    .toSorted(
       ([left], [right]) =>
         Number(left.startsWith("kriyabot")) - Number(right.startsWith("kriyabot")),
     )
@@ -82,9 +86,9 @@ async function readOrigin(
   if (typeof value !== "string") return null
 
   try {
-    const parsed = JSON.parse(value)
+    const parsed = OriginEntries.safeParse(JSON.parse(value))
 
-    return typeof parsed === "string" ? null : (parsed as Record<string, string>)
+    return parsed.success ? parsed.data : null
   } catch {
     return null
   }

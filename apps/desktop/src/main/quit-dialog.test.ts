@@ -152,7 +152,7 @@ test("a page that never answers leaves the app running after the timeout", async
     const answer = askQuit(fake.page, question)
     let settled = false
 
-    void answer.then(() => {
+    void answer.finally(() => {
       settled = true
     })
 

@@ -120,16 +120,12 @@ test.skipIf(process.platform === "win32")(
     const outcome = await new Promise<string>((resolve) => {
       const guard = setTimeout(() => resolve("hung"), 10_000)
 
-      pending.then(
-        () => {
-          clearTimeout(guard)
-          resolve("settled")
-        },
-        (cause: unknown) => {
-          clearTimeout(guard)
-          resolve(errorMessage(cause, "settled"))
-        },
-      )
+      pending
+        .finally(() => clearTimeout(guard))
+        .then(
+          () => resolve("settled"),
+          (cause: unknown) => resolve(errorMessage(cause, "settled")),
+        )
     })
 
     expect(outcome).not.toBe("hung")
@@ -302,4 +298,24 @@ test("a folder git no longer lists as a worktree is removed", async () => {
 
   expect(await removeWorktree(exec, project, worktree, "keep")).toEqual({ branchDeleted: false })
   expect(existsSync(dir)).toBe(false)
+})
+
+test("a branch name git would not take is never passed to git branch", async () => {
+  const project = await repo()
+  const calls: string[][] = []
+  const recording: typeof exec = async (argv) => {
+    calls.push(argv)
+
+    return exec(argv)
+  }
+
+  const removed = await removeWorktree(
+    recording,
+    project,
+    { slug: "gone-1", branch: "--delete-everything" },
+    "force",
+  )
+
+  expect(removed).toEqual({ branchDeleted: false })
+  expect(calls.some((argv) => argv.includes("branch"))).toBe(false)
 })

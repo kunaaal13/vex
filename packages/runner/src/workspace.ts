@@ -8,9 +8,11 @@ import {
   renameSync,
   rmSync,
   writeFileSync,
+  writeSync,
 } from "node:fs"
 import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path"
 
+import { MAX_ATTACHMENT_BYTES } from "@vex/core/attachments/schema"
 import type { RunnerEngine, RunnerTurn } from "@vex/core/protocol/runner"
 
 import { runnerAuthorization, type RunnerConfig } from "./config"
@@ -55,7 +57,44 @@ export function writeSkills(engine: RunnerEngine, cwd: string, skills: RunnerTur
 }
 
 /**
- * Downloads the files attached to a turn's message into the bot's folder. Each path comes from
+ * Streams a download's body into the open file `file`, refusing it once it passes `maxBytes`, so a
+ * wrong or hostile answer cannot fill the disk or memory.
+ */
+async function writeBody(
+  response: Response,
+  file: number,
+  maxBytes: number,
+  name: string,
+): Promise<void> {
+  const declared = Number(response.headers.get("content-length") ?? "0")
+
+  if (declared > maxBytes) throw new Error(`${name} is larger than an attachment may be`)
+
+  if (!response.body) return
+
+  const reader = response.body.getReader()
+  let written = 0
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+
+      if (done) return
+
+      written += value.byteLength
+
+      if (written > maxBytes) throw new Error(`${name} is larger than an attachment may be`)
+
+      writeSync(file, value)
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+  }
+}
+
+/**
+ * Downloads the files attached to a turn's message into the bot's folder, each streamed to disk and
+ * at most `maxBytes` (the hub's own attachment limit by default). Each path comes from
  * Vex as `attachments/<seq>/<name>`; one that would land outside `cwd` is refused.
  */
 export async function writeAttachments(
@@ -63,6 +102,7 @@ export async function writeAttachments(
   cwd: string,
   attachments: RunnerTurn["attachments"],
   signal: AbortSignal,
+  maxBytes: number = MAX_ATTACHMENT_BYTES,
 ): Promise<void> {
   for (const attachment of attachments) {
     const target = resolvePath(cwd, attachment.path)
@@ -81,9 +121,6 @@ export async function writeAttachments(
       throw new Error(`Could not download ${attachment.path} (HTTP ${response.status})`)
     }
 
-    const bytes = new Uint8Array(await response.arrayBuffer())
-
-    signal.throwIfAborted()
     let folder = cwd
 
     for (const part of dirname(inside).split(sep)) {
@@ -106,11 +143,12 @@ export async function writeAttachments(
 
     try {
       try {
-        writeFileSync(file, bytes)
+        await writeBody(response, file, maxBytes, attachment.path)
       } finally {
         closeSync(file)
       }
 
+      signal.throwIfAborted()
       renameSync(temporary, target)
     } finally {
       rmSync(temporary, { force: true })

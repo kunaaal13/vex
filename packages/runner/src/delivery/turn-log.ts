@@ -1,5 +1,5 @@
 import type { RunnerTurnMessage } from "@vex/core/protocol/runner"
-import { isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 
 /** A turn message before it is numbered: the log adds `seq`. */
 export type UnnumberedTurnMessage = RunnerTurnMessage extends infer Message

@@ -20,6 +20,7 @@ import { Routine } from "@vex/core/routines/schema"
 import { Skill } from "@vex/core/skills/schema"
 import { BUILTIN_TEMPLATES } from "@vex/core/templates/builtin-templates"
 import { TemplateListing } from "@vex/core/templates/template-schema"
+import { toListing } from "@vex/core/templates/template-snapshot"
 import { Webhook } from "@vex/core/triggers/schema"
 import type { Person } from "@vex/core/usage/schema"
 import { ApiKeySummary } from "@vex/core/vault/key-schema"
@@ -475,15 +476,17 @@ export const MCP_SERVERS = McpServerSummary.array().parse([
 ])
 
 export const TEMPLATES = TemplateListing.array().parse(
-  BUILTIN_TEMPLATES.slice(0, 4).map((template) => ({
-    ...template,
-    source: "builtin" as const,
-    mine: false,
-    sourceBotId: null,
-    updatedAt: null,
-    skillSummaries: [],
-    servers: [],
-  })),
+  BUILTIN_TEMPLATES.slice(0, 4).map((template) =>
+    // The listing is fresh, so its skill and server summaries are cleared in place.
+    Object.assign(
+      toListing(
+        template,
+        { source: "builtin", mine: false, sourceBotId: null, updatedAt: null },
+        new Set(),
+      ),
+      { skillSummaries: [], servers: [] },
+    ),
+  ),
 )
 
 export const ROUTINES = Routine.array().parse([

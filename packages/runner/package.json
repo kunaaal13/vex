@@ -10,7 +10,8 @@
     "./guard-http": "./src/guard-http.ts",
     "./log": "./src/log.ts",
     "./pair": "./src/pair.ts",
-    "./runner": "./src/runner.ts"
+    "./runner": "./src/runner.ts",
+    "./workspace-root": "./src/workspace-root.ts"
   },
   "scripts": {
     "typecheck": "bun check -p tsconfig.production.json && bun check",

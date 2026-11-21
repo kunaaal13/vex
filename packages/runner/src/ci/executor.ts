@@ -7,7 +7,7 @@ import { isAbsolute, join } from "node:path"
 import { promisify } from "node:util"
 
 import { redactSecrets } from "@vex/core/memory/rules"
-import { isError } from "@vex/core/shared/guards"
+import { isError } from "@vex/core/utils/guards"
 import { z } from "zod"
 
 const PODMAN = "/usr/bin/podman"

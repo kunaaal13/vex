@@ -13,8 +13,8 @@ afterEach(() => {
   globalThis.fetch = realFetch
 })
 
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
     status,
     headers: { "Content-Type": "application/json" },
   })
@@ -118,10 +118,10 @@ test("request body has model jev-latest, state with name/role, and exactly five 
   const parsed = JSON.parse(call[1].body as string)
 
   expect(parsed.model).toBe("jev-latest")
-  expect(Object.keys(parsed.state).sort()).toEqual(["name", "role"])
+  expect(Object.keys(parsed.state).toSorted()).toEqual(["name", "role"])
   expect(parsed.state.name).toBe("Scout")
   expect(parsed.state.role).toHaveLength(2000)
-  expect(Object.keys(parsed.questions).sort()).toEqual([...ORB_ANSWER_KEYS].sort())
+  expect(Object.keys(parsed.questions).toSorted()).toEqual(ORB_ANSWER_KEYS.toSorted())
 })
 
 test("the API key never appears in any log line", async () => {
