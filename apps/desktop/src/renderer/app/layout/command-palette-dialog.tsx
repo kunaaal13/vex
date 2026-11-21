@@ -3,10 +3,12 @@ import { useNavigate, useParams, useRouteContext } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
 import { useRef, useState } from "react"
 
+import { isMacKeyboard } from "@/features/shortcuts-sheet"
 import { useBotThreads } from "@/shared/api/bot-threads"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useTheme } from "@/shared/hooks/use-theme"
 import { SETTINGS_SECTIONS } from "@/shared/lib/settings-sections"
+import { keyLabels } from "@/shared/lib/shortcuts"
 import { THEME_NAMES, THEMES } from "@/shared/lib/theme"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import {
@@ -17,17 +19,24 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  CommandShortcut,
 } from "@/shared/ui/command"
 import {
+  CalendarClock,
   House,
   Inbox,
+  Keyboard,
+  LayoutGrid,
   MessageSquare,
   MessageSquarePlus,
   Palette,
+  PanelLeft,
   Plus,
+  RotateCcw,
   Settings2,
   UsersRound,
 } from "@/shared/ui/icons"
+import { useSidebar } from "@/shared/ui/sidebar"
 
 /**
  * ⌘K / Ctrl+K: jump anywhere (inbox, bots, rooms, the current bot's chats, settings) or start
@@ -37,26 +46,58 @@ export function CommandPaletteDialog({
   userId,
   open,
   onOpenChange,
+  onShowShortcuts,
 }: {
   userId: string
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Opens the keyboard cheat sheet. */
+  onShowShortcuts: () => void
 }) {
+  // The items stay mounted through the close, so the panel fades out whole instead of collapsing
+  // to a bare input; they unmount once it is gone, so the next open starts fresh.
+  const [present, setPresent] = useState(open)
+
+  if (open && !present) setPresent(true)
+
   return (
     <CommandDialog
       open={open}
       onOpenChange={onOpenChange}
+      onOpenChangeComplete={(next) => {
+        if (!next) setPresent(false)
+      }}
       title="Go to"
       description="Jump to a bot, room, chat or setting, or start something new."
     >
-      {open ? <PaletteItems userId={userId} onDone={() => onOpenChange(false)} /> : null}
+      {present ? (
+        <PaletteItems
+          userId={userId}
+          onDone={() => onOpenChange(false)}
+          onShowShortcuts={onShowShortcuts}
+        />
+      ) : null}
     </CommandDialog>
   )
 }
 
-/** The palette's contents, mounted only while it is open (the current bot's chats load then). */
-function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }) {
+/** A shortcut as the reader's keyboard writes it: "⌘B" on a Mac, "Ctrl+B" elsewhere. */
+function shortcutText(combo: string, mac: boolean): string {
+  return keyLabels(combo, mac).join(mac ? "" : "+")
+}
+
+/** The palette's contents, mounted from open until the close finishes (chats load then). */
+function PaletteItems({
+  userId,
+  onDone,
+  onShowShortcuts,
+}: {
+  userId: string
+  onDone: () => void
+  onShowShortcuts: () => void
+}) {
   const navigate = useNavigate()
+  const { toggleSidebar } = useSidebar()
   const params = useParams({ strict: false })
   const { user } = useRouteContext({ from: "/_authed" })
   const { setTheme } = useTheme()
@@ -72,6 +113,7 @@ function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }
   const vector = state.bots?.find((bot) => bot.kind === "vector") ?? null
   const searching = query.trim().length > 0
   const admin = user.role === "owner" || user.role === "admin"
+  const mac = isMacKeyboard()
 
   async function go(run: () => Promise<void>) {
     onDone()
@@ -100,8 +142,8 @@ function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }
           vectorAction.current?.focus()
         }}
       />
-      <CommandList>
-        <CommandEmpty>Nothing matches.</CommandEmpty>
+      <CommandList label="Places and actions">
+        <CommandEmpty>No results for “{query.trim()}”.</CommandEmpty>
         {vector && !searching ? (
           <CommandGroup heading="Vector">
             <CommandItem
@@ -129,6 +171,14 @@ function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }
           <CommandItem onSelect={() => void go(() => navigate({ to: "/inbox" }))}>
             <Inbox aria-hidden="true" />
             Inbox
+          </CommandItem>
+          <CommandItem onSelect={() => void go(() => navigate({ to: "/routines" }))}>
+            <CalendarClock aria-hidden="true" />
+            Routines
+          </CommandItem>
+          <CommandItem onSelect={() => void go(() => navigate({ to: "/bots/gallery" }))}>
+            <LayoutGrid aria-hidden="true" />
+            Bot gallery
           </CommandItem>
           <CommandItem onSelect={() => void go(() => navigate({ to: "/settings" }))}>
             <Settings2 aria-hidden="true" />
@@ -172,6 +222,28 @@ function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }
           <CommandItem onSelect={() => void go(() => navigate({ to: "/rooms/new" }))}>
             <UsersRound aria-hidden="true" />
             New room
+          </CommandItem>
+        </CommandGroup>
+        <CommandGroup heading="View">
+          <CommandItem
+            onSelect={() => {
+              toggleSidebar()
+              onDone()
+            }}
+          >
+            <PanelLeft aria-hidden="true" />
+            Show or hide the sidebar
+            <CommandShortcut>{shortcutText("mod+b", mac)}</CommandShortcut>
+          </CommandItem>
+          <CommandItem
+            onSelect={() => {
+              onDone()
+              onShowShortcuts()
+            }}
+          >
+            <Keyboard aria-hidden="true" />
+            Keyboard shortcuts
+            <CommandShortcut>{shortcutText("mod+/", mac)}</CommandShortcut>
           </CommandItem>
         </CommandGroup>
         {searching ? (
@@ -279,7 +351,8 @@ function BotChats({ bot, onDone }: { bot: Bot; onDone: () => void }) {
       </CommandItem>
       {chats.error ? (
         <CommandItem forceMount onSelect={() => void chats.retry()}>
-          Could not load chats. Retry
+          <RotateCcw aria-hidden="true" />
+          Couldn't load chats. Try again
         </CommandItem>
       ) : null}
       {chats.threads?.map((thread) => (

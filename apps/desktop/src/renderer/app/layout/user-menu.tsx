@@ -1,6 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
-import { toast } from "sonner"
 
 import { AccountNameForm, greetingName } from "@/features/account-name"
 import { signOut } from "@/shared/auth/auth-client"
@@ -17,17 +16,18 @@ import {
 } from "@/shared/ui/dropdown-menu"
 import {
   ChevronsUpDown,
+  KeyRound,
   LogOut,
   Monitor,
   Moon,
   Settings,
-  ShieldCheck,
   Sun,
   Pencil,
   UserPlus,
 } from "@/shared/ui/icons"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/shared/ui/sidebar"
+import { LASTING_TOAST, toast } from "@/shared/ui/toast"
 
 const THEME_ICON: Record<Theme, typeof Sun> = { system: Monitor, light: Sun, dark: Moon }
 
@@ -48,7 +48,7 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
 
     // A request that never reached Vex leaves the device signed in, so say so and stay put.
     if (result.error) {
-      toast.error(result.error.message)
+      toast.error(result.error.message, { duration: LASTING_TOAST })
 
       return
     }
@@ -85,13 +85,17 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
           <div className="flex items-center gap-3 px-2 pt-1.5 pb-2.5">
             <span
               aria-hidden="true"
-              className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-sm font-medium text-primary-foreground uppercase shadow-sm"
+              className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-sm font-medium text-primary-foreground uppercase"
             >
               {name.slice(0, 1)}
             </span>
             <span className="grid min-w-0">
-              <span className="truncate text-md font-medium">{name}</span>
-              <span className="truncate text-xs text-muted-foreground">{user.email}</span>
+              <span className="truncate text-md font-medium" title={name}>
+                {name}
+              </span>
+              <span className="truncate text-xs text-muted-foreground" title={user.email}>
+                {user.email}
+              </span>
             </span>
           </div>
           <div className="flex items-center justify-between gap-2 rounded-lg bg-hover px-2.5 py-1.5">
@@ -135,7 +139,7 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
             Settings
           </DropdownMenuItem>
           <DropdownMenuItem className="h-8 gap-2.5" render={<Link to="/settings/security" />}>
-            <ShieldCheck aria-hidden="true" className="text-muted-foreground" />
+            <KeyRound aria-hidden="true" className="text-muted-foreground" />
             Account security
           </DropdownMenuItem>
           {user.role === "owner" || user.role === "admin" ? (
@@ -145,11 +149,8 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuSeparator className="my-1.5" />
-          <DropdownMenuItem
-            className="h-8 gap-2.5 text-muted-foreground data-highlighted:text-destructive data-highlighted:[&_svg]:text-destructive"
-            onSelect={() => void onSignOut()}
-          >
-            <LogOut aria-hidden="true" />
+          <DropdownMenuItem className="h-8 gap-2.5" onSelect={() => void onSignOut()}>
+            <LogOut aria-hidden="true" className="text-muted-foreground" />
             Sign out
           </DropdownMenuItem>
         </DropdownMenuContent>

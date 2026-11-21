@@ -1,15 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { errorMessage } from "@vex/core/shared/errors"
 
 import { MemoryHistory } from "@/features/memory-history"
 import { useHubActions } from "@/shared/api/hub"
 import { hubKeys } from "@/shared/api/hub-keys"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { type UserMemory, writeUserMemory } from "@/shared/api/user-memory"
-import { Delayed } from "@/shared/ui/delayed"
+import { PageHeader } from "@/shared/ui/page-header"
+import { ErrorState, LoadingState } from "@/shared/ui/state-view"
 
 import { MemoryEditor, type MemorySave } from "./memory-editor"
-import { SettingsHeader } from "./settings-layout"
 
 /** USER.md: shared server snapshot loads before mounting its draft-owning editor. */
 export function MemoryPage() {
@@ -23,15 +22,10 @@ export function MemoryPage() {
 
   return (
     <>
-      <SettingsHeader
+      <PageHeader
         title="Memory"
         description="What every bot knows about you. Bots add to it when you tell them to."
       />
-      {memory.error ? (
-        <p role="alert" className="text-xs text-destructive">
-          {errorMessage(memory.error, "Could not load memory. Try again.")}
-        </p>
-      ) : null}
       {memory.data ? (
         <MemoryEditor
           latest={memory.data}
@@ -48,11 +42,15 @@ export function MemoryPage() {
             />
           }
         />
-      ) : (
-        <Delayed>
-          <p className="text-sm text-muted-foreground">Loading…</p>
-        </Delayed>
-      )}
+      ) : null}
+      {!memory.data && memory.isError ? (
+        <ErrorState
+          message="Couldn't load memory."
+          onRetry={() => void memory.refetch()}
+          retrying={memory.isFetching}
+        />
+      ) : null}
+      {!memory.data && !memory.isError ? <LoadingState>Loading memory…</LoadingState> : null}
     </>
   )
 }

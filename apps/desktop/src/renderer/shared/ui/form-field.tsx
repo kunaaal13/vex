@@ -1,5 +1,5 @@
 import { useSelector } from "@tanstack/react-form"
-import { hasKey, isString } from "@vex/core/shared/guards"
+import { hasKey, isNonEmptyString, isString } from "@vex/core/shared/guards"
 import { type ComponentProps, type ReactNode, useId } from "react"
 
 import { useFieldContext } from "@/shared/hooks/form-context"
@@ -8,7 +8,11 @@ import { Input } from "./input"
 import { Label } from "./label"
 import { Textarea } from "./textarea"
 
-/** Field-local validation messages from string validators or Standard Schema issues. */
+/**
+ * Field-local validation messages from string validators or Standard Schema issues. Not an alert:
+ * the field points at it through `aria-describedby` and carries `aria-invalid`, so it is read
+ * with the field instead of interrupting whatever the reader moved to after blur.
+ */
 export function FieldErrors({ errors, id }: { errors: readonly unknown[]; id?: string }) {
   const messages = errors.flatMap((error) => {
     if (isString(error)) return [error]
@@ -21,10 +25,17 @@ export function FieldErrors({ errors, id }: { errors: readonly unknown[]; id?: s
   if (!messages.length) return null
 
   return (
-    <p id={id} role="alert" className="text-xs text-destructive">
+    <p id={id} className="text-xs text-destructive">
       {[...new Set(messages)].join(". ")}
     </p>
   )
+}
+
+/** Joins the ids a field is described by, or nothing when there are none. */
+function describedByIds(...ids: readonly (string | undefined)[]): string | undefined {
+  const present = ids.filter((value) => isNonEmptyString(value))
+
+  return present.length ? present.join(" ") : undefined
 }
 
 /** Props a bound control spreads onto its native element. */
@@ -68,7 +79,8 @@ function FormControl({
         onBlur: field.handleBlur,
         onValueChange: field.handleChange,
         "aria-invalid": invalid,
-        "aria-describedby": invalid ? `${id}-error` : describedBy,
+        // The hint stays alongside the error: the error says what is wrong, the hint how to fix it.
+        "aria-describedby": describedByIds(describedBy, invalid ? `${id}-error` : undefined),
       })}
       {invalid ? <FieldErrors id={`${id}-error`} errors={meta.errors} /> : null}
     </div>

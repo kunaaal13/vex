@@ -63,7 +63,7 @@ export function PinsButton({
           {shown.map((pin) => (
             <li
               key={pin.seq}
-              className="group/pin flex items-start gap-1 rounded-lg hover:bg-secondary"
+              className="group/pin flex items-start gap-1 rounded-lg hover:bg-hover"
             >
               <button
                 type="button"
@@ -82,7 +82,7 @@ export function PinsButton({
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  className="mt-1 mr-1 text-muted-foreground opacity-0 group-hover/pin:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                  className="mt-1 mr-1 text-muted-foreground opacity-0 group-focus-within/pin:opacity-100 group-hover/pin:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
                   aria-label="Unpin"
                   onClick={() => remove.mutate(pin.seq)}
                 >

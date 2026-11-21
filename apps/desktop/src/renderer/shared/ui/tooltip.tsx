@@ -1,10 +1,12 @@
-// Tooltip on Base UI: the shared raised surface at rounded-lg, text-xs, 4px off its trigger,
-// scale-98 + fade. Wrap the app once in <TooltipProvider>.
+// Tooltip on Base UI: the shared floating surface and motion, text-xs, 4px off its trigger.
+// Wrap the app once in <TooltipProvider>. Base UI tooltips are visual only (no describedby, no
+// touch), so a tooltip never holds the only copy of anything: see IconTooltip.
 
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
 import { cn } from "cn"
+import { useId } from "react"
 
-import { floatingMotionClassName, floatingSurfaceClassName } from "@/shared/ui/popover"
+import { overlayMotionClassName, overlaySurfaceClassName } from "@/shared/ui/overlay"
 
 /** Shares open delay across tooltips; mount once near the root. */
 function TooltipProvider({ delay = 400, ...props }: TooltipPrimitive.Provider.Props) {
@@ -48,9 +50,9 @@ function TooltipContent({
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"
           className={cn(
-            floatingSurfaceClassName,
-            floatingMotionClassName,
-            "w-fit max-w-xs rounded-lg px-2 py-1 text-xs text-pretty data-instant:duration-0",
+            overlaySurfaceClassName,
+            overlayMotionClassName,
+            "w-fit max-w-xs px-2 py-1 text-xs text-pretty data-instant:transition-none",
             className,
           )}
           {...props}
@@ -61,23 +63,44 @@ function TooltipContent({
 }
 
 /**
- * An icon-only control with its name as a tooltip: pass the control (a button with its own
- * `aria-label`) as the only child.
+ * An icon-only control with its name as a tooltip. The label is also the control's accessible
+ * name (a child's own `aria-label` wins), and `description` adds extra words that reach screen
+ * readers through `aria-describedby` as well as showing in the bubble, so nothing lives only in
+ * the tooltip.
  */
 function IconTooltip({
   label,
+  description,
   side = "top",
   children,
 }: {
   label: string
+  /** More than the name: shown under it, and read as the control's description. */
+  description?: string | undefined
   side?: "top" | "bottom" | "left" | "right"
   children: React.ReactElement
 }) {
+  const descriptionId = useId()
+
   return (
-    <Tooltip>
-      <TooltipTrigger render={children} />
-      <TooltipContent side={side}>{label}</TooltipContent>
-    </Tooltip>
+    <>
+      <Tooltip>
+        <TooltipTrigger
+          render={children}
+          aria-label={label}
+          aria-describedby={description ? descriptionId : undefined}
+        />
+        <TooltipContent side={side}>
+          {label}
+          {description ? <span className="block text-muted-foreground">{description}</span> : null}
+        </TooltipContent>
+      </Tooltip>
+      {description ? (
+        <span id={descriptionId} hidden>
+          {description}
+        </span>
+      ) : null}
+    </>
   )
 }
 

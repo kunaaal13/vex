@@ -452,22 +452,48 @@ export const MEASURE = `(() => {
  */
 export const clickByText = (label: string) => `(() => {
   const wanted = ${JSON.stringify(label)}.toLowerCase()
-  const text = (element) =>
-    (element.innerText || element.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim().toLowerCase()
+  const squash = (value) => (value || "").replace(/\\s+/g, " ").trim().toLowerCase()
+  const text = (element) => squash(element.innerText || element.getAttribute("aria-label"))
+  // A control with visible text can still be named by its aria-label (the account menu).
+  const named = (element) => text(element) === wanted || squash(element.getAttribute("aria-label")) === wanted
   const visible = (element) => {
     const rect = element.getBoundingClientRect()
     return rect.width >= 2 && rect.height >= 2
   }
   // The page's own control first: the sidebar repeats names like "Settings", and clicking the
   // navigation item walks off the screen this route is about.
-  const inPage = "main button, main [role='tab'], main [role='button'], main [role='menuitem']"
-  const anywhere = "button, [role='tab'], [role='button'], [role='menuitem']"
+  const inPage =
+    "main button, main [role='tab'], main [role='radio'], main [role='button'], main [role='menuitem']"
+  const anywhere = "button, [role='tab'], [role='radio'], [role='button'], [role='menuitem']"
   for (const selector of [inPage, anywhere]) {
     for (const element of document.querySelectorAll(selector)) {
-      if (!visible(element) || text(element) !== wanted) continue
+      if (!visible(element) || !named(element)) continue
       element.click()
       return true
     }
   }
   return false
+})()`
+
+/**
+ * Presses a shortcut such as `"mod+k"` in the page, on the focused element so a field that claims
+ * the key sees it first; `mod` is ⌘ (the page reads ⌘ or Ctrl as mod). Answers whether the page
+ * took it: false when nothing listened and the event went unhandled.
+ */
+export const pressKeys = (combo: string) => `(() => {
+  const parts = ${JSON.stringify(combo)}.toLowerCase().split("+")
+  const key = parts.at(-1)
+  const event = new KeyboardEvent("keydown", {
+    key,
+    code: key.length === 1 ? "Key" + key.toUpperCase() : key,
+    metaKey: parts.includes("mod") || parts.includes("meta"),
+    ctrlKey: parts.includes("ctrl"),
+    shiftKey: parts.includes("shift"),
+    altKey: parts.includes("alt"),
+    bubbles: true,
+    cancelable: true,
+  })
+  const target = document.activeElement || document.body
+  target.dispatchEvent(event)
+  return event.defaultPrevented
 })()`

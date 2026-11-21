@@ -51,6 +51,7 @@ import {
   type Ref,
   type RefObject,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -58,6 +59,7 @@ import {
 } from "react"
 import { createPortal } from "react-dom"
 
+import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { useLatest } from "@/shared/hooks/use-latest"
 import { isLongPaste } from "@/shared/lib/long-paste"
 import { type RecallDirection, type RecallState, recallStep } from "@/shared/lib/prompt-recall"
@@ -513,7 +515,10 @@ function SlashMenuPlugin({
 
     if (!target || menu.options.length === 0) return null
 
-    return createPortal(<SlashMenu {...menu} spans={Boolean(host?.current)} />, target)
+    return createPortal(
+      <SlashMenu {...menu} spans={Boolean(host?.current)} anchor={anchor.current} />,
+      target,
+    )
   }
 
   return (
@@ -545,15 +550,32 @@ function SlashIcon({ item }: { item: SlashItem }) {
   return <Icon aria-hidden="true" />
 }
 
-/** One row: tile, name, its one-line detail, then a shortcut or a tick on the right. */
+/**
+ * ARIA roles for the slash menu. The editor is a contenteditable combobox, so the list it controls
+ * cannot be a native `<select>`/`<option>`: these roles are the only way to expose it.
+ */
+const LISTBOX = { role: "listbox" } as const
+const OPTION = { role: "option" } as const
+const OPTION_GROUP = { role: "group" } as const
+
+/** The id Lexical's `aria-activedescendant` names for the row at `index`. */
+const optionId = (index: number) => `typeahead-item-${index}`
+
+/**
+ * One option: its mark, name, one-line detail, then a shortcut or the ↵ hint on the right. It is
+ * never focused: the editor keeps focus and points at it through `aria-activedescendant`, so the
+ * highlight tracks the arrow keys with no transition.
+ */
 function SlashRow({
   item,
+  index,
   highlighted,
   onHover,
   onPick,
   setRef,
 }: {
   item: SlashItem
+  index: number
   highlighted: boolean
   onHover: () => void
   onPick: () => void
@@ -563,23 +585,34 @@ function SlashRow({
   const detail = item.type === "tag" ? item.tag.detail : item.action.detail
   const prefix = item.type === "tag" ? TAG_PREFIX[item.tag.kind] : null
   const action = item.type === "action" ? item.action : null
+  const [element, setElement] = useState<HTMLElement | null>(null)
+
+  // Lexical scrolls the highlighted option into view through its ref.
+  useEffect(() => setRef(element), [setRef, element])
+
+  // Pointer handlers on the option itself; the keyboard stays with the editor.
+  useEventListener("mouseenter", onHover, { target: element })
+  useEventListener(
+    "mousedown",
+    (event) => {
+      // Keep focus in the editor so a pill lands at the caret.
+      event.preventDefault()
+      onPick()
+    },
+    { target: element },
+  )
 
   return (
-    <button
-      type="button"
-      // Arrow keys move the list from the editor; the rows never take focus.
-      tabIndex={-1}
-      ref={setRef}
+    <div
+      {...OPTION}
+      id={optionId(index)}
+      aria-selected={highlighted}
+      ref={setElement}
       data-highlighted={highlighted || undefined}
-      onMouseEnter={onHover}
-      onMouseDown={(event) => {
-        // Keep focus in the editor so a pill lands at the caret.
-        event.preventDefault()
-        onPick()
-      }}
-      className="group/row flex h-10 w-full min-w-0 cursor-default items-center gap-3 rounded-xl px-2 text-left text-sm transition-colors duration-75 data-highlighted:bg-hover"
+      className="group/row flex h-10 w-full min-w-0 cursor-default items-center gap-3 rounded-lg px-2 text-left text-sm data-highlighted:bg-hover"
     >
-      <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-hover text-muted-foreground ring-1 ring-border transition-colors group-data-highlighted/row:bg-background group-data-highlighted/row:text-foreground [&_img]:size-4 [&_svg]:size-4">
+      {/* A bare mark at text size: a box around an outline glyph is a second border. */}
+      <span className="grid size-5 shrink-0 place-items-center text-muted-foreground group-data-highlighted/row:text-foreground [&_img]:size-4 [&_svg]:size-4">
         <SlashIcon item={item} />
       </span>
       <span className="flex min-w-0 flex-1 items-baseline gap-2.5">
@@ -594,15 +627,73 @@ function SlashRow({
       {action?.shortcut ? <ShortcutKbd keys={action.shortcut} className="shrink-0" /> : null}
       <CornerDownLeft
         aria-hidden="true"
-        className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-data-highlighted/row:opacity-100"
+        className="size-3.5 shrink-0 text-muted-foreground opacity-0 group-data-highlighted/row:opacity-100"
       />
-    </button>
+    </div>
   )
 }
 
+/** A run of options under one heading, with each option's index in the whole list. */
+interface SlashGroup {
+  title: string
+  entries: { option: SlashOption; index: number }[]
+}
+
+/** The options in their headed groups, in list order. */
+function slashGroups(options: readonly SlashOption[]): SlashGroup[] {
+  const groups: SlashGroup[] = []
+
+  for (const [index, option] of options.entries()) {
+    const title = groupTitle(option.item)
+    const last = groups.at(-1)
+
+    if (last && last.title === title) {
+      last.entries.push({ option, index })
+    } else {
+      groups.push({ title, entries: [{ option, index }] })
+    }
+  }
+
+  return groups
+}
+
 /**
- * The list Lexical draws while a trigger is typed: grouped rows over a hint bar. With `spans` it
- * fills the composer card's width just above it; otherwise it opens above the caret.
+ * Wires the editor to this list as a combobox: `aria-controls` names the listbox and
+ * `aria-expanded` says it is open. Lexical points `aria-controls` at its own anchor (an empty
+ * `role="listbox"` when the list renders elsewhere), so this runs after Lexical's effects and
+ * quiets that anchor.
+ */
+function useComboboxWiring(listId: string, anchor: HTMLElement | null) {
+  const [editor] = useLexicalComposerContext()
+
+  useEffect(() => {
+    const root = editor.getRootElement()
+    const frame = requestAnimationFrame(() => {
+      root?.setAttribute("aria-controls", listId)
+      root?.setAttribute("aria-expanded", "true")
+
+      if (anchor && !anchor.contains(document.getElementById(listId))) {
+        anchor.removeAttribute("role")
+        anchor.removeAttribute("aria-label")
+      }
+    })
+
+    return () => cancelAnimationFrame(frame)
+  })
+
+  useEffect(() => {
+    const root = editor.getRootElement()
+
+    return () => {
+      root?.removeAttribute("aria-expanded")
+    }
+  }, [editor])
+}
+
+/**
+ * The list Lexical draws while a trigger is typed: grouped options over a hint bar. With `spans`
+ * it fills the composer card's width just above it; otherwise it opens above the caret. It is
+ * summoned by a keystroke, so it appears at once, with no entrance.
  */
 function SlashMenu({
   options,
@@ -610,55 +701,72 @@ function SlashMenu({
   selectOptionAndCleanUp,
   setHighlightedIndex,
   spans,
+  anchor,
 }: {
   options: SlashOption[]
   selectedIndex: number | null
   selectOptionAndCleanUp: (option: SlashOption) => void
   setHighlightedIndex: (index: number) => void
   spans: boolean
+  anchor: HTMLElement | null
 }) {
+  const listId = useId()
+
+  useComboboxWiring(listId, anchor)
+
   return (
     <div
       className={cn(
-        "absolute z-50 grid animate-pane-enter overflow-hidden rounded-(--composer-radius) border border-surface-border bg-popover/96 text-popover-foreground shadow-composer backdrop-blur-xl",
+        "absolute z-50 grid overflow-hidden rounded-(--composer-radius) border border-border bg-popover text-popover-foreground shadow-popover",
         spans
           ? "inset-x-0 bottom-[calc(100%+0.5rem)]"
           : "bottom-[calc(200%+0.5rem)] left-0 w-96 max-w-[calc(100vw-2rem)]",
       )}
     >
-      <ul
+      <div
+        {...LISTBOX}
+        id={listId}
         aria-label="Run an action, tag a bot, skill or server, or pick a command"
         className="grid max-h-[min(22rem,50vh)] gap-px overflow-x-hidden overflow-y-auto overscroll-contain p-1.5"
       >
-        {options.map((option, index) => {
-          const previous = options[index - 1]
-          const title = groupTitle(option.item)
-          const heading = !previous || groupTitle(previous.item) !== title
+        {slashGroups(options).map((group, groupIndex) => {
+          const headingId = `${listId}-group-${groupIndex}`
 
           return (
-            <li key={option.key} className="grid min-w-0">
-              {heading ? (
-                <span
-                  className={cn(
-                    "px-2 pb-1 text-2xs font-medium text-muted-foreground",
-                    previous ? "pt-2.5" : "pt-1",
-                  )}
-                >
-                  {title}
-                </span>
-              ) : null}
-              <SlashRow
-                item={option.item}
-                highlighted={selectedIndex === index}
-                onHover={() => setHighlightedIndex(index)}
-                onPick={() => selectOptionAndCleanUp(option)}
-                setRef={(element) => option.setRefElement(element)}
-              />
-            </li>
+            <div
+              key={group.entries[0]?.option.key ?? group.title}
+              {...OPTION_GROUP}
+              aria-labelledby={headingId}
+              className="grid"
+            >
+              <span
+                id={headingId}
+                className={cn(
+                  "px-2 pb-1 text-2xs font-medium text-muted-foreground",
+                  groupIndex > 0 ? "pt-2.5" : "pt-1",
+                )}
+              >
+                {group.title}
+              </span>
+              {group.entries.map(({ option, index }) => (
+                <SlashRow
+                  key={option.key}
+                  item={option.item}
+                  index={index}
+                  highlighted={selectedIndex === index}
+                  onHover={() => setHighlightedIndex(index)}
+                  onPick={() => selectOptionAndCleanUp(option)}
+                  setRef={(element) => option.setRefElement(element)}
+                />
+              ))}
+            </div>
           )
         })}
-      </ul>
-      <p className="flex items-center gap-3 border-t border-border-light px-3 py-1.5 text-2xs text-muted-foreground">
+      </div>
+      <p
+        aria-hidden="true"
+        className="flex items-center gap-3 border-t border-border-light px-3 py-1.5 text-2xs text-muted-foreground"
+      >
         <span className="flex items-center gap-1">
           <Kbd className="h-4 min-w-4 text-2xs">↑</Kbd>
           <Kbd className="h-4 min-w-4 text-2xs">↓</Kbd>

@@ -13,23 +13,20 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
+import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { useUnsavedChanges } from "@/shared/hooks/use-unsaved-changes"
 import { BOT_SETTINGS_SECTIONS } from "@/shared/lib/bot-settings-sections"
 import { resetIfUnchanged, sameValues } from "@/shared/lib/form-reset"
 import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
-import { Delayed } from "@/shared/ui/delayed"
+import { IconButton } from "@/shared/ui/icon-button"
 import { ArrowLeft, Pause, Trash2 } from "@/shared/ui/icons"
+import { PageBody } from "@/shared/ui/page-body"
 import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
-import {
-  SettingsCard,
-  SettingsEmptyState,
-  SettingsRow,
-  SettingsSection,
-} from "@/shared/ui/settings-panel"
+import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
 import { Switch } from "@/shared/ui/switch"
-import { IconTooltip } from "@/shared/ui/tooltip"
 
 import type { Editing } from "../model/routine-draft"
 import { BotSkills } from "./bot-skills"
@@ -51,82 +48,160 @@ function useBot(botId: number): Bot | null | undefined {
   return bots.data.find((candidate) => candidate.id === botId) ?? null
 }
 
-const ACTIVE_TAB = { className: "bg-secondary text-foreground" }
+/** Sections that are one form get the narrow form column; the rest use the list column. */
+type SectionWidth = "form" | "list"
 
 /**
- * One bot's settings: the open section in a centred column. The app sidebar lists the sections
- * (`BotSettingsNav`); phones, without that sidebar, get them as tabs here.
+ * One bot's settings: the page's one `<main>` scroller. The open section draws its own column,
+ * since a form section and a list section differ in width; the loading, failed and missing states
+ * draw theirs here. The app sidebar lists the sections; phones get them as a strip in the column.
  */
 export function BotSettingsLayout({ botId }: { botId: number }) {
   const { userId } = useHubActions()
   const bots = useQuery(hubQueries.bots(userId))
   const bot = bots.data?.find((candidate) => candidate.id === botId) ?? null
 
-  if (!bots.data && bots.error) {
-    return (
-      <main className="grid flex-1 place-items-center p-8">
-        <div role="alert" className="flex items-center gap-2 text-md text-destructive">
-          <span>Could not load bot settings.</span>
-          <Button variant="ghost" size="sm" onClick={() => void bots.refetch()}>
-            Retry
-          </Button>
-        </div>
-      </main>
-    )
-  }
-
-  if (!bot) {
-    return (
-      <main className="grid flex-1 place-items-center p-8 text-md text-muted-foreground">
-        {!bots.data ? <Delayed>Loading…</Delayed> : "This bot no longer exists."}
-      </main>
-    )
-  }
-
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto w-full max-w-3xl px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
-        <nav aria-label={`${bot.name} settings`} className="mb-6 md:hidden">
-          <div className="mb-3 flex items-center gap-3">
-            <IconTooltip label={`Back to ${bot.name}`}>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Back to ${bot.name}`}
-                render={<Link to="/bots/$botId" params={{ botId }} />}
-              >
-                <ArrowLeft aria-hidden="true" />
-              </Button>
-            </IconTooltip>
-            <BotAvatar avatar={bot.avatar} size={28} />
-            <p className="truncate text-md font-medium">{bot.name}</p>
-          </div>
-          <ul className="flex gap-0.5 overflow-x-auto">
-            {BOT_SETTINGS_SECTIONS.map(({ to, label, icon: Icon }) => (
-              <li key={to}>
-                <Link
-                  to={to}
-                  params={{ botId }}
-                  activeOptions={{ exact: true }}
-                  className="flex h-8 items-center gap-2 rounded-md px-2.5 text-md whitespace-nowrap text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-                  activeProps={ACTIVE_TAB}
-                >
-                  <Icon className="size-4" aria-hidden="true" />
-                  {label}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        <Outlet />
-      </div>
+      <BotSettingsBody
+        bot={bot}
+        loaded={Boolean(bots.data)}
+        failed={bots.isError}
+        retrying={bots.isFetching}
+        onRetry={() => void bots.refetch()}
+      />
     </main>
   )
 }
 
+/** The layout's content: the open section, or why there is none. */
+function BotSettingsBody({
+  bot,
+  loaded,
+  failed,
+  retrying,
+  onRetry,
+}: {
+  bot: Bot | null
+  loaded: boolean
+  failed: boolean
+  retrying: boolean
+  onRetry: () => void
+}) {
+  if (bot) return <Outlet />
+
+  if (!loaded && failed) {
+    return (
+      <PageBody>
+        <ErrorState message="Couldn't load bot settings." onRetry={onRetry} retrying={retrying} />
+      </PageBody>
+    )
+  }
+
+  if (!loaded) {
+    return (
+      <PageBody>
+        <LoadingState>Loading bot settings…</LoadingState>
+      </PageBody>
+    )
+  }
+
+  return (
+    <PageBody>
+      <EmptyState
+        title="This bot was deleted."
+        action={
+          <Button variant="outline" size="sm" render={<Link to="/" />}>
+            Go home
+          </Button>
+        }
+      />
+    </PageBody>
+  )
+}
+
+/** Whether a sideways list has items past its trailing edge. */
+function hasMoreAfter(list: HTMLElement): boolean {
+  return list.scrollLeft + list.clientWidth < list.scrollWidth - 1
+}
+
 /**
- * Renders a section for a bot that exists (the layout shows loading and missing states). A `form`
- * section is one narrow centred column; a `list` section uses the full width.
+ * The phone's section strip: the bot, a way back to its chat, and its sections as pills. The
+ * strip scrolls sideways; a fade on the trailing edge says more sections sit past it, and goes
+ * once the last one is in view.
+ */
+function MobileSectionStrip({ bot }: { bot: Bot }) {
+  const scroller = useRef<HTMLUListElement>(null)
+  const [more, setMore] = useState(false)
+
+  useEventListener(
+    "resize",
+    () => {
+      if (scroller.current) setMore(hasMoreAfter(scroller.current))
+    },
+    { target: window },
+  )
+
+  // Opening on a section past the edge scrolls it into view, then measures what is left.
+  useEffect(() => {
+    const list = scroller.current
+
+    if (!list) return
+
+    const active = list.querySelector<HTMLElement>("[aria-current='page']")
+
+    if (active) {
+      const left = active.offsetLeft - list.scrollLeft
+      const fits = left >= 0 && left + active.offsetWidth <= list.clientWidth
+
+      if (!fits) list.scrollLeft = active.offsetLeft - (list.clientWidth - active.offsetWidth) / 2
+    }
+
+    setMore(hasMoreAfter(list))
+  }, [])
+
+  return (
+    <nav aria-label={`${bot.name} settings`} className="mb-6 md:hidden">
+      <div className="mb-3 flex items-center gap-3">
+        <IconButton
+          label={`Back to ${bot.name}`}
+          render={<Link to="/bots/$botId" params={{ botId: bot.id }} />}
+        >
+          <ArrowLeft />
+        </IconButton>
+        <BotAvatar avatar={bot.avatar} size={28} />
+        <p className="truncate text-md font-medium">{bot.name}</p>
+      </div>
+      <ul
+        ref={scroller}
+        onScroll={(event) => setMore(hasMoreAfter(event.currentTarget))}
+        className={cn(
+          "-mx-4 flex [scrollbar-width:none] items-center gap-1.5 overflow-x-auto px-4 [&::-webkit-scrollbar]:hidden",
+          more ? "mask-[linear-gradient(to_right,#000_85%,transparent)]" : null,
+        )}
+      >
+        {BOT_SETTINGS_SECTIONS.map(({ to, label }) => (
+          <li key={to} className="shrink-0">
+            <Link
+              to={to}
+              params={{ botId: bot.id }}
+              activeOptions={{ exact: true }}
+              className="group inline-flex h-11 items-center rounded-full outline-none focus-visible:focus-ring-inset"
+            >
+              <span className="inline-flex h-8 items-center rounded-full border border-border px-3.5 text-md whitespace-nowrap text-muted-foreground transition-colors group-hover:bg-hover group-hover:text-foreground group-aria-[current=page]:border-control-edge group-aria-[current=page]:bg-selected group-aria-[current=page]:font-medium group-aria-[current=page]:text-foreground">
+                {label}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )
+}
+
+/**
+ * Renders a section for a bot that exists (the layout shows loading and missing states) in the
+ * page column: a `form` section in the narrow form column, centred; a `list` section full width.
  */
 function Section({
   botId,
@@ -140,25 +215,26 @@ function Section({
   title: string
   description?: ReactNode
   action?: ReactNode
-  width?: "form" | "list"
+  width?: SectionWidth
   children: (bot: Bot) => ReactNode
 }) {
   const bot = useBot(botId)
 
   if (!bot) return null
 
-  const form = width === "form"
-
   return (
-    <section aria-label={title} className={cn(form ? "mx-auto w-full max-w-xl" : null)}>
-      <PageHeader
-        title={title}
-        description={description}
-        action={action}
-        align={form ? "center" : "start"}
-      />
-      {children(bot)}
-    </section>
+    <PageBody width={width}>
+      <MobileSectionStrip bot={bot} />
+      <section aria-label={title}>
+        <PageHeader
+          title={title}
+          description={description}
+          action={action}
+          align={width === "form" ? "center" : "start"}
+        />
+        {children(bot)}
+      </section>
+    </PageBody>
   )
 }
 
@@ -167,9 +243,10 @@ export function BotProfilePage({ botId }: { botId: number }) {
     <Section botId={botId} title="Profile" width="form">
       {(bot) =>
         bot.kind === "vector" ? (
-          <SettingsEmptyState>
-            Vector's name, look and instructions are built in.
-          </SettingsEmptyState>
+          <EmptyState
+            title="Vector is built in"
+            description="Its name, look and instructions can't be changed."
+          />
         ) : (
           <div className="grid gap-12">
             <ProfileForm key={bot.id} bot={bot} />
@@ -203,8 +280,8 @@ export function BotToolsPage({ userId, botId }: { userId: string; botId: number 
   return (
     <Section
       botId={botId}
-      title="Permissions & apps"
-      description="Plain-English standing rules, connected apps, and recent safety checks."
+      title="Permissions, apps and keys"
+      description="Rules for what this bot may do, the apps it can use, and the keys it holds."
     >
       {(bot) => (
         <div className="grid gap-8">
@@ -225,7 +302,7 @@ export function BotSkillsPage({ botId }: { botId: number }) {
         <>
           Instructions this bot follows for particular tasks; skills for every bot live in{" "}
           <Link to="/settings/skills" className={QUIET_LINK}>
-            Settings
+            skills settings
           </Link>
           .
         </>
@@ -241,7 +318,15 @@ export function BotMemoryPage({ userId, botId }: { userId: string; botId: number
     <Section
       botId={botId}
       title="Memory"
-      description="What this bot remembers. It also reads what all your bots know about you, in Settings → Memory."
+      description={
+        <>
+          What this bot remembers. It also reads what all your bots know about you, in{" "}
+          <Link to="/settings/memory" className={QUIET_LINK}>
+            memory settings
+          </Link>
+          .
+        </>
+      }
     >
       {(bot) => <MemoryCard userId={userId} bot={bot} />}
     </Section>
@@ -282,7 +367,7 @@ export function BotTemplatePage({ botId }: { botId: number }) {
     >
       {(bot) =>
         bot.kind === "vector" ? (
-          <SettingsEmptyState>Vector is built in, so it can't be shared.</SettingsEmptyState>
+          <EmptyState title="Vector is built in" description="It can't be shared as a template." />
         ) : (
           <PublishTemplateCard bot={bot} />
         )
@@ -307,44 +392,9 @@ function ProfileForm({ bot }: { bot: Bot }) {
   const { userId, actions, invalidateFor } = useHubActions()
   const queryClient = useQueryClient()
   const alert = useAlert()
-  const navigate = useNavigate()
   const saveButton = useRef<HTMLButtonElement>(null)
   const restoreSaveFocus = useRef(false)
-  const countdownDeadline = useRef<number | null>(null)
-  const [countdown, setCountdown] = useState<{
-    deadline: number
-    remaining: number
-    paused: boolean
-  } | null>(null)
-
-  function cancelCountdown() {
-    countdownDeadline.current = null
-    setCountdown(null)
-  }
-
-  const deadline = countdown?.paused ? undefined : countdown?.deadline
-
-  useEffect(() => {
-    if (deadline === undefined) return undefined
-
-    const timer = setInterval(() => {
-      if (countdownDeadline.current !== deadline) return
-
-      const remaining = Math.ceil((deadline - Date.now()) / 1000)
-
-      if (remaining <= 0) {
-        countdownDeadline.current = null
-        setCountdown(null)
-        void navigate({ to: "/bots/$botId", params: { botId: bot.id } })
-      } else {
-        setCountdown((current) =>
-          current && current.remaining !== remaining ? { ...current, remaining } : current,
-        )
-      }
-    }, 100)
-
-    return () => clearInterval(timer)
-  }, [deadline, navigate, bot.id])
+  const [saved, setSaved] = useState(false)
 
   const save = useActionMutation({
     mutationFn: actions.updateBot,
@@ -353,12 +403,12 @@ function ProfileForm({ bot }: { bot: Bot }) {
   })
 
   useEffect(() => {
-    if ((!countdown && !save.isError) || save.isPending || !restoreSaveFocus.current) return
+    if ((!saved && !save.isError) || save.isPending || !restoreSaveFocus.current) return
 
     restoreSaveFocus.current = false
 
     if (document.activeElement === document.body) saveButton.current?.focus()
-  }, [countdown, save.isError, save.isPending])
+  }, [saved, save.isError, save.isPending])
 
   const [pinned, setPinned] = useState<Pick<Bot, "name" | "role" | "avatar"> | null>(null)
   const latest = { name: bot.name, role: bot.role, avatar: bot.avatar }
@@ -368,12 +418,12 @@ function ProfileForm({ bot }: { bot: Bot }) {
     defaultValues: basedOn,
     listeners: {
       onChange: () => {
-        cancelCountdown()
+        setSaved(false)
         setPinned((previous) => previous ?? latest)
       },
     },
     onSubmit: async ({ value, formApi }) => {
-      cancelCountdown()
+      setSaved(false)
       const patch: UpdateBotInput = { botId: bot.id, expectedProfile: basedOn }
 
       if (value.name.trim() !== basedOn.name) patch.name = value.name.trim()
@@ -381,26 +431,20 @@ function ProfileForm({ bot }: { bot: Bot }) {
       if (value.role.trim() !== basedOn.role) patch.role = value.role.trim()
 
       const updated = await save.mutateAsync(patch)
-      const saved = { name: updated.name, role: updated.role, avatar: updated.avatar }
+      const savedProfile = { name: updated.name, role: updated.role, avatar: updated.avatar }
 
       queryClient.setQueryData<Bot[]>(hubQueries.bots(userId).queryKey, (bots) =>
         updateCachedBot(bots, updated.id, (item) => {
           const profile = { name: item.name, role: item.role, avatar: item.avatar }
 
-          return sameValues(profile, basedOn) ? { ...item, ...saved } : item
+          return sameValues(profile, basedOn) ? { ...item, ...savedProfile } : item
         }),
       )
 
-      const reset = resetIfUnchanged(formApi, value, saved)
+      const reset = resetIfUnchanged(formApi, value, savedProfile)
 
-      setPinned(reset ? null : saved)
-
-      if (reset) {
-        const nextDeadline = Date.now() + 3000
-
-        countdownDeadline.current = nextDeadline
-        setCountdown({ deadline: nextDeadline, remaining: 3, paused: false })
-      }
+      setPinned(reset ? null : savedProfile)
+      setSaved(reset)
     },
   })
 
@@ -433,18 +477,14 @@ function ProfileForm({ bot }: { bot: Bot }) {
     >
       <fieldset className="grid gap-6" disabled={save.isPending}>
         {stale ? (
-          <output className="flex flex-wrap items-center gap-2 text-xs text-warning">
+          <output className="flex flex-wrap items-center gap-2 text-xs text-warning-text">
             This profile changed elsewhere. Your draft has not changed.
             <Button type="button" variant="outline" size="sm" onClick={() => void loadLatest()}>
               Load latest profile
             </Button>
           </output>
         ) : null}
-        <div
-          className="grid gap-6"
-          onFocusCapture={cancelCountdown}
-          onPointerDownCapture={cancelCountdown}
-        >
+        <div className="grid gap-6">
           <div className="flex justify-center">
             <BotAvatar avatar={bot.avatar} size={88} />
           </div>
@@ -458,7 +498,7 @@ function ProfileForm({ bot }: { bot: Bot }) {
                   <RoleField
                     botName={name}
                     id="bot-role"
-                    rows={8}
+                    rows={6}
                     value={field.state.value}
                     onChange={field.handleChange}
                     onBlur={field.handleBlur}
@@ -478,44 +518,20 @@ function ProfileForm({ bot }: { bot: Bot }) {
         >
           {save.isPending ? "Saving…" : "Save profile"}
         </Button>
-        {countdown ? (
-          <div
-            className="order-1 flex animate-in flex-wrap items-center justify-between gap-2 duration-200 fade-in slide-in-from-top-1 motion-reduce:animate-none"
-            onFocusCapture={() => {
-              countdownDeadline.current = null
-              setCountdown((current) => (current ? { ...current, paused: true } : null))
-            }}
-          >
+        <output className="sr-only">{saved ? "Profile saved" : null}</output>
+        {saved ? (
+          <div className="order-1 flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-muted-foreground" aria-hidden="true">
               Profile saved
-              {countdown.paused ? null : (
-                <>
-                  {" "}
-                  · Opening chat in <span className="tabular-nums">{countdown.remaining}</span>s
-                </>
-              )}
             </p>
-            <output className="sr-only">
-              {countdown.paused
-                ? "Profile saved. Choose whether to open chat."
-                : "Profile saved. Opening chat in three seconds."}
-            </output>
-            <div className="flex items-center gap-1">
-              <Button type="button" variant="ghost" size="sm" onClick={cancelCountdown}>
-                Stay
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  cancelCountdown()
-                  void navigate({ to: "/bots/$botId", params: { botId: bot.id } })
-                }}
-              >
-                Open chat
-              </Button>
-            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              render={<Link to="/bots/$botId" params={{ botId: bot.id }} />}
+            >
+              Open chat
+            </Button>
           </div>
         ) : null}
       </fieldset>
@@ -579,9 +595,9 @@ function DangerZone({ bot }: { bot: Bot }) {
   async function onDelete() {
     const remove = await alert.confirm({
       title: `Delete ${bot.name}?`,
-      description: "Its whole conversation goes too. This cannot be undone.",
+      description: "Its chats, memory, routines and settings go too. This can't be undone.",
       destructive: true,
-      confirmLabel: "Delete",
+      confirmLabel: "Delete bot",
     })
 
     if (!remove) return
@@ -593,7 +609,7 @@ function DangerZone({ bot }: { bot: Bot }) {
     <SettingsCard>
       <SettingsRow
         title="Delete bot"
-        description="Removes the bot, its conversation and its memory."
+        description="Removes the bot with its chats, memory, routines and settings."
         control={
           <Button
             variant="destructive-outline"
@@ -602,7 +618,7 @@ function DangerZone({ bot }: { bot: Bot }) {
             onClick={() => void onDelete()}
           >
             <Trash2 aria-hidden="true" />
-            Delete
+            Delete bot…
           </Button>
         }
       />

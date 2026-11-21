@@ -29,36 +29,44 @@ export function ChatSwitcher({
   current: ThreadSummary
 }) {
   const [open, setOpen] = useState(false)
+  // Mounted from the first open on, so closing keeps the list through the dialog's exit.
+  const [loaded, setLoaded] = useState(false)
   const currentTitle = describeThread(current)
 
-  useHotkey("mod+j", () => setOpen((value) => !value))
+  function changeOpen(next: boolean) {
+    if (next) setLoaded(true)
+
+    setOpen(next)
+  }
+
+  useHotkey("mod+j", () => changeOpen(!open))
 
   return (
     <>
-      <IconTooltip label="Switch chat (⌘J)" side="bottom">
+      <IconTooltip label={currentTitle.title} description="Switch chat (⌘J)" side="bottom">
         <Button
           variant="ghost"
           size="sm"
-          className="max-w-[min(28rem,50vw)] min-w-0 justify-start gap-1 px-1.5 font-normal text-muted-foreground hover:text-foreground"
-          onClick={() => setOpen(true)}
+          className="max-w-[min(28rem,50vw)] min-w-0 shrink justify-start gap-1 px-1.5 font-normal text-muted-foreground hover:text-foreground"
+          onClick={() => changeOpen(true)}
         >
           <span className="truncate">{currentTitle.title}</span>
           {currentTitle.kind ? (
-            <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-3xs">
+            <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-2xs">
               {currentTitle.kind}
             </span>
           ) : null}
-          <ChevronsUpDown className="size-3 shrink-0 opacity-60" aria-hidden="true" />
+          <ChevronsUpDown className="size-3 shrink-0" aria-hidden="true" />
         </Button>
       </IconTooltip>
-      {open ? (
+      {loaded ? (
         <Suspense fallback={null}>
           <ChatSwitcherDialog
             bot={bot}
             chats={chats}
             currentId={current.id}
             open={open}
-            onOpenChange={setOpen}
+            onOpenChange={changeOpen}
           />
         </Suspense>
       ) : null}

@@ -1,47 +1,70 @@
-// Status dot and chip, plus a tone map for Vex's pipeline states so every surface colours a
-// status the same way.
+// Status dot and chip, plus one tone map for Vex's pipeline states, so every surface colours a
+// status the same way: live work ("Working", "Running") is always `running`, the info hue, never
+// green on one surface and blue on the next. Colour is never the only cue: a chip carries words,
+// and a bare dot takes a `label` that screen readers hear.
 
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 import type * as React from "react"
 
-/** Status tones, each a text colour that the dot and the pill tint follow. */
+/** Status tones. `running` is live work; `success` is finished work that went well. */
 type StatusTone = "neutral" | "running" | "success" | "failure" | "warning" | "info"
 
-const TONE_CLASS: Record<StatusTone, string> = {
-  neutral: "text-status-neutral",
-  running: "text-info",
-  success: "text-status-success",
-  failure: "text-status-failure",
-  warning: "text-warning-text",
-  info: "text-info",
+/** How one tone draws: its ink for words, the fill for a dot or badge, and a chip's tint. */
+interface ToneLook {
+  text: string
+  fill: string
+  tint: string
 }
 
-const PILL_TINT_CLASS: Record<StatusTone, string> = {
-  neutral: "bg-status-neutral/10",
-  running: "bg-info/10",
-  success: "bg-status-success/10",
-  failure: "bg-status-failure/10",
-  warning: "bg-warning/10",
-  info: "bg-info/10",
-}
+/** The one tone map. Spend `STATUS_TONE[tone].fill` for a hand-drawn badge or dot. */
+const STATUS_TONE = {
+  neutral: { text: "text-status-neutral", fill: "bg-status-neutral", tint: "bg-secondary" },
+  running: { text: "text-info", fill: "bg-info", tint: "bg-info-tint" },
+  success: { text: "text-status-success", fill: "bg-status-success", tint: "bg-success-tint" },
+  failure: { text: "text-status-failure", fill: "bg-status-failure", tint: "bg-destructive-tint" },
+  warning: { text: "text-warning-text", fill: "bg-warning", tint: "bg-warning-tint" },
+  info: { text: "text-info", fill: "bg-info", tint: "bg-info-tint" },
+} satisfies Record<StatusTone, ToneLook>
 
-/** The 6px status dot. Colour comes from `className` (`bg-*`) or the text colour. */
+/**
+ * The 6px status dot. `tone` picks its fill; without one it follows the text colour. Pass
+ * `label` when the dot stands alone, so the state is announced, not only coloured.
+ */
 function StatusDot({
+  tone,
+  label,
   pulse = false,
   className,
   ...props
-}: React.ComponentProps<"span"> & { pulse?: boolean }) {
-  return (
+}: Omit<React.ComponentProps<"span">, "children"> & {
+  tone?: StatusTone
+  /** The state in words, for a dot with no visible label beside it. */
+  label?: string
+  /** Marks live work; still under reduced motion. */
+  pulse?: boolean
+}) {
+  const dot = (
     <span
       data-slot="status-dot"
+      aria-hidden="true"
       className={cn(
-        "size-1.5 shrink-0 rounded-full bg-current",
+        "inline-block size-1.5 shrink-0 rounded-full",
+        tone ? STATUS_TONE[tone].fill : "bg-current",
         pulse ? "animate-pulse motion-reduce:animate-none" : null,
         className,
       )}
       {...props}
     />
+  )
+
+  if (!label) return dot
+
+  return (
+    <>
+      {dot}
+      <span className="sr-only">{label}</span>
+    </>
   )
 }
 
@@ -75,15 +98,15 @@ function StatusChip({
       data-slot="status-chip"
       className={cn(
         statusChipVariants({ variant }),
-        TONE_CLASS[tone],
-        variant === "pill" ? PILL_TINT_CLASS[tone] : null,
+        STATUS_TONE[tone].text,
+        variant === "pill" ? STATUS_TONE[tone].tint : null,
         className,
       )}
     >
-      <StatusDot aria-hidden="true" pulse={pulse} />
+      <StatusDot pulse={pulse} />
       <span>{children}</span>
     </span>
   )
 }
 
-export { StatusChip, StatusDot, statusChipVariants, type StatusTone }
+export { STATUS_TONE, StatusChip, StatusDot, statusChipVariants, type StatusTone, type ToneLook }

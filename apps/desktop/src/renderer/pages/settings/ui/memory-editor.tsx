@@ -110,7 +110,7 @@ export function MemoryEditor({
       }}
     >
       {stale ? (
-        <output className="flex flex-wrap items-center gap-2 text-xs text-warning">
+        <output className="flex flex-wrap items-center gap-2 text-xs text-warning-text">
           USER.md changed since you opened it, maybe by a bot. Your draft has not been saved.
           <Button type="button" variant="outline" size="sm" onClick={loadLatest}>
             Load latest version

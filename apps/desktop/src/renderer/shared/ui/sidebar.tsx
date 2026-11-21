@@ -18,6 +18,7 @@ import { Separator } from "@/shared/ui/separator"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/shared/ui/sheet"
 import { Skeleton } from "@/shared/ui/skeleton"
 import { IconTooltip, Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
+import { touchTargetClassName } from "@/shared/ui/touch-target"
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state"
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
@@ -217,8 +218,10 @@ function Sidebar({
       <div
         data-slot="sidebar-gap"
         className={cn(
-          // Moves with the sidebar, on the same curve, so the page slides instead of jumping.
-          "relative w-(--sidebar-width) bg-transparent transition-[width] duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
+          // Snaps in one step: animating this width re-laid-out the whole page (transcript, code
+          // blocks, composer) every frame. The sidebar's own clip carries the motion instead, and
+          // the app bars that follow the sidebar snap with this gap.
+          "relative w-(--sidebar-width) bg-transparent",
           "group-data-[collapsible=offcanvas]:w-0",
           "group-data-[side=right]:rotate-180",
           variant === "floating" || variant === "inset"
@@ -230,22 +233,32 @@ function Sidebar({
         data-slot="sidebar-container"
         data-side={side}
         className={cn(
-          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] will-change-[width] duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex",
-          // Adjust the padding for floating and inset variants.
+          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) md:flex data-[side=left]:left-0 data-[side=right]:right-0",
+          // Collapse is a clip, not a resize: the rail is fixed, so nothing beside it reflows,
+          // and only `clip-path` and `translate` move. Collapsing keeps the wide layout under the
+          // closing clip and snaps to the rail's width when the clip lands (the 0s width step
+          // waits out the clip); expanding snaps wide first and opens the clip over it.
+          "[clip-path:inset(0)] [transition:clip-path_var(--motion-sheet)_var(--ease-sheet),translate_var(--motion-sheet)_var(--ease-sheet)] motion-reduce:transition-none",
+          "group-data-[collapsible=icon]:w-(--sidebar-collapsed-width) group-data-[collapsible=icon]:[transition:clip-path_var(--motion-sheet)_var(--ease-sheet),width_0s_linear_var(--motion-sheet)]",
+          "data-[side=left]:group-data-[collapsible=icon]:[clip-path:inset(0_calc(100%_-_var(--sidebar-collapsed-width))_0_0)] data-[side=right]:group-data-[collapsible=icon]:[clip-path:inset(0_0_0_calc(100%_-_var(--sidebar-collapsed-width)))]",
+          "data-[side=left]:group-data-[collapsible=offcanvas]:-translate-x-full data-[side=right]:group-data-[collapsible=offcanvas]:translate-x-full",
+          // The rail's width: the icon column, plus the padding floating and inset variants keep.
           variant === "floating" || variant === "inset"
-            ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
-            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
+            ? "p-2 [--sidebar-collapsed-width:calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
+            : "[--sidebar-collapsed-width:var(--sidebar-width-icon)] group-data-[side=left]:border-r group-data-[side=right]:border-l",
           className,
         )}
         {...props}
       >
-        <div
+        {/* The app's one navigation landmark on desktop; phones use the tab bar's. */}
+        <nav
+          aria-label="Main"
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
-          className="flex size-full flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
+          className="flex size-full flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-control group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
         >
           {children}
-        </div>
+        </nav>
       </div>
     </div>
   )
@@ -288,7 +301,7 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
       tabIndex={-1}
       onClick={toggleSidebar}
       className={cn(
-        "absolute inset-y-0 z-20 hidden w-4 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] hover:after:bg-sidebar-border sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2",
+        "absolute inset-y-0 z-20 hidden w-4 transition-colors group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] hover:after:bg-sidebar-border sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2",
         "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize",
         "[[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize",
         "group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full hover:group-data-[collapsible=offcanvas]:bg-sidebar",
@@ -301,13 +314,16 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
   )
 }
 
-/** The main content beside an inset sidebar. */
-function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
+/**
+ * The content beside an inset sidebar. A plain `div`: each page renders the one `<main>`
+ * landmark itself, so the inset never nests a second one around it.
+ */
+function SidebarInset({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <main
+    <div
       data-slot="sidebar-inset"
       className={cn(
-        "relative flex w-full flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:border-app-surface-divider md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
+        "relative flex w-full flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:border-app-surface-divider md:peer-data-[variant=inset]:shadow-control md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
         className,
       )}
       {...props}
@@ -399,7 +415,7 @@ function SidebarGroupLabel({ className, render, ...props }: useRender.ComponentP
     "data-slot": "sidebar-group-label",
     "data-sidebar": "group-label",
     className: cn(
-      "flex h-8 shrink-0 items-center rounded-md px-2 text-xs font-medium text-muted-foreground ring-sidebar-ring outline-hidden transition-[margin,opacity] duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0 focus-visible:focus-ring [&>svg]:size-4 [&>svg]:shrink-0",
+      "flex h-8 shrink-0 items-center rounded-md px-2 text-xs font-medium text-muted-foreground ring-sidebar-ring outline-hidden transition-opacity duration-(--motion-hover) ease-out motion-reduce:transition-none group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0 focus-visible:focus-ring [&>svg]:size-4 [&>svg]:shrink-0",
       className,
     ),
   }
@@ -417,7 +433,8 @@ function SidebarGroupAction({ className, render, ...props }: useRender.Component
     "data-slot": "sidebar-group-action",
     "data-sidebar": "group-action",
     className: cn(
-      "absolute top-3 right-2.5 flex size-6 items-center justify-center rounded-md p-0 text-muted-foreground opacity-0 ring-sidebar-ring outline-hidden transition-[opacity,color,background-color] duration-150 group-hover/sidebar-group:opacity-100 group-data-[collapsible=icon]:hidden after:absolute after:-inset-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:opacity-100 focus-visible:focus-ring aria-expanded:opacity-100 pointer-coarse:opacity-100 motion-reduce:transition-none md:after:hidden [&>svg]:size-3.5 [&>svg]:shrink-0",
+      touchTargetClassName,
+      "absolute top-3 right-2.5 flex size-6 items-center justify-center rounded-md p-0 text-muted-foreground opacity-0 ring-sidebar-ring outline-hidden transition-[opacity,color,background-color] duration-(--motion-hover) ease-out group-hover/sidebar-group:opacity-100 group-data-[collapsible=icon]:hidden hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:opacity-100 focus-visible:focus-ring aria-expanded:opacity-100 pointer-coarse:opacity-100 motion-reduce:transition-none [&>svg]:size-3.5 [&>svg]:shrink-0",
       className,
     ),
   }
@@ -466,7 +483,7 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 }
 
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button group/menu-button relative isolate flex w-full items-center gap-2.5 overflow-hidden rounded-lg p-2 text-left text-sm ring-sidebar-ring outline-hidden transition-[padding,color] duration-[240ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-[inherit] before:transition-colors before:duration-150 before:ease-out motion-reduce:before:transition-none hover:before:bg-sidebar-accent hover:text-sidebar-accent-foreground active:before:bg-sidebar-accent/60 active:text-sidebar-accent-foreground data-popup-open:before:bg-sidebar-accent data-active:before:bg-sidebar-selected group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! focus-visible:focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-active:font-medium data-active:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate",
+  "peer/menu-button group/menu-button relative isolate flex w-full items-center gap-2.5 overflow-hidden rounded-lg p-2 text-left text-sm ring-sidebar-ring outline-hidden transition-colors duration-(--motion-hover) ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-[inherit] before:transition-colors before:duration-(--motion-hover) before:ease-out motion-reduce:before:transition-none hover:before:bg-sidebar-accent hover:text-sidebar-accent-foreground active:before:bg-sidebar-accent/60 active:text-sidebar-accent-foreground data-popup-open:before:bg-sidebar-accent data-active:before:bg-sidebar-selected group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! focus-visible:focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-active:font-medium data-active:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate",
   {
     variants: {
       variant: {
@@ -475,7 +492,7 @@ const sidebarMenuButtonVariants = cva(
           "bg-background shadow-[0_0_0_1px_var(--sidebar-border)] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:shadow-[0_0_0_1px_var(--sidebar-accent)]",
       },
       size: {
-        default: "h-8 text-[13.5px]/4",
+        default: "h-8 text-sm",
         sm: "h-7 text-xs",
         lg: "h-12 text-sm group-data-[collapsible=icon]:p-0!",
       },
@@ -546,9 +563,11 @@ function SidebarMenuAction({
     "data-slot": "sidebar-menu-action",
     "data-sidebar": "menu-action",
     className: cn(
-      "absolute top-1.5 right-1 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-transform group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-2.5 peer-data-[size=sm]/menu-button:top-1 after:absolute after:-inset-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:focus-ring md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
-      showOnHover &&
-        "group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 peer-data-active/menu-button:text-sidebar-accent-foreground aria-expanded:opacity-100 md:opacity-0",
+      touchTargetClassName,
+      "absolute top-1.5 right-1 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-[opacity,color,background-color] duration-(--motion-hover) ease-out group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-2.5 peer-data-[size=sm]/menu-button:top-1 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:focus-ring [&>svg]:size-4 [&>svg]:shrink-0",
+      showOnHover
+        ? "group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 peer-data-active/menu-button:text-sidebar-accent-foreground aria-expanded:opacity-100 md:opacity-0 pointer-coarse:opacity-100"
+        : null,
       className,
     ),
   }

@@ -1,7 +1,7 @@
-import { useQuery } from "@tanstack/react-query"
+import { type UseQueryResult, useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
-import type { ProjectChat } from "@vex/core/projects/schema"
+import type { Project, ProjectChat } from "@vex/core/projects/schema"
 import { errorMessage } from "@vex/core/shared/errors"
 import { useState } from "react"
 
@@ -13,11 +13,13 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { Badge } from "@/shared/ui/badge"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
-import { Delayed } from "@/shared/ui/delayed"
 import { MessageSquarePlus } from "@/shared/ui/icons"
+import { PageBody } from "@/shared/ui/page-body"
 import { PageHeader } from "@/shared/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
-import { SettingsEmptyState, SettingsList } from "@/shared/ui/settings-panel"
+import { SettingsList } from "@/shared/ui/settings-panel"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
+import { StatusChip } from "@/shared/ui/status-chip"
 
 import { ProjectGithubSettings } from "./project-github-settings"
 import { ProjectSettings } from "./project-settings"
@@ -32,10 +34,9 @@ function ChatStatus({ chat }: { chat: ProjectChat }) {
   if (!chat.running) return null
 
   return (
-    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-info" />
+    <StatusChip tone="running" pulse className="shrink-0">
       Working
-    </span>
+    </StatusChip>
   )
 }
 
@@ -60,7 +61,7 @@ function ChatRow({
   }
 
   return (
-    <li className="group flex items-center gap-2 pr-3 transition-colors hover:bg-secondary/60">
+    <li className="group flex items-center gap-2 pr-3 transition-colors hover:bg-hover">
       <Link
         to="/bots/$botId"
         params={{ botId: chat.botId }}
@@ -69,13 +70,15 @@ function ChatRow({
       >
         {bot ? <BotAvatar avatar={bot.avatar} size={28} className="shrink-0" /> : null}
         <span className="grid min-w-0 flex-1 gap-0.5">
-          <span className="truncate text-sm font-medium">{title}</span>
+          <span className="truncate text-md font-medium" title={title}>
+            {title}
+          </span>
           <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
             <span className="truncate">{bot?.name ?? "Deleted bot"}</span>
             {chat.branch ? (
               <span className="min-w-0 truncate font-mono text-2xs">{chat.branch}</span>
             ) : null}
-            <span className="shrink-0 tabular-nums">
+            <span className="shrink-0 tabular-nums" title={new Date(chat.lastAt).toLocaleString()}>
               {new Date(chat.lastAt).toLocaleDateString(undefined, {
                 month: "short",
                 day: "numeric",
@@ -118,21 +121,17 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
 
   if (!project) {
     return (
-      <main className="grid flex-1 place-items-center p-8 text-sm text-muted-foreground">
-        {projects.isPending ? (
-          <Delayed>Loading…</Delayed>
-        ) : (
-          <Link to="/settings/projects" className="hover:text-foreground">
-            This project no longer exists. See your projects
-          </Link>
-        )}
+      <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <PageBody>
+          <MissingProject projects={projects} />
+        </PageBody>
       </main>
     )
   }
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto w-full max-w-3xl px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
+      <PageBody>
         <PageHeader
           title={
             <span className="flex items-center gap-3">
@@ -142,7 +141,7 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
           }
           description={
             <span className="flex min-w-0 items-center gap-1.5 text-xs">
-              <span className="shrink-0">{runner?.name ?? "Removed runner"}</span>
+              <span className="shrink-0">{runner?.name ?? "Removed computer"}</span>
               <span aria-hidden="true">·</span>
               <span className="truncate font-mono" title={project.path}>
                 {project.path}
@@ -167,10 +166,19 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
                 open={starting}
                 onOpenChange={setStarting}
               />
-              <ProjectMenu project={project} onDeleted={() => void navigate({ to: "/" })} />
+              <ProjectMenu
+                project={project}
+                onDeleted={() => void navigate({ to: "/" })}
+                onNewChat={() => startChat(undefined)}
+              />
             </>
           }
         />
+        {project.archived ? (
+          <p className="-mt-4 mb-6 text-md text-muted-foreground">
+            This project is archived. Unarchive it from its ⋯ menu to start a chat.
+          </p>
+        ) : null}
         <ProjectTeam project={project} onNewChat={(bot) => startChat(bot.id)} />
         <SegmentedControl
           value={tab}
@@ -202,15 +210,12 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
         ) : null}
         {tab === "chats" ? (
           <div className="grid gap-3">
-            {chatsQuery.isPending ? (
-              <Delayed>
-                <p className="text-sm text-muted-foreground">Loading…</p>
-              </Delayed>
-            ) : null}
+            {chatsQuery.isPending ? <LoadingState>Loading chats…</LoadingState> : null}
             {chats?.length === 0 ? (
-              <SettingsEmptyState>
-                No chats in this project yet. Add a bot to the team, then start one with New chat.
-              </SettingsEmptyState>
+              <EmptyState
+                title="No chats yet"
+                description="Add a bot to the team, then start one with New chat."
+              />
             ) : null}
             {chats && chats.length > 0 ? (
               <SettingsList>
@@ -225,13 +230,44 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
               </SettingsList>
             ) : null}
             {chatsQuery.error ? (
-              <p className="text-md text-destructive" role="alert">
-                {errorMessage(chatsQuery.error, "Could not load this project's chats. Try again.")}
-              </p>
+              <ErrorState
+                message={errorMessage(chatsQuery.error, "Could not load this project's chats.")}
+                retrying={chatsQuery.isFetching}
+                onRetry={() => void chatsQuery.refetch()}
+              />
             ) : null}
           </div>
         ) : null}
-      </div>
+      </PageBody>
     </main>
+  )
+}
+
+/**
+ * The page when the project is not in the list: still loading, a list that failed to load (never
+ * shown as a deletion), or a project that really was removed.
+ */
+function MissingProject({ projects }: { projects: UseQueryResult<readonly Project[]> }) {
+  if (projects.isPending) return <LoadingState>Loading this project…</LoadingState>
+
+  if (projects.isError) {
+    return (
+      <ErrorState
+        message={errorMessage(projects.error, "Could not load your projects.")}
+        retrying={projects.isFetching}
+        onRetry={() => void projects.refetch()}
+      />
+    )
+  }
+
+  return (
+    <EmptyState
+      title="This project was removed."
+      action={
+        <Button variant="outline" size="sm" render={<Link to="/settings/projects" />}>
+          See projects
+        </Button>
+      }
+    />
   )
 }

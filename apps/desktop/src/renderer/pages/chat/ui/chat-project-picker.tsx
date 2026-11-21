@@ -12,12 +12,13 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Button } from "@/shared/ui/button"
 import { ChevronDown, Folder, GitBranch, House } from "@/shared/ui/icons"
+import { pickerPillVariants } from "@/shared/ui/picker-pill"
 import { Popover, PopoverTrigger } from "@/shared/ui/popover"
 
 import { useChatProject } from "../model/use-chat-project"
 
-/** The look of the row over the composer: quiet text that lights up on hover. */
-const PILL = "h-7 max-w-64 min-w-0 shrink-0 gap-1.5 rounded-lg px-2 text-xs font-normal"
+/** The look of the row over the composer: the toolbar picker pill. */
+const PILL = pickerPillVariants({ size: "toolbar" })
 
 const ProjectChoices = lazy(() =>
   import("./chat-project-choices").then((module) => ({ default: module.ProjectChoices })),
@@ -75,8 +76,8 @@ export function ChatProjectPicker({
         variant="ghost"
         size="sm"
         disabled
-        className={cn(PILL, "text-muted-foreground")}
-        title="The cloud has no projects. Run this chat on one of your computers to work in a folder there."
+        className={PILL}
+        title="A Vex cloud computer has no projects. Run this chat on one of your computers to work in a folder there."
       >
         <Folder aria-hidden="true" className="size-3.5" />
         <span className="max-sm:sr-only">Cloud folder</span>
@@ -95,10 +96,8 @@ export function ChatProjectPicker({
               aria-label={`Works in ${label}; change`}
               title="Where this chat works; fixed once you send the first message"
               disabled={chatProject.pending}
-              className={cn(
-                PILL,
-                current ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-              )}
+              data-set={current ? "" : undefined}
+              className={PILL}
             />
           }
         >
@@ -108,7 +107,7 @@ export function ChatProjectPicker({
             <House aria-hidden="true" className="size-3.5 shrink-0" />
           )}
           <span className="min-w-0 truncate max-sm:sr-only">{label}</span>
-          <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 opacity-60" />
+          <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
         </PopoverTrigger>
         {open ? (
           <Suspense fallback={null}>
@@ -136,12 +135,8 @@ export function ChatProjectPicker({
           onClick={() =>
             chatProject.set(current.id, environment === "worktree" ? "checkout" : "worktree")
           }
-          className={cn(
-            PILL,
-            environment === "worktree"
-              ? "bg-hover text-foreground"
-              : "text-muted-foreground hover:text-foreground",
-          )}
+          data-set={environment === "worktree" ? "" : undefined}
+          className={cn(PILL, environment === "worktree" && "bg-hover")}
         >
           <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />
           <span className="max-sm:sr-only">Worktree</span>

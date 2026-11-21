@@ -15,7 +15,7 @@ function InputGroup({ className, ...props }: React.ComponentProps<"fieldset">) {
     <fieldset
       data-slot="input-group"
       className={cn(
-        "group/input-group relative m-0 flex h-9 w-full min-w-0 items-center rounded-lg border border-input bg-background p-0 text-md text-foreground transition-colors outline-none sm:h-8 dark:bg-control/32 has-disabled:opacity-64 has-[[data-slot=input-group-control]:focus-visible]:focus-ring-field has-[[data-slot][aria-invalid=true]]:border-destructive has-[>textarea]:h-auto has-[>[data-align=block-end]]:h-auto has-[>[data-align=block-end]]:flex-col has-[>[data-align=block-start]]:h-auto has-[>[data-align=block-start]]:flex-col has-[>[data-align=inline-start]]:[&>input]:ps-2 has-[>[data-align=inline-end]]:[&>input]:pe-2 has-[>[data-align=block-end]]:[&>input]:pt-1.5 has-[>[data-align=block-start]]:[&>input]:pb-1.5",
+        "group/input-group relative m-0 flex h-9 w-full min-w-0 items-center rounded-md border border-input bg-control p-0 text-md text-foreground transition-colors outline-none sm:h-8 has-disabled:opacity-64 has-[[data-slot=input-group-control]:focus-visible]:focus-ring-field has-[[data-slot][aria-invalid=true]]:border-destructive has-[>textarea]:h-auto has-[>[data-align=block-end]]:h-auto has-[>[data-align=block-end]]:flex-col has-[>[data-align=block-start]]:h-auto has-[>[data-align=block-start]]:flex-col has-[>[data-align=inline-start]]:[&>input]:ps-2 has-[>[data-align=inline-end]]:[&>input]:pe-2 has-[>[data-align=block-end]]:[&>input]:pt-1.5 has-[>[data-align=block-start]]:[&>input]:pb-1.5",
         className,
       )}
       {...props}
@@ -24,7 +24,7 @@ function InputGroup({ className, ...props }: React.ComponentProps<"fieldset">) {
 }
 
 const inputGroupAddonVariants = cva(
-  "flex h-auto cursor-text items-center justify-center gap-2 leading-none text-muted-foreground select-none group-data-[disabled=true]/input-group:opacity-64 [&>kbd]:rounded-[calc(var(--radius)-5px)] [&_svg]:-mx-0.5 [&_svg:not([class*='size-'])]:size-4 [&:not(:has(button))_svg:not([class*='opacity-'])]:opacity-80",
+  "flex h-auto cursor-text items-center justify-center gap-2 leading-none text-muted-foreground select-none group-data-[disabled=true]/input-group:opacity-64 [&>kbd]:rounded-sm [&_svg]:-mx-0.5 [&_svg:not([class*='size-'])]:size-4 [&:not(:has(button))_svg:not([class*='opacity-'])]:opacity-80",
   {
     variants: {
       align: {
@@ -63,9 +63,9 @@ function InputGroupAddon({
 const inputGroupButtonVariants = cva("flex items-center gap-2 text-xs shadow-none", {
   variants: {
     size: {
-      xs: "h-6 gap-1 rounded-[calc(var(--radius)-3px)] px-1.5 [&>svg:not([class*='size-'])]:size-3.5",
+      xs: "h-6 gap-1 rounded-sm px-1.5 [&>svg:not([class*='size-'])]:size-3.5",
       sm: "",
-      "icon-xs": "size-6 rounded-[calc(var(--radius)-3px)] p-0 has-[>svg]:p-0",
+      "icon-xs": "size-6 rounded-sm p-0 has-[>svg]:p-0",
       "icon-sm": "size-7 p-0 has-[>svg]:p-0",
     },
   },

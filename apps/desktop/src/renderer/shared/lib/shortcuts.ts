@@ -30,7 +30,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: ["mod+j"], label: "Switch chat" },
       { keys: ["mod+f"], label: "Find in this chat" },
       { keys: ["enter", "shift+enter"], label: "Next or previous match (in Find)" },
-      { keys: ["1"], label: "Answer an approval card with its number (1–5)" },
+      { keys: ["1"], label: "Pick an option by number (1–5) while focus is in an approval card" },
     ],
   },
   {

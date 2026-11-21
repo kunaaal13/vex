@@ -440,23 +440,3 @@ export function ServiceLogo({
 
   return fallback ?? <Plug aria-hidden="true" className={cn(classes, "text-muted-foreground")} />
 }
-
-/** The rounded tile a logo sits in on catalog cards. */
-export function LogoTile({
-  children,
-  className,
-}: {
-  children: React.ReactNode
-  className?: string
-}) {
-  return (
-    <span
-      className={cn(
-        "inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-border/60 bg-background [&>svg]:size-5 [&>img]:size-5",
-        className,
-      )}
-    >
-      {children}
-    </span>
-  )
-}

@@ -189,9 +189,9 @@ function DiffFileHeader({
         <span className="min-w-0 truncate text-muted-foreground">{path.slice(0, at)}</span>
       )}
       <span className="flex-1" />
-      {fileDiff.type === "new" ? <span className="text-3xs text-muted-foreground">new</span> : null}
+      {fileDiff.type === "new" ? <span className="text-2xs text-muted-foreground">new</span> : null}
       {fileDiff.type === "deleted" ? (
-        <span className="text-3xs text-muted-foreground">deleted</span>
+        <span className="text-2xs text-muted-foreground">deleted</span>
       ) : null}
       <DiffStat added={stat.added} removed={stat.removed} />
     </button>

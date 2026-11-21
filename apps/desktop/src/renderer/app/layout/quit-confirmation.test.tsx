@@ -117,27 +117,27 @@ test("Return quits, without a button carrying the focus ring", async () => {
   stubBridge()
   await askAbout(running)
 
-  expect(document.activeElement).not.toBe(screen.getByRole("button", { name: /Quit Anyway/ }))
+  expect(document.activeElement).not.toBe(screen.getByRole("button", { name: /Quit anyway/ }))
 
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Enter" })
 
   await waitFor(() => expect(answers).toEqual([{ id: "quit-1", quit: true }]))
 })
 
-test("Keep Running leaves the app alone", async () => {
+test("Keep running leaves the app alone", async () => {
   stubBridge()
   await askAbout(running)
 
-  fireEvent.click(screen.getByRole("button", { name: /Keep Running/ }))
+  fireEvent.click(screen.getByRole("button", { name: /Keep running/ }))
 
   await waitFor(() => expect(answers).toEqual([{ id: "quit-1", quit: false }]))
 })
 
-test("Quit Anyway quits, and the dialog holds while it does", async () => {
+test("Quit anyway quits, and the dialog holds while it does", async () => {
   stubBridge()
   await askAbout(running)
 
-  fireEvent.click(screen.getByRole("button", { name: /Quit Anyway/ }))
+  fireEvent.click(screen.getByRole("button", { name: /Quit anyway/ }))
 
   await waitFor(() => expect(answers).toEqual([{ id: "quit-1", quit: true }]))
   // The answer leaves the component before its own re-render lands, so the held button is waited
@@ -240,7 +240,7 @@ test("a question delivered again after it was answered does not come back", asyn
   askFromApp(question)
   await screen.findByRole("dialog")
 
-  fireEvent.click(screen.getByRole("button", { name: /Keep Running/ }))
+  fireEvent.click(screen.getByRole("button", { name: /Keep running/ }))
   await waitFor(() => expect(answers).toEqual([{ id: "quit-1", quit: false }]))
 
   // The pull that started before the answer lands afterwards, and must not reopen the question.

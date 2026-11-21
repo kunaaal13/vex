@@ -36,14 +36,14 @@ const SUGGESTIONS = [
 /** Short ideas under the box; a tap puts the full request in it. */
 function Suggestions({ onPick }: { onPick: (prompt: string) => void }) {
   return (
-    <ul aria-label="Suggestions" className="flex flex-wrap justify-center gap-2">
+    <ul aria-label="Ideas for Vector" className="flex flex-wrap justify-center gap-2">
       {SUGGESTIONS.map((idea) => (
         <li key={idea.label}>
           <button
             type="button"
             title={idea.prompt}
             onClick={() => onPick(idea.prompt)}
-            className="inline-flex h-8 cursor-pointer items-center rounded-full border border-border/50 px-3 text-md text-muted-foreground transition-colors outline-none hover:border-border hover:bg-hover hover:text-foreground focus-visible:focus-ring"
+            className="inline-flex h-8 cursor-pointer items-center rounded-full border border-border bg-app-content px-3 text-md text-muted-foreground transition-colors hover:border-control-edge hover:bg-hover hover:text-foreground focus-visible:focus-ring"
           >
             {idea.label}
           </button>

@@ -56,7 +56,7 @@ export function QuoteSelection({
     <Button
       size="sm"
       variant="outline"
-      className="fixed z-50 -translate-x-1/2 shadow-md"
+      className="fixed z-50 -translate-x-1/2 shadow-popover"
       style={{ top: Math.max(8, spot.top), left: spot.left }}
       // Keep the selection while clicking.
       onMouseDown={(event) => event.preventDefault()}

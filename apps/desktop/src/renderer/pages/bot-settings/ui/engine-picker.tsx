@@ -66,7 +66,7 @@ export function EnginePicker({ bot }: { bot: Bot }) {
 
   const runnerItems = runners.map((runner) => ({ value: runner.id, label: runnerLabel(runner) }))
 
-  if (cloud) runnerItems.unshift({ value: SANDBOX, label: "Cloud sandbox" })
+  if (cloud) runnerItems.unshift({ value: SANDBOX, label: "Vex cloud computer" })
 
   const sameEngine = PICKER_ENGINES.filter((engine) => engine.id === engineId)
 
@@ -147,7 +147,7 @@ export function EnginePicker({ bot }: { bot: Bot }) {
               <SelectValue placeholder="Select a computer" />
             </SelectTrigger>
             <SelectContent>
-              {cloud ? <SelectItem value={SANDBOX}>Cloud sandbox</SelectItem> : null}
+              {cloud ? <SelectItem value={SANDBOX}>Vex cloud computer</SelectItem> : null}
               {runners.map((runner) => (
                 <SelectItem key={runner.id} value={runner.id}>
                   {runnerLabel(runner)}
@@ -158,7 +158,7 @@ export function EnginePicker({ bot }: { bot: Bot }) {
           <p id="runs-on-hint" className="text-xs text-pretty text-muted-foreground">
             {runnerMissing
               ? "Select a computer for this engine. "
-              : "New chats start here. A runner uses your own computer’s login and files. "}
+              : "New chats start here. Your own computer runs it with your login and files. "}
             <Link to="/settings/runners" className={QUIET_LINK}>
               Manage computers
             </Link>

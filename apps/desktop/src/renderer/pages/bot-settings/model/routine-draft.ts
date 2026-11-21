@@ -122,14 +122,3 @@ export function watchLabel(watch: RoutineWatch): string {
     return watch.url
   }
 }
-
-/** "Tomorrow 09:00", "Mon 08:00": when the next run is, in the viewer's own time. */
-export function whenNext(at: number | null): string {
-  if (at === null) return "Paused"
-
-  return new Date(at).toLocaleString(undefined, {
-    weekday: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  })
-}

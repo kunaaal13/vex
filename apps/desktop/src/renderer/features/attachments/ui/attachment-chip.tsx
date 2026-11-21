@@ -1,7 +1,7 @@
 import { type AttachmentKind, attachmentKind, formatBytes } from "@vex/core/attachments/kinds"
 import { cn } from "cn"
 
-import { Button } from "@/shared/ui/button"
+import { IconButton } from "@/shared/ui/icon-button"
 import {
   CircleAlert,
   Download,
@@ -14,7 +14,6 @@ import {
   RotateCw,
   X,
 } from "@/shared/ui/icons"
-import { IconTooltip } from "@/shared/ui/tooltip"
 
 import type { AttachmentStatus } from "../model/use-attachments"
 
@@ -39,7 +38,7 @@ function ChipThumb({ mime, previewUrl }: { mime: string; previewUrl: string | nu
   }
 
   return (
-    <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-secondary text-muted-foreground">
+    <span className="flex size-9 shrink-0 items-center justify-center text-muted-foreground">
       <Icon aria-hidden="true" className="size-4.5" />
     </span>
   )
@@ -125,7 +124,7 @@ export function AttachmentChip({
 
   const frame = cn(
     "relative flex w-56 max-w-full min-w-0 items-center gap-2 overflow-hidden rounded-lg border bg-background p-1.5 pr-2",
-    status === "failed" ? "border-destructive/40" : "border-border",
+    status === "failed" ? "border-destructive-edge" : "border-border",
     className,
   )
 
@@ -144,23 +143,14 @@ export function AttachmentChip({
         <span className="flex min-w-0 flex-1 items-center gap-2">{body}</span>
       )}
       {status === "failed" && onRetry ? (
-        <IconTooltip label="Retry">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={onRetry}
-            aria-label={`Retry uploading ${name}`}
-          >
-            <RotateCw aria-hidden="true" className="size-3.5" />
-          </Button>
-        </IconTooltip>
+        <IconButton label={`Upload ${name} again`} size="xs" onClick={onRetry}>
+          <RotateCw className="size-3.5" />
+        </IconButton>
       ) : null}
       {onRemove ? (
-        <IconTooltip label="Remove">
-          <Button variant="ghost" size="icon-xs" onClick={onRemove} aria-label={`Remove ${name}`}>
-            <X aria-hidden="true" className="size-3.5" />
-          </Button>
-        </IconTooltip>
+        <IconButton label={`Remove ${name}`} size="xs" onClick={onRemove}>
+          <X className="size-3.5" />
+        </IconButton>
       ) : null}
       {status === "uploading" ? (
         <progress

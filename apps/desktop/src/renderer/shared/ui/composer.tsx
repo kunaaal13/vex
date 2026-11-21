@@ -6,6 +6,7 @@ import { type ClipboardEvent, type ReactNode, useMemo, useRef } from "react"
 import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
 import { useComposerMetal } from "@/shared/hooks/use-composer-metal"
 import { useEventListener } from "@/shared/hooks/use-event-listener"
+import { useFocusWithin } from "@/shared/hooks/use-focus-within"
 import { useHotkey } from "@/shared/hooks/use-hotkey"
 import { useLatest } from "@/shared/hooks/use-latest"
 import { useVoiceRecorder } from "@/shared/hooks/use-voice-recorder"
@@ -16,6 +17,7 @@ import { SilverMetal } from "./effects/metal"
 import { PromptEditor, type PromptEditorHandle, type SlashAction } from "./prompt-editor"
 import type { Tag } from "./tag"
 import { IconTooltip, Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
+import { touchTargetClassName } from "./touch-target"
 
 /*
  * Arrow, plus and square geometry: Lucide Icons and Contributors, derived from Feather.
@@ -45,8 +47,7 @@ import { IconTooltip, Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
  */
 
 // Coarse pointers get a 44px hit area, centred on the 26px visual control.
-const touchTarget =
-  "relative focus-visible:focus-ring pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2"
+const touchTarget = cn(touchTargetClassName, "focus-visible:focus-ring")
 
 /**
  * The prompt bar under a chat: a growing text field over one row of actions (attach and the
@@ -128,6 +129,9 @@ export function Composer({
   const transcribing = voice.state === "transcribing"
   const { discard } = voice
   const listening = voice.state !== "idle"
+  const engaged = useFocusWithin(card)
+  // The metal rings animate only while the composer is in use; idle, they hold a still frame.
+  const metalActive = engaged || listening
 
   useHotkey("escape", discard, { enabled: listening, whileTyping: true })
 
@@ -229,7 +233,7 @@ export function Composer({
           {transcribing ? (
             <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
           ) : (
-            <span aria-hidden="true" className="block size-2.5 rounded-[2px] bg-current" />
+            <span aria-hidden="true" className="block size-2.5 rounded-xs bg-current" />
           )}
         </button>
       </IconTooltip>
@@ -321,6 +325,7 @@ export function Composer({
           {canSend && metalEnabled ? (
             <SilverMetal
               variant="circle"
+              active={metalActive}
               strength={0.8}
               className="vex-silver"
               reflectionTargets={reflectionTargets}
@@ -352,15 +357,10 @@ export function Composer({
       <div data-slot="composer-actions" className="flex items-center gap-1">
         <div
           data-slot="composer-leading"
-          className="flex min-w-0 flex-1 items-center gap-1 pointer-coarse:gap-[18px]"
+          className="flex min-w-0 flex-1 items-center gap-1 pointer-coarse:gap-4.5"
         >
-          {metalEnabled && attachButton ? (
-            <SilverMetal variant="circle" strength={0.7}>
-              {attachButton}
-            </SilverMetal>
-          ) : (
-            attachButton
-          )}
+          {/* No ring here: metal is for one or two hero elements, the box and send. */}
+          {attachButton}
           {voice.error ? (
             <p
               role="alert"
@@ -375,7 +375,7 @@ export function Composer({
         </div>
         <div
           data-slot="composer-trailing"
-          className="flex shrink-0 items-center gap-1 pointer-coarse:gap-[18px]"
+          className="flex shrink-0 items-center gap-1 pointer-coarse:gap-4.5"
         >
           {trailing}
           {recording ? voiceActions : sendActions}
@@ -391,7 +391,7 @@ export function Composer({
         {voice.state === "transcribing" ? "Transcribing" : null}
       </output>
       {metalEnabled ? (
-        <SilverMetal variant="button" strength={0.75} className="w-full">
+        <SilverMetal variant="button" active={metalActive} strength={0.75} className="w-full">
           {box}
         </SilverMetal>
       ) : (

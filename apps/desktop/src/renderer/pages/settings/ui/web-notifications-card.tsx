@@ -95,9 +95,8 @@ export function WebNotificationsRows({ userId }: { userId: string }) {
           ) : null
         }
       >
-        {message ? (
-          <output className="block pt-3 text-md text-muted-foreground">{message}</output>
-        ) : null}
+        {/* Mounted empty so a screen reader hears the result when it arrives. */}
+        <output className="block text-md text-muted-foreground not-empty:pt-3">{message}</output>
       </SettingsRow>
       <SettingsRow
         title="Attention sound"
@@ -110,9 +109,7 @@ export function WebNotificationsRows({ userId }: { userId: string }) {
           />
         }
       >
-        {soundError ? (
-          <output className="block pt-3 text-md text-muted-foreground">{soundError}</output>
-        ) : null}
+        <output className="block text-md text-muted-foreground not-empty:pt-3">{soundError}</output>
       </SettingsRow>
       {!installed ? (
         <SettingsRow

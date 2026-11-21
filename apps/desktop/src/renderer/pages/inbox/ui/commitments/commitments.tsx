@@ -5,11 +5,10 @@ import { errorMessage } from "@vex/core/shared/errors"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
-import { Button } from "@/shared/ui/button"
-import { Delayed } from "@/shared/ui/delayed"
 import { Dialog } from "@/shared/ui/dialog"
-import { ClipboardList } from "@/shared/ui/icons"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
+import { SectionHeading, SettingsCard } from "@/shared/ui/settings-panel"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
 
 import { needsUser } from "../../model/commitment-labels"
 import { useCommitments } from "../../model/use-commitments"
@@ -32,10 +31,6 @@ export function Commitments({ view }: { view: "all" | "needs" | "commitments" })
 
   const list = commitments.data ?? null
 
-  const error = commitments.error
-    ? errorMessage(commitments.error, "Could not load commitments.")
-    : null
-
   const selected = list?.find((item) => item.id === commitment) ?? null
   const selectedBot = bots.data?.find((candidate) => candidate.id === selected?.botId)
   const takeovers = bots.data?.filter((candidate) => candidate.kind === "bot") ?? []
@@ -57,52 +52,52 @@ export function Commitments({ view }: { view: "all" | "needs" | "commitments" })
   if (view !== "commitments" && items.length === 0 && !selected) return null
 
   return (
-    <section className="grid gap-2" aria-label="Commitments">
-      <div className="flex items-center justify-between gap-2 px-2">
-        <h2 className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <ClipboardList className="size-3.5" aria-hidden="true" />
-          {view === "needs" ? "Commitments that need you" : "Commitments"}
-          <span className="tabular-nums">{items.length}</span>
-        </h2>
-        {view === "commitments" ? (
-          <SegmentedControl
-            aria-label="Commitment status"
-            value={closed ? "closed" : "open"}
-            onValueChange={(value) => setClosed(value === "closed")}
-          >
-            <SegmentedControlItem value="open">Open</SegmentedControlItem>
-            <SegmentedControlItem value="closed">Closed</SegmentedControlItem>
-          </SegmentedControl>
-        ) : null}
-      </div>
-      {list === null ? (
-        <output className="grid gap-2 px-2 text-xs text-muted-foreground">
-          {error ?? <Delayed>Loading commitments…</Delayed>}
-          {error ? (
-            <Button variant="outline" size="sm" onClick={() => void commitments.refetch()}>
-              Try again
-            </Button>
-          ) : null}
-        </output>
+    <section className="grid gap-2.5" aria-label="Commitments">
+      <SectionHeading
+        title={view === "needs" ? "Commitments that need you" : "Commitments"}
+        count={list === null ? undefined : items.length}
+        action={
+          view === "commitments" ? (
+            <SegmentedControl
+              aria-label="Commitment status"
+              value={closed ? "closed" : "open"}
+              onValueChange={(value) => setClosed(value === "closed")}
+            >
+              <SegmentedControlItem value="open">Open</SegmentedControlItem>
+              <SegmentedControlItem value="closed">Closed</SegmentedControlItem>
+            </SegmentedControl>
+          ) : null
+        }
+      />
+      {list === null && commitments.error ? (
+        <ErrorState
+          message={errorMessage(commitments.error, "Couldn't load commitments.")}
+          onRetry={() => void commitments.refetch()}
+          retrying={commitments.isRefetching}
+          className="py-2"
+        />
+      ) : null}
+      {list === null && !commitments.error ? (
+        <LoadingState className="py-2">Loading commitments…</LoadingState>
       ) : null}
       {list !== null && items.length === 0 ? (
-        <p className="px-2 py-4 text-md text-muted-foreground">
-          {view === "commitments" && closed
-            ? "No closed commitments yet."
-            : "Ask a bot to track an outcome. It stays here until resolved or cancelled."}
-        </p>
+        <CommitmentsEmpty closed={view === "commitments" && closed} />
       ) : null}
-      <ul className="grid gap-px">
-        {items.map((item) => (
-          <li key={item.id}>
-            <CommitmentRow
-              item={item}
-              bot={bots.data?.find((candidate) => candidate.id === item.botId)}
-              onOpen={() => setSelected(item)}
-            />
-          </li>
-        ))}
-      </ul>
+      {items.length > 0 ? (
+        <SettingsCard>
+          <ul className="grid gap-px p-1">
+            {items.map((item) => (
+              <li key={item.id}>
+                <CommitmentRow
+                  item={item}
+                  bot={bots.data?.find((candidate) => candidate.id === item.botId)}
+                  onOpen={() => setSelected(item)}
+                />
+              </li>
+            ))}
+          </ul>
+        </SettingsCard>
+      ) : null}
       <Dialog open={selected !== null} onOpenChange={(open) => !open && setSelected(null)}>
         {selected ? (
           <CommitmentEditor
@@ -133,5 +128,18 @@ export function Commitments({ view }: { view: "all" | "needs" | "commitments" })
         ) : null}
       </Dialog>
     </section>
+  )
+}
+
+/** An empty commitments list: what fills it, or that none have closed yet. */
+function CommitmentsEmpty({ closed }: { closed: boolean }) {
+  if (closed) return <EmptyState title="No closed commitments yet" className="py-2" />
+
+  return (
+    <EmptyState
+      title="No open commitments"
+      description="Ask a bot to keep track of something. It stays here until it's resolved or cancelled."
+      className="py-2"
+    />
   )
 }

@@ -1,1 +1,1 @@
-export { ShortcutsSheet } from "./ui/shortcuts-sheet"
+export { isMacKeyboard, ShortcutsSheet } from "./ui/shortcuts-sheet"

@@ -1,10 +1,12 @@
+import { Link } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
 import { botRunsAt, onlyRunsLabel } from "@vex/core/projects/bot-place"
-import { cn } from "cn"
 
 import { Command, CommandGroup, CommandItem, CommandList } from "@/shared/ui/command"
 import { Cloud, Laptop, Plus } from "@/shared/ui/icons"
+import { QUIET_LINK } from "@/shared/ui/page-header"
 import { PopoverContent } from "@/shared/ui/popover"
+import { StatusDot } from "@/shared/ui/status-chip"
 
 import { type RunnerChoice, runnerEngineNote, runnerNote } from "../model/runner-choices"
 
@@ -32,14 +34,21 @@ export function RunnerChoices({
   onConnect: () => void
 }) {
   const ownName = choices.find((choice) => choice.id === bot.runnerId)?.name ?? null
-  const footer = bot.runsOnly
-    ? `${onlyRunsLabel(bot.runnerId, ownName)}. Change it in the bot's settings.`
-    : "Fixed once you send the first message."
+  const footer = bot.runsOnly ? (
+    <>
+      {onlyRunsLabel(bot.runnerId, ownName)}.{" "}
+      <Link to="/bots/$botId/settings/engine" params={{ botId: bot.id }} className={QUIET_LINK}>
+        Change where it runs
+      </Link>
+    </>
+  ) : (
+    "Fixed once you send the first message."
+  )
 
   return (
     <PopoverContent side="top" align="start" className="w-72 p-0">
       <Command>
-        <CommandList>
+        <CommandList label="Computers">
           <CommandGroup heading="Run on">
             {cloud ? (
               <CommandItem
@@ -50,7 +59,7 @@ export function RunnerChoices({
               >
                 <Cloud aria-hidden="true" />
                 <span className="grid min-w-0 flex-1">
-                  <span className="truncate">Cloud</span>
+                  <span className="truncate">Vex cloud computer</span>
                   <span className="truncate text-2xs text-muted-foreground">
                     Your sandbox, no projects
                   </span>
@@ -104,13 +113,7 @@ function RunnerItem({
       <span className="grid min-w-0 flex-1">
         <span className="truncate">{choice.name}</span>
         <span className="flex items-center gap-1.5 truncate text-2xs text-muted-foreground">
-          <span
-            aria-hidden="true"
-            className={cn(
-              "size-1.5 shrink-0 rounded-full",
-              choice.online ? "bg-emerald-500" : "bg-muted-foreground/50",
-            )}
-          />
+          <StatusDot tone={choice.online ? "success" : "neutral"} />
           {runnerNote(choice)}
         </span>
         <span className="truncate text-2xs text-muted-foreground">{runnerEngineNote(choice)}</span>

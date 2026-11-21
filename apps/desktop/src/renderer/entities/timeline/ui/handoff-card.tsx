@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router"
 import type { ApprovalCard } from "@vex/core/chat/cards"
 import type { AnswerInput } from "@vex/core/rules/schema"
 import { errorMessage } from "@vex/core/shared/errors"
@@ -8,6 +9,7 @@ import { haptic } from "@/shared/lib/haptics"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import { ExternalLink, GraduationCap, MousePointerClick } from "@/shared/ui/icons"
+import { QUIET_LINK } from "@/shared/ui/page-header"
 
 const CLOSED_TEXT: Record<Exclude<ApprovalCard["state"], "open">, string> = {
   allowed: "Done",
@@ -67,11 +69,14 @@ export function HandoffCardView({
       <div
         className={cn(
           "grid max-w-xl gap-2.5 rounded-xl border p-3",
-          open ? "border-info/40 bg-info/5" : "opacity-70",
+          open ? "border-info-edge bg-info-tint" : "border-border",
         )}
       >
         <p className="flex items-center gap-2 text-sm font-medium">
-          <Icon className="size-4 shrink-0 text-info" aria-hidden="true" />
+          <Icon
+            className={cn("size-4 shrink-0", open ? "text-info" : "text-muted-foreground")}
+            aria-hidden="true"
+          />
           {teach ? "Show the bot how" : "Take over the browser"}
         </p>
         <p className="text-sm whitespace-pre-wrap">{card.detail}</p>
@@ -80,8 +85,12 @@ export function HandoffCardView({
             {teach
               ? "The bot records the pages you open, what you click and what you type. Passwords and codes are hidden."
               : "The bot sees the page when you finish, not what you type."}{" "}
-            Press Done in the browser or I'm done here when you finish. Sites you sign in to stay
-            signed in for this bot; manage them in Settings → Browser sign-ins.
+            Press Done in the browser or I'm done when you finish. Sites you sign in to stay signed
+            in for this bot; manage them in{" "}
+            <Link to="/settings/browser" className={QUIET_LINK}>
+              Browser sign-ins
+            </Link>
+            .
           </p>
         ) : null}
         {open ? (

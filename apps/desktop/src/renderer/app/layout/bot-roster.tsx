@@ -25,16 +25,12 @@ import { useHotkey } from "@/shared/hooks/use-hotkey"
 import { useStoredState } from "@/shared/hooks/use-stored-state"
 import { useAlert } from "@/shared/ui/alert"
 import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
-  ContextMenuTrigger,
-} from "@/shared/ui/context-menu"
-import { Delayed } from "@/shared/ui/delayed"
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+} from "@/shared/ui/dropdown-menu"
 import {
   Bell,
   BellOff,
@@ -64,13 +60,14 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/shared/ui/sidebar"
-import { toast } from "@/shared/ui/toast"
+import { ErrorState, LoadingState } from "@/shared/ui/state-view"
+import { LASTING_TOAST, toast } from "@/shared/ui/toast"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
-import { ACTIVE_ROW, RAIL, RailFace } from "./sidebar-rows"
+import { ACTIVE_ROW, MenuRow, RAIL, RailFace } from "./sidebar-rows"
 
 /** A bot row: one line (name only). */
-const BOT_ROW = cn("h-10 text-[14px]/5 font-medium text-sidebar-foreground", RAIL)
+const BOT_ROW = cn("h-10 font-medium text-sidebar-foreground", RAIL)
 
 /** A section or Hidden header: small muted text with a fold chevron; gone in the collapsed rail. */
 const FOLD_ROW =
@@ -99,15 +96,21 @@ interface RosterActions {
 
 /**
  * The sidebar's Bots list: pinned on top, the main list, folding sections, then a folded Hidden
- * row. Right-click a bot to pin, rename, file, mute or hide it; ⌘1…⌘9 open the first nine.
+ * row. A bot's ⋯ button or right-click pins, renames, files, mutes or hides it; ⌘1…⌘9 open the
+ * first nine.
  */
 export function BotRoster({
   bots,
   inbox,
+  failed,
+  onRetry,
   onDelete,
 }: {
   bots: Bot[] | null
   inbox: readonly InboxItem[]
+  /** The bot list never loaded: show the failure, not a loading line that never ends. */
+  failed: boolean
+  onRetry: () => void
   onDelete: (bot: Bot) => void
 }) {
   const navigate = useNavigate()
@@ -161,6 +164,7 @@ export function BotRoster({
       label: "Name",
       defaultValue: bot.name,
       confirmLabel: "Rename",
+      maxLength: 40,
     })
 
     if (answer === null || answer === bot.name) return
@@ -168,7 +172,7 @@ export function BotRoster({
     const name = CreateBotInput.shape.name.safeParse(answer)
 
     if (!name.success) {
-      toast.error("Keep the name to 40 characters or fewer.")
+      toast.error("Keep the name to 40 characters or fewer.", { duration: LASTING_TOAST })
 
       return
     }
@@ -183,6 +187,7 @@ export function BotRoster({
       label: "Section name",
       placeholder: "Work",
       confirmLabel: "Create and move",
+      maxLength: 40,
     })
 
     if (answer === null) return
@@ -190,7 +195,9 @@ export function BotRoster({
     const section = BotSection.safeParse(answer)
 
     if (!section.success) {
-      toast.error("Keep the section name to 40 characters or fewer.")
+      toast.error("Keep the section name to 40 characters or fewer.", {
+        duration: LASTING_TOAST,
+      })
 
       return
     }
@@ -222,23 +229,28 @@ export function BotRoster({
         </IconTooltip>
       ) : null}
       <SidebarMenu>
-        {bots === null ? (
-          <Delayed>
-            <p className="px-2 py-1 text-md text-muted-foreground">Loading…</p>
-          </Delayed>
+        {bots === null && failed ? (
+          <ErrorState
+            message="Couldn't load your bots."
+            onRetry={onRetry}
+            className="gap-1.5 px-2 py-1 text-xs group-data-[collapsible=icon]:hidden"
+          />
+        ) : null}
+        {bots === null && !failed ? (
+          <LoadingState className="px-2 py-1 group-data-[collapsible=icon]:hidden" />
         ) : null}
         {empty ? (
           <SidebarMenuItem>
             <SidebarMenuButton
-              tooltip="Create a bot"
+              tooltip="New bot"
               className={cn(
                 RAIL,
-                "h-10 text-[14px]/5 text-muted-foreground hover:text-foreground group-data-[collapsible=icon]:pl-3! [&>svg]:mx-[5px] [&>svg]:size-4 group-data-[collapsible=icon]:[&>svg]:mx-0 group-data-[collapsible=icon]:[&>svg]:size-5",
+                "h-10 text-muted-foreground hover:text-foreground group-data-[collapsible=icon]:pl-3! [&>svg]:mx-1.25 [&>svg]:size-4 group-data-[collapsible=icon]:[&>svg]:mx-0 group-data-[collapsible=icon]:[&>svg]:size-5",
               )}
-              render={<Link to="/bots/new" aria-label="Create a bot" />}
+              render={<Link to="/bots/new" />}
             >
               <Plus aria-hidden="true" />
-              <span>Create a bot</span>
+              <span>New bot</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         ) : null}
@@ -321,7 +333,10 @@ function FoldGroup({
         <SidebarMenuButton className={FOLD_ROW} aria-expanded={open} onClick={onToggle}>
           <ChevronRight
             aria-hidden="true"
-            className={cn("transition-transform", open ? "rotate-90" : null)}
+            className={cn(
+              "transition-[rotate] duration-(--motion-hover)",
+              open ? "rotate-90" : null,
+            )}
           />
           <span className="truncate">{label}</span>
           <span className="ml-auto tabular-nums">{count}</span>
@@ -332,7 +347,7 @@ function FoldGroup({
   )
 }
 
-/** One bot in the roster, with its status dot, pause, mute and pin glyphs, and its context menu. */
+/** One bot in the roster, with its status dot, pause, mute and pin glyphs, and its menu. */
 function BotRow({
   bot,
   inbox,
@@ -342,102 +357,124 @@ function BotRow({
   inbox: readonly InboxItem[]
   actions: RosterActions
 }) {
-  const navigate = useNavigate()
-
   const status = botStatus(inbox, bot.id)
   const activity = rosterFace(inbox, bot.id, bot.paused)
   const dotStatus = activity === "error" ? "failed" : status
-  const label = dotStatus ? `${bot.name}, ${STATUS_LABEL[dotStatus]}` : bot.name
+  const label = rowLabel(bot, dotStatus)
 
   return (
-    <SidebarMenuItem>
-      <ContextMenu>
-        <ContextMenuTrigger
-          render={
-            <SidebarMenuButton
-              tooltip={bot.name}
-              aria-label={label}
-              className={BOT_ROW}
-              render={
-                <Link to="/bots/$botId" params={{ botId: bot.id }} activeProps={ACTIVE_ROW} />
-              }
-            />
-          }
+    <MenuRow
+      name={bot.name}
+      menuClassName="w-52"
+      items={<BotMenuItems bot={bot} actions={actions} />}
+      row={
+        <SidebarMenuButton
+          tooltip={bot.name}
+          aria-label={label}
+          className={BOT_ROW}
+          render={<Link to="/bots/$botId" params={{ botId: bot.id }} activeProps={ACTIVE_ROW} />}
+        />
+      }
+    >
+      <span className="relative shrink-0">
+        <RailFace avatar={bot.avatar} size={26} />
+        <StatusDot status={dotStatus} />
+      </span>
+      <span className="truncate">{bot.name}</span>
+      {bot.muted || bot.pinned || bot.paused ? (
+        <span
+          aria-hidden="true"
+          className="ml-auto flex shrink-0 items-center gap-1 text-muted-foreground"
         >
-          <span className="relative shrink-0">
-            <RailFace avatar={bot.avatar} size={26} />
-            <StatusDot status={dotStatus} />
-          </span>
-          <span className="truncate">{bot.name}</span>
-          {bot.muted || bot.pinned || bot.paused ? (
-            <span className="ml-auto flex shrink-0 items-center gap-1 text-muted-foreground">
-              {bot.paused ? <Pause className="size-3" aria-label="Paused" /> : null}
-              {bot.muted ? <BellOff className="size-3" aria-label="Notifications muted" /> : null}
-              {bot.pinned ? <Pin className="size-3" aria-label="Pinned" /> : null}
-            </span>
-          ) : null}
-        </ContextMenuTrigger>
-        <ContextMenuContent className="w-52">
-          <ContextMenuItem
-            onSelect={() => void navigate({ to: "/bots/$botId", params: { botId: bot.id } })}
-          >
-            <MessageSquare aria-hidden="true" />
-            Open chat
-          </ContextMenuItem>
-          <ContextMenuItem
-            onSelect={() =>
-              void navigate({ to: "/bots/$botId/settings", params: { botId: bot.id } })
-            }
-          >
-            <Settings2 aria-hidden="true" />
-            Bot settings
-          </ContextMenuItem>
-          <ContextMenuItem
-            onSelect={() =>
-              void navigate({ to: "/bots/$botId/settings/engine", params: { botId: bot.id } })
-            }
-          >
-            <Cpu aria-hidden="true" />
-            Engine and model
-          </ContextMenuItem>
-          <ContextMenuItem
-            onSelect={() =>
-              void navigate({ to: "/bots/$botId/settings/routines", params: { botId: bot.id } })
-            }
-          >
-            <CalendarClock aria-hidden="true" />
-            Routines
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem onSelect={() => actions.update({ botId: bot.id, pinned: !bot.pinned })}>
-            {bot.pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
-            {bot.pinned ? "Unpin" : "Pin to top"}
-          </ContextMenuItem>
-          <ContextMenuItem onSelect={() => actions.rename(bot)}>
-            <Pencil aria-hidden="true" />
-            Rename…
-          </ContextMenuItem>
-          <SectionMenu bot={bot} actions={actions} />
-          <ContextMenuItem onSelect={() => actions.update({ botId: bot.id, muted: !bot.muted })}>
-            {bot.muted ? <Bell aria-hidden="true" /> : <BellOff aria-hidden="true" />}
-            {bot.muted ? "Unmute notifications" : "Mute notifications"}
-          </ContextMenuItem>
-          <ContextMenuItem onSelect={() => actions.update({ botId: bot.id, paused: !bot.paused })}>
-            {bot.paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
-            {bot.paused ? "Resume bot" : "Pause bot"}
-          </ContextMenuItem>
-          <ContextMenuItem onSelect={() => actions.update({ botId: bot.id, hidden: !bot.hidden })}>
-            {bot.hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
-            {bot.hidden ? "Show in list" : "Hide"}
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem variant="destructive" onSelect={() => actions.remove(bot)}>
-            <Trash2 aria-hidden="true" />
-            Delete bot…
-          </ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
-    </SidebarMenuItem>
+          {bot.paused ? <Pause className="size-3" /> : null}
+          {bot.muted ? <BellOff className="size-3" /> : null}
+          {bot.pinned ? <Pin className="size-3" /> : null}
+        </span>
+      ) : null}
+    </MenuRow>
+  )
+}
+
+/**
+ * A bot row's accessible name: the name, then its status and the paused, muted and pinned
+ * glyphs in words, since the name replaces the row's content for a screen reader.
+ */
+function rowLabel(bot: Bot, status: keyof typeof STATUS_LABEL | null): string {
+  const parts = [bot.name]
+
+  if (status) parts.push(STATUS_LABEL[status])
+
+  if (bot.paused) parts.push("Paused")
+
+  if (bot.muted) parts.push("Notifications muted")
+
+  if (bot.pinned) parts.push("Pinned")
+
+  return parts.join(", ")
+}
+
+/** A bot's actions, rendered in both its right-click menu and its ⋯ menu. */
+function BotMenuItems({ bot, actions }: { bot: Bot; actions: RosterActions }) {
+  const navigate = useNavigate()
+
+  return (
+    <>
+      <DropdownMenuItem
+        onSelect={() => void navigate({ to: "/bots/$botId", params: { botId: bot.id } })}
+      >
+        <MessageSquare aria-hidden="true" />
+        Open chat
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        onSelect={() => void navigate({ to: "/bots/$botId/settings", params: { botId: bot.id } })}
+      >
+        <Settings2 aria-hidden="true" />
+        Bot settings
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        onSelect={() =>
+          void navigate({ to: "/bots/$botId/settings/engine", params: { botId: bot.id } })
+        }
+      >
+        <Cpu aria-hidden="true" />
+        Engine
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        onSelect={() =>
+          void navigate({ to: "/bots/$botId/settings/routines", params: { botId: bot.id } })
+        }
+      >
+        <CalendarClock aria-hidden="true" />
+        Routines
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onSelect={() => actions.update({ botId: bot.id, pinned: !bot.pinned })}>
+        {bot.pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
+        {bot.pinned ? "Unpin" : "Pin to top"}
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => actions.rename(bot)}>
+        <Pencil aria-hidden="true" />
+        Rename…
+      </DropdownMenuItem>
+      <SectionMenu bot={bot} actions={actions} />
+      <DropdownMenuItem onSelect={() => actions.update({ botId: bot.id, muted: !bot.muted })}>
+        {bot.muted ? <Bell aria-hidden="true" /> : <BellOff aria-hidden="true" />}
+        {bot.muted ? "Unmute notifications" : "Mute notifications"}
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => actions.update({ botId: bot.id, paused: !bot.paused })}>
+        {bot.paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+        {bot.paused ? "Resume bot" : "Pause bot"}
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => actions.update({ botId: bot.id, hidden: !bot.hidden })}>
+        {bot.hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
+        {bot.hidden ? "Show in list" : "Hide"}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem variant="destructive" onSelect={() => actions.remove(bot)}>
+        <Trash2 aria-hidden="true" />
+        Delete bot…
+      </DropdownMenuItem>
+    </>
   )
 }
 
@@ -446,32 +483,32 @@ function SectionMenu({ bot, actions }: { bot: Bot; actions: RosterActions }) {
   const others = actions.sections.filter((name) => name !== bot.section)
 
   return (
-    <ContextMenuSub>
-      <ContextMenuSubTrigger>
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>
         <FolderInput aria-hidden="true" />
         Move to section
-      </ContextMenuSubTrigger>
-      <ContextMenuSubContent className="w-48">
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="w-48">
         {others.map((name) => (
-          <ContextMenuItem
+          <DropdownMenuItem
             key={name}
             onSelect={() => actions.update({ botId: bot.id, section: name })}
           >
             <span className="truncate">{name}</span>
-          </ContextMenuItem>
+          </DropdownMenuItem>
         ))}
         {bot.section === null ? null : (
-          <ContextMenuItem onSelect={() => actions.update({ botId: bot.id, section: null })}>
+          <DropdownMenuItem onSelect={() => actions.update({ botId: bot.id, section: null })}>
             <Undo2 aria-hidden="true" />
             Back to the main list
-          </ContextMenuItem>
+          </DropdownMenuItem>
         )}
-        {others.length > 0 || bot.section !== null ? <ContextMenuSeparator /> : null}
-        <ContextMenuItem onSelect={() => actions.newSection(bot)}>
+        {others.length > 0 || bot.section !== null ? <DropdownMenuSeparator /> : null}
+        <DropdownMenuItem onSelect={() => actions.newSection(bot)}>
           <FolderPlus aria-hidden="true" />
           New section…
-        </ContextMenuItem>
-      </ContextMenuSubContent>
-    </ContextMenuSub>
+        </DropdownMenuItem>
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
   )
 }

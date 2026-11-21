@@ -18,6 +18,8 @@ import {
 import { useLatest } from "@/shared/hooks/use-latest"
 import { useNow } from "@/shared/hooks/use-now"
 import { useOnChange } from "@/shared/hooks/use-on-change"
+import { prefersReducedMotion, scrollBehavior } from "@/shared/lib/motion"
+import { Button } from "@/shared/ui/button"
 import { Bookmark } from "@/shared/ui/icons"
 import { PopoverContent } from "@/shared/ui/popover"
 
@@ -82,8 +84,7 @@ function jumpToTurn(
 
   if (!target) return undefined
 
-  const still =
-    motion === "instant" || window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  const still = motion === "instant" || prefersReducedMotion()
   const top = Math.max(
     0,
     Math.min(landingTop(scroller, target), scroller.scrollHeight - scroller.clientHeight),
@@ -125,7 +126,7 @@ function jumpToTurn(
     passive: true,
     signal: controller.signal,
   })
-  scroller.scrollTo({ top, behavior: "smooth" })
+  scroller.scrollTo({ top, behavior: scrollBehavior() })
 
   return cancel
 }
@@ -228,10 +229,12 @@ const OutlineBarButton = memo(function OutlineBarButton({
       <span
         aria-hidden="true"
         className={cn(
-          "h-0.5 w-7 origin-left rounded-full bg-foreground transition-[transform,opacity] duration-150 ease-out group-hover/bar:opacity-60 group-focus-visible/bar:opacity-60 motion-reduce:transition-none",
+          "h-0.5 w-7 origin-left rounded-full transition-[transform,background-color] duration-(--motion-hover) ease-out group-hover/bar:bg-foreground group-focus-visible/bar:bg-foreground motion-reduce:transition-none",
+          // Full-strength inks: muted for a mark, foreground for the one being read, so each
+          // mark clears 3:1 against the page and reads as a control, not a stray glyph.
           active
-            ? "[transform:scaleX(0.5)] opacity-80 group-hover/bar:opacity-90 group-focus-visible/bar:opacity-90"
-            : "[transform:scaleX(0.25)] opacity-35",
+            ? "[transform:scaleX(0.6)] bg-foreground"
+            : "[transform:scaleX(0.4)] bg-muted-foreground",
         )}
       />
       {pinned && showPinMark ? (
@@ -257,11 +260,13 @@ function Peek({
     <>
       <div className="flex items-start gap-3">
         <p className="line-clamp-2 min-w-0 flex-1 text-foreground">{turn.ask}</p>
-        <button
-          type="button"
+        {/* No tooltip: the peek is itself a hover card, and its name says what it does. */}
+        <Button
+          variant="ghost"
+          size="icon-sm"
           aria-label={pinned ? "Remove bookmark" : "Bookmark message"}
           aria-pressed={pinned}
-          className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:focus-ring motion-reduce:transition-none"
+          className="hover:text-foreground"
           onClick={() => onTogglePin(turn.seq)}
         >
           <Bookmark
@@ -269,7 +274,7 @@ function Peek({
             className={pinned ? "fill-current text-foreground" : ""}
             size={16}
           />
-        </button>
+        </Button>
       </div>
       {turn.reply ? <p className="truncate text-muted-foreground">{turn.reply}</p> : null}
       {turn.at === null ? null : (
@@ -571,11 +576,7 @@ export function ChatOutline({
   }, [readingIndex, spacing, turns.length])
 
   function updateTicks(event: PointerEvent<HTMLElement>) {
-    if (
-      event.pointerType === "touch" ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    )
-      return
+    if (event.pointerType === "touch" || prefersReducedMotion()) return
 
     interacting.current = true
     const element = event.currentTarget
@@ -720,7 +721,7 @@ export function ChatOutline({
               sideOffset={10}
               initialFocus={false}
               aria-label="Message preview"
-              className="pointer-events-auto grid w-64 gap-1 rounded-xl p-2.5 text-left text-xs text-pretty transition-[opacity,translate] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] data-ending-style:-translate-x-1 data-ending-style:scale-100 data-starting-style:-translate-x-1 data-starting-style:scale-100 motion-reduce:transition-none"
+              className="pointer-events-auto grid w-64 gap-1 p-2.5 text-left text-xs text-pretty transition-[opacity,translate] duration-(--motion-popover) ease-out data-ending-style:-translate-x-1 data-ending-style:scale-100 data-starting-style:-translate-x-1 data-starting-style:scale-100 motion-reduce:transition-none"
             >
               <Peek turn={payload} pinned={pinned.has(payload.seq)} onTogglePin={onTogglePin} />
             </PopoverContent>

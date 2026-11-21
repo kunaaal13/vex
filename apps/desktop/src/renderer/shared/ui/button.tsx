@@ -1,5 +1,7 @@
 // Button on Base UI's useRender. Secondary actions use the old app's raised surface; text and
-// icon-only sizes share heights, and touch screens get a 44px hit area.
+// icon-only sizes share heights, and touch screens get a 44px hit area. Press feedback is a
+// 0.97 `scale`: Tailwind v4 writes `scale-*` to the `scale` property, so the transition names
+// `scale`, not `transform`, or the press snaps.
 
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
@@ -9,12 +11,13 @@ import type * as React from "react"
 
 /** Class builder for Button, for links and triggers that must look like one. */
 const buttonVariants = cva(
-  "group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md border font-medium whitespace-nowrap text-md transition-[color,background-color,border-color,transform] duration-100 outline-none select-none active:scale-[0.97] pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 focus-visible:focus-ring disabled:pointer-events-none disabled:opacity-64 aria-invalid:border-destructive/36 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4",
+  "group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md border font-medium whitespace-nowrap text-md transition-[color,background-color,border-color,scale] duration-(--motion-press) ease-out outline-none select-none active:scale-97 pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 focus-visible:focus-ring disabled:pointer-events-none disabled:opacity-64 aria-invalid:border-destructive-edge [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
         default:
-          "border-transparent bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-secondary disabled:text-muted-foreground disabled:opacity-100",
+          // A 5% lift keeps primary-foreground above 4.5:1 on every look; /90 fell to 4.48.
+          "border-transparent bg-primary text-primary-foreground hover:bg-primary/95 disabled:bg-secondary disabled:text-muted-foreground disabled:opacity-100",
         secondary:
           "border-border bg-secondary text-foreground shadow-control hover:bg-muted active:bg-accent aria-expanded:bg-accent",
         outline:
@@ -26,10 +29,7 @@ const buttonVariants = cva(
         destructive:
           "border-destructive bg-destructive text-destructive-foreground hover:bg-destructive/90",
         "destructive-outline":
-          "border-border bg-popover text-destructive hover:border-destructive/32 hover:bg-destructive/4",
-        /** The composer's send button: full-ink pill that grows slightly on hover. */
-        prominent:
-          "rounded-full border-transparent bg-foreground text-background transition-[transform,opacity] duration-150 hover:scale-105 disabled:opacity-20 disabled:hover:scale-100",
+          "border-border bg-popover text-destructive hover:border-destructive-edge hover:bg-hover",
         /** Neutral round icon action beside a prominent one (composer +, mic). */
         circle: "rounded-full border-transparent bg-secondary text-foreground hover:bg-hover",
         link: "border-transparent text-link underline-offset-4 hover:underline",

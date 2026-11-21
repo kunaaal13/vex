@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
-import { errorMessage } from "@vex/core/shared/errors"
 import type { Skill } from "@vex/core/skills/schema"
 
 import { updateCachedBot } from "@/entities/bot"
@@ -10,7 +9,8 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { SkillLogo, skillOrigin } from "@/shared/ui/catalog-card"
 import { QUIET_LINK } from "@/shared/ui/page-header"
-import { SettingsCard, SettingsEmptyState, SettingsRow } from "@/shared/ui/settings-panel"
+import { SettingsCard, SettingsRow } from "@/shared/ui/settings-panel"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
 import { Switch } from "@/shared/ui/switch"
 
 /** Which skills this bot has: every "All bots" skill, plus the ones switched on here. */
@@ -30,7 +30,6 @@ export function BotSkills({ bot }: { bot: Bot }) {
   })
 
   const skills = library.data
-  const failure = library.error
 
   function toggle(skill: Skill, on: boolean) {
     const next = on ? [...bot.skillIds, skill.id] : bot.skillIds.filter((id) => id !== skill.id)
@@ -38,28 +37,37 @@ export function BotSkills({ bot }: { bot: Bot }) {
     assignment.mutate(next)
   }
 
-  if (skills?.length === 0) {
+  if (!skills && library.isError) {
     return (
-      <SettingsEmptyState>
-        <p className="max-w-sm">
-          No skills yet.{" "}
-          <Link to="/settings/skills" className={QUIET_LINK}>
-            Add one in Settings
-          </Link>{" "}
-          or ask this bot to draft one.
-        </p>
-      </SettingsEmptyState>
+      <ErrorState
+        message="Couldn't load skills."
+        onRetry={() => void library.refetch()}
+        retrying={library.isFetching}
+      />
+    )
+  }
+
+  if (!skills) return <LoadingState>Loading skills…</LoadingState>
+
+  if (skills.length === 0) {
+    return (
+      <EmptyState
+        title="No skills yet"
+        description={
+          <>
+            <Link to="/settings/skills" className={QUIET_LINK}>
+              Add one in skills settings
+            </Link>{" "}
+            or ask this bot to draft one.
+          </>
+        }
+      />
     )
   }
 
   return (
     <div className="grid gap-3">
-      {failure ? (
-        <p role="alert" className="text-xs text-destructive">
-          {errorMessage(failure, "Could not load skills. Try again.")}
-        </p>
-      ) : null}
-      {skills && skills.length > 0 ? (
+      {skills.length > 0 ? (
         <SettingsCard>
           {skills.map((skill) => {
             const on = skill.global || bot.skillIds.includes(skill.id)

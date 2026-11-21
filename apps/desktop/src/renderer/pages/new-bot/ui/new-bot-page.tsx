@@ -4,6 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import { type AvatarSource, ORB_TAKEN_MESSAGE, pickOrb } from "@vex/core/bots/avatars"
 import { CreateBotInput } from "@vex/core/bots/schema"
 import { RunnerEngine } from "@vex/core/protocol/runner"
+import { cn } from "cn"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import { AskVectorLink } from "@/features/ask-vector"
@@ -14,7 +15,8 @@ import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
 import { Button } from "@/shared/ui/button"
 import { Label } from "@/shared/ui/label"
-import { PageHeader } from "@/shared/ui/page-header"
+import { PageBody } from "@/shared/ui/page-body"
+import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 
 import { createAvatarPreview } from "../model/avatar-preview"
@@ -24,9 +26,6 @@ const EMPTY_AVATAR = pickOrb("", "", [], "solving", "stock")
 const CLOUD = "vex-cloud"
 const BUILTIN = "built-in"
 const ENGINE_LABEL = { "built-in": "Vex default", codex: "Codex", "claude-code": "Claude Code" }
-
-const QUIET_LINK =
-  "text-foreground underline decoration-foreground/25 underline-offset-4 transition-colors hover:decoration-foreground"
 
 function draftName(name: string, role: string): string {
   return (
@@ -80,7 +79,7 @@ export function NewBotPage() {
   )
   const selected = computers.find((runner) => runner.id === location)
   const locationItems = [
-    { value: CLOUD, label: "Vex cloud" },
+    { value: CLOUD, label: "Vex cloud computer" },
     ...computers.map((runner) => ({ value: runner.id, label: runner.name })),
   ]
   const cloudEngines = cloudCli ? [BUILTIN, ...RunnerEngine.options] : [BUILTIN]
@@ -167,7 +166,7 @@ export function NewBotPage() {
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto grid w-full max-w-xl gap-8 px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
+      <PageBody width="form" className="grid gap-6">
         <PageHeader
           align="center"
           spaceAfter="none"
@@ -180,19 +179,21 @@ export function NewBotPage() {
             avatar={snapshot.avatar ?? placeholder}
             pending={snapshot.pending || (hasInput && !ready)}
           />
-          <div className="min-h-5 text-center text-xs text-muted-foreground">
-            {snapshot.source && !snapshot.loading && !snapshot.error
-              ? avatarSourceLabel(snapshot.source)
-              : null}
-          </div>
-          <span className="h-5 max-w-full truncate text-sm font-medium">
-            {hasInput ? draftName(name, role) : "\u00a0"}
-          </span>
-          <div className="min-h-10 text-center text-xs text-muted-foreground">
-            <output className="block" aria-live="polite">
+          {/* One line under the avatar: the draft name, then where the avatar came from, that it is
+              updating, or why it failed. Its height is held, so typing never moves the form. */}
+          <div className="flex min-h-5 max-w-full flex-wrap items-baseline justify-center gap-x-2 text-center text-xs text-muted-foreground">
+            {hasInput ? (
+              <span className="max-w-full truncate text-sm font-medium text-foreground">
+                {draftName(name, role)}
+              </span>
+            ) : null}
+            <output aria-live="polite">
               {snapshot.error}
               {!snapshot.error && snapshot.loading ? "Updating avatar…" : null}
             </output>
+            {snapshot.source && !snapshot.loading && !snapshot.error ? (
+              <span>{avatarSourceLabel(snapshot.source)}</span>
+            ) : null}
             {snapshot.error ? (
               <button
                 type="button"
@@ -200,7 +201,7 @@ export function NewBotPage() {
                 disabled={creating}
                 onClick={preview.retry}
               >
-                Retry avatar
+                Try again
               </button>
             ) : null}
           </div>
@@ -230,12 +231,18 @@ export function NewBotPage() {
                   onChange={field.handleChange}
                   onBlur={field.handleBlur}
                   rows={6}
+                  required
                   placeholder="e.g. helps me plan trips, keeps it short, checks dates with me before booking"
                 />
               )}
             </form.Field>
             <div className="grid gap-2">
-              <Label htmlFor="new-bot-computer">Runs on</Label>
+              <div className="flex items-baseline justify-between gap-3">
+                <Label htmlFor="new-bot-computer">Runs on</Label>
+                <Link to="/settings/runners" className={cn("text-xs", QUIET_LINK)}>
+                  Connect a computer
+                </Link>
+              </div>
               <Select
                 value={location}
                 items={locationItems}
@@ -259,9 +266,6 @@ export function NewBotPage() {
                   ))}
                 </SelectContent>
               </Select>
-              <Link to="/settings/runners" className={`w-fit text-xs ${QUIET_LINK}`}>
-                Connect a computer
-              </Link>
             </div>
             {engineItems.length > 1 ? (
               <div className="grid gap-2">
@@ -286,14 +290,22 @@ export function NewBotPage() {
                 </Select>
               </div>
             ) : null}
-            <Button
-              type="submit"
-              size="lg"
-              className="w-full"
-              disabled={creating || !ready || composing || !locationReady}
-            >
-              {creating ? "Creating…" : "Create bot"}
-            </Button>
+            <div className="grid gap-2">
+              <Button
+                type="submit"
+                size="lg"
+                className="w-full"
+                aria-describedby={ready ? undefined : "new-bot-needs"}
+                disabled={creating || !ready || composing || !locationReady}
+              >
+                {creating ? "Creating…" : "Create bot"}
+              </Button>
+              {ready ? null : (
+                <p id="new-bot-needs" className="text-center text-xs text-muted-foreground">
+                  Add a name and a role to create the bot.
+                </p>
+              )}
+            </div>
           </fieldset>
         </form>
 
@@ -305,7 +317,7 @@ export function NewBotPage() {
             Browse templates
           </Link>
         </div>
-      </div>
+      </PageBody>
     </main>
   )
 }

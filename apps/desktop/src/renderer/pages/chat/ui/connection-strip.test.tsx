@@ -12,7 +12,7 @@ test("a lost connection waits for its own reconnect and offers the turn again", 
   await renderPage(() => <ConnectionStrip connection="lost" busy onRetry={() => undefined} />)
 
   expect(screen.getByText("Connection lost.")).toBeDefined()
-  expect(screen.getByText("Retry now")).toBeDefined()
+  expect(screen.getByText("Try again")).toBeDefined()
 })
 
 test("a turned-off account asks its owner, and never offers a sign-in that cannot work", async () => {
@@ -23,5 +23,5 @@ test("a turned-off account asks its owner, and never offers a sign-in that canno
   expect(screen.getByText("Your account is turned off.")).toBeDefined()
   expect(screen.getByText(/Ask the owner of this Vex to turn it back on\./)).toBeDefined()
   expect(screen.queryByText("Sign in")).toBeNull()
-  expect(screen.queryByText("Retry now")).toBeNull()
+  expect(screen.queryByText("Try again")).toBeNull()
 })

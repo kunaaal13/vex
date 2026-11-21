@@ -1,5 +1,3 @@
-import { useState } from "react"
-
 import { useHotkey } from "@/shared/hooks/use-hotkey"
 import { desktopBridge } from "@/shared/lib/desktop"
 import { keyLabels, SHORTCUT_GROUPS } from "@/shared/lib/shortcuts"
@@ -13,7 +11,7 @@ import {
 import { Kbd, KbdGroup } from "@/shared/ui/kbd"
 
 /** Whether to show ⌘ (macOS) rather than Ctrl. */
-function onMac(): boolean {
+export function isMacKeyboard(): boolean {
   const platform = desktopBridge()?.platform
 
   if (platform) return platform === "darwin"
@@ -21,17 +19,25 @@ function onMac(): boolean {
   return typeof navigator !== "undefined" && /mac/i.test(navigator.platform)
 }
 
-/** The keyboard cheat sheet: ⌘/ (or ? outside a text field) opens it from anywhere. */
-export function ShortcutsSheet() {
-  const [open, setOpen] = useState(false)
-  const mac = onMac()
+/**
+ * The keyboard cheat sheet: ⌘/ (or ? outside a text field) opens it from anywhere. The owner
+ * holds `open`, so the command palette can open it too. Keyboard-summoned, so it opens instantly.
+ */
+export function ShortcutsSheet({
+  open,
+  onOpenChange,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const mac = isMacKeyboard()
 
-  useHotkey("mod+/", () => setOpen((value) => !value))
-  useHotkey("shift+?", () => setOpen(true))
+  useHotkey("mod+/", () => onOpenChange(!open))
+  useHotkey("shift+?", () => onOpenChange(true))
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="sm:max-w-2xl">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent instant className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription>

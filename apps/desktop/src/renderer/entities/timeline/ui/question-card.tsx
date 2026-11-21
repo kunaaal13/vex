@@ -27,15 +27,15 @@ const CLOSED_TEXT: Record<Exclude<ApprovalCard["state"], "open" | "allowed">, st
 
 /** One row of the open card: a choice, or the field for the user's own words. */
 const ROW =
-  "group/choice flex min-h-11 w-full min-w-0 items-center gap-3 px-3.5 py-2 text-left text-sm transition-colors"
+  "group/choice flex min-h-11 w-full min-w-0 items-center gap-3 px-3.5 py-2 text-left text-sm transition-colors outline-none focus-visible:focus-ring-inset"
 
 /** The number badge in front of a choice. */
 const BADGE =
   "grid size-5 shrink-0 place-items-center rounded-md bg-hover font-mono text-2xs text-muted-foreground tabular-nums transition-colors group-hover/choice:bg-foreground group-hover/choice:text-background"
 
 /**
- * An `ask_user` card: the bot waits on one question. A choice (or its number key, on the oldest
- * open card) answers at once; the last row takes the user's own words; Skip tells the bot to go
+ * An `ask_user` card: the bot waits on one question. A choice (or its number key, while focus is
+ * in the oldest open card) answers at once; the last row takes the user's own words; Skip tells the bot to go
  * on. Once settled it folds to one quiet line.
  */
 export function QuestionCardView({
@@ -108,7 +108,7 @@ export function QuestionCardView({
     <div className="ml-10">
       <div
         ref={cardRef}
-        className="max-w-xl overflow-hidden rounded-2xl border border-border-light bg-foreground/[0.025] shadow-xs"
+        className="max-w-xl overflow-hidden rounded-xl border border-border-light bg-card"
       >
         <div className="flex items-start gap-3 px-3.5 pt-3 pb-2.5">
           <div className="grid min-w-0 flex-1 gap-1">
@@ -149,14 +149,17 @@ export function QuestionCardView({
                 ) : null}
               </span>
               <CornerDownLeft
-                className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/choice:opacity-100"
+                className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/choice:opacity-100 group-focus-visible/choice:opacity-100"
                 aria-hidden="true"
               />
             </button>
           ))}
           {allowOther ? (
             <form
-              className={cn(ROW, "focus-within:bg-hover")}
+              className={cn(
+                ROW,
+                "focus-within:bg-hover has-[input:focus-visible]:focus-ring-inset",
+              )}
               onSubmit={(event) => {
                 event.preventDefault()
 

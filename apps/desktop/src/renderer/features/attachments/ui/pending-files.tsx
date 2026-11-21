@@ -28,7 +28,7 @@ export function PendingFiles({ files }: { files: Attachments }) {
           {files.error}
           <button
             type="button"
-            className="cursor-pointer text-muted-foreground underline underline-offset-2 hover:text-foreground"
+            className="cursor-pointer rounded-sm text-muted-foreground underline underline-offset-2 outline-none hover:text-foreground focus-visible:focus-ring"
             onClick={files.dismissError}
           >
             Dismiss

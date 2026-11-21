@@ -103,11 +103,9 @@ describe("theme tokens", () => {
         if (!colors) continue
 
         const variables = deriveVariables(colors, variant)
-        const tinted = blend(colors.surface, variables["--warning"], 0.16)
         const brandTint = blend(colors.surface, variables["--brand"], 0.12)
 
         expect(contrast(variables["--warning"], colors.surface)).toBeGreaterThanOrEqual(4.5)
-        expect(contrast(variables["--warning-text"], tinted)).toBeGreaterThanOrEqual(4.5)
         expect(contrast(variables["--brand-text"], brandTint)).toBeGreaterThanOrEqual(4.5)
         expect(
           contrast(variables["--warning-foreground"], variables["--warning"]),
@@ -121,17 +119,7 @@ describe("theme tokens", () => {
         expect(contrast(variables["--info-on-fill"], variables["--info"])).toBeGreaterThanOrEqual(
           4.5,
         )
-        // The tints chips put info text on, as the components name them: a badge's /8, a status
-        // pill's /10 and a tag's /12.
-
-        for (const alpha of [0.08, 0.1, 0.12]) {
-          const tinted = blend(colors.surface, variables["--info"], alpha)
-          const ratio = contrast(variables["--info"], tinted)
-
-          expect(`${preset.id} ${variant} info/${alpha} ${ratio >= 4.5}`).toBe(
-            `${preset.id} ${variant} info/${alpha} true`,
-          )
-        }
+        // Text on the semantic tints is measured over every fill in `theme-contrast.test.ts`.
       }
     }
   })

@@ -5,15 +5,8 @@ import { cn } from "cn"
 import { Button } from "@/shared/ui/button"
 import { DiffStat } from "@/shared/ui/diff-stat"
 
+import { FILE_STATUS } from "../model/file-status"
 import { DiffstatBar } from "./diffstat-bar"
-
-/** A file's status as one quiet letter, coloured like a git status. */
-const STATUS = {
-  added: { letter: "A", tone: "text-success" },
-  modified: { letter: "M", tone: "text-warning" },
-  deleted: { letter: "D", tone: "text-destructive" },
-  renamed: { letter: "R", tone: "text-info" },
-} as const
 
 /** A path as its file name, then its folder, dimmed. */
 function PathLabel({ path }: { path: string }) {
@@ -65,21 +58,23 @@ export function TurnChanges({
           <li key={file.path}>
             <button
               type="button"
-              className="flex w-full items-center gap-2.5 px-3 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
+              className="flex w-full items-center gap-2.5 px-3 py-1 text-left text-xs text-muted-foreground transition-colors outline-none hover:bg-hover hover:text-foreground focus-visible:focus-ring-inset"
               onClick={() => onOpen(file.path)}
             >
               <span
+                aria-hidden="true"
                 className={cn(
-                  "w-3 shrink-0 text-center font-mono text-3xs",
-                  STATUS[file.status].tone,
+                  "w-3 shrink-0 text-center font-mono text-2xs",
+                  FILE_STATUS[file.status].tone,
                 )}
               >
-                {STATUS[file.status].letter}
+                {FILE_STATUS[file.status].letter}
               </span>
+              <span className="sr-only">{FILE_STATUS[file.status].label}</span>
               <PathLabel path={file.path} />
               <span className="flex-1" />
               {file.binary ? (
-                <span className="text-3xs">binary</span>
+                <span className="text-2xs">binary</span>
               ) : (
                 <>
                   <DiffStat added={file.added} removed={file.removed} />

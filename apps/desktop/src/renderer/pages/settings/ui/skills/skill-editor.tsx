@@ -76,7 +76,7 @@ function SkillForm({
       actions.saveSkill(body, editing.kind === "edit" ? editing.skill.id : undefined),
     onSuccess: onClose,
     successMessage: "Skill saved",
-    errorMessage: "Could not save skill",
+    errorMessage: "Could not save the skill",
   })
 
   const form = useAppForm({

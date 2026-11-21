@@ -19,6 +19,10 @@ export interface ShotRoute {
   path: string
   /** A visible control to click before measuring, by its text or accessible name. */
   click?: string
+  /** A shortcut to press before the measurement (`"mod+k"`), after any click. */
+  press?: string
+  /** The viewports this screen exists at, when not both: the sidebar's menus have no phone path. */
+  viewports?: readonly Viewport[]
   /**
    * Where the markup comes from, when it is not a page of the app: a response of the server's own
    * pages (`/download`, `/invite/:code`), or the window's can't-load page. Both are rendered from
@@ -33,6 +37,11 @@ export interface ShotRoute {
    * decide how the door looks.
    */
   savedTheme?: "wins" | "ignored"
+  /**
+   * A look (a theme preset's id) saved in the profile for both variants before the capture, so a
+   * preset whose colours sit closest to the contrast floor is measured, not only Vex's own.
+   */
+  savedLook?: string
   /**
    * Holds every answer back and photographs the screen `firstFrame` milliseconds in, so the frame
    * a person sees before the data lands is a picture: `absent` then names text that must not be
@@ -109,16 +118,6 @@ const ALL_ROUTES: readonly ShotRoute[] = [
       scrolls: false,
     },
   },
-  {
-    name: "sign-up",
-    path: "/sign-up",
-    expect: {
-      column: column([384, 448, 448], [372, 24, 24]),
-      contrast: AA,
-      clipped: 0,
-      scrolls: false,
-    },
-  },
 
   {
     name: "home",
@@ -130,6 +129,46 @@ const ALL_ROUTES: readonly ShotRoute[] = [
       scrolls: false,
     },
   },
+  // Menus and overlays, opened the way a person opens them: the account menu lives in the
+  // sidebar, which a phone does not show, so it is wide only. They sit away from
+  // routines-first-frame: the held routines read it leaves in flight would delay the next load.
+  {
+    name: "account-menu",
+    path: "/inbox",
+    click: "Account menu for kartik@vex.local",
+    viewports: ["wide"],
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      // The inbox behind the menu scrolls as it does on its own.
+      scrolls: 87,
+    },
+  },
+  {
+    name: "routine-menu",
+    path: "/routines",
+    click: "Actions for Morning check-in",
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
+  },
+  {
+    name: "command-palette",
+    path: "/",
+    press: "mod+k",
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      // The palette's own list scrolls past its last group.
+      scrolls: 62,
+    },
+  },
+
   {
     name: "inbox",
     path: "/inbox",
@@ -137,7 +176,8 @@ const ALL_ROUTES: readonly ShotRoute[] = [
       column: column([768, 380, 132], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
-      scrolls: 157,
+      // Every group is a bordered card, so a phone scrolls a little further.
+      scrolls: 206,
     },
   },
   {
@@ -238,17 +278,18 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "bot-settings",
     path: "/bots/1/settings",
     expect: {
-      column: column([576, 476, 228], [388, 16, 16]),
+      column: column([576, 476, 228], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
-      scrolls: 256,
+      // The 44px section pills and a six-row role field.
+      scrolls: 328,
     },
   },
   {
     name: "bot-settings-engine",
     path: "/bots/1/settings/engine",
     expect: {
-      column: column([576, 476, 228], [388, 16, 16]),
+      column: column([576, 476, 228], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -308,7 +349,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "bot-settings-template",
     path: "/bots/1/settings/template",
     expect: {
-      column: column([576, 476, 228], [388, 16, 16]),
+      column: column([576, 476, 228], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: 38,
@@ -346,6 +387,18 @@ const ALL_ROUTES: readonly ShotRoute[] = [
       scrolls: 817,
     },
   },
+  // Solarized's light paper and muted ink sit closest to the contrast floor of the shipped looks.
+  {
+    name: "settings-appearance-solarized",
+    path: "/settings/appearance",
+    savedLook: "solarized",
+    expect: {
+      column: column([768, 380, 132], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: 817,
+    },
+  },
   {
     name: "settings-browser",
     path: "/settings/browser",
@@ -364,7 +417,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
       contrast: AA,
       clipped: 0,
       // Connected over four directory sections, so the narrow viewport is the taller of the two.
-      scrolls: 2143,
+      scrolls: 2295,
     },
   },
   {
@@ -441,30 +494,8 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     },
   },
 
-  // Not routes of the app: the server's own pages and the window's can't-load page, each rendered
-  // from the revision being captured.
-  {
-    name: "server-download",
-    path: "/download",
-    source: "page",
-    expect: {
-      column: column([352, 464, 464], [352, 34, 34]),
-      contrast: AA,
-      clipped: 0,
-      scrolls: false,
-    },
-  },
-  {
-    name: "server-invite",
-    path: "/invite/shot-code",
-    source: "page",
-    expect: {
-      column: column([352, 464, 464], [352, 34, 34]),
-      contrast: AA,
-      clipped: 0,
-      scrolls: false,
-    },
-  },
+  // Not a route of the app: the window's can't-load page, rendered from the revision being
+  // captured. The server's /download and /invite pages now redirect, so they have no screen.
   {
     name: "unreachable",
     path: "/unreachable",

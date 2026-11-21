@@ -3,6 +3,8 @@ import type { QuietHours, RoutineSchedule } from "@vex/core/routines/schema"
 
 import { useNow } from "@/shared/hooks/use-now"
 
+import { runTime } from "../model/routine-times"
+
 /** Shows the next three runs in the viewer's timezone before they enable or save a schedule. */
 export function RoutinePreview({
   schedule,
@@ -26,9 +28,7 @@ export function RoutinePreview({
       <ul className="grid gap-1">
         {runs.map((at) => (
           <li key={at}>
-            <time dateTime={new Date(at).toISOString()}>
-              {new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
-            </time>
+            <time dateTime={new Date(at).toISOString()}>{runTime(at, now)}</time>
           </li>
         ))}
       </ul>

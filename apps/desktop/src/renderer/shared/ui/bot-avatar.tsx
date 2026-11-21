@@ -48,7 +48,7 @@ export function BotAvatar({
       <canvas ref={stock} className="block size-full" />
       <canvas
         ref={metal}
-        className="pointer-events-none absolute inset-0 size-full opacity-0 transition-opacity duration-120 motion-reduce:transition-none"
+        className="pointer-events-none absolute inset-0 size-full opacity-0 transition-opacity duration-(--motion-hover) motion-reduce:transition-none"
       />
     </span>
   )

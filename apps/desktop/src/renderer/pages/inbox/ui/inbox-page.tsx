@@ -24,6 +24,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
+import { IconButton } from "@/shared/ui/icon-button"
 import {
   AlarmClock,
   Check,
@@ -38,9 +39,12 @@ import {
   ShieldQuestion,
   TriangleAlert,
 } from "@/shared/ui/icons"
+import { PageBody } from "@/shared/ui/page-body"
 import { PageHeader } from "@/shared/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { SectionHeading, SettingsCard } from "@/shared/ui/settings-panel"
+import { EmptyState, ErrorState } from "@/shared/ui/state-view"
+import { STATUS_TONE, StatusDot } from "@/shared/ui/status-chip"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { ago } from "../model/ago"
@@ -48,6 +52,7 @@ import { needsUser } from "../model/commitment-labels"
 import { wakeTime } from "../model/inbox-actions"
 import { inboxFilterReady, inboxSections, inboxSourceAvailable } from "../model/inbox-sections"
 import { plainText } from "../model/plain-text"
+import { useArrivals } from "../model/use-arrivals"
 import { useCardAnswer } from "../model/use-card-answer"
 import { useCommitments } from "../model/use-commitments"
 import { useDeskActions } from "../model/use-desk-actions"
@@ -78,7 +83,7 @@ const KIND = {
     icon: TriangleAlert,
     badge: "bg-warning text-warning-foreground",
   },
-  working: { label: "Working", icon: Loader2, badge: "bg-success text-success-foreground" },
+  working: { label: "Working", icon: Loader2, badge: "bg-info text-info-on-fill" },
   unread: { label: "New reply", icon: MessageSquareText, badge: "bg-info text-info-on-fill" },
   failed: {
     label: "Failed",
@@ -105,7 +110,7 @@ const FILTER_LABEL: Record<Filter, string> = {
   needs: "Needs you",
   working: "Working",
   replies: "Replies",
-  commitments: "Tracking",
+  commitments: "Commitments",
 }
 
 const isFilter = (value: string): value is Filter => FILTERS.some((filter) => filter === value)
@@ -133,6 +138,10 @@ export function InboxPage() {
   const shown = items.filter((item) => FILTER_KINDS[filter].includes(item.kind))
   const { asks, sections } = inboxSections(shown)
   const showDesk = filter === "all" || filter === "needs"
+  const arrivals = useArrivals(
+    cards.map((card) => card.id),
+    desk.data !== undefined,
+  )
   const botOf = (botId: number) => bots.data?.find((bot) => bot.id === botId)
   const ready = {
     inbox: inbox.data !== undefined && !inbox.isError,
@@ -143,7 +152,7 @@ export function InboxPage() {
   const failedSources = [
     inbox.isError ? "chats" : null,
     desk.isError ? "bot updates" : null,
-    commitments.isError ? "tracking" : null,
+    commitments.isError ? "commitments" : null,
   ].filter((source): source is string => source !== null)
   const failedText =
     failedSources.length > 1
@@ -204,10 +213,7 @@ export function InboxPage() {
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div
-        ref={listRef}
-        className="mx-auto grid w-full max-w-3xl gap-6 px-4 pt-12 pb-16 sm:px-6 sm:pt-16"
-      >
+      <PageBody ref={listRef} className="grid gap-6">
         <PageHeader
           spaceAfter="grid"
           title="Inbox"
@@ -230,29 +236,19 @@ export function InboxPage() {
             </SegmentedControl>
           }
         />
-        <div
-          role="alert"
-          className={cn("flex items-center gap-2 text-md text-destructive", !hasError && "sr-only")}
-        >
-          {hasError ? (
-            <>
-              Could not refresh {failedText}.
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  if (inbox.isError) void inbox.refetch()
+        {hasError ? (
+          <ErrorState
+            message={`Couldn't load ${failedText}.`}
+            className="py-0"
+            onRetry={() => {
+              if (inbox.isError) void inbox.refetch()
 
-                  if (desk.isError) void desk.refetch()
+              if (desk.isError) void desk.refetch()
 
-                  if (commitments.isError) void commitments.refetch()
-                }}
-              >
-                Try again
-              </Button>
-            </>
-          ) : null}
-        </div>
+              if (commitments.isError) void commitments.refetch()
+            }}
+          />
+        ) : null}
         {showWelcome ? <VectorWelcome /> : null}
         {asksShown > 0 ? (
           <section className="grid gap-2.5" aria-label="Needs you">
@@ -265,6 +261,7 @@ export function InboxPage() {
                     bot={botOf(card.botId)}
                     now={now}
                     desk={deskActions}
+                    arrived={arrivals(card.id)}
                     onOpenChat={() => openChat(card)}
                   />
                 ))
@@ -295,36 +292,41 @@ export function InboxPage() {
           </section>
         ) : null}
         {filter === "all" && notes.length > 0 ? (
-          <section className="grid gap-1" aria-label="From your bots">
+          <section className="grid gap-2.5" aria-label="From your bots">
             <SectionHeading count={notes.length} title="From your bots" />
-            <div className="grid gap-px">
-              {notes.map((card) => (
-                <DeskNote
-                  key={card.id}
-                  card={card}
-                  bot={botOf(card.botId)}
-                  now={now}
-                  desk={deskActions}
-                  onOpenChat={() => openChat(card)}
-                />
-              ))}
-            </div>
+            <SettingsCard>
+              <div className="grid gap-px p-1">
+                {notes.map((card) => (
+                  <DeskNote
+                    key={card.id}
+                    card={card}
+                    bot={botOf(card.botId)}
+                    now={now}
+                    desk={deskActions}
+                    arrived={arrivals(card.id)}
+                    onOpenChat={() => openChat(card)}
+                  />
+                ))}
+              </div>
+            </SettingsCard>
           </section>
         ) : null}
         {sections.map((section) => (
-          <section key={section.title} className="grid gap-1" aria-label={section.title}>
+          <section key={section.title} className="grid gap-2.5" aria-label={section.title}>
             <SectionHeading count={section.items.length} title={section.title} />
-            <ul className="grid gap-px">
-              {section.items.map((item) => (
-                <InboxRow
-                  key={`${item.kind}:${item.botId}:${item.threadId}:${item.at}`}
-                  item={item}
-                  now={now}
-                  busy={pending(item)}
-                  onAction={(action) => update.mutate({ entry: item, action })}
-                />
-              ))}
-            </ul>
+            <SettingsCard>
+              <ul className="grid gap-px p-1">
+                {section.items.map((item) => (
+                  <InboxRow
+                    key={`${item.kind}:${item.botId}:${item.threadId}:${item.at}`}
+                    item={item}
+                    now={now}
+                    busy={pending(item)}
+                    onAction={(action) => update.mutate({ entry: item, action })}
+                  />
+                ))}
+              </ul>
+            </SettingsCard>
           </section>
         ))}
         {(filter === "all" || filter === "commitments" || filter === "needs") &&
@@ -332,7 +334,7 @@ export function InboxPage() {
           <Commitments view={filter} />
         ) : null}
         {nothing && !showWelcome ? <AllClear filter={filter} /> : null}
-      </div>
+      </PageBody>
     </main>
   )
 }
@@ -343,8 +345,10 @@ export function InboxPage() {
  */
 function Summary({ needs, working, replies }: { needs: number; working: number; replies: number }) {
   const parts = [
-    needs > 0 ? { text: `${needs} need${needs === 1 ? "s" : ""} you`, tone: "text-warning" } : null,
-    working > 0 ? { text: `${working} working`, tone: "text-success" } : null,
+    needs > 0
+      ? { text: `${needs} need${needs === 1 ? "s" : ""} you`, tone: STATUS_TONE.warning.text }
+      : null,
+    working > 0 ? { text: `${working} working`, tone: STATUS_TONE.running.text } : null,
     replies > 0 ? { text: `${replies} new`, tone: "font-normal" } : null,
   ].filter((part) => part !== null)
 
@@ -360,17 +364,40 @@ function Summary({ needs, working, replies }: { needs: number; working: number; 
   )
 }
 
-/** Nothing anywhere: a calm empty state. */
-function AllClear({ filter }: { filter: Filter }) {
-  const message: Record<Filter, string> = {
-    all: "You’re all caught up. Your bots will put things here as they find them.",
-    needs: "Nothing needs you right now. Your bots will put things here when they need you.",
-    working: "No bots are working right now. Working bots will show up here.",
-    replies: "No replies are waiting. New replies will show up here.",
-    commitments: "No tracking items are open. Outcomes you ask a bot to track show up here.",
-  }
+/** What an empty filter says: what this view holds and what fills it. */
+interface ClearCopy {
+  title: string
+  description: string
+}
 
-  return <p className="px-2 py-8 text-md text-muted-foreground">{message[filter]}</p>
+const ALL_CLEAR = {
+  all: {
+    title: "You're all caught up",
+    description: "Your bots will put things here as they find them.",
+  },
+  needs: {
+    title: "Nothing needs you right now",
+    description: "Your bots will put things here when they need you.",
+  },
+  working: {
+    title: "No bots are working right now",
+    description: "Working bots show up here.",
+  },
+  replies: {
+    title: "No replies are waiting",
+    description: "New replies show up here.",
+  },
+  commitments: {
+    title: "No open commitments",
+    description: "Ask a bot to keep track of something and it shows up here.",
+  },
+} satisfies Record<Filter, ClearCopy>
+
+/** Nothing anywhere: a calm empty state, on the heading column. */
+function AllClear({ filter }: { filter: Filter }) {
+  const copy = ALL_CLEAR[filter]
+
+  return <EmptyState title={copy.title} description={copy.description} className="py-2" />
 }
 
 /** One chat's row; `children` (a waiting card's answer) sits under it, aligned with the text. */
@@ -415,7 +442,7 @@ function InboxRow({
           to="/bots/$botId"
           params={{ botId: item.botId }}
           search={{ thread: item.threadId }}
-          className="group flex items-center gap-3 rounded-lg px-2 py-2 pr-28 transition-colors hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+          className="group flex items-center gap-3 rounded-lg px-2 py-2 pr-28 transition-colors hover:bg-hover focus-visible:focus-ring-inset pointer-coarse:pr-20"
         >
           <span className="relative shrink-0">
             {bot ? <BotAvatar avatar={bot.avatar} size={32} /> : <span className="block size-8" />}
@@ -427,14 +454,20 @@ function InboxRow({
               )}
             >
               <Icon
-                className={cn("size-2.5", item.kind === "working" && "animate-spin")}
+                className={cn(
+                  "size-2.5",
+                  item.kind === "working" && "animate-spin motion-reduce:animate-none",
+                )}
                 aria-hidden="true"
               />
             </span>
           </span>
           <span className="grid min-w-0 flex-1 gap-0.5">
             <span className="flex min-w-0 items-baseline gap-2">
-              <span className={cn("truncate text-md", unread ? "font-medium" : "font-normal")}>
+              <span
+                title={item.threadTitle}
+                className={cn("truncate text-md", unread ? "font-medium" : "font-normal")}
+              >
                 {item.threadTitle}
               </span>
               <span className="sr-only">{kind.label}</span>
@@ -444,11 +477,15 @@ function InboxRow({
               {plainText(item.text)}
             </span>
           </span>
-          <span className="absolute right-2 flex items-center gap-2 transition-opacity group-focus-within/row:opacity-0 group-hover/row:opacity-0 pointer-coarse:opacity-0">
+          {/* On touch the actions sit on their own line, so the time stays readable. */}
+          <span className="absolute right-2 flex items-center gap-2 transition-opacity group-focus-within/row:opacity-0 group-hover/row:opacity-0 pointer-coarse:opacity-100!">
             {item.pinned ? (
-              <Pin className="size-3 text-muted-foreground" aria-label="Pinned" />
+              <>
+                <Pin className="size-3 text-muted-foreground" aria-hidden="true" />
+                <span className="sr-only">Pinned</span>
+              </>
             ) : null}
-            {unread ? <span className="size-2 rounded-full bg-info" aria-hidden="true" /> : null}
+            {unread ? <StatusDot tone="info" className="size-2" /> : null}
             <time
               dateTime={new Date(item.at).toISOString()}
               className="text-2xs text-muted-foreground tabular-nums"
@@ -456,7 +493,7 @@ function InboxRow({
               {ago(item.at, now)}
             </time>
             <ChevronRight
-              className="size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
+              className="size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:hidden"
               aria-hidden="true"
             />
           </span>
@@ -468,7 +505,10 @@ function InboxRow({
   )
 }
 
-/** Pin, snooze and done for one row's chat, shown on hover or focus (always on touch). */
+/**
+ * Pin, snooze and done for one row's chat, shown on hover or focus. On touch they are always
+ * shown, on a line of their own under the row, so they never cover its time.
+ */
 function RowActions({
   item,
   now,
@@ -481,32 +521,26 @@ function RowActions({
   onAction: (action: InboxAction) => void
 }) {
   return (
-    <div className="absolute inset-y-0 right-2 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100">
-      <IconTooltip label={item.pinned ? "Unpin" : "Pin to top"}>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={item.pinned ? "Unpin" : "Pin to top"}
-          disabled={busy}
-          onClick={() => onAction({ type: item.pinned ? "unpin" : "pin" })}
-        >
-          {item.pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
-        </Button>
-      </IconTooltip>
+    <div className="absolute inset-y-0 right-2 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:static pointer-coarse:justify-end pointer-coarse:gap-2 pointer-coarse:pb-1 pointer-coarse:opacity-100">
+      <IconButton
+        label={item.pinned ? "Unpin" : "Pin to top"}
+        description="Shortcut: P"
+        size="xs"
+        disabled={busy}
+        onClick={() => onAction({ type: item.pinned ? "unpin" : "pin" })}
+      >
+        {item.pinned ? <PinOff /> : <Pin />}
+      </IconButton>
       <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              disabled={busy}
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Snooze"
-              title="Snooze"
-            />
-          }
-        >
-          <AlarmClock aria-hidden="true" />
-        </DropdownMenuTrigger>
+        <IconTooltip label="Snooze" description="Shortcut: S">
+          <DropdownMenuTrigger
+            render={
+              <Button disabled={busy} variant="ghost" size="icon-xs" className="rounded-md" />
+            }
+          >
+            <AlarmClock aria-hidden="true" />
+          </DropdownMenuTrigger>
+        </IconTooltip>
         <DropdownMenuContent align="end" className="w-60">
           {snoozePresets(new Date(now)).map((preset) => (
             <DropdownMenuItem
@@ -521,17 +555,15 @@ function RowActions({
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-      <IconTooltip label="Done: hide until something new happens">
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Done"
-          disabled={busy}
-          onClick={() => onAction({ type: "done" })}
-        >
-          <Check aria-hidden="true" />
-        </Button>
-      </IconTooltip>
+      <IconButton
+        label="Done"
+        description="Hides it until something new happens. Shortcut: E"
+        size="xs"
+        disabled={busy}
+        onClick={() => onAction({ type: "done" })}
+      >
+        <Check />
+      </IconButton>
     </div>
   )
 }

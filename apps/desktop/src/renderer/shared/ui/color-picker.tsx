@@ -5,6 +5,7 @@ import { useOnChange } from "@/shared/hooks/use-on-change"
 import { clamp, hexToHsv, type Hsv, hsvToHex } from "@/shared/lib/color"
 
 import { Popover, PopoverContent, PopoverTrigger } from "./popover"
+import { touchTargetClassName } from "./touch-target"
 
 /** The hue strip's rainbow, red to red. */
 const HUE_GRADIENT =
@@ -186,7 +187,8 @@ export function ColorPicker({
       <PopoverTrigger
         aria-label={`${label}: ${value}`}
         className={cn(
-          "size-7 shrink-0 cursor-pointer rounded-full border border-border shadow-xs/5 outline-none focus-visible:focus-ring",
+          touchTargetClassName,
+          "size-7 shrink-0 cursor-pointer rounded-full border border-control-edge outline-none focus-visible:focus-ring",
           className,
         )}
         style={{ backgroundColor: value }}

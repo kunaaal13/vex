@@ -1,4 +1,5 @@
 import { errorMessage } from "@vex/core/shared/errors"
+import { cn } from "cn"
 import { useState } from "react"
 
 import { Button } from "@/shared/ui/button"
@@ -6,15 +7,24 @@ import { Dialog, DialogContent, DialogTitle } from "@/shared/ui/dialog"
 import { ExternalLink, Maximize2, X } from "@/shared/ui/icons"
 import { SiteFavicon } from "@/shared/ui/link-chip"
 import { IconTooltip } from "@/shared/ui/tooltip"
+import { touchTargetClassName } from "@/shared/ui/touch-target"
 
 import { useAgentScreen } from "../api/agent-screen"
 
 /** Whether a tool call is one of the browser tools (also under a CLI's `server__tool` names). */
 export const isBrowserCall = (name: string) => /(^|__)browser_/.test(name)
 
-/** The round buttons that float over the screen on hover. */
-const OVERLAY_BUTTON =
-  "grid size-7 cursor-pointer place-items-center rounded-lg border border-white/10 bg-black/55 text-white/85 backdrop-blur-md transition-colors hover:bg-black/75 hover:text-white focus-visible:focus-ring"
+/** The round buttons that float over the screen on hover (always shown under a finger). */
+const OVERLAY_BUTTON = cn(
+  "grid size-7 cursor-pointer place-items-center rounded-lg border border-white/10 bg-black/55 text-white/85 backdrop-blur-md transition-colors hover:bg-black/75 hover:text-white focus-visible:focus-ring",
+  touchTargetClassName,
+)
+
+/** The full-size viewer's header buttons, on the device frame's dark bar. */
+const FRAME_BUTTON = cn(
+  "grid size-8 cursor-pointer place-items-center rounded-lg text-white/70 transition-colors hover:bg-white/10 hover:text-white focus-visible:focus-ring",
+  touchTargetClassName,
+)
 
 /**
  * The Agent's screen, inline in the conversation: the bot's browser tab for this chat, live, in a
@@ -37,10 +47,13 @@ export function AgentScreen({
 
   if (query.isError) {
     return (
-      <div role="alert" className="ml-10 text-xs text-destructive">
+      <div
+        role="alert"
+        className="ml-10 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-destructive"
+      >
         <p>{errorMessage(query.error, "Could not load the browser screen.")}</p>
-        <Button variant="ghost" onClick={() => void query.refetch()}>
-          Retry screen
+        <Button variant="outline" size="xs" onClick={() => void query.refetch()}>
+          Try again
         </Button>
       </div>
     )
@@ -54,7 +67,7 @@ export function AgentScreen({
 
   return (
     <section aria-label="Agent's screen" className="ml-10 max-w-sm">
-      <div className="group/screen relative overflow-hidden rounded-xl border border-border bg-[#0d0d0d] shadow-sm">
+      <div className="group/screen relative overflow-hidden rounded-xl border border-border bg-[#0d0d0d]">
         <div className="flex h-6 items-center gap-2 border-b border-white/8 bg-[#1c1c1e] px-2">
           <span className="flex gap-1" aria-hidden="true">
             <span className="size-1.5 rounded-full bg-[#ff5f57]" />
@@ -62,7 +75,7 @@ export function AgentScreen({
             <span className="size-1.5 rounded-full bg-[#28c840]" />
           </span>
           <span
-            className="flex min-w-0 flex-1 items-center justify-center gap-1 text-3xs text-white/60"
+            className="flex min-w-0 flex-1 items-center justify-center gap-1 text-2xs text-white/60"
             title={screen.url}
           >
             <SiteFavicon url={screen.url} className="size-2.5 shrink-0" />
@@ -85,8 +98,8 @@ export function AgentScreen({
             />
           ) : null}
         </button>
-        <div className="absolute top-8 right-2 flex gap-1 opacity-0 transition-opacity group-focus-within/screen:opacity-100 group-hover/screen:opacity-100">
-          <IconTooltip label="Open the page">
+        <div className="absolute top-8 right-2 flex gap-1 opacity-0 transition-opacity group-focus-within/screen:opacity-100 group-hover/screen:opacity-100 pointer-coarse:opacity-100">
+          <IconTooltip label={`Open ${host} in a new tab`}>
             <a
               href={screen.url}
               target="_blank"
@@ -163,24 +176,19 @@ function ScreenWindow({
             <SiteFavicon url={url} className="size-3.5 shrink-0" />
             <span className="truncate">{url}</span>
           </span>
-          <IconTooltip label="Open the page" side="bottom">
+          <IconTooltip label={`Open ${host} in a new tab`} side="bottom">
             <a
               href={url}
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`Open ${host} in a new tab`}
-              className="grid size-8 place-items-center rounded-lg text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+              className={FRAME_BUTTON}
             >
               <ExternalLink className="size-4" aria-hidden="true" />
             </a>
           </IconTooltip>
-          <IconTooltip label="Close (Esc)" side="bottom">
-            <button
-              type="button"
-              onClick={() => onOpenChange(false)}
-              aria-label="Close"
-              className="grid size-8 cursor-pointer place-items-center rounded-lg text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-            >
+          <IconTooltip label="Close" description="Esc" side="bottom">
+            <button type="button" onClick={() => onOpenChange(false)} className={FRAME_BUTTON}>
               <X className="size-4" aria-hidden="true" />
             </button>
           </IconTooltip>

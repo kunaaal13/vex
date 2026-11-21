@@ -1,9 +1,9 @@
 import { Link, useNavigate } from "@tanstack/react-router"
 import { orbOfLook } from "@vex/core/bots/avatars"
-import { describeSchedule } from "@vex/core/routines/schedule"
 import type { InstallTemplateResult, TemplateListing } from "@vex/core/templates/template-schema"
 import { type ReactNode } from "react"
 
+import { scheduleText } from "@/entities/routine"
 import { useHubActions } from "@/shared/api/hub"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { browserTimezone } from "@/shared/lib/timezone"
@@ -27,7 +27,7 @@ import { StatusChip } from "@/shared/ui/status-chip"
 function DetailSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <SettingsSection title={title} className="not-first:mt-4">
-      <div className="divide-y divide-border/60">{children}</div>
+      <div className="divide-y divide-border">{children}</div>
     </SettingsSection>
   )
 }
@@ -78,7 +78,7 @@ function TemplateDetails({ template }: { template: TemplateListing }) {
               className="px-1 py-3"
               icon={<CalendarClock aria-hidden="true" />}
               title={routine.name}
-              description={`${describeSchedule(routine.schedule)}, your time. Added paused: turn it on in the bot's settings.`}
+              description={`${scheduleText(routine.schedule)}, your time. Added paused: turn it on in the bot's settings.`}
             />
           ))}
         </DetailSection>
@@ -218,7 +218,7 @@ export function TemplateDialog({
       title: `Unpublish ${target.name}?`,
       description:
         "It leaves the gallery for everyone. Bots people already added from it keep working.",
-      confirmLabel: "Unpublish",
+      confirmLabel: "Unpublish template",
       destructive: true,
     })
 
@@ -267,7 +267,7 @@ export function TemplateDialog({
                 disabled={adding || unpublish.isPending}
                 onClick={() => install.mutate(template)}
               >
-                {adding ? "Adding…" : "Add"}
+                {adding ? "Adding…" : "Add bot"}
               </Button>
             </DialogFooter>
           </>

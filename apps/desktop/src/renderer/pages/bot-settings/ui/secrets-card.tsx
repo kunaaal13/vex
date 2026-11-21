@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { Bot } from "@vex/core/bots/schema"
-import { errorMessage } from "@vex/core/shared/errors"
 import { placementText } from "@vex/core/tools/secrets"
 import { SECRET_MIN_LENGTH, type SecretSummary, SecretValue } from "@vex/core/vault/schema"
 import { useState } from "react"
@@ -20,7 +19,8 @@ import {
   DialogTitle,
 } from "@/shared/ui/dialog"
 import { KeyRound } from "@/shared/ui/icons"
-import { SettingsEmptyState, SettingsList, SettingsSection } from "@/shared/ui/settings-panel"
+import { SettingsList, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
 
 /**
  * The API keys the user gave this bot on its secret cards: names and the one address each is
@@ -44,8 +44,8 @@ export function SecretsCard({ userId, bot }: { userId: string; bot: Bot }) {
       await actions.remove(name)
       await reload()
     },
-    successMessage: "Secret deleted",
-    errorMessage: "Could not delete the secret",
+    successMessage: "Key deleted",
+    errorMessage: "Could not delete the key",
   })
 
   const secrets = list.data ?? []
@@ -55,7 +55,7 @@ export function SecretsCard({ userId, bot }: { userId: string; bot: Bot }) {
       title: `Delete ${secret.name}?`,
       description: "The bot can no longer call that API until it asks you for the key again.",
       destructive: true,
-      confirmLabel: "Delete",
+      confirmLabel: "Delete key",
     })
 
     if (!remove) return
@@ -69,48 +69,65 @@ export function SecretsCard({ userId, bot }: { userId: string; bot: Bot }) {
       description="API keys you gave this bot when it asked. Each is encrypted and sent only to its own address; the bot never sees the value."
     >
       <div className="grid gap-3">
-        {list.error ? (
-          <p role="alert" className="text-xs text-destructive">
-            {errorMessage(list.error, "Could not load secrets. Try again.")}
-          </p>
+        {list.isError && !list.data ? (
+          <ErrorState
+            message="Couldn't load keys."
+            onRetry={() => void list.refetch()}
+            retrying={list.isFetching}
+          />
         ) : null}
+        {list.isPending ? <LoadingState>Loading keys…</LoadingState> : null}
         {list.isSuccess && secrets.length === 0 ? (
-          <SettingsEmptyState>
-            None yet. When the bot needs a key for an API, it asks on a card in the chat.
-          </SettingsEmptyState>
+          <EmptyState
+            title="No keys yet"
+            description="When the bot needs one for an API, it asks on a card in the chat."
+          />
         ) : null}
         {secrets.length > 0 ? (
           <SettingsList>
-            {secrets.map((secret) => (
-              <li key={secret.name} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-                <KeyRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <div className="grid min-w-0 flex-1 gap-0.5">
-                  <span className="truncate text-md font-medium">{secret.name}</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {secret.origin} · {placementText(secret.placement)}
-                  </span>
-                </div>
-                <span className="flex items-center gap-1">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={deletion.isPending}
-                    onClick={() => setReplacing(secret)}
-                  >
-                    Replace
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-muted-foreground hover:text-destructive"
-                    disabled={deletion.isPending}
-                    onClick={() => void onDelete(secret)}
-                  >
-                    Delete
-                  </Button>
-                </span>
-              </li>
-            ))}
+            {secrets.map((secret) => {
+              const origin = `${secret.origin} · ${placementText(secret.placement)}`
+
+              return (
+                <li key={secret.name}>
+                  <SettingsRow
+                    icon={<KeyRound aria-hidden="true" />}
+                    title={
+                      <span className="block truncate" title={secret.name}>
+                        {secret.name}
+                      </span>
+                    }
+                    status={
+                      <span className="block truncate" title={origin}>
+                        {origin}
+                      </span>
+                    }
+                    control={
+                      <>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={deletion.isPending}
+                          onClick={() => setReplacing(secret)}
+                        >
+                          Replace…
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-muted-foreground hover:text-destructive"
+                          aria-label={`Delete ${secret.name}…`}
+                          disabled={deletion.isPending}
+                          onClick={() => void onDelete(secret)}
+                        >
+                          Delete…
+                        </Button>
+                      </>
+                    }
+                  />
+                </li>
+              )
+            })}
           </SettingsList>
         ) : null}
         <ReplaceSecretDialog

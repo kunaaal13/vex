@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
 import { onlyRunsLabel } from "@vex/core/projects/bot-place"
 import type { Project, ProjectTeamInput } from "@vex/core/projects/schema"
@@ -30,6 +31,7 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
 import { MessageSquarePlus, Minus, Plus, UserMinus } from "@/shared/ui/icons"
+import { QUIET_LINK } from "@/shared/ui/page-header"
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
@@ -71,7 +73,7 @@ function Member({
         <DropdownMenuLabel className="truncate">{bot.name}</DropdownMenuLabel>
         <DropdownMenuItem disabled={project.archived} onClick={() => onNewChat(bot)}>
           <MessageSquarePlus aria-hidden="true" />
-          New chat here
+          New chat
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onClick={() => onRemove(bot)}>
@@ -145,8 +147,10 @@ function AddBotRow({
     >
       <BotAvatar avatar={bot.avatar} size={32} className="shrink-0" />
       <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="truncate text-sm font-medium text-foreground">{bot.name}</span>
-        <span className="truncate text-xs text-muted-foreground">
+        <span className="truncate text-md font-medium text-foreground" title={bot.name}>
+          {bot.name}
+        </span>
+        <span className="truncate text-xs text-muted-foreground" title={roleLine(bot) || undefined}>
           {roleLine(bot) || "No role yet"}
         </span>
       </span>
@@ -222,7 +226,7 @@ export function ProjectTeam({
       description:
         "Its chats here stay on this page, and stop at their next message. Add it back to keep working in them.",
       destructive: true,
-      confirmLabel: "Remove",
+      confirmLabel: "Remove from team",
     })
 
     if (!confirmed) return
@@ -265,9 +269,18 @@ export function ProjectTeam({
         <PopoverContent align="start" className="w-[28rem] max-w-[calc(100vw-2rem)] p-0">
           <Command>
             <CommandInput placeholder="Search bots" />
-            <CommandList className="max-h-96">
+            <CommandList label="Bots" className="max-h-96">
               <CommandEmpty>
-                {choices.length === 0 ? "No bots yet. Make one first." : "No bots match"}
+                {choices.length === 0 ? (
+                  <>
+                    No bots yet.{" "}
+                    <Link to="/bots/new" className={QUIET_LINK}>
+                      New bot
+                    </Link>
+                  </>
+                ) : (
+                  "No bots match."
+                )}
               </CommandEmpty>
               {GROUPS.map((group) => {
                 const rows = choices.filter((row) => group.choices.includes(row.choice))
