@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 
 import { type BrowserProfile, mergeProfiles } from "@vex/core/browser/browser-profile"
+import { errorMessage } from "@vex/core/shared/errors"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
@@ -17,9 +18,7 @@ afterEach(() => {
   for (const close of cleanup.splice(0)) close()
 })
 
-function browserFixture() {
-  const { storage, close } = sqliteStorage()
-
+function browserFixture({ storage, close } = sqliteStorage()) {
   cleanup.push(close)
   applyMigrations(storage, USER_HUB_MIGRATIONS)
 
@@ -79,6 +78,142 @@ function fixtureCookieProfile(value: string): string {
 
   return JSON.stringify(profile)
 }
+
+test.each(["forget", "roster update", "newer handoff"])(
+  "a pending handoff respects a later %s without losing an unaffected site",
+  async (change) => {
+    const useBrowser = browserFixture()
+    const key = await fixtureKey()
+    const sealing = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    let holdNextSeal = false
+    const browser = useBrowser(
+      key,
+      async () => [key],
+      async () => {
+        if (holdNextSeal) {
+          holdNextSeal = false
+          sealing.resolve()
+          await resume.promise
+        }
+
+        return key
+      },
+    )
+    const initial = fixtureProfile(FIRST_SITE, "initial fixture")
+    const capturedFirst = fixtureProfile(FIRST_SITE, "first captured fixture")
+    const capturedSecond = fixtureProfile(SECOND_SITE, "second captured fixture")
+    const newer = fixtureProfile(SECOND_SITE, "newer captured fixture")
+
+    await browser.saveBrowserSites({
+      botId: OTHER_BOT_ID,
+      sites: [FIRST_SITE],
+      profile: JSON.stringify(initial),
+    })
+    browser.setBrowserSiteBots({ site: FIRST_SITE, botIds: [BOT_ID, OTHER_BOT_ID] })
+    holdNextSeal = true
+
+    const delayed = browser.saveBrowserSites({
+      botId: BOT_ID,
+      sites: [FIRST_SITE, FIRST_SITE, SECOND_SITE],
+      profile: JSON.stringify(mergeProfiles(capturedFirst, capturedSecond)),
+    })
+
+    try {
+      await sealing.promise
+
+      if (change === "forget") browser.forgetBrowserSite({ site: FIRST_SITE })
+
+      if (change === "roster update") {
+        browser.setBrowserSiteBots({ site: FIRST_SITE, botIds: [OTHER_BOT_ID] })
+      }
+
+      if (change === "newer handoff") {
+        expect(
+          await browser.saveBrowserSites({
+            botId: OTHER_BOT_ID,
+            sites: [FIRST_SITE, SECOND_SITE],
+            profile: JSON.stringify(newer),
+          }),
+        ).toEqual([SECOND_SITE])
+      }
+    } finally {
+      resume.resolve()
+    }
+
+    if (change === "newer handoff") {
+      expect(await delayed).toEqual([FIRST_SITE])
+      expect(await browser.openSite(FIRST_SITE)).toEqual(capturedFirst)
+      expect(await browser.openSite(SECOND_SITE)).toEqual(newer)
+      expect(browser.botSites(BOT_ID)).toEqual([FIRST_SITE])
+
+      return
+    }
+
+    expect(await delayed).toEqual([SECOND_SITE])
+    expect(await browser.openSite(FIRST_SITE)).toEqual(change === "forget" ? null : initial)
+    expect(await browser.openSite(SECOND_SITE)).toEqual(capturedSecond)
+    expect(browser.botSites(BOT_ID)).toEqual([SECOND_SITE])
+    expect(browser.botSites(OTHER_BOT_ID)).toEqual(change === "forget" ? [] : [FIRST_SITE])
+  },
+)
+
+test("a handoff does not save a site or grant access after its bot is deleted", async () => {
+  const fixture = sqliteStorage()
+  const useBrowser = browserFixture(fixture)
+  const key = await fixtureKey()
+  const sealing = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  const browser = useBrowser(
+    key,
+    async () => [key],
+    async () => {
+      sealing.resolve()
+      await resume.promise
+
+      return key
+    },
+  )
+  const saving = browser.saveBrowserSites({
+    botId: BOT_ID,
+    sites: [FIRST_SITE],
+    profile: JSON.stringify(fixtureProfile(FIRST_SITE)),
+  })
+
+  try {
+    await sealing.promise
+    fixture.storage.sql.exec("DELETE FROM bots WHERE id = ?", BOT_ID)
+  } finally {
+    resume.resolve()
+  }
+
+  expect(await saving).toEqual([])
+  expect(browser.listBrowserSites()).toEqual([])
+  expect(browser.botSites(BOT_ID)).toEqual([])
+})
+
+test("a handoff rolls back the sign-in when its grant cannot be written", async () => {
+  const fixture = sqliteStorage()
+  const useBrowser = browserFixture(fixture)
+  const browser = useBrowser(await fixtureKey())
+
+  fixture.storage.sql.exec(
+    `CREATE TRIGGER reject_fixture_grant BEFORE INSERT ON bot_browser_sites
+     BEGIN SELECT RAISE(ABORT, 'Fixture grant write failed'); END`,
+  )
+
+  const saving = browser.saveBrowserSites({
+    botId: BOT_ID,
+    sites: [FIRST_SITE],
+    profile: JSON.stringify(fixtureProfile(FIRST_SITE)),
+  })
+
+  const result = await saving.catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))
+
+  expect(result).toBe("Fixture grant write failed")
+  expect(browser.listBrowserSites()).toEqual([])
+  expect(browser.botSites(BOT_ID)).toEqual([])
+})
 
 test.each(["revoked", "replaced", "deleted"])(
   "an earlier site's profile is omitted when its grant or sealed row is %s during a later open",

@@ -32,6 +32,8 @@ interface OpenedBrowserSite extends Sealed {
 
 /** Owns this user's browser workflows and their local state. */
 export class HubBrowser {
+  private readonly pendingSiteSaves = new Map<string, symbol>()
+
   constructor(private readonly deps: HubBrowserDependencies) {}
 
   /** Saved browser sign-ins and the bots allowed each; never their cookies. */
@@ -74,6 +76,8 @@ export class HubBrowser {
           this.deps.sql`INSERT INTO bot_browser_sites (bot_id, site) VALUES (${botId}, ${site})`
       }
     })
+
+    this.pendingSiteSaves.delete(site)
   }
 
   /** Deletes a saved sign-in; tabs already open keep it until they close. */
@@ -84,6 +88,8 @@ export class HubBrowser {
       this.deps.sql`DELETE FROM bot_browser_sites WHERE site = ${site}`
       this.deps.sql`DELETE FROM browser_sites WHERE site = ${site}`
     })
+
+    this.pendingSiteSaves.delete(site)
   }
 
   /**
@@ -93,22 +99,40 @@ export class HubBrowser {
   async saveBrowserSites(input: SaveBrowserSitesInput): Promise<string[]> {
     const { botId, sites, profile } = input
     const captured = BrowserProfile.parse(JSON.parse(profile))
-    const saved: string[] = []
 
-    for (const site of sites) {
+    if (!this.hasBot(botId)) return []
+
+    const candidates = [...new Set(sites)].flatMap((site) => {
       const part = pickSites(captured, new Set([site]))
 
-      if (part.cookies.length === 0 && Object.keys(part.storage).length === 0) continue
+      if (part.cookies.length === 0 && Object.keys(part.storage).length === 0) return []
 
-      const old = (await this.openSite(site)) ?? EMPTY_PROFILE
+      return [{ site, part, intent: Symbol() }]
+    })
+    const saved: string[] = []
 
-      await this.storeSite(site, mergeProfiles(old, part), botId)
-      this.deps
-        .sql`INSERT OR IGNORE INTO bot_browser_sites (bot_id, site) VALUES (${botId}, ${site})`
-      saved.push(site)
+    // Claim every actual site before opening any, so a later handoff can supersede this one.
+    for (const { site, intent } of candidates) this.pendingSiteSaves.set(site, intent)
+
+    try {
+      for (const { site, part, intent } of candidates) {
+        if (this.pendingSiteSaves.get(site) !== intent) continue
+
+        const old = (await this.openSite(site)) ?? EMPTY_PROFILE
+
+        if (this.pendingSiteSaves.get(site) !== intent) continue
+
+        const committed = await this.storeSite(site, mergeProfiles(old, part), botId, intent)
+
+        if (committed) saved.push(site)
+      }
+
+      return saved
+    } finally {
+      for (const { site, intent } of candidates) {
+        if (this.pendingSiteSaves.get(site) === intent) this.pendingSiteSaves.delete(site)
+      }
     }
-
-    return saved
   }
 
   /** DO RPC from a BotAgent whose tab is closing: keeps the sites it was given up to date. */
@@ -233,24 +257,41 @@ export class HubBrowser {
     return { site, profile, ciphertext: row.ciphertext, iv: row.iv }
   }
 
-  /** Seals and writes a site's profile after an explicit save. */
-  private async storeSite(site: string, profile: BrowserProfile, savedBy: number) {
+  private hasBot(botId: number): boolean {
+    return this.deps.sql`SELECT 1 FROM bots WHERE id = ${botId}`.length > 0
+  }
+
+  /** Seals a site's profile, then commits the sign-in and grant only if the save is still current. */
+  private async storeSite(
+    site: string,
+    profile: BrowserProfile,
+    savedBy: number,
+    intent: symbol,
+  ): Promise<boolean> {
     const now = Date.now()
     const tidy = tidyProfile(profile, now)
     const sealed = await seal(await this.deps.key(), JSON.stringify(tidy), `browser_sites:${site}`)
 
-    this.deps.storage.sql.exec(
-      `INSERT INTO browser_sites (site, ciphertext, iv, saved_by_bot, saved_at, refreshed_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT (site) DO UPDATE SET ciphertext = excluded.ciphertext, iv = excluded.iv,
-          saved_by_bot = excluded.saved_by_bot, saved_at = excluded.saved_at,
-          refreshed_at = excluded.refreshed_at`,
-      site,
-      sealed.ciphertext,
-      sealed.iv,
-      savedBy,
-      now,
-      now,
-    )
+    return this.deps.storage.transactionSync(() => {
+      if (!this.hasBot(savedBy) || this.pendingSiteSaves.get(site) !== intent) return false
+
+      this.deps.storage.sql.exec(
+        `INSERT INTO browser_sites (site, ciphertext, iv, saved_by_bot, saved_at, refreshed_at)
+          VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT (site) DO UPDATE SET ciphertext = excluded.ciphertext, iv = excluded.iv,
+            saved_by_bot = excluded.saved_by_bot, saved_at = excluded.saved_at,
+            refreshed_at = excluded.refreshed_at`,
+        site,
+        sealed.ciphertext,
+        sealed.iv,
+        savedBy,
+        now,
+        now,
+      )
+      this.deps
+        .sql`INSERT OR IGNORE INTO bot_browser_sites (bot_id, site) VALUES (${savedBy}, ${site})`
+
+      return true
+    })
   }
 }
