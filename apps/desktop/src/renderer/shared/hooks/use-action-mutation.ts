@@ -9,7 +9,7 @@ import { describeFailure, SessionExpiredError } from "@vex/core/shared/failure"
 import { isString, isUndefined } from "@vex/core/shared/guards"
 
 import { returnTo, signInRoute } from "@/shared/lib/return-to"
-import { toast } from "@/shared/ui/toast"
+import { LASTING_TOAST, toast } from "@/shared/ui/toast"
 
 /** A cache entry a write changes before it lands; restored if the write fails. */
 export interface OptimisticUpdate<TVariables, TCache> {
@@ -54,9 +54,15 @@ function failureToast(title: string, cause: unknown, signIn: (path: string) => v
   return body
 }
 
-/** Sonner's options for a failure body; a body without an action or description passes only one. */
-function toastOptions(body: FailureBody): Omit<FailureBody, "message"> {
-  const options: Omit<FailureBody, "message"> = {}
+/** Sonner's options for a failure toast. */
+type FailureOptions = Omit<FailureBody, "message"> & { duration: number }
+
+/**
+ * Sonner's options for a failure body. A failure stays until dismissed: the toast is often the
+ * only copy of what went wrong, and it may carry the one action that fixes it.
+ */
+function toastOptions(body: FailureBody): FailureOptions {
+  const options: FailureOptions = { duration: LASTING_TOAST }
 
   if (body.description) options.description = body.description
 
@@ -140,7 +146,9 @@ export function useActionMutation<TData = unknown, TVariables = void, TCache = u
             description: resolve(successDescription, data, variables),
           }),
           ...(successAction && { action: successAction(data, variables) }),
-          ...(!isUndefined(successDuration) && { duration: successDuration }),
+          // A toast with an action (Undo) waits for the reader unless the caller sets a time.
+          ...(successAction && { duration: successDuration ?? LASTING_TOAST }),
+          ...(!successAction && !isUndefined(successDuration) && { duration: successDuration }),
         }),
         error: (cause: unknown) => {
           const body = failureToast(failureMessage, cause, signIn)

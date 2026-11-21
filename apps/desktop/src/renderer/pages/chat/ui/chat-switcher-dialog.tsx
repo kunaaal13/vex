@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
 import type { ThreadSummary } from "@vex/core/chat/schema"
 import { cn } from "cn"
+import { useState } from "react"
 
 import { ChatMenu, useChatActions } from "@/features/chat-actions"
 import type { BotThreads } from "@/shared/api/bot-threads"
@@ -20,6 +21,7 @@ import {
   CommandList,
 } from "@/shared/ui/command"
 import { SquarePen } from "@/shared/ui/icons"
+import { StatusDot } from "@/shared/ui/status-chip"
 
 import { describeThread, groupByAge, titleOf } from "../model/thread-groups"
 
@@ -65,14 +67,8 @@ export function ChatSwitcherDialog({
       title={`${bot.name}'s chats`}
       description="Open, start, rename or delete a chat."
     >
-      {open ? (
-        <ChatList
-          bot={bot}
-          chats={chats}
-          currentId={currentId}
-          onDone={() => onOpenChange(false)}
-        />
-      ) : null}
+      {/* Stays mounted while the dialog closes, so the panel fades out whole. */}
+      <ChatList bot={bot} chats={chats} currentId={currentId} onDone={() => onOpenChange(false)} />
     </CommandDialog>
   )
 }
@@ -93,6 +89,7 @@ function ChatList({
   const now = useNow(60_000)
   const { userId } = useHubActions()
   const inbox = useQuery(hubQueries.inbox(userId))
+  const [query, setQuery] = useState("")
 
   const attention = new Set(
     (inbox.data ?? []).flatMap((item) =>
@@ -124,7 +121,12 @@ function ChatList({
   return (
     <Command className="min-h-0 flex-1">
       <div className="relative shrink-0">
-        <CommandInput placeholder={`Search ${bot.name}'s chats…`} className="pr-28" />
+        <CommandInput
+          placeholder={`Search ${bot.name}'s chats…`}
+          className="pr-28"
+          value={query}
+          onValueChange={setQuery}
+        />
         <Button
           variant="ghost"
           size="sm"
@@ -135,8 +137,8 @@ function ChatList({
           New chat
         </Button>
       </div>
-      <CommandList className="max-h-none min-h-0 flex-1">
-        <CommandEmpty>No chat matches.</CommandEmpty>
+      <CommandList label="Chats" className="max-h-none min-h-0 flex-1">
+        <CommandEmpty>No chats match “{query.trim()}”.</CommandEmpty>
         {groups.map((group) => (
           <CommandGroup key={group.title} heading={group.title}>
             {group.threads.map((thread) => {
@@ -144,41 +146,44 @@ function ChatList({
               const current = thread.id === currentId
               const unread = attention.has(thread.id) && !current
 
+              // The ⋯ menu sits beside the option, not inside it: an option holds no controls.
+              // cmdk unmounts a filtered-out item, and the row hides with it.
               return (
-                <CommandItem
-                  key={thread.id}
-                  value={`${titleOf(thread)} ${thread.id}`}
-                  onSelect={() => void open(thread.id)}
-                  check={false}
-                  className="group h-9 gap-2 ps-3 pe-1.5"
-                >
-                  <span className="flex min-w-0 flex-1 items-center gap-2">
-                    <span className={cn("truncate", current && "font-medium")}>{title}</span>
-                    {unread ? (
-                      <span className="size-1.5 shrink-0 rounded-full bg-info" aria-label="New" />
-                    ) : null}
-                  </span>
-                  {kind ? (
-                    <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-3xs text-muted-foreground">
-                      {kind}
-                    </span>
-                  ) : null}
-                  {/* The time never moves; the menu sits in its own slot after it. */}
-                  <span
-                    className={cn(
-                      "w-12 shrink-0 text-right text-2xs tabular-nums",
-                      current ? "text-foreground" : "text-muted-foreground",
-                    )}
+                <div key={thread.id} className="group relative [&:not(:has([cmdk-item]))]:hidden">
+                  <CommandItem
+                    value={`${titleOf(thread)} ${thread.id}`}
+                    onSelect={() => void open(thread.id)}
+                    check={false}
+                    className="grid h-9 grid-cols-[minmax(0,1fr)_4.5rem_3rem] gap-2 ps-3 pe-9"
                   >
-                    {current ? "Current" : ago(thread.lastAt, now)}
-                  </span>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className={cn("truncate", current && "font-medium")}>{title}</span>
+                      {unread ? <StatusDot tone="info" label="New" /> : null}
+                    </span>
+                    {/* Fixed columns, so badges and times line up from row to row. */}
+                    <span className="flex justify-end">
+                      {kind ? (
+                        <span className="truncate rounded-md bg-secondary px-1.5 py-0.5 text-2xs text-muted-foreground">
+                          {kind}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span
+                      className={cn(
+                        "text-right text-2xs tabular-nums",
+                        current ? "text-foreground" : "text-muted-foreground",
+                      )}
+                    >
+                      {current ? "Current" : ago(thread.lastAt, now)}
+                    </span>
+                  </CommandItem>
                   <ChatMenu
                     title={titleOf(thread)}
                     onRename={() => void actions.rename(refOf(thread))}
                     onDelete={() => void actions.remove(refOf(thread))}
-                    className="group-data-[selected=true]:opacity-100"
+                    className="absolute top-1/2 right-1.5 -translate-y-1/2 group-has-[[data-selected=true]]:opacity-100"
                   />
-                </CommandItem>
+                </div>
               )
             })}
           </CommandGroup>

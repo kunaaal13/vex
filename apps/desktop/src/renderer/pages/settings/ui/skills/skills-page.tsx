@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query"
-import { errorMessage } from "@vex/core/shared/errors"
 import type { Skill } from "@vex/core/skills/schema"
 import { useState } from "react"
 
@@ -8,7 +7,6 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
-import { Delayed } from "@/shared/ui/delayed"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,9 +14,10 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
 import { Download, Plus, Sparkles } from "@/shared/ui/icons"
-import { SettingsCard, SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
+import { PageHeader } from "@/shared/ui/page-header"
+import { SettingsCard, SettingsSection } from "@/shared/ui/settings-panel"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
 
-import { SettingsHeader } from "../settings-layout"
 import { AddSkillsDialog } from "./add-skills-dialog"
 import { SkillEditor, type SkillEditing } from "./skill-editor"
 import { SkillRow } from "./skill-row"
@@ -39,21 +38,20 @@ export function SkillsPage() {
       update: (skills: Skill[] | undefined, { id, global }) =>
         skills?.map((skill) => (skill.id === id ? { ...skill, global } : skill)),
     },
-    errorMessage: "Could not update skill",
+    errorMessage: "Could not update the skill",
   })
 
   const deletion = useActionMutation({
     mutationFn: actions.deleteSkill,
     loadingMessage: "Deleting skill…",
     successMessage: "Skill deleted",
-    errorMessage: "Could not delete skill",
+    errorMessage: "Could not delete the skill",
   })
 
   const [editing, setEditing] = useState<SkillEditing>(null)
   const [importing, setImporting] = useState(false)
 
   const skills = library.data ?? null
-  const failure = library.error
 
   const botsWith = (skill: Skill) =>
     bots.data?.filter((bot) => bot.skillIds.includes(skill.id)).length ?? 0
@@ -63,7 +61,7 @@ export function SkillsPage() {
       title: `Delete the ${skill.name} skill?`,
       description: "Bots that use it lose it.",
       destructive: true,
-      confirmLabel: "Delete",
+      confirmLabel: "Delete skill",
     })
 
     if (!remove) return
@@ -73,7 +71,7 @@ export function SkillsPage() {
 
   return (
     <>
-      <SettingsHeader
+      <PageHeader
         title="Skills"
         description="Instructions bots load when a task matches. A skill switched on for every bot is in every chat."
         action={
@@ -83,10 +81,10 @@ export function SkillsPage() {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={() => setEditing({ kind: "new" })}>
-                <Plus aria-hidden="true" /> Write a skill
+                <Plus aria-hidden="true" /> Write a skill…
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setImporting(true)}>
-                <Download aria-hidden="true" /> Import skills
+                <Download aria-hidden="true" /> Import skills…
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -94,20 +92,19 @@ export function SkillsPage() {
       />
 
       <SettingsSection title="Your skills" count={skills?.length}>
-        {failure ? (
-          <p role="alert" className="text-md text-destructive">
-            {errorMessage(failure, "Could not load skills. Try again.")}
-          </p>
+        {skills === null && library.isError ? (
+          <ErrorState
+            message="Couldn't load skills."
+            onRetry={() => void library.refetch()}
+            retrying={library.isFetching}
+          />
         ) : null}
-        {library.isPending ? (
-          <Delayed>
-            <SettingsEmptyState>Loading…</SettingsEmptyState>
-          </Delayed>
-        ) : null}
+        {library.isPending ? <LoadingState>Loading skills…</LoadingState> : null}
         {skills?.length === 0 ? (
-          <SettingsEmptyState>
-            Add a skill or ask a bot to create one from a chat.
-          </SettingsEmptyState>
+          <EmptyState
+            title="No skills yet"
+            description="Add a skill or ask a bot to create one from a chat."
+          />
         ) : null}
         {skills && skills.length > 0 ? (
           <SettingsCard>

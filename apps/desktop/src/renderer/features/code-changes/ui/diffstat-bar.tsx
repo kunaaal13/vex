@@ -24,7 +24,7 @@ export function DiffstatBar({ added, removed }: { added: number; removed: number
         <span
           key={index}
           className={cn(
-            "size-1.5 rounded-[1.5px]",
+            "size-1.5 rounded-xs",
             index < green && "bg-success",
             index >= green && index < green + red && "bg-destructive",
             index >= green + red && "bg-track",

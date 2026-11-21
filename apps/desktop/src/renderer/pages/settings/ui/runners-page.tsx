@@ -7,15 +7,16 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useDesktopRunner } from "@/shared/hooks/use-desktop-runner"
+import { useNow } from "@/shared/hooks/use-now"
 import { apiOrigin } from "@/shared/lib/desktop"
 import { useAlert } from "@/shared/ui/alert"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
-import { Delayed } from "@/shared/ui/delayed"
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog"
@@ -23,13 +24,27 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
-import { Check, Copy, Laptop, MoreHorizontal, Plus } from "@/shared/ui/icons"
-import { SettingsEmptyState, SettingsList, SettingsStatus } from "@/shared/ui/settings-panel"
+import { IconButton } from "@/shared/ui/icon-button"
+import {
+  Check,
+  Copy,
+  Laptop,
+  MoreHorizontal,
+  PencilLine,
+  Plus,
+  Trash2,
+  Unplug,
+} from "@/shared/ui/icons"
+import { PageHeader } from "@/shared/ui/page-header"
+import { SettingsList, SettingsStatus } from "@/shared/ui/settings-panel"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
+import { LASTING_TOAST, toast } from "@/shared/ui/toast"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
-import { SettingsHeader } from "./settings-layout"
+import { exactTime, timeAgo } from "../model/relative-time"
 import { ThisComputerCard } from "./this-computer-card"
 
 const ENGINE_LABEL: Record<RunnerSummary["engines"][number], string> = {
@@ -38,17 +53,37 @@ const ENGINE_LABEL: Record<RunnerSummary["engines"][number], string> = {
 }
 
 /** "Runs Claude Code and Codex", or what the row says instead when there is something to tell. */
-function detailLine(runner: RunnerSummary): string {
-  if (runner.outdated) return "Install the latest runner on it, then restart it."
+function runsLine(runner: RunnerSummary): string {
+  if (runner.outdated) return "Update Vex on it, then restart it."
 
   const names = runner.engines.map((engine) => ENGINE_LABEL[engine])
-  const runs = names.length === 0 ? "No engine set up on it yet" : `Runs ${names.join(" and ")}`
 
-  if (runner.online) return runs
+  return names.length === 0 ? "No engine set up on it yet" : `Runs ${names.join(" and ")}`
+}
 
-  return runner.lastSeenAt
-    ? `${runs} · last seen ${new Date(runner.lastSeenAt).toLocaleString()}`
-    : `${runs} · never connected`
+/**
+ * A computer's detail line: what it runs and, while it is offline, when it was last seen, as a
+ * relative time with the exact moment in the title.
+ */
+function RunnerDetail({ runner }: { runner: RunnerSummary }) {
+  const now = useNow(60_000)
+  const runs = runsLine(runner)
+
+  if (runner.online || runner.outdated) return <>{runs}</>
+
+  if (!runner.lastSeenAt) return <>{runs} · never connected</>
+
+  return (
+    <>
+      {runs} ·{" "}
+      <time
+        dateTime={new Date(runner.lastSeenAt).toISOString()}
+        title={exactTime(runner.lastSeenAt)}
+      >
+        last seen {timeAgo(runner.lastSeenAt, now)}
+      </time>
+    </>
+  )
 }
 
 /** Computers: the user's own machines, running CLI bots with their own logins and files. */
@@ -89,8 +124,9 @@ export function RunnersPage() {
 
   const uninstalling = useActionMutation({
     mutationFn: (runnerId: string) => actions.uninstallRunner(runnerId),
-    successMessage: "Runner service uninstalled",
-    errorMessage: "Could not uninstall the runner",
+    successMessage: (_data, runnerId) =>
+      `Vex uninstalled from ${runners?.find((runner) => runner.id === runnerId)?.name ?? "the computer"}`,
+    errorMessage: "Could not uninstall Vex from the computer",
   })
   const provisionCloud = useActionMutation({
     mutationFn: actions.provisionManagedComputer,
@@ -114,8 +150,6 @@ export function RunnersPage() {
   const pairedOnline =
     pairing !== null &&
     !!runners?.some((runner) => runner.online && !pairing.before.includes(runner.id))
-  const failure = list.error
-  const error = failure ? errorMessage(failure, "Could not update your computers.") : null
 
   async function onRename(runner: RunnerSummary) {
     const name = await alert.prompt({
@@ -135,7 +169,7 @@ export function RunnersPage() {
       title: `Remove ${runner.name}?`,
       description: "Bots set to run on it need another computer until you add it again.",
       destructive: true,
-      confirmLabel: "Remove",
+      confirmLabel: "Remove computer",
     })
 
     if (confirmed) deletion.mutate(runner.id)
@@ -143,7 +177,7 @@ export function RunnersPage() {
 
   async function onUninstall(runner: RunnerSummary) {
     const confirmed = await alert.confirm({
-      title: `Uninstall runner on ${runner.name}?`,
+      title: `Uninstall Vex from ${runner.name}?`,
       description:
         "Its login service and local pairing are removed. Workspace files are kept on the computer.",
       destructive: true,
@@ -155,9 +189,9 @@ export function RunnersPage() {
 
   async function onRemoveCloud() {
     const confirmed = await alert.confirm({
-      title: "Remove your cloud computer?",
+      title: "Delete your cloud computer?",
       description: "This permanently deletes the computer and the files stored on it.",
-      confirmLabel: "Remove",
+      confirmLabel: "Delete cloud computer",
       destructive: true,
     })
 
@@ -169,7 +203,7 @@ export function RunnersPage() {
 
   return (
     <>
-      <SettingsHeader
+      <PageHeader
         title="Computers"
         description="Where Claude Code and Codex bots run, with that computer's own logins and files."
         action={
@@ -191,7 +225,11 @@ export function RunnersPage() {
               <span className="grid min-w-0 flex-1 gap-0.5">
                 <span className="font-medium">Vex cloud computer</span>
                 <span className="text-xs text-muted-foreground">
-                  {cloudRunner ? detailLine(cloudRunner) : "One computer for all your bots"}
+                  {cloudRunner ? (
+                    <RunnerDetail runner={cloudRunner} />
+                  ) : (
+                    "One computer for all your bots"
+                  )}
                 </span>
               </span>
               {cloudState === "ready" ? (
@@ -211,39 +249,34 @@ export function RunnersPage() {
               ) : null}
               {cloudRunnerId ? (
                 <Button
-                  variant="ghost"
+                  variant="destructive-outline"
                   size="sm"
                   disabled={cloudBusy}
                   onClick={() => void onRemoveCloud()}
                 >
-                  {cloudState === "removing" ? "Continue removal" : "Remove"}
+                  {cloudState === "removing" ? "Continue deleting" : "Delete…"}
                 </Button>
               ) : null}
             </li>
           </SettingsList>
         ) : null}
-        {runners === null && !error ? (
-          <Delayed>
-            <p className="text-sm text-muted-foreground">Loading…</p>
-          </Delayed>
-        ) : null}
+        {runners === null && !list.isError ? <LoadingState>Loading computers…</LoadingState> : null}
         {pairedRunners && pairedRunners.length > 0 ? (
           <SettingsList>
             {pairedRunners.map((runner) => (
-              <li
-                key={runner.id}
-                className="flex min-h-14 items-center gap-3 p-4 text-md transition-colors hover:bg-hover"
-              >
+              <li key={runner.id} className="flex min-h-14 items-center gap-3 p-4 text-md">
                 <Laptop aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                 <span className="grid min-w-0 flex-1 gap-0.5">
                   <span className="flex min-w-0 items-center gap-2">
-                    <span className="truncate font-medium">{runner.name}</span>
+                    <span className="truncate font-medium" title={runner.name}>
+                      {runner.name}
+                    </span>
                     {runner.id === thisComputerId ? (
                       <Badge variant="secondary">This computer</Badge>
                     ) : null}
                   </span>
                   <span className="truncate text-xs text-muted-foreground">
-                    {detailLine(runner)}
+                    <RunnerDetail runner={runner} />
                   </span>
                 </span>
                 <SettingsStatus tone={runner.online ? "success" : "muted"}>
@@ -265,14 +298,17 @@ export function RunnersPage() {
           </SettingsList>
         ) : null}
         {empty ? (
-          <SettingsEmptyState>
-            No computers yet. Add one to run Claude Code and Codex turns on it.
-          </SettingsEmptyState>
+          <EmptyState
+            title="No computers yet"
+            description="Add one to run Claude Code and Codex turns on it."
+          />
         ) : null}
-        {error ? (
-          <p className="text-md text-destructive" role="alert">
-            {error}
-          </p>
+        {list.isError ? (
+          <ErrorState
+            message={errorMessage(list.error, "Couldn't load your computers.")}
+            onRetry={() => void list.refetch()}
+            retrying={list.isFetching}
+          />
         ) : null}
       </div>
       <PairDialog
@@ -303,14 +339,13 @@ function RunnerMenu({
 }) {
   return (
     <DropdownMenu>
-      <IconTooltip label="Computer actions">
+      <IconTooltip label={`More for ${name}`}>
         <DropdownMenuTrigger
           render={
             <Button
               variant="ghost"
               size="icon-sm"
-              className="text-muted-foreground"
-              aria-label={`${name} actions`}
+              className="rounded-md text-muted-foreground"
               disabled={busy}
             />
           }
@@ -318,16 +353,22 @@ function RunnerMenu({
           <MoreHorizontal aria-hidden="true" />
         </DropdownMenuTrigger>
       </IconTooltip>
-      <DropdownMenuContent align="end" className="w-40">
-        <DropdownMenuItem onClick={onRename}>Rename</DropdownMenuItem>
-        <DropdownMenuItem variant="destructive" onClick={onRemove}>
-          Remove
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuItem onClick={onRename}>
+          <PencilLine aria-hidden="true" />
+          Rename…
         </DropdownMenuItem>
+        <DropdownMenuSeparator />
         {canUninstall ? (
           <DropdownMenuItem variant="destructive" onClick={onUninstall}>
-            Uninstall runner service
+            <Unplug aria-hidden="true" />
+            Uninstall from this computer…
           </DropdownMenuItem>
         ) : null}
+        <DropdownMenuItem variant="destructive" onClick={onRemove}>
+          <Trash2 aria-hidden="true" />
+          Remove…
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -351,18 +392,27 @@ function PairDialog({
       : `curl -fsSL '${origin}/runner/install.sh' | bash -s -- '${origin}'`
 
   async function onCopy() {
-    await navigator.clipboard.writeText(command)
-    setCopied(true)
+    try {
+      await navigator.clipboard.writeText(command)
+      setCopied(true)
+    } catch {
+      toast.error("Couldn't copy the command", {
+        description: "Select it and copy it by hand.",
+        duration: LASTING_TOAST,
+      })
+    }
+  }
+
+  function close() {
+    setCopied(false)
+    onClose()
   }
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) {
-          setCopied(false)
-          onClose()
-        }
+        if (!next) close()
       }}
     >
       <DialogContent className="sm:max-w-2xl">
@@ -379,16 +429,14 @@ function PairDialog({
             <code className="min-w-0 flex-1 rounded-md border bg-chat-code-surface px-3 py-2 text-xs break-all">
               {command}
             </code>
-            <IconTooltip label="Copy install command">
-              <Button
-                variant="outline"
-                size="icon"
-                aria-label="Copy install command"
-                onClick={() => void onCopy()}
-              >
-                {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-              </Button>
-            </IconTooltip>
+            <IconButton
+              label={copied ? "Copied" : "Copy install command"}
+              variant="outline"
+              size="md"
+              onClick={() => void onCopy()}
+            >
+              {copied ? <Check /> : <Copy />}
+            </IconButton>
           </div>
         </div>
         <output className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -400,6 +448,11 @@ function PairDialog({
             "Waiting for the computer to connect."
           )}
         </output>
+        {online ? (
+          <DialogFooter>
+            <Button onClick={close}>Done</Button>
+          </DialogFooter>
+        ) : null}
       </DialogContent>
     </Dialog>
   )

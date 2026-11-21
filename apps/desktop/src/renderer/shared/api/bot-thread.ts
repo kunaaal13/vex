@@ -514,7 +514,7 @@ export function useBotThread(
 
       // Keep the chat live past the missing replay; the next replay reloads the window whole.
       advanceReplay({ type: "fail" })
-      setError(describeFailure(cause, "Could not load this chat. Try again.").message)
+      setError(describeFailure(cause, "Could not load this chat.").message)
       setReady(true)
     }
   }
@@ -586,13 +586,23 @@ export function useBotThread(
     [bot, threadId],
   )
 
-  /** Runs one queue or stop action on the bot, reporting a failure like a send. */
+  /**
+   * Runs one queue or stop action on the bot, reporting a failure like a send. Resolves true once
+   * the bot applied it, so a caller can confirm (or offer Undo) only after it really happened.
+   */
   const act = useCallback(
-    async (method: "stop" | "steer" | "unqueue" | "resumeQueue" | "dismissLimit", id?: number) => {
+    async (
+      method: "stop" | "steer" | "unqueue" | "resumeQueue" | "dismissLimit",
+      id?: number,
+    ): Promise<boolean> => {
       try {
         await bot.call(method, [isUndefined(id) ? { threadId } : { threadId, id }])
+
+        return true
       } catch (cause) {
         setError(describeFailure(cause, "That did not work. Try again.").message)
+
+        return false
       }
     },
     [bot, threadId],
@@ -920,7 +930,9 @@ export function useBotThread(
   useEffect(markRead, [markRead])
   useEventListener("visibilitychange", markRead, { enabled: markSeen })
 
-  const stop = useCallback(() => act("stop"), [act])
+  const stop = useCallback(async () => {
+    await act("stop")
+  }, [act])
 
   return {
     ...(historyView?.view ?? view),
@@ -958,6 +970,7 @@ export function useBotThread(
     queue,
     stop,
     steer: (id: number) => act("steer", id),
+    /** Removes a queued message; false (with `error` set) when the bot could not. */
     unqueue: (id: number) => act("unqueue", id),
     /** Rewrites a queued message that has not started; false (with `error` set) when it had. */
     updateQueued: async (id: number, text: string) => {

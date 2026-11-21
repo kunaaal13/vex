@@ -10,6 +10,7 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { Badge } from "@/shared/ui/badge"
+import { Button } from "@/shared/ui/button"
 import {
   Command,
   CommandEmpty,
@@ -18,6 +19,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/shared/ui/command"
+import { Delayed } from "@/shared/ui/delayed"
 import { Folder, FolderPlus, House, Plus } from "@/shared/ui/icons"
 import { PopoverContent } from "@/shared/ui/popover"
 
@@ -85,8 +87,8 @@ export function ProjectChoices({
     <PopoverContent side="top" align="start" className="w-80 p-0">
       <Command>
         <CommandInput placeholder="Search projects" />
-        <CommandList>
-          <CommandEmpty>No projects or folders match</CommandEmpty>
+        <CommandList label="Projects">
+          <CommandEmpty>No projects or folders match.</CommandEmpty>
           <CommandGroup heading="Projects">
             <CommandItem
               value={`${HOME_VALUE} ${bot.name}`}
@@ -110,8 +112,13 @@ export function ProjectChoices({
               >
                 <Folder aria-hidden="true" />
                 <span className="grid min-w-0 flex-1">
-                  <span className="truncate">{project.name}</span>
-                  <span className="truncate font-mono text-2xs text-muted-foreground">
+                  <span className="truncate" title={project.name}>
+                    {project.name}
+                  </span>
+                  <span
+                    className="truncate font-mono text-2xs text-muted-foreground"
+                    title={project.path}
+                  >
                     {project.path}
                   </span>
                 </span>
@@ -123,12 +130,27 @@ export function ProjectChoices({
               <p className="px-2 py-1.5 text-xs text-muted-foreground">{problem}</p>
             ) : null}
             {problem === null && listing.isPending ? (
-              <p className="px-2 py-1.5 text-xs text-muted-foreground">Loading folders…</p>
+              <Delayed>
+                <output className="block px-2 py-1.5 text-xs text-muted-foreground">
+                  Loading folders…
+                </output>
+              </Delayed>
             ) : null}
             {listing.error ? (
-              <p className="px-2 py-1.5 text-xs text-destructive" role="alert">
-                Could not list the folders. Try again.
-              </p>
+              <div
+                className="flex flex-wrap items-center gap-x-2 px-2 py-1.5 text-xs text-destructive"
+                role="alert"
+              >
+                <p>Could not list the folders.</p>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  disabled={listing.isFetching}
+                  onClick={() => void listing.refetch()}
+                >
+                  Try again
+                </Button>
+              </div>
             ) : null}
             {folders.map((dir) => (
               <CommandItem

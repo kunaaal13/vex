@@ -3,7 +3,7 @@ import type { FailedReply, UserErrorKind } from "@vex/core/chat/user-errors"
 
 import { Button } from "@/shared/ui/button"
 import { CircleAlert, Copy, RotateCcw, StepForward } from "@/shared/ui/icons"
-import { toast } from "@/shared/ui/toast"
+import { LASTING_TOAST, toast } from "@/shared/ui/toast"
 
 /** Where a kind's fix lives in Settings; kinds without one offer Try again. */
 const SETTINGS_FIX: Partial<
@@ -46,7 +46,7 @@ export function FailedReplyNote({
   return (
     <div
       role="alert"
-      className="mt-2 grid gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2"
+      className="mt-2 grid gap-2 rounded-lg border border-destructive-edge bg-destructive-tint px-3 py-2"
     >
       <p className="flex gap-2 text-sm">
         <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
@@ -54,8 +54,7 @@ export function FailedReplyNote({
       </p>
       {retryable && ranTools ? (
         <p className="text-xs text-muted-foreground">
-          The bot already used tools here, so sending the same message could repeat them. Continue
-          puts a message in the composer that asks it to check what already happened, then finish.
+          The bot had already used tools, so Continue asks it to check what happened and finish.
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
@@ -87,7 +86,7 @@ export function FailedReplyNote({
             onClick={() => {
               void navigator.clipboard.writeText(failure.ref).then(
                 () => toast.success("Reference copied"),
-                () => toast.error("Could not copy"),
+                () => toast.error("Could not copy the reference", { duration: LASTING_TOAST }),
               )
             }}
           >

@@ -26,7 +26,10 @@ import {
 import { FieldErrors } from "@/shared/ui/form-field"
 import { FileText, Loader2, Plus } from "@/shared/ui/icons"
 import { MarkdownEditor } from "@/shared/ui/markdown-editor"
-import { SettingsCard, SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
+import { SettingsList, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
+
+import { fullTime, timeAgo } from "../model/moments"
 
 /** The bot's main notes file, read into every prompt. */
 const MAIN_FILE = "MEMORY.md"
@@ -65,7 +68,6 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
   const [editing, setEditing] = useState<Editing>(null)
 
   const files = list.data ?? null
-  const error = list.error ? errorMessage(list.error, "Could not load memory. Try again.") : null
   const hasMain = files?.some((file) => file.path === MAIN_FILE) ?? false
   const hasFiles = files !== null && files.length > 0
   const showHistory = hasFiles || (pastRevisions.data?.length ?? 0) > 0
@@ -79,7 +81,7 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
       title: `Delete ${path}?`,
       description: "The bot forgets what it says. You can bring it back from History.",
       destructive: true,
-      confirmLabel: "Delete",
+      confirmLabel: "Delete file",
     })
 
     if (!remove) return
@@ -131,59 +133,71 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
         </>
       }
     >
+      {!files && list.isError ? (
+        <ErrorState
+          message="Couldn't load memory."
+          onRetry={() => void list.refetch()}
+          retrying={list.isFetching}
+        />
+      ) : null}
+      {!files && !list.isError ? <LoadingState>Loading memory…</LoadingState> : null}
       {files?.length === 0 ? (
-        <SettingsEmptyState>
-          <p className="max-w-sm">No memory yet. The bot adds notes as it learns.</p>
-          <Button onClick={onCreate}>
-            <Plus aria-hidden="true" /> Start {MAIN_FILE}
-          </Button>
-        </SettingsEmptyState>
+        <EmptyState
+          title="No memory yet"
+          description="The bot adds notes as it learns."
+          action={
+            <Button onClick={onCreate}>
+              <Plus aria-hidden="true" /> Start {MAIN_FILE}
+            </Button>
+          }
+        />
       ) : null}
       {hasFiles ? (
-        <SettingsCard>
-          <ul className="divide-y divide-border">
-            {files.map((file) => (
-              <li key={file.path} className="grid gap-2 px-3 py-2.5">
-                <div className="flex items-center justify-between gap-3">
+        <SettingsList>
+          {files.map((file) => (
+            <li key={file.path}>
+              <SettingsRow
+                icon={<FileText aria-hidden="true" />}
+                title={
                   <button
                     type="button"
-                    className="flex min-w-0 items-center gap-2 text-left hover:underline"
+                    className="max-w-full min-w-0 cursor-pointer truncate rounded-xs text-left font-mono text-sm underline-offset-4 outline-none hover:underline focus-visible:focus-ring"
+                    title={file.path}
                     onClick={() => setEditing({ path: file.path, isNew: false })}
                   >
-                    <FileText
-                      className="size-4 shrink-0 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                    <code className="truncate text-sm">{file.path}</code>
-                    {file.path === MAIN_FILE ? (
-                      <span className="shrink-0 text-xs text-muted-foreground">
-                        in every prompt
-                      </span>
-                    ) : null}
+                    {file.path}
                   </button>
-                  <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
-                    {kb(file.size)} · {new Date(file.updatedAt).toLocaleDateString()}
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      className="text-muted-foreground hover:text-destructive"
-                      disabled={deletion.isPending}
-                      onClick={() => void onDelete(file.path, file.rev)}
+                }
+                status={
+                  <span className="tabular-nums">
+                    {file.path === MAIN_FILE ? "In every prompt · " : null}
+                    {kb(file.size)} · Updated{" "}
+                    <time
+                      dateTime={new Date(file.updatedAt).toISOString()}
+                      title={fullTime(file.updatedAt)}
                     >
-                      Delete
-                    </Button>
+                      {timeAgo(file.updatedAt)}
+                    </time>
                   </span>
-                </div>
+                }
+                control={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-muted-foreground hover:text-destructive"
+                    aria-label={`Delete ${file.path}…`}
+                    disabled={deletion.isPending}
+                    onClick={() => void onDelete(file.path, file.rev)}
+                  >
+                    Delete…
+                  </Button>
+                }
+              >
                 {file.path === MAIN_FILE ? <MemoryGauge size={file.size} /> : null}
-              </li>
-            ))}
-          </ul>
-        </SettingsCard>
-      ) : null}
-      {error ? (
-        <p className="px-1 text-xs text-destructive" role="alert">
-          {error}
-        </p>
+              </SettingsRow>
+            </li>
+          ))}
+        </SettingsList>
       ) : null}
       <Dialog
         open={editing !== null}
@@ -369,23 +383,28 @@ function MemoryEditor({
   )
 }
 
+/** The gauge's fill: plain, then warning as it nears the budget, then destructive past it. */
+function gaugeFill(share: number): string {
+  if (share >= 1) return "bg-destructive"
+
+  if (share >= 0.8) return "bg-warning"
+
+  return "bg-muted-foreground"
+}
+
 /** How full MEMORY.md is against its budget; past it, the oldest entries move to the archive. */
 function MemoryGauge({ size }: { size: number }) {
   const share = Math.min(1, size / MEMORY_CHAR_BUDGET)
 
   return (
-    <div className="grid gap-1 pl-6">
+    <div className="mt-3 grid gap-1 sm:pl-7">
       <div className="h-1 overflow-hidden rounded-full bg-secondary">
         <div
-          className={cn(
-            "h-full rounded-full bg-muted-foreground/50",
-            share >= 0.8 && "bg-warning",
-            share >= 1 && "bg-destructive",
-          )}
+          className={cn("h-full rounded-full", gaugeFill(share))}
           style={{ width: `${Math.round(share * 100)}%` }}
         />
       </div>
-      <p className="text-2xs text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         {size.toLocaleString()} of {MEMORY_CHAR_BUDGET.toLocaleString()} characters
         {share >= 0.8 ? ` · past this, the oldest entries move to ${ARCHIVE_FILE}` : ""}
       </p>

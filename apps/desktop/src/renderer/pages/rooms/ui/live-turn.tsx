@@ -49,6 +49,7 @@ export function LiveTurn({
       shortcuts={card.id === firstOpenCard?.id}
       openBrowser={liveView}
       provideSecret={secrets.provide}
+      botId={bot.id}
       nested={inRow}
     />
   )

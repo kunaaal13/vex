@@ -32,6 +32,9 @@ const PLACEMENT = {
   page: { form: "grid gap-6", body: "grid gap-6", submit: "w-full", submitSize: "lg" },
 } satisfies Record<RoomFormPlacement, PlacementLook>
 
+/** How a room behaves, said once: the room form and the empty room both say it. */
+export const ROOM_BEHAVIOUR = "Each bot answers in turn. Use @ to ask just one."
+
 /** The engine's short name ("Codex", "Claude Code") for a bot's row. */
 const engineName = (bot: Bot) => engineById(bot.engineId)?.label.split(" (")[0] ?? bot.engineId
 
@@ -43,6 +46,7 @@ export function RoomForm({
   bots,
   initial,
   submitLabel,
+  successMessage = "Room saved",
   onSubmit,
   onCancel,
   aside,
@@ -51,6 +55,8 @@ export function RoomForm({
   bots: Bot[]
   initial: { name: string; botIds: number[] }
   submitLabel: string
+  /** The toast after a save ("Room created" for a new room). */
+  successMessage?: string
   onSubmit: (input: { name: string; botIds: number[] }) => Promise<void>
   onCancel?: (() => void) | undefined
   aside?: ReactNode
@@ -58,7 +64,7 @@ export function RoomForm({
 }) {
   const save = useActionMutation({
     mutationFn: (value: CreateRoomInput) => onSubmit(CreateRoomInput.parse(value)),
-    successMessage: "Room saved",
+    successMessage,
     errorMessage: "Could not save room",
   })
 
@@ -148,7 +154,7 @@ export function RoomForm({
             )}
           </form.Field>
           <p className="px-1 text-xs text-muted-foreground">
-            Every member answers each message. @mention one to ask only that bot.
+            Pick at least one bot. {ROOM_BEHAVIOUR}
           </p>
         </SettingsSection>
       </div>

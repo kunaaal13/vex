@@ -1,17 +1,16 @@
 import { StandingPermissionsPanel } from "@/features/standing-permissions"
 import { useHubActions } from "@/shared/api/hub"
+import { PageHeader } from "@/shared/ui/page-header"
 
-import { SettingsHeader } from "./settings-layout"
-
-/** Global standing permissions page for everyday allow/never rules across all assistants. */
+/** Global standing permissions page for everyday allow/never rules across all bots. */
 export function PermissionsPage() {
   const { userId } = useHubActions()
 
   return (
     <>
-      <SettingsHeader
+      <PageHeader
         title="Permissions"
-        description="Plain-English rules saved from your chats or added here. Assistants ask you naturally before doing anything risky unless a rule covers it."
+        description="Rules saved from your chats or added here. Bots ask before anything risky unless a rule covers it."
       />
       <StandingPermissionsPanel userId={userId} />
     </>

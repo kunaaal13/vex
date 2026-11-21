@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
-import { errorMessage } from "@vex/core/shared/errors"
 import {
   TEMPLATE_CATEGORIES,
   TemplateCategory,
@@ -21,6 +20,7 @@ import { Label } from "@/shared/ui/label"
 import { QUIET_LINK } from "@/shared/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
+import { ErrorState, LoadingState } from "@/shared/ui/state-view"
 
 const CATEGORY_ITEMS = TEMPLATE_CATEGORIES.map((category) => ({
   value: category,
@@ -88,16 +88,12 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
 
   const saving = publish.isPending
 
-  const error = publication.error
-    ? errorMessage(publication.error, "Could not load template.")
-    : null
-
   async function onUnpublish(template: TemplateListing) {
     const confirmed = await alert.confirm({
       title: `Unpublish ${template.name}?`,
       description:
         "It leaves the gallery for everyone. Bots people already added from it keep working.",
-      confirmLabel: "Unpublish",
+      confirmLabel: "Unpublish template",
       destructive: true,
     })
 
@@ -106,7 +102,17 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
     unpublish.mutate(template.id)
   }
 
-  if (publication.isPending) return null
+  if (publication.isError && publication.data === undefined) {
+    return (
+      <ErrorState
+        message="Couldn't load this bot's template."
+        onRetry={() => void publication.refetch()}
+        retrying={publication.isFetching}
+      />
+    )
+  }
+
+  if (publication.isPending) return <LoadingState>Loading template…</LoadingState>
 
   return (
     <div className="grid gap-12">
@@ -193,7 +199,6 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
                 </form.Field>
               ))}
             </fieldset>
-            {error ? <p className="text-md text-destructive">{error}</p> : null}
             <Button type="submit" size="lg" className="w-full" disabled={saving}>
               {submitLabel(saving, published !== null)}
             </Button>

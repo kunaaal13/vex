@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
 import {
   ConnectObsidianVault as ConnectSchema,
@@ -21,6 +22,7 @@ import {
 import { FieldErrors } from "@/shared/ui/form-field"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
+import { QUIET_LINK } from "@/shared/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 import { Switch } from "@/shared/ui/switch"
 
@@ -63,7 +65,7 @@ function AccessFields({
           <ul className="grid gap-2 sm:grid-cols-2">
             {bots.map((bot) => (
               <li key={bot.id} className="flex items-center justify-between gap-3 text-sm">
-                <label htmlFor={`${id}-bot-${bot.id}`} className="truncate">
+                <label htmlFor={`${id}-bot-${bot.id}`} className="truncate" title={bot.name}>
                   {bot.name}
                 </label>
                 <Switch
@@ -185,9 +187,12 @@ export function ConnectVaultDialog({
         </DialogHeader>
         <form className="grid gap-4" onSubmit={onSubmit}>
           {runners.length === 0 ? (
-            <output className="text-sm text-warning">
-              No online computer has the Obsidian runner yet. Update a runner in Settings →
-              Computers, then try again.
+            <output className="text-sm text-warning-text">
+              No online computer can open Obsidian vaults yet. Update Vex on a computer in{" "}
+              <Link to="/settings/runners" className={QUIET_LINK}>
+                Computers
+              </Link>
+              , then try again.
             </output>
           ) : (
             <div className="grid gap-1.5">

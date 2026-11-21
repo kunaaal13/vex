@@ -6,11 +6,11 @@ import { useDesktopQuitPreference } from "@/shared/hooks/use-desktop-quit-prefer
 import { desktopBridge } from "@/shared/lib/desktop"
 import { SETTINGS_SECTIONS } from "@/shared/lib/settings-sections"
 import { ChevronRight } from "@/shared/ui/icons"
+import { PageHeader } from "@/shared/ui/page-header"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
 import { SandboxCard } from "./sandbox-card"
-import { SettingsHeader } from "./settings-layout"
 
 /** The groups that only Advanced lists, in nav order. */
 const ADVANCED_GROUPS = [{ group: "What bots can use", title: "Bot tools" }] as const
@@ -25,7 +25,7 @@ export function AdvancedPage() {
 
   return (
     <>
-      <SettingsHeader
+      <PageHeader
         title="Advanced"
         description="Extra controls, and the settings most people never need to open."
       />
@@ -33,7 +33,7 @@ export function AdvancedPage() {
         <SettingsCard>
           <SettingsRow
             title="Advanced mode"
-            description="Show more controls, and metal finishes on the orb and composer."
+            description="Show more controls and a metal orb."
             control={
               <Switch aria-label="Advanced mode" checked={advanced} onCheckedChange={setAdvanced} />
             }

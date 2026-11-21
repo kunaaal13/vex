@@ -11,7 +11,7 @@ test("linkLook colours by CI, then review, and by how a closed item ended", () =
     "bg-warning",
   )
   expect(linkLook({ state: "draft", ci: "pending", review: null }).dot).toBe("bg-info")
-  expect(linkLook({ state: "open", ci: null, review: null }).dot).toBe("bg-muted-foreground/50")
+  expect(linkLook({ state: "open", ci: null, review: null }).dot).toBe("bg-muted-foreground")
   expect(linkLook({ state: "merged", ci: "failing", review: null })).toEqual({
     dot: "bg-brand",
     label: "Merged",

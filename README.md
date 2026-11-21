@@ -2,7 +2,15 @@
 
 A personal team of AI bots in a desktop app, backed by Cloudflare. Each user owns a roster of bots with their own roles, models, memory, tools and routines. Bots run on API models (Workers AI, your own keys) or your Codex or Claude Code subscription through the unmodified vendor CLI. Vector is the setup bot that builds and configures the team through conversation.
 
-A bot keeps its identity across chats and engines. Rooms bring several bots into one conversation; the Inbox collects approvals, findings and commitments. Projects bind chats to folders or worktrees on your runners. Connections and skills are shared with selected bots, while accounts and work remain user-owned.
+A bot keeps its identity across chats and engines. Rooms bring several bots into one conversation; the Inbox collects approvals, findings and commitments. Projects bind chats to folders or worktrees on your computers. Connections and skills are shared with selected bots, while accounts and work remain user-owned.
+
+## Vocabulary
+
+Interface copy uses these words, in sentence case. Code identifiers may keep older names (`runner`).
+
+- **Bot**: a member of the user's team, never "assistant". **New bot** is the entry point everywhere; **Create bot** is only the new-bot form's submit button.
+- **Computer**: a machine bots run on, never "runner" in copy. A **Vex cloud computer** is the hosted one; **this Vex** is the user's workspace.
+- **Commitment**: something the Inbox tracks for the user (its filter tab is Commitments).
 
 ## Features
 

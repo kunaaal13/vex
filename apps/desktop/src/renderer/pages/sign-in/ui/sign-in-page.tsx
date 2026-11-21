@@ -8,6 +8,7 @@ import { desktopBridge } from "@/shared/lib/desktop"
 import { AuthLayout } from "@/shared/ui/auth-layout"
 import { Button } from "@/shared/ui/button"
 import { Loader2 } from "@/shared/ui/icons"
+import { QUIET_LINK } from "@/shared/ui/page-header"
 
 const HANDOFF_WAIT_MS = 10 * 60_000
 const HANDOFF_KEY = "vex-sign-in-handoff"
@@ -211,7 +212,7 @@ export function SignInPage({
         inApp ? (
           "New to Vex? Sign up in the browser, by invite."
         ) : (
-          <a className="underline underline-offset-4" href="/welcome">
+          <a className={QUIET_LINK} href="/welcome">
             Already paid? Get access
           </a>
         )
@@ -246,7 +247,7 @@ export function SignInPage({
                 className="text-sm text-foreground"
                 onClick={cancelSignIn}
               >
-                Cancel
+                Cancel sign-in
               </Button>
             </p>
           ) : null}

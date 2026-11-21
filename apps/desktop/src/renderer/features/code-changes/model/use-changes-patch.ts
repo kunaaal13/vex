@@ -42,5 +42,10 @@ export function useChangesPatch(
     [patch, seq, scope],
   )
 
-  return { files, loading: query.isPending && seq !== null, error: query.error }
+  return {
+    files,
+    loading: query.isPending && seq !== null,
+    error: query.error,
+    retry: () => void query.refetch(),
+  }
 }

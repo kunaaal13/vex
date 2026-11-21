@@ -19,7 +19,7 @@ const TONES = {
   wait: { dot: "bg-info" },
   good: { dot: "bg-success" },
   done: { dot: "bg-brand" },
-  off: { dot: "bg-muted-foreground/50" },
+  off: { dot: "bg-muted-foreground" },
 } satisfies Record<Tone, ToneLook>
 
 const STATE_WORDS = {

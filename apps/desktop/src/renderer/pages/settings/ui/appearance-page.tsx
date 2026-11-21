@@ -34,17 +34,18 @@ import {
   type VariantTheme,
   withPreset,
 } from "@/shared/lib/theme-tokens"
+import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import { CodeDiff, diffOfTexts } from "@/shared/ui/code-diff"
 import { TextureSample } from "@/shared/ui/effects/ambient-background"
 import { Check, ChevronDown, Monitor, Moon, Sun } from "@/shared/ui/icons"
+import { PageHeader } from "@/shared/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 import { Slider } from "@/shared/ui/slider"
 import { Switch } from "@/shared/ui/switch"
 
-import { SettingsHeader } from "./settings-layout"
 import { ThemeColorsEditor } from "./theme-colors-editor"
 
 const THEME_ICON: Record<Theme, typeof Sun> = { system: Monitor, light: Sun, dark: Moon }
@@ -131,10 +132,10 @@ function ThemeSection({ theme, setTheme }: { theme: Theme; setTheme: (theme: The
               />
               <span
                 className={cn(
-                  "relative block aspect-[16/10] overflow-hidden rounded-xl border transition-[border-color,box-shadow] peer-focus-visible:focus-ring",
-                  selected
-                    ? "border-primary ring-2 ring-primary/30"
-                    : "border-border hover:border-foreground/25",
+                  "relative block aspect-[16/10] overflow-hidden rounded-xl border transition-[border-color] peer-focus-visible:focus-ring",
+                  // The chosen tile is marked by a full-ink edge and the check, not a second ring
+                  // that reads as focus.
+                  selected ? "border-foreground" : "border-border hover:border-control-edge",
                 )}
               >
                 {option === "system" ? (
@@ -175,6 +176,7 @@ function ThemeSection({ theme, setTheme }: { theme: Theme; setTheme: (theme: The
 
 /** The curated looks, one click each, plus the texture every look shares. */
 function StyleSection() {
+  const alert = useAlert()
   const { colors, setColors } = useThemeColors()
   const shown = useAppearance()
   const [texture, setTexture] = useBackgroundStyle()
@@ -185,7 +187,17 @@ function StyleSection() {
     chooseCodeTheme(ALL_PRESETS.find((preset) => preset.id === id)?.code ?? DEFAULT_CODE_THEME)
   }
 
-  function restoreDefaults() {
+  async function restoreDefaults() {
+    const restore = await alert.confirm({
+      title: "Restore the default appearance?",
+      description:
+        "Theme, look, texture and code theme go back to Vex's defaults, and your edits to the Vex look are lost.",
+      confirmLabel: "Restore defaults",
+      destructive: true,
+    })
+
+    if (!restore) return
+
     setColors({
       light: restoreDefaultColors(colors.light),
       dark: restoreDefaultColors(colors.dark),
@@ -199,8 +211,8 @@ function StyleSection() {
     <SettingsSection
       title="Style"
       action={
-        <Button variant="ghost" size="sm" onClick={restoreDefaults}>
-          Restore defaults
+        <Button variant="outline" size="sm" onClick={() => void restoreDefaults()}>
+          Restore defaults…
         </Button>
       }
     >
@@ -223,10 +235,10 @@ function StyleSection() {
               />
               <span
                 className={cn(
-                  "relative block aspect-[16/10] overflow-hidden rounded-xl border transition-[border-color,box-shadow] peer-focus-visible:focus-ring",
-                  selected
-                    ? "border-primary ring-2 ring-primary/30"
-                    : "border-border hover:border-foreground/25",
+                  "relative block aspect-[16/10] overflow-hidden rounded-xl border transition-[border-color] peer-focus-visible:focus-ring",
+                  // The chosen tile is marked by a full-ink edge and the check, not a second ring
+                  // that reads as focus.
+                  selected ? "border-foreground" : "border-border hover:border-control-edge",
                 )}
               >
                 <LookPreview
@@ -469,7 +481,7 @@ export function AppearancePage() {
 
   return (
     <>
-      <SettingsHeader
+      <PageHeader
         title="Appearance"
         description="How Vex looks on this computer. Pick a theme, then a look; advanced colour work is below."
       />
@@ -479,7 +491,7 @@ export function AppearancePage() {
         <summary className="flex min-h-7 cursor-pointer list-none items-center justify-between text-sm font-medium text-foreground outline-none focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
           Colour and device options
           <ChevronDown
-            className="size-4 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"
+            className="size-4 text-muted-foreground transition-[rotate] group-open:rotate-180 motion-reduce:transition-none"
             aria-hidden="true"
           />
         </summary>

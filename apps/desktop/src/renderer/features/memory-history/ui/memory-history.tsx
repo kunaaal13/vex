@@ -2,7 +2,6 @@ import { type QueryKey, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { MemoryRevision, RestoreMemoryInput } from "@vex/core/memory/history-schema"
 import { lineDiff } from "@vex/core/routines/watch"
-import { errorMessage } from "@vex/core/shared/errors"
 import { cn } from "cn"
 import { type ComponentProps, useState } from "react"
 
@@ -18,6 +17,7 @@ import {
   DialogTitle,
 } from "@/shared/ui/dialog"
 import { History, RotateCcw } from "@/shared/ui/icons"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
 
 /** Who made a change, in words: "You", "A bot", "Before history", "Vex". */
 const ACTOR = new Map([
@@ -110,7 +110,7 @@ export function MemoryHistory({
     const confirmed = await alert.confirm({
       title: `Restore ${target.path} as it was on ${new Date(target.at).toLocaleString()}?`,
       description: "It is saved as a new version; nothing in the history is lost.",
-      confirmLabel: "Restore",
+      confirmLabel: "Restore version",
     })
 
     if (!confirmed) return
@@ -132,16 +132,23 @@ export function MemoryHistory({
               saves an old version as a new one.
             </DialogDescription>
           </DialogHeader>
-          {history.error ? (
-            <p role="alert" className="text-xs text-destructive">
-              {errorMessage(history.error, "Could not load the history. Try again.")}
-            </p>
+          {history.error && !history.data ? (
+            <ErrorState
+              message="Couldn't load the history."
+              onRetry={() => void history.refetch()}
+              retrying={history.isFetching}
+              className="py-2"
+            />
           ) : null}
-          {history.isPending ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+          {history.isPending && !history.error ? (
+            <LoadingState className="py-2">Loading history…</LoadingState>
+          ) : null}
           {history.data && rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No changes yet. Every edit from now on, yours or a bot's, shows up here.
-            </p>
+            <EmptyState
+              title="No changes yet"
+              description="Every edit from now on, yours or a bot's, shows up here."
+              className="py-2"
+            />
           ) : null}
           {entry ? (
             <div className="grid gap-4 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]">
@@ -155,8 +162,8 @@ export function MemoryHistory({
                       type="button"
                       aria-current={row.id === entry.id}
                       className={cn(
-                        "grid w-full gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-secondary",
-                        row.id === entry.id ? "bg-secondary" : "",
+                        "grid w-full gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors outline-none hover:bg-hover focus-visible:focus-ring-inset",
+                        row.id === entry.id ? "bg-secondary" : null,
                       )}
                       onClick={() => setSelectedId(row.id)}
                     >
@@ -184,7 +191,7 @@ export function MemoryHistory({
                       to="/bots/$botId"
                       params={{ botId: entry.source.botId }}
                       search={{ thread: entry.source.threadId }}
-                      className="text-link hover:underline"
+                      className="rounded-sm text-link outline-none hover:underline focus-visible:focus-ring"
                     >
                       Open the chat
                     </Link>
@@ -198,7 +205,9 @@ export function MemoryHistory({
                   </p>
                 )}
                 <details className="text-xs">
-                  <summary className="cursor-pointer text-muted-foreground">Whole file</summary>
+                  <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground outline-none focus-visible:focus-ring">
+                    Whole file
+                  </summary>
                   <pre className="mt-2 max-h-60 overflow-auto rounded-lg bg-muted p-3 whitespace-pre-wrap">
                     {entry.body ?? "The file was deleted."}
                   </pre>

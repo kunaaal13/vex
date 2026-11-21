@@ -14,6 +14,12 @@
  *               control fill lives on --control. It clears 3:1 on the surface.
  *   --sidebar = the rail-layout tone, the page tone; --sidebar-border and --sidebar-ring alias
  *               --border and --ring.
+ *
+ * Agreed names exposed beside the shadcn ones (Tailwind colours):
+ *   control-edge  = --input: a control's own boundary (switch track, segment, field), 3:1 on the
+ *                   page, the control's fill, a menu and a hovered or selected row.
+ *   selected      = --accent: a pressed segment or a selected item. The wash alone is a quiet fill;
+ *                   what tells it from its group at 3:1 is the control-edge it carries.
  */
 
 @import "tailwindcss";
@@ -91,9 +97,22 @@
   /* The radius scale steps off this base, so a rounder or squarer Vex moves here. Two sizes are
    * set by hand: the user message bubble and the composer sit a step off the scale. */
   --radius: 0.625rem;
-  --radius-user-message: 1rem;
-  --composer-radius: 1.2rem;
+  /* The composer, the menu docked on it and the user's bubble share the scale's xl step. */
+  --radius-user-message: calc(var(--radius) * 1.4);
+  --composer-radius: calc(var(--radius) * 1.4);
   --scroll-edge-fade-size: 1.5rem;
+
+  /* ── Motion ──────────────────────────────────────────── */
+  /* Durations, spent as `duration-(--motion-*)` (Tailwind has no duration namespace). Keyboard-
+     summoned UI is instant and takes none of them. Curves are the `ease-*` tokens in @theme. */
+  --motion-press: 100ms; /* :active scale; the release uses the same */
+  --motion-hover: 150ms; /* colour and opacity reveals */
+  --motion-popover: 150ms; /* popover, select, tooltip, menu enter */
+  --motion-exit: 100ms; /* every floating exit */
+  --motion-dialog: 200ms; /* dialog, side panel, a list item arriving */
+  --motion-sheet: 240ms; /* drawer, sidebar collapse and everything that rides it */
+  --motion-push: 320ms; /* phone push */
+  --motion-pop: 280ms; /* phone pop */
 
   /* ── Layout ──────────────────────────────────────────── */
   --app-header-height: 44px;
@@ -174,25 +193,34 @@
   --border: rgb(46 46 46 / 0.18);
   --border-light: rgb(46 46 46 / 0.14);
   --border-heavy: rgb(46 46 46 / 0.26);
-  --input: rgb(46 46 46 / 0.541);
-  --ring: rgb(46 46 46 / 0.556);
+  --input: rgb(46 46 46 / 0.562);
+  --ring: rgb(46 46 46 / 0.579);
   --thumb: rgb(46 46 46 / 0.629);
   --success: #176a30;
   --success-foreground: #ffffff;
-  --warning: #885b00;
+  --warning: #865900;
   --warning-text: #865900;
   --warning-foreground: #ffffff;
-  --info: #0964b3;
+  --info: #0963b1;
   --info-on-fill: #ffffff;
-  --link: #0964b3;
-  --skill: #7e620d;
+  --link: #0963b1;
+  --skill: #7a5e0c;
   --status-success: #176a30;
   --status-failure: #b42318;
   --status-open: #176a30;
-  --status-merged: #0964b3;
+  --status-merged: #0963b1;
   --status-neutral: #5a5a5a;
+  --destructive-tint: rgb(180 35 24 / 0.1);
+  --destructive-edge: rgb(180 35 24 / 0.36);
+  --success-tint: rgb(23 106 48 / 0.1);
+  --success-edge: rgb(23 106 48 / 0.36);
+  --warning-tint: rgb(134 89 0 / 0.1);
+  --warning-edge: rgb(134 89 0 / 0.36);
+  --info-tint: rgb(9 99 177 / 0.1);
+  --info-edge: rgb(9 99 177 / 0.36);
   --brand: #8a8a8f;
-  --brand-text: #69696c;
+  --brand-text: #626266;
+  --brand-fill: #7a7a7f;
   --app-shell: #f7f7f7;
   --app-content: #f7f7f7;
   --sidebar: #f7f7f7;
@@ -204,8 +232,9 @@
   --dither-ink: rgb(46 46 46 / 0.24);
   --app-shadow-control: 0 1px 2px rgb(0 0 0 / 0.08);
   --app-shadow-composer: 0 4px 18px -6px rgb(46 46 46 / 0.07);
-  --app-shadow-floating: 0 12px 32px -8px rgb(0 0 0 / 0.18);
+  --app-shadow-popover: 0 12px 32px -8px rgb(0 0 0 / 0.18);
   --app-shadow-dialog: 0 16px 50px -12px rgb(0 0 0 / 0.34);
+  --scrim: rgb(0 0 0 / 0.4);
 
   /* ── Series ──────────────────────────────────────────── */
   /* Diagram series hues (`COLORS` in @vex/attachments/view-frame). Series 1 is the accent, so it
@@ -239,7 +268,7 @@
     --popover-foreground: #f2f2f2;
     --muted: #181818;
     --track: #2a2a2a;
-    --muted-foreground: #9a9a9a;
+    --muted-foreground: #9d9d9d;
     --primary: #f2f2f2;
     --primary-foreground: #0a0a0a;
     --destructive: #f2706b;
@@ -259,8 +288,8 @@
     --border: rgb(242 242 242 / 0.14);
     --border-light: rgb(242 242 242 / 0.14);
     --border-heavy: rgb(242 242 242 / 0.26);
-    --input: rgb(242 242 242 / 0.373);
-    --ring: rgb(242 242 242 / 0.386);
+    --input: rgb(242 242 242 / 0.381);
+    --ring: rgb(242 242 242 / 0.402);
     --thumb: rgb(242 242 242 / 0.463);
     --success: #3fb950;
     --success-foreground: #000000;
@@ -275,9 +304,18 @@
     --status-failure: #f2706b;
     --status-open: #3fb950;
     --status-merged: #7dd3fc;
-    --status-neutral: #9a9a9a;
+    --status-neutral: #9d9d9d;
+    --destructive-tint: rgb(242 112 107 / 0.16);
+    --destructive-edge: rgb(242 112 107 / 0.36);
+    --success-tint: rgb(63 185 80 / 0.16);
+    --success-edge: rgb(63 185 80 / 0.36);
+    --warning-tint: rgb(210 153 34 / 0.16);
+    --warning-edge: rgb(210 153 34 / 0.36);
+    --info-tint: rgb(125 211 252 / 0.16);
+    --info-edge: rgb(125 211 252 / 0.36);
     --brand: #c8c8cc;
     --brand-text: #c8c8cc;
+    --brand-fill: #c8c8cc;
     --app-shell: #0a0a0a;
     --app-content: #0a0a0a;
     --sidebar: #0a0a0a;
@@ -289,8 +327,9 @@
     --dither-ink: rgb(242 242 242 / 0.24);
     --app-shadow-control: 0 1px 2px rgb(0 0 0 / 0.24);
     --app-shadow-composer: 0 6px 24px -10px rgb(0 0 0 / 0.3);
-    --app-shadow-floating: 0 12px 32px -8px rgb(0 0 0 / 0.5);
+    --app-shadow-popover: 0 12px 32px -8px rgb(0 0 0 / 0.5);
     --app-shadow-dialog: 0 16px 50px -12px rgb(0 0 0 / 0.7);
+    --scrim: rgb(0 0 0 / 0.6);
 
     --series-2: #2dd4bf;
     --series-3: #60a5fa;
@@ -320,9 +359,16 @@
    *   ui-2xs        10   text-3xs     (new)
    *   timestamp      9   text-4xs     (new)
    *   ui-xl         18   text-lg      (Tailwind default, unchanged)
-   * New steps carry no line-height: they inherit the parent's.
+   *   title         28   text-3xl     (PageHeader; Tailwind's 30px step, retuned)
+   *   hero          34   text-4xl     (Home, onboarding, auth; Tailwind's 36px step, retuned)
+   * New steps carry no line-height: they inherit the parent's. Title and hero keep Tailwind's
+   * names because cn would drop a `text-title` or `text-hero` as a colour.
    */
   --text-md: var(--app-font-size-ui);
+  --text-3xl: 28px;
+  --text-3xl--line-height: 1.2;
+  --text-4xl: 34px;
+  --text-4xl--line-height: 1.1;
   --text-2xs: var(--app-font-size-ui-xs);
   --text-3xs: var(--app-font-size-ui-2xs);
   --text-4xs: var(--app-font-size-ui-timestamp);
@@ -359,6 +405,26 @@
 
   --color-track: var(--track);
   --color-thumb: var(--thumb);
+  /* A slider's filled part: the accent, moved to stand 3:1 off the track. */
+  --color-brand-fill: var(--brand-fill);
+
+  /* Agreed names for a control's edge and a selected fill (see the header). */
+  --color-control-edge: var(--input);
+  --color-selected: var(--accent);
+
+  /* Semantic tints and their borders. Text on a tint is the hue's own token (warning: warning-text),
+     measured at 4.5:1 over the page, a card and a menu. */
+  --color-destructive-tint: var(--destructive-tint);
+  --color-destructive-edge: var(--destructive-edge);
+  --color-success-tint: var(--success-tint);
+  --color-success-edge: var(--success-edge);
+  --color-warning-tint: var(--warning-tint);
+  --color-warning-edge: var(--warning-edge);
+  --color-info-tint: var(--info-tint);
+  --color-info-edge: var(--info-edge);
+
+  /* The one backdrop behind every modal surface. */
+  --color-scrim: var(--scrim);
 
   /* Extras */
   --color-brand: var(--brand);
@@ -402,22 +468,18 @@
   --color-composer-surface: var(--composer-surface);
   --color-surface-border: var(--surface-border);
 
-  /* Shadows: shadow-control, shadow-composer, shadow-floating, shadow-dialog */
+  /* Shadows: one floating language. shadow-popover for menus, popovers and anything that floats
+     over the page; shadow-dialog for modals, sheets and drawers. shadow-floating is the old name of
+     shadow-popover. */
   --shadow-control: var(--app-shadow-control);
   --shadow-composer: var(--app-shadow-composer);
+  --shadow-popover: var(--app-shadow-popover);
+  --shadow-floating: var(--app-shadow-popover);
   --shadow-dialog: var(--app-shadow-dialog);
-  --shadow-floating: var(--app-shadow-floating);
 
-  /* Motion. ease-sheet: sidebar slide and seam fades (300ms). ease-emphasized: label
-     reveals (240ms). Everything else is 100-200ms ease-out / ease-in-out. */
-  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
-  --ease-emphasized: cubic-bezier(0.22, 1, 0.36, 1);
   --animate-skeleton: skeleton 2s -1s infinite linear;
-  /* Status spinners step at 50ms (20 fps) so many live rows share repaint frames. */
-  --animate-spin-stepped: spin-stepped 1.3s steps(26, end) infinite;
-  --animate-spin-stepped-slow: spin-stepped 2.6s steps(52, end) infinite;
-  --animate-pane-enter: pane-enter 140ms ease-out;
-  --animate-label-enter: label-enter 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-pane-enter: pane-enter var(--motion-popover) var(--ease-out);
+  --animate-label-enter: label-enter 240ms var(--ease-out);
   /* The working loader: a pixel brightening in its wave, and light sweeping across the word. */
   --animate-pixel-on: pixel-on 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   --animate-shimmer-text: shimmer-text 1.4s linear infinite;
@@ -452,12 +514,6 @@
     }
   }
 
-  @keyframes spin-stepped {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
   @keyframes pane-enter {
     from {
       opacity: 0;
@@ -481,6 +537,26 @@
       transform: translateY(0);
     }
   }
+}
+
+/*
+ * Motion curves, as `ease-*` utilities and as variables (`ease-(--ease-out)`, `var(--ease-sheet)`).
+ * Static, so every variable is emitted whether or not a utility names it.
+ *
+ *   ease-out      enter and exit, hover, popovers, dialogs; the default for every transition
+ *   ease-in-out   an on-screen move or morph (a segment indicator, the outline peek)
+ *   ease-sheet    drawers, the sidebar collapse, phone push and pop
+ *   ease-snap     the slider magnet's overshoot, and nothing else
+ */
+@theme static {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-snap: cubic-bezier(0.22, 1.1, 0.36, 1);
+  /* The old name of ease-out. */
+  --ease-emphasized: var(--ease-out);
+  --default-transition-timing-function: var(--ease-out);
+  --default-transition-duration: var(--motion-hover);
 }
 
 /* Continuous ("squircle") corners where the browser supports corner-shape; plain
@@ -553,24 +629,17 @@
   visibility: visible !important;
 }
 
-/* The old app's composer surfaces and actions, scoped so other controls keep their theme. */
+/*
+ * The composer's surface and actions, scoped so other controls keep their theme. The box takes the
+ * composer radius the slash menu docked on it also takes, and the actions spend the tokens Button
+ * spends: the tools are its `circle` variant (raised fill, the hover wash), and a pressed tool,
+ * the live send and stop are its `default` fill (full ink).
+ */
 .vex-composer .composer-box {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--composer-radius);
   background: var(--composer-surface);
   box-shadow: var(--app-shadow-composer);
-}
-
-.vex-composer .vex-silver,
-.vex-composer .composer-stop {
-  background: var(--primary);
-  color: var(--primary-foreground);
-  box-shadow: none;
-}
-
-.vex-composer .vex-silver:not(:disabled):hover,
-.vex-composer .composer-stop:hover {
-  background: color-mix(in srgb, var(--primary) 90%, var(--background));
 }
 
 .vex-composer :is(.composer-send, .composer-tool, .composer-stop) {
@@ -583,26 +652,34 @@
   place-items: center;
   padding: 0;
   border: 0;
+  border-radius: 9999px;
   cursor: pointer;
+  transition-property: color, background-color, scale;
+  transition-duration: var(--motion-press);
+  transition-timing-function: var(--ease-out);
 }
 
-.vex-composer :is(.composer-send, .composer-tool) {
-  border-radius: 9999px;
+.vex-composer
+  :is(.composer-send, .composer-tool, .composer-stop):not(
+    :disabled,
+    [aria-disabled="true"]
+  ):active {
+  scale: 0.96;
 }
 
 .vex-composer .composer-tool {
-  background: var(--selection);
-  color: var(--muted-foreground);
+  background: var(--secondary);
+  color: var(--foreground);
 }
 
 .vex-composer .composer-tool:not(:disabled, [aria-disabled="true"]):hover {
-  background: var(--selection-hover);
-  color: var(--foreground);
+  background: var(--hover);
 }
 
-.vex-composer .composer-tool-active {
-  background: var(--selection-emphasis);
-  color: var(--foreground);
+.vex-composer .composer-tool-active,
+.vex-composer .composer-tool-active:not(:disabled, [aria-disabled="true"]):hover {
+  background: var(--primary);
+  color: var(--primary-foreground);
 }
 
 .vex-composer .composer-tool:is(:disabled, [aria-disabled="true"]) {
@@ -610,13 +687,14 @@
   opacity: 0.4;
 }
 
-.vex-composer .composer-send-armed {
-  background: var(--selection);
-  color: var(--foreground);
+.vex-composer :is(.vex-silver, .composer-stop, .composer-send-armed) {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: none;
 }
 
-.vex-composer .composer-send-armed:hover {
-  background: var(--selection-hover);
+.vex-composer :is(.vex-silver, .composer-stop, .composer-send-armed):not(:disabled):hover {
+  background: color-mix(in srgb, var(--primary) 90%, var(--background));
 }
 
 /* Nothing to send is the quiet state: no fill, so the armed button is the one that reads as live. */
@@ -695,7 +773,8 @@
     font-family: var(--font-mono-family);
   }
 
-  /* Every animation turns off for users who ask for less motion. */
+  /* Every animation turns off for users who ask for less motion, and navigation jumps at once.
+     JS loops, smooth scrolls and the GPU fields check the preference themselves. */
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -704,6 +783,12 @@
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
+    }
+
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+      animation: none !important;
     }
   }
 }
@@ -749,8 +834,8 @@ input:-webkit-autofill:focus {
 }
 
 .auth-enter {
-  animation: auth-fade 300ms ease-out both;
-  animation-delay: calc(var(--auth-step, 0) * 100ms);
+  animation: auth-fade 300ms var(--ease-out) both;
+  animation-delay: calc(var(--auth-step, 0) * 60ms);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -827,11 +912,11 @@ input:-webkit-autofill:focus {
 
 html:active-view-transition-type(forward) {
   &::view-transition-old(root) {
-    animation: screen-push-out 320ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    animation: screen-push-out var(--motion-push) var(--ease-sheet) both;
   }
 
   &::view-transition-new(root) {
-    animation: screen-push-in 320ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    animation: screen-push-in var(--motion-push) var(--ease-sheet) both;
     box-shadow: -8px 0 24px rgb(0 0 0 / 0.12);
   }
 }
@@ -839,12 +924,12 @@ html:active-view-transition-type(forward) {
 html:active-view-transition-type(back) {
   &::view-transition-old(root) {
     z-index: 1;
-    animation: screen-pop-out 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    animation: screen-pop-out var(--motion-pop) var(--ease-sheet) both;
     box-shadow: -8px 0 24px rgb(0 0 0 / 0.12);
   }
 
   &::view-transition-new(root) {
-    animation: screen-pop-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    animation: screen-pop-in var(--motion-pop) var(--ease-sheet) both;
   }
 }
 

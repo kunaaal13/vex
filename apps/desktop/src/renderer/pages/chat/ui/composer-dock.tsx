@@ -15,6 +15,7 @@ import { QUIET_LINK } from "@/shared/ui/page-header"
 import type { SlashAction } from "@/shared/ui/prompt-editor"
 import { StashChip } from "@/shared/ui/stash-chip"
 import type { Tag } from "@/shared/ui/tag"
+import { LASTING_TOAST, toast } from "@/shared/ui/toast"
 
 import { ChatPlaceRow } from "./chat-place-row"
 import { ConnectionStrip } from "./connection-strip"
@@ -123,6 +124,20 @@ export function ComposerDock({
   const { files, draft, setDraft } = composer
   const botId = bot.id
 
+  // Removing drops typed text, so the toast offers it back: Undo queues it again.
+  async function removeQueued(id: number) {
+    const item = queue.items.find((queued) => queued.id === id)
+
+    const removed = await live.unqueue(id)
+
+    if (!removed || !item) return
+
+    toast("Removed from queue", {
+      duration: LASTING_TOAST,
+      action: { label: "Undo", onClick: () => void live.send(item.text, item.attachments) },
+    })
+  }
+
   function submitForm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     onSubmit()
@@ -134,19 +149,26 @@ export function ComposerDock({
         className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-1.5"
         onSubmit={submitForm}
       >
-        {error ? (
-          <div className="text-md text-destructive" role="alert">
+        {/* An empty chat shows its load error in the column instead (Conversation). */}
+        {error && started ? (
+          <div
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 text-md text-destructive"
+            role="alert"
+          >
             <p>{error}</p>
-            <Button variant="ghost" onClick={() => void retry()}>
-              Refresh chat status
+            <Button type="button" variant="outline" size="xs" onClick={() => void retry()}>
+              Try again
             </Button>
           </div>
         ) : null}
         {pinFailed ? (
-          <div className="text-md text-destructive" role="alert">
+          <div
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 text-md text-destructive"
+            role="alert"
+          >
             <p>Could not open this bookmark.</p>
-            <Button type="button" variant="ghost" onClick={onRetryPin}>
-              Retry
+            <Button type="button" variant="outline" size="xs" onClick={onRetryPin}>
+              Try again
             </Button>
           </div>
         ) : null}
@@ -220,7 +242,7 @@ export function ComposerDock({
           <QueuePanel
             queue={queue}
             onSteer={(id) => void live.steer(id)}
-            onRemove={(id) => void live.unqueue(id)}
+            onRemove={(id) => void removeQueued(id)}
             onEdit={live.updateQueued}
             onResume={() => void live.resumeQueue()}
           />

@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 import type { NotificationSettings } from "@vex/core/notify/schema"
-import { errorMessage } from "@vex/core/shared/errors"
 import { useId } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -12,6 +11,7 @@ import { Button } from "@/shared/ui/button"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
+import { ErrorState, LoadingState } from "@/shared/ui/state-view"
 import { Switch } from "@/shared/ui/switch"
 
 /** Quiet hours: when alerts wait for the morning and plain updates are not sent. */
@@ -21,15 +21,17 @@ export function QuietHoursCard() {
 
   return (
     <SettingsSection title="Quiet hours">
-      {settings.data ? (
-        <QuietHoursForm settings={settings.data} />
-      ) : (
-        <p className="px-1 text-sm text-muted-foreground">
-          {settings.error
-            ? errorMessage(settings.error, "Could not load quiet hours.")
-            : "Loading…"}
-        </p>
-      )}
+      {settings.data ? <QuietHoursForm settings={settings.data} /> : null}
+      {!settings.data && settings.isError ? (
+        <ErrorState
+          message="Couldn't load quiet hours."
+          onRetry={() => void settings.refetch()}
+          retrying={settings.isFetching}
+        />
+      ) : null}
+      {!settings.data && !settings.isError ? (
+        <LoadingState>Loading quiet hours…</LoadingState>
+      ) : null}
     </SettingsSection>
   )
 }

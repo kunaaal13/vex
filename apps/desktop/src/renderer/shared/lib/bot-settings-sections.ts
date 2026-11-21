@@ -49,7 +49,7 @@ export const BOT_SETTINGS_SECTIONS: readonly {
   { to: "/bots/$botId/settings/engine", label: "Engine", icon: Cpu, group: "Advanced" },
   {
     to: "/bots/$botId/settings/tools",
-    label: "Permissions & apps",
+    label: "Permissions, apps and keys",
     icon: ShieldCheck,
     group: "Advanced",
   },

@@ -3,21 +3,38 @@ import type { Bot } from "@vex/core/bots/schema"
 import type { PinnedMessage, ThreadSummary } from "@vex/core/chat/schema"
 import type { Project } from "@vex/core/projects/schema"
 
+import { useChatActions } from "@/features/chat-actions"
 import { ChatLinkTag } from "@/features/chat-link"
 import { PinsButton } from "@/features/pinned-messages"
 import { type BotThreads } from "@/shared/api/bot-threads"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
-import { BringBack, FileEdit, Folder, MoreHorizontal, Settings, SideChat } from "@/shared/ui/icons"
-import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu"
+import {
+  BringBack,
+  FileEdit,
+  Folder,
+  MoreHorizontal,
+  Pencil,
+  Settings2,
+  SideChat,
+  Trash2,
+} from "@/shared/ui/icons"
 import { SidebarTrigger } from "@/shared/ui/sidebar"
-import { IconTooltip } from "@/shared/ui/tooltip"
+import { StatusDot } from "@/shared/ui/status-chip"
 
+import { titleOf } from "../model/thread-groups"
 import { ChatSwitcher, NewChatButton } from "./thread-list"
 
 /**
- * The chat's bar: where it sits (project, bot, chat), what the bot is doing, and the chat's less
- * frequent actions under More.
+ * The chat's bar: where it sits (project, bot, chat), what the bot is doing, the chat's pins and
+ * link, New chat, and the chat's less frequent actions under More.
  */
 export function ChatHeader({
   bot,
@@ -57,11 +74,20 @@ export function ChatHeader({
   onOpenPin: (pin: PinnedMessage) => void
 }) {
   const botId = bot.id
+  const actions = useChatActions(botId)
+
+  const chatRef = {
+    threadId: thread.id,
+    title: titleOf(thread),
+    worktree: thread.project?.environment === "worktree",
+    branch: thread.project?.branch ?? null,
+  }
+  const reviewChanges = changedFiles > 0 ? onReviewChanges : null
 
   return (
     <header
       data-app-bar
-      className="flex h-(--app-header-height) shrink-0 items-center gap-1 px-3 transition-[padding] duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] max-md:pl-1.5"
+      className="flex h-(--app-header-height) shrink-0 items-center gap-1 px-3 max-md:pl-1.5"
     >
       <SidebarTrigger className="md:hidden" />
       <nav aria-label="Chat" className="flex min-w-0 flex-1 items-center gap-1">
@@ -70,7 +96,7 @@ export function ChatHeader({
             <Link
               to="/projects/$projectId"
               params={{ projectId: project.id }}
-              className="flex min-w-0 shrink items-center gap-1.5 rounded-md px-1.5 py-1 text-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+              className="flex min-w-0 shrink items-center gap-1.5 rounded-md px-1.5 py-1 text-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:focus-ring"
               title={`${project.name}'s page`}
             >
               <Folder aria-hidden="true" className="size-4 shrink-0" />
@@ -93,104 +119,77 @@ export function ChatHeader({
           /
         </span>
         <ChatSwitcher bot={bot} chats={chats} current={thread} />
+        {/* Visual only: ReplyAnnouncement tells screen readers what the bot is doing. It fades in
+            once per turn, not on every new action. */}
         {busy ? (
-          <output
-            key={activity}
-            className="flex min-w-0 animate-in items-center gap-1.5 truncate pl-1 text-2xs text-muted-foreground fade-in"
+          <span
+            aria-hidden="true"
+            className="flex min-w-0 animate-in items-center gap-1.5 pl-1 text-2xs text-muted-foreground fade-in"
           >
-            <span
-              aria-hidden="true"
-              className="size-1.5 shrink-0 animate-pulse rounded-full bg-info"
-            />
+            <StatusDot tone="running" pulse />
             <span className="truncate">{activity}</span>
-          </output>
+          </span>
         ) : null}
       </nav>
+      {!thread.side && (advanced || thread.link !== null) ? (
+        <ChatLinkTag botId={botId} threadId={thread.id} link={thread.link} />
+      ) : null}
+      <PinsButton botId={botId} botName={bot.name} chats={chats.threads ?? []} onOpen={onOpenPin} />
       <NewChatButton bot={bot} chats={chats} />
-      <Popover>
-        <PopoverTrigger
+      <DropdownMenu>
+        <DropdownMenuTrigger
           render={
             <Button
               variant="ghost"
               size="sm"
-              className="h-8 gap-1.5 rounded-full border border-border-light bg-secondary px-3 text-[13px] text-muted-foreground transition-colors duration-150 hover:text-foreground aria-expanded:bg-selection aria-expanded:text-foreground sm:h-8"
+              className="h-7 gap-1 rounded-full border border-border-light bg-secondary px-2.5 text-muted-foreground hover:text-foreground aria-expanded:bg-selection aria-expanded:text-foreground max-sm:w-7 max-sm:px-0"
               aria-label="More chat actions"
             />
           }
         >
           <MoreHorizontal aria-hidden="true" />
-          <span className="hidden sm:inline">More</span>
-        </PopoverTrigger>
-        <PopoverContent align="end" className="w-56 gap-1 p-2">
-          {changedFiles > 0 && onReviewChanges ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="gap-1.5 text-muted-foreground hover:text-foreground"
-              onClick={onReviewChanges}
-            >
+          <span className="max-sm:hidden">More</span>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-60">
+          <DropdownMenuItem onSelect={() => void actions.rename(chatRef)}>
+            <Pencil aria-hidden="true" />
+            Rename chat…
+          </DropdownMenuItem>
+          {reviewChanges ? (
+            <DropdownMenuItem onSelect={reviewChanges}>
               <FileEdit aria-hidden="true" />
-              {changedFiles} changed
-            </Button>
+              Review changes ({changedFiles} {changedFiles === 1 ? "file" : "files"})
+            </DropdownMenuItem>
           ) : null}
           {thread.side ? (
-            <IconTooltip
-              label="Fold a short note of what you found into the chat it came from"
-              side="bottom"
-            >
-              <Button
-                variant="ghost"
-                size="sm"
-                className="gap-1.5 text-muted-foreground hover:text-foreground"
-                disabled={busy || bringingBack}
-                onClick={onBringBack}
-              >
-                <BringBack aria-hidden="true" />
+            <DropdownMenuItem disabled={busy || bringingBack} onSelect={onBringBack}>
+              <BringBack aria-hidden="true" className="self-start" />
+              <span className="grid gap-0.5">
                 Bring back
-              </Button>
-            </IconTooltip>
+                <span className="text-xs text-muted-foreground">
+                  Fold a short note of what you found into the chat it came from.
+                </span>
+              </span>
+            </DropdownMenuItem>
           ) : null}
           {reopenSide ? (
-            <IconTooltip label="Open the latest side chat" side="bottom">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="justify-start text-muted-foreground hover:text-foreground"
-                onClick={() => onOpenSide(reopenSide)}
-              >
-                <SideChat aria-hidden="true" />
-                Open side chat
-              </Button>
-            </IconTooltip>
+            <DropdownMenuItem onSelect={() => onOpenSide(reopenSide)}>
+              <SideChat aria-hidden="true" />
+              Open the latest side chat
+            </DropdownMenuItem>
           ) : null}
-          {!thread.side && (advanced || thread.link !== null) ? (
-            <div className="flex items-center gap-2">
-              <ChatLinkTag botId={botId} threadId={thread.id} link={thread.link} />
-              {!thread.link ? (
-                <span className="text-xs text-muted-foreground">
-                  Follow an issue or pull request
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-          <PinsButton
-            botId={botId}
-            botName={bot.name}
-            chats={chats.threads ?? []}
-            onOpen={onOpenPin}
-            showLabel
-          />
-          <Button
-            variant="ghost"
-            size="sm"
-            className="justify-start text-muted-foreground hover:text-foreground"
-            render={<Link to="/bots/$botId/settings" params={{ botId }} />}
-          >
-            <Settings aria-hidden="true" />
+          <DropdownMenuSeparator />
+          <DropdownMenuItem render={<Link to="/bots/$botId/settings" params={{ botId }} />}>
+            <Settings2 aria-hidden="true" />
             Bot settings
-          </Button>
-        </PopoverContent>
-      </Popover>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onSelect={() => void actions.remove(chatRef)}>
+            <Trash2 aria-hidden="true" />
+            Delete chat…
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </header>
   )
 }

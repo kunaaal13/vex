@@ -54,16 +54,19 @@ test("menu actions remain available to the keyboard", async () => {
   expect(choose).toHaveBeenCalledTimes(1)
 })
 
-test("a segmented control changes selection without clearing the active choice", async () => {
+test("a segmented control is one choice that keeps its active option", async () => {
   const view = await renderPage(() => <Choices />)
-  const light = view.getByRole("button", { name: "Light" })
-  const dark = view.getByRole("button", { name: "Dark" })
+  const group = view.getByRole("radiogroup", { name: "Appearance" })
+  const light = view.getByRole("radio", { name: "Light" })
+  const dark = view.getByRole("radio", { name: "Dark" })
 
-  expect(light.getAttribute("aria-pressed")).toBe("true")
+  expect(group).toBeTruthy()
+  expect(light.getAttribute("aria-checked")).toBe("true")
   fireEvent.click(dark)
-  expect(dark.getAttribute("aria-pressed")).toBe("true")
+  expect(dark.getAttribute("aria-checked")).toBe("true")
+  expect(light.getAttribute("aria-checked")).toBe("false")
   fireEvent.click(dark)
-  expect(dark.getAttribute("aria-pressed")).toBe("true")
+  expect(dark.getAttribute("aria-checked")).toBe("true")
 })
 
 test("the compact switch toggles and honours disabled state", async () => {

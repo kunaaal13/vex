@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 
+import { scrollBehavior } from "@/shared/lib/motion"
+
 /** Within this many pixels of the end counts as reading the newest content. */
 const NEAR_END_PX = 80
 
@@ -52,7 +54,7 @@ export function useStickToBottom(enabled: boolean) {
 
   function jump() {
     pinned.current = true
-    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" })
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: scrollBehavior() })
   }
 
   /** Stops following the end, so a jump further up is not pulled back down as content grows. */

@@ -9,6 +9,8 @@ import { Button } from "@/shared/ui/button"
 import { Cloud, Monitor } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
+import { PageBody } from "@/shared/ui/page-body"
+import { PageHeader } from "@/shared/ui/page-header"
 import { VexLockup } from "@/shared/ui/vex-lockup"
 
 interface SetupChoice {
@@ -22,6 +24,7 @@ const DISPLAY_NAME_MAX_LENGTH = 80
 export function OnboardingPage({ user }: { user: SessionUser }) {
   const navigate = useNavigate()
   const nameId = useId()
+  const nameErrorId = useId()
   const initialName = greetingName(user.name)
   const [name, setName] = useState(initialName.length <= DISPLAY_NAME_MAX_LENGTH ? initialName : "")
   const [step, setStep] = useState(
@@ -54,19 +57,20 @@ export function OnboardingPage({ user }: { user: SessionUser }) {
   }
 
   return (
-    <main className="flex min-h-0 flex-1 overflow-y-auto px-5 py-10 sm:px-8 sm:py-16">
-      <section className="m-auto grid w-full max-w-md gap-7" aria-labelledby="setup-title">
-        <VexLockup />
-        <header className="grid gap-2">
-          <h1 id="setup-title" className="font-display text-3xl font-medium tracking-tight">
-            {step === "name" ? "Welcome to Vex" : "Where should your bots run?"}
-          </h1>
-          <p className="text-md text-muted-foreground">
-            {step === "name"
+    <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <PageBody width="form" className="grid gap-7">
+        <VexLockup className="justify-self-center" />
+        <PageHeader
+          align="center"
+          size="hero"
+          spaceAfter="none"
+          title={step === "name" ? "Welcome to Vex" : "Where should your bots run?"}
+          description={
+            step === "name"
               ? "Set up your account before you start working with Vector."
-              : "Start in the cloud or connect a computer you already use."}
-          </p>
-        </header>
+              : "Start on a Vex cloud computer, or connect a computer you already use."
+          }
+        />
         {step === "name" ? (
           <form onSubmit={next} className="grid gap-3">
             <Label htmlFor={nameId}>
@@ -79,10 +83,14 @@ export function OnboardingPage({ user }: { user: SessionUser }) {
               value={name}
               maxLength={DISPLAY_NAME_MAX_LENGTH}
               disabled={save.isPending}
+              aria-invalid={invalidName || undefined}
+              aria-describedby={invalidName ? nameErrorId : undefined}
               onChange={(event) => setName(event.currentTarget.value)}
             />
             {invalidName ? (
-              <p className="text-sm text-destructive">Enter a name without an email address.</p>
+              <p id={nameErrorId} className="text-sm text-destructive">
+                Enter a name without an email address.
+              </p>
             ) : null}
             <Button type="submit" disabled={save.isPending || invalidName} className="mt-2 w-full">
               Continue
@@ -94,7 +102,7 @@ export function OnboardingPage({ user }: { user: SessionUser }) {
               disabled={save.isPending}
               onClick={() => save.mutate({ status: "complete", to: "/" })}
             >
-              <Cloud aria-hidden="true" /> Start with Vex Cloud
+              <Cloud aria-hidden="true" /> Start with a Vex cloud computer
             </Button>
             <Button
               variant="outline"
@@ -137,10 +145,10 @@ export function OnboardingPage({ user }: { user: SessionUser }) {
         </footer>
         {save.isError ? (
           <p role="alert" className="text-sm text-destructive">
-            Could not save setup. Try again.
+            Could not save setup. Check your connection, then choose again.
           </p>
         ) : null}
-      </section>
+      </PageBody>
     </main>
   )
 }

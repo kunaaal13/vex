@@ -30,18 +30,21 @@ function Profile({ onSubmit }: { onSubmit: (value: { name: string; bio: string }
   )
 }
 
-test("bound fields are labelled and show schema errors only after blur", () => {
+test("bound fields are labelled and describe schema errors only after blur", () => {
   const screen = render(<Profile onSubmit={() => undefined} />)
   const name = screen.getByLabelText("Name")
 
   expect(name.getAttribute("aria-invalid")).toBe("false")
-  expect(screen.queryByRole("alert")).toBeNull()
+  expect(name.getAttribute("aria-describedby")).toBeNull()
   act(() => {
     fireEvent.blur(name)
   })
   expect(name.getAttribute("aria-invalid")).toBe("true")
-  expect(screen.getByRole("alert").textContent).toBe("Add a name")
-  expect(name.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id)
+  // Read with the field, not announced as an alert that interrupts the next control.
+  expect(screen.queryByRole("alert")).toBeNull()
+  const errorId = name.getAttribute("aria-describedby") ?? ""
+
+  expect(document.getElementById(errorId)?.textContent).toBe("Add a name")
 })
 
 test("typed values reach the submit handler from both control kinds", async () => {

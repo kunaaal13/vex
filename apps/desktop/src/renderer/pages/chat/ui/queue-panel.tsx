@@ -3,9 +3,9 @@ import { type KeyboardEvent, useRef, useState } from "react"
 
 import { useRunOnce } from "@/shared/hooks/use-run-once"
 import { Button } from "@/shared/ui/button"
+import { IconButton } from "@/shared/ui/icon-button"
 import { ArrowUp, CornerDownRight, ListTodo, Pencil, Play, X } from "@/shared/ui/icons"
 import { Textarea } from "@/shared/ui/textarea"
-import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { ComposerTray } from "./composer-tray"
 
@@ -157,28 +157,22 @@ export function QueuePanel({
               <span className="min-w-0 flex-1 truncate text-sm" title={item.text}>
                 {item.text || `${item.attachments.length} file(s)`}
               </span>
-              <IconTooltip label="Edit">
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="text-muted-foreground hover:text-foreground"
-                  aria-label="Edit queued message"
-                  onClick={() => setEdit({ id: item.id, text: item.text })}
-                >
-                  <Pencil aria-hidden="true" />
-                </Button>
-              </IconTooltip>
-              <IconTooltip label="Remove">
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="text-muted-foreground hover:text-foreground"
-                  aria-label="Remove from queue"
-                  onClick={() => onRemove(item.id)}
-                >
-                  <X aria-hidden="true" />
-                </Button>
-              </IconTooltip>
+              <IconButton
+                label="Edit queued message"
+                size="xs"
+                className="text-muted-foreground hover:text-foreground"
+                onClick={() => setEdit({ id: item.id, text: item.text })}
+              >
+                <Pencil />
+              </IconButton>
+              <IconButton
+                label="Remove from queue"
+                size="xs"
+                className="text-muted-foreground hover:text-foreground"
+                onClick={() => onRemove(item.id)}
+              >
+                <X />
+              </IconButton>
               <Button
                 variant="outline"
                 size="xs"

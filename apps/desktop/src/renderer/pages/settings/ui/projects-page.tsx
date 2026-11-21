@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 import type { Project } from "@vex/core/projects/schema"
-import { errorMessage } from "@vex/core/shared/errors"
 import { useState } from "react"
 
 import { BranchChip } from "@/entities/project"
@@ -10,11 +9,10 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
-import { Delayed } from "@/shared/ui/delayed"
 import { Folder, Pin, Plus } from "@/shared/ui/icons"
-import { SettingsEmptyState, SettingsList, SettingsSection } from "@/shared/ui/settings-panel"
-
-import { SettingsHeader } from "./settings-layout"
+import { PageHeader } from "@/shared/ui/page-header"
+import { SettingsList, SettingsSection } from "@/shared/ui/settings-panel"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
 
 /** One project: its name and folder, the computer it is on, and its branch. */
 function ProjectRow({ project, runnerName }: { project: Project; runnerName: string }) {
@@ -24,7 +22,9 @@ function ProjectRow({ project, runnerName }: { project: Project; runnerName: str
         <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="grid min-w-0 gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-md font-medium">{project.name}</span>
+            <span className="truncate text-md font-medium" title={project.name}>
+              {project.name}
+            </span>
             {project.pinned ? (
               <Pin className="size-3 shrink-0 text-muted-foreground" aria-label="Pinned" />
             ) : null}
@@ -34,7 +34,9 @@ function ProjectRow({ project, runnerName }: { project: Project; runnerName: str
             {project.path}
           </span>
           <span className="flex min-w-0 items-center gap-3 text-xs text-muted-foreground">
-            <span className="truncate">{runnerName}</span>
+            <span className="truncate" title={runnerName}>
+              {runnerName}
+            </span>
             {project.defaultBranch ? <BranchChip branch={project.defaultBranch} /> : null}
           </span>
         </span>
@@ -56,11 +58,11 @@ export function ProjectsPage() {
   const active = list?.filter((project) => !project.archived) ?? []
   const archived = list?.filter((project) => project.archived) ?? []
   const runnerNames = new Map((runners.data ?? []).map((runner) => [runner.id, runner.name]))
-  const runnerName = (project: Project) => runnerNames.get(project.runnerId) ?? "Removed runner"
+  const runnerName = (project: Project) => runnerNames.get(project.runnerId) ?? "Removed computer"
 
   return (
     <>
-      <SettingsHeader
+      <PageHeader
         title="Projects"
         description="Folders on your computers that Codex and Claude Code bots work in."
         action={
@@ -70,13 +72,19 @@ export function ProjectsPage() {
         }
       />
       <div className="grid gap-3">
-        {list === null && !projects.error ? (
-          <Delayed>
-            <p className="text-sm text-muted-foreground">Loading…</p>
-          </Delayed>
+        {list === null && !projects.isError ? <LoadingState>Loading projects…</LoadingState> : null}
+        {list === null && projects.isError ? (
+          <ErrorState
+            message="Couldn't load projects."
+            onRetry={() => void projects.refetch()}
+            retrying={projects.isFetching}
+          />
         ) : null}
         {list?.length === 0 ? (
-          <SettingsEmptyState>Add a folder for Codex or Claude Code bots.</SettingsEmptyState>
+          <EmptyState
+            title="No projects yet"
+            description="Add a folder for Codex or Claude Code bots to work in."
+          />
         ) : null}
         {active.length > 0 ? (
           <SettingsList>
@@ -93,11 +101,6 @@ export function ProjectsPage() {
               ))}
             </SettingsList>
           </SettingsSection>
-        ) : null}
-        {projects.error ? (
-          <p className="text-md text-destructive" role="alert">
-            {errorMessage(projects.error, "Could not load projects. Try again.")}
-          </p>
         ) : null}
       </div>
       <AddProjectDialog open={adding} onOpenChange={setAdding} />

@@ -129,7 +129,7 @@ test("cancel clears the handoff and a retry starts a fresh flow", async () => {
   await act(async () => answerChallenge?.("challenge-1"))
   expect(view.getByText("Waiting for your browser…")).toBeDefined()
 
-  fireEvent.click(view.getByRole("button", { name: "Cancel" }))
+  fireEvent.click(view.getByRole("button", { name: "Cancel sign-in" }))
 
   expect(view.queryByText("Waiting for your browser…")).toBeNull()
   expect(sessionStorage.getItem(HANDOFF_KEY)).toBeNull()
@@ -151,7 +151,7 @@ test("a challenge resolving after cancel writes no state and opens no browser", 
   clickSignIn(view)
   expect(view.getByText("Waiting for your browser…")).toBeDefined()
 
-  fireEvent.click(view.getByRole("button", { name: "Cancel" }))
+  fireEvent.click(view.getByRole("button", { name: "Cancel sign-in" }))
   await act(async () => answerChallenge?.("challenge-1"))
 
   expect(openExternal).not.toHaveBeenCalled()

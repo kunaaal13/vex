@@ -29,7 +29,7 @@ export function SectionHeading({
         <h2
           className={cn(
             "flex items-center gap-2 text-sm font-medium",
-            tone === "warning" ? "text-warning" : "text-foreground",
+            tone === "warning" ? "text-warning-text" : "text-foreground",
           )}
         >
           {tone === "warning" ? (
@@ -37,7 +37,7 @@ export function SectionHeading({
           ) : null}
           {title}
           {count === undefined ? null : (
-            <span className="font-normal tabular-nums opacity-70">{count}</span>
+            <span className="font-normal text-muted-foreground tabular-nums">{count}</span>
           )}
         </h2>
         {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
@@ -94,7 +94,7 @@ export function SettingsCard({
     <div
       className={cn(
         "divide-y divide-border overflow-hidden rounded-lg border bg-card",
-        tone === "warning" ? "border-warning/20" : "border-border",
+        tone === "warning" ? "border-warning-edge" : "border-border",
         className,
       )}
     >
@@ -159,8 +159,10 @@ export function SettingsRow({
 }) {
   return (
     <div className={cn("p-4", className)}>
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 flex-1 items-start gap-3">
+      {/* Wraps instead of stacking at a breakpoint: a small control (a ⋯ menu, a switch) stays
+          beside the title on a phone, and a wide one drops under it only when it does not fit. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+        <div className="flex min-w-0 grow basis-60 items-start gap-3">
           <RowMark icon={icon} logo={logo} logoShape={logoShape} />
           <div className="min-w-0 flex-1 space-y-0.5">
             <h3 className="text-md font-medium break-words text-foreground">{title}</h3>
@@ -173,9 +175,7 @@ export function SettingsRow({
           </div>
         </div>
         {control ? (
-          <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
-            {control}
-          </div>
+          <div className="flex max-w-full shrink-0 items-center gap-2">{control}</div>
         ) : null}
       </div>
       {children}
@@ -227,6 +227,22 @@ export function SettingsLogo({
   )
 }
 
+/** A connection state's tone. */
+type SettingsStatusTone = "muted" | "success" | "warning"
+
+const SETTINGS_STATUS_TEXT = {
+  muted: "text-muted-foreground",
+  success: "text-success",
+  warning: "text-warning-text",
+} satisfies Record<SettingsStatusTone, string>
+
+// The muted dot is full-strength ink: at 40% it fell to 1.8:1 and vanished beside its words.
+const SETTINGS_STATUS_DOT = {
+  muted: "bg-muted-foreground",
+  success: "bg-success",
+  warning: "bg-warning",
+} satisfies Record<SettingsStatusTone, string>
+
 /**
  * A connection's state in words, with a dot in the tone's colour: the one vocabulary settings
  * uses, so "connected" never reads "Not set" on one screen and "Not signed in" on the next.
@@ -237,26 +253,11 @@ export function SettingsStatus({
 }: {
   children: ReactNode
   /** `success` for a connection that works, `warning` for one that needs the user. */
-  tone?: "muted" | "success" | "warning"
+  tone?: SettingsStatusTone
 }) {
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5",
-        tone === "success" && "text-success",
-        tone === "warning" && "text-warning",
-        tone === "muted" && "text-muted-foreground",
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className={cn(
-          "size-1.5 rounded-full",
-          tone === "success" && "bg-success",
-          tone === "warning" && "bg-warning",
-          tone === "muted" && "bg-muted-foreground/40",
-        )}
-      />
+    <span className={cn("inline-flex items-center gap-1.5", SETTINGS_STATUS_TEXT[tone])}>
+      <span aria-hidden="true" className={cn("size-1.5 rounded-full", SETTINGS_STATUS_DOT[tone])} />
       {children}
     </span>
   )

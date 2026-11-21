@@ -59,7 +59,7 @@ export function ChatLinkTag({
             <Button
               variant="ghost"
               size="sm"
-              className="max-w-48 gap-1.5 text-muted-foreground hover:text-foreground"
+              className="max-w-48 min-w-0 shrink gap-1.5 text-muted-foreground hover:text-foreground max-sm:max-w-32"
               aria-label={`${link.ref}: ${look.label}`}
               title={`${link.ref}: ${look.label}`}
             />

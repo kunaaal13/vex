@@ -20,7 +20,7 @@ const UPDATE: SubmitMeta = { action: "update" }
 const DONE: Record<CommitmentAction, string> = {
   update: "Update saved",
   resolve: "Commitment resolved",
-  cancel: "Tracking cancelled",
+  cancel: "Commitment cancelled",
   reopen: "Commitment reopened",
 }
 
@@ -75,10 +75,11 @@ export function CommitmentForm({
   async function onAction(action: CommitmentAction) {
     if (action === "cancel") {
       const confirmed = await alert.confirm({
-        title: "Cancel tracking?",
+        title: "Cancel this commitment?",
         description:
-          "Your note is saved as the reason. The outcome will no longer be open; its history stays, and you can reopen it.",
-        confirmLabel: "Cancel tracking",
+          "Your note is saved as the reason. It stops being open; its history stays, and you can reopen it.",
+        confirmLabel: "Cancel commitment",
+        cancelLabel: "Keep commitment",
       })
 
       if (!confirmed) return

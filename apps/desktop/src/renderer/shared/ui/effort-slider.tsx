@@ -5,6 +5,7 @@ import { cn } from "cn"
 
 import { RotateCcw } from "@/shared/ui/icons"
 
+import { IconButton } from "./icon-button"
 import { Slider } from "./slider"
 
 /** One stop on the slider: the value it stores and the word it shows. */
@@ -40,16 +41,14 @@ export function EffortSlider({
         <span className="truncate text-center text-md font-medium text-brand-text capitalize">
           {levels[index]?.label ?? "Effort"}
         </span>
-        <button
-          type="button"
-          aria-label="Reset effort to default"
-          title="Reset to default"
+        <IconButton
+          label="Reset effort to default"
+          size="xs"
           disabled={!canReset}
           onClick={() => defaultValue && onChange(defaultValue)}
-          className="grid size-6 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:focus-ring-inset disabled:pointer-events-none disabled:opacity-35"
         >
-          <RotateCcw className="size-3.5" aria-hidden="true" />
-        </button>
+          <RotateCcw />
+        </IconButton>
       </div>
       <div className="mt-1 px-0.5">
         <Slider

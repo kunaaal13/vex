@@ -140,21 +140,26 @@ function QuitQuestion({
           {working ? (
             <>
               <Button
-                variant="ghost"
+                variant="destructive"
                 disabled={quitting}
                 aria-keyshortcuts={quit.shortcuts}
                 onClick={() => settle(true)}
               >
-                {quitting ? "Quitting…" : "Quit Anyway"}
-                <ShortcutKbd keys={quit.keys} aria-hidden="true" />
-              </Button>
-              <Button disabled={quitting} aria-keyshortcuts="Escape" onClick={() => settle(false)}>
-                Keep Running
+                {quitting ? "Quitting…" : "Quit anyway"}
                 <ShortcutKbd
-                  keys="Esc"
+                  keys={quit.keys}
                   aria-hidden="true"
-                  className="bg-primary-foreground/15 text-primary-foreground"
+                  className="bg-destructive-foreground/20 text-destructive-foreground"
                 />
+              </Button>
+              <Button
+                variant="outline"
+                disabled={quitting}
+                aria-keyshortcuts="Escape"
+                onClick={() => settle(false)}
+              >
+                Keep running
+                <ShortcutKbd keys="Esc" aria-hidden="true" className="bg-secondary" />
               </Button>
             </>
           ) : (
@@ -169,7 +174,6 @@ function QuitQuestion({
                 <ShortcutKbd keys="Esc" aria-hidden="true" className="bg-secondary" />
               </Button>
               <Button
-                variant="destructive"
                 disabled={quitting}
                 aria-keyshortcuts={quit.shortcuts}
                 onClick={() => settle(true)}
@@ -178,7 +182,7 @@ function QuitQuestion({
                 <ShortcutKbd
                   keys={quit.keys}
                   aria-hidden="true"
-                  className="bg-destructive-foreground/20 text-destructive-foreground"
+                  className="bg-primary-foreground/15 text-primary-foreground"
                 />
               </Button>
             </>

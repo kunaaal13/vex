@@ -7,7 +7,7 @@ import { lazy, Suspense, useState } from "react"
 
 import { BranchPicker } from "@/features/project-git"
 import type { BotThreads } from "@/shared/api/bot-threads"
-import { toast } from "@/shared/ui/toast"
+import { LASTING_TOAST, toast } from "@/shared/ui/toast"
 
 import { useChatProject } from "../model/use-chat-project"
 import { ChatProjectPicker } from "./chat-project-picker"
@@ -54,6 +54,7 @@ export function ChatPlaceRow({
         .catch((cause: unknown) => {
           toast.error("Could not move the chat to that computer", {
             description: errorMessage(cause, "Pick the project again from the list."),
+            duration: LASTING_TOAST,
           })
 
           return false

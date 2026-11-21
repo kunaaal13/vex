@@ -13,10 +13,14 @@ import { Download, RotateCw, X, ZoomIn, ZoomOut } from "@/shared/ui/icons"
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./dialog"
 import { IconTooltip } from "./tooltip"
+import { touchTargetClassName } from "./touch-target"
 
 const MIN_SCALE = 0.05
 const MAX_SCALE = 8
 const STEP = 1.25
+/** How far an arrow key pans the image, and how far with Shift. */
+const PAN_STEP = 40
+const PAN_STEP_LARGE = 200
 
 /** Where the image sits: `scale` 1 is actual pixels; `x`/`y` offset its centre from the stage's. */
 interface View {
@@ -84,11 +88,11 @@ export function ImageViewer({
       <DialogContent
         showCloseButton={false}
         // The image overlay: the whole screen dims and the image floats, framed, in the middle.
-        className="fixed inset-0 top-0 left-0 grid h-svh max-h-none w-screen max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none border-0 bg-black/80 p-0 shadow-none sm:max-w-none"
+        className="fixed inset-0 top-0 left-0 grid h-svh max-h-none w-screen max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none border-0 bg-scrim p-0 shadow-none sm:max-w-none"
       >
         <DialogDescription className="sr-only">
-          Scroll or pinch to zoom, drag to move, double-click to zoom in or out. Plus, minus and 0
-          zoom from the keyboard; R rotates.
+          Scroll or pinch to zoom, drag or use the arrow keys to move (Shift moves further),
+          double-click to zoom in or out. Plus, minus and 0 zoom from the keyboard; R rotates.
         </DialogDescription>
         {open ? (
           <Stage src={src} alt={alt} name={name} onClose={() => onOpenChange(false)} />
@@ -201,6 +205,9 @@ function Stage({
     else zoomTo(Math.max(fitted * 2.5, 1), ...fromCentre(event.clientX, event.clientY))
   }
 
+  const pan = (dx: number, dy: number) =>
+    setView((current) => ({ ...current, x: current.x + dx, y: current.y + dy, fit: false }))
+
   const zoomBy = (factor: number) =>
     setView((current) => ({ ...current, scale: clamp(current.scale * factor), fit: false }))
 
@@ -214,7 +221,26 @@ function Stage({
     ["r", rotate],
   ])
 
+  // Arrow keys pan, so moving a zoomed image never needs a drag (WCAG 2.1.1, 2.5.7).
+  const pans = new Map<string, readonly [number, number]>([
+    ["ArrowLeft", [1, 0]],
+    ["ArrowRight", [-1, 0]],
+    ["ArrowUp", [0, 1]],
+    ["ArrowDown", [0, -1]],
+  ])
+
   useEventListener("keydown", (event) => {
+    const direction = pans.get(event.key)
+
+    if (direction && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      const step = event.shiftKey ? PAN_STEP_LARGE : PAN_STEP
+
+      event.preventDefault()
+      pan(direction[0] * step, direction[1] * step)
+
+      return
+    }
+
     const action = actions.get(event.key)
 
     if (action && !event.metaKey && !event.ctrlKey) {
@@ -242,7 +268,7 @@ function Stage({
           src={src}
           alt={alt}
           draggable={false}
-          className="absolute top-1/2 left-1/2 max-w-none rounded-lg border border-white/10 shadow-2xl"
+          className="absolute top-1/2 left-1/2 max-w-none rounded-lg border border-white/10 shadow-dialog"
           style={{
             width: natural?.width,
             height: natural?.height,
@@ -268,8 +294,11 @@ function Stage({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close (Esc)"
-            className="absolute top-4 right-4 grid size-9 cursor-pointer place-items-center rounded-full bg-white/10 text-white/80 backdrop-blur-md transition-colors hover:bg-white/20 hover:text-white"
+            aria-label="Close"
+            className={cn(
+              touchTargetClassName,
+              "absolute top-4 right-4 grid size-9 cursor-pointer place-items-center rounded-full bg-black/55 text-white/80 backdrop-blur-md transition-colors hover:bg-white/20 hover:text-white focus-visible:focus-ring",
+            )}
           >
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -277,23 +306,28 @@ function Stage({
         <div className="pointer-events-none absolute inset-x-0 bottom-5 grid justify-items-center gap-2">
           <p className="max-w-[80vw] truncate text-xs text-white/60">{alt || name}</p>
           <div className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-white/10 bg-black/55 p-1 text-white/80 backdrop-blur-md">
-            <BarButton label="Zoom out (−)" onClick={() => zoomBy(1 / STEP)}>
+            <BarButton label="Zoom out" shortcut="-" onClick={() => zoomBy(1 / STEP)}>
               <ZoomOut aria-hidden="true" />
             </BarButton>
             <IconTooltip label="Fit to screen (0)">
               <button
                 type="button"
                 onClick={fit}
-                className="h-7 min-w-14 cursor-pointer rounded-full px-2 text-xs tabular-nums hover:bg-white/10"
+                // Named for its action; the zoom level it shows stays in the name.
+                aria-label={`Fit to screen, ${Math.round(view.scale * 100)}%`}
+                className={cn(
+                  touchTargetClassName,
+                  "h-7 min-w-14 cursor-pointer rounded-full px-2 text-xs tabular-nums hover:bg-white/10 focus-visible:focus-ring",
+                )}
               >
                 {Math.round(view.scale * 100)}%
               </button>
             </IconTooltip>
-            <BarButton label="Zoom in (+)" onClick={() => zoomBy(STEP)}>
+            <BarButton label="Zoom in" shortcut="+" onClick={() => zoomBy(STEP)}>
               <ZoomIn aria-hidden="true" />
             </BarButton>
             <span className="mx-1 h-4 w-px bg-white/15" aria-hidden="true" />
-            <BarButton label="Rotate (R)" onClick={rotate}>
+            <BarButton label="Rotate" shortcut="R" onClick={rotate}>
               <RotateCw aria-hidden="true" />
             </BarButton>
             <IconTooltip label="Download">
@@ -301,7 +335,10 @@ function Stage({
                 href={src}
                 download={name}
                 aria-label="Download"
-                className="grid size-7 place-items-center rounded-full hover:bg-white/10 [&_svg]:size-3.5"
+                className={cn(
+                  touchTargetClassName,
+                  "grid size-7 place-items-center rounded-full hover:bg-white/10 focus-visible:focus-ring [&_svg]:size-3.5",
+                )}
               >
                 <Download aria-hidden="true" />
               </a>
@@ -316,20 +353,28 @@ function Stage({
 /** A round button in the viewer's floating bar. */
 function BarButton({
   label,
+  shortcut,
   onClick,
   children,
 }: {
+  /** The action, as the button's name ("Zoom out"). */
   label: string
+  /** The key that does the same, shown in the tooltip. */
+  shortcut: string
   onClick: () => void
   children: ReactNode
 }) {
   return (
-    <IconTooltip label={label}>
+    <IconTooltip label={`${label} (${shortcut})`}>
       <button
         type="button"
         onClick={onClick}
         aria-label={label}
-        className="grid size-7 cursor-pointer place-items-center rounded-full hover:bg-white/10 [&_svg]:size-3.5"
+        aria-keyshortcuts={shortcut}
+        className={cn(
+          touchTargetClassName,
+          "grid size-7 cursor-pointer place-items-center rounded-full hover:bg-white/10 focus-visible:focus-ring [&_svg]:size-3.5",
+        )}
       >
         {children}
       </button>

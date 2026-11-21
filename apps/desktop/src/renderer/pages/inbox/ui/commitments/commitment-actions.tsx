@@ -60,7 +60,7 @@ export function CommitmentActions({
         Resolve
       </Button>
       <Button variant="ghost" size="sm" disabled={disabled} onClick={() => onAction("cancel")}>
-        Cancel tracking
+        Cancel commitment
       </Button>
     </div>
   )

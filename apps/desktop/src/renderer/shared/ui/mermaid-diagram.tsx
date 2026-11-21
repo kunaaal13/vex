@@ -1,10 +1,12 @@
 import { errorMessage } from "@vex/core/shared/errors"
 import DOMPurify from "dompurify"
 import type * as PeleModule from "pele/lazy"
-import { useCallback, useState } from "react"
+import { useCallback, useId, useRef, useState } from "react"
 
 import { useLatest } from "@/shared/hooks/use-latest"
 
+import { IconButton } from "./icon-button"
+import { Maximize2 } from "./icons"
 import { ImageViewer } from "./image-viewer"
 
 type Pele = typeof PeleModule
@@ -77,8 +79,8 @@ function diagramImage(svg: SVGSVGElement): string {
 
 /**
  * A Mermaid diagram drawn with Pele as themeable SVG: links, images and zoom off, the author's
- * direction kept (a wide diagram scales down instead of turning vertical). A click opens it full
- * screen in the image viewer. `onError` gets why it could not be drawn.
+ * direction kept (a wide diagram scales down instead of turning vertical). It opens full
+ * screen in the image viewer from its corner button. `onError` gets why it could not be drawn.
  */
 export function MermaidDiagram({
   source,
@@ -88,6 +90,8 @@ export function MermaidDiagram({
   onError: (message: string) => void
 }) {
   const [image, setImage] = useState<string | null>(null)
+  const frame = useRef<HTMLDivElement>(null)
+  const sourceId = useId()
 
   const report = useLatest(onError)
 
@@ -126,7 +130,8 @@ export function MermaidDiagram({
     [source, report],
   )
 
-  const open = (svg: SVGSVGElement | null) => {
+  const open = () => {
+    const svg = frame.current?.querySelector("svg")
     const url = svg ? diagramImage(svg) : ""
 
     if (url) setImage(url)
@@ -141,14 +146,25 @@ export function MermaidDiagram({
 
   return (
     <>
-      <button
-        type="button"
-        aria-label="Open diagram full screen"
-        onClick={(event) => open(event.currentTarget.querySelector("svg"))}
-        className="block w-full cursor-zoom-in overflow-x-auto rounded-md p-3 focus-visible:focus-ring"
-      >
-        <span ref={draw} className="pele flex w-full justify-center" />
-      </button>
+      {/* A figure, not a button's content: its node labels stay readable instead of collapsing
+          into one control's name, and the source describes it for a reader who wants all of it. */}
+      <figure aria-describedby={sourceId} className="group/diagram relative m-0">
+        <figcaption className="sr-only">Diagram</figcaption>
+        <div ref={frame} className="block w-full overflow-x-auto rounded-md p-3">
+          <span ref={draw} className="pele flex w-full justify-center" />
+        </div>
+        <pre id={sourceId} hidden>
+          {source}
+        </pre>
+        <IconButton
+          label="Open diagram full screen"
+          size="xs"
+          onClick={open}
+          className="absolute top-1 right-1 opacity-0 transition-opacity group-hover/diagram:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+        >
+          <Maximize2 />
+        </IconButton>
+      </figure>
       {image ? (
         <ImageViewer src={image} alt="Diagram" name="diagram.svg" open onOpenChange={close} />
       ) : null}

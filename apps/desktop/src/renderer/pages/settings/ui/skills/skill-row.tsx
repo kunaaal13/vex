@@ -12,6 +12,7 @@ import {
 import { Eye, MoreHorizontal, Trash2 } from "@/shared/ui/icons"
 import { SettingsRow } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 /** Where a skill reaches: every chat, or the bots that were given it. */
 function reachLine(global: boolean, usedBy: number): string {
@@ -57,22 +58,23 @@ export function SkillRow({
             aria-label={`Give ${skill.name} to every bot`}
           />
           <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="text-muted-foreground"
-                  aria-label={`More for ${skill.name}`}
-                />
-              }
-            >
-              <MoreHorizontal aria-hidden="true" />
-            </DropdownMenuTrigger>
+            <IconTooltip label={`More for ${skill.name}`}>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="rounded-md text-muted-foreground"
+                  />
+                }
+              >
+                <MoreHorizontal aria-hidden="true" />
+              </DropdownMenuTrigger>
+            </IconTooltip>
             <DropdownMenuContent align="end" className="w-40">
               <DropdownMenuItem onSelect={onEdit}>
                 <Eye aria-hidden="true" />
-                Open
+                Open…
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" disabled={pending} onSelect={onDelete}>

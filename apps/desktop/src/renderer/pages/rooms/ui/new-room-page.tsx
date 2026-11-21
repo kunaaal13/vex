@@ -4,9 +4,9 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Button } from "@/shared/ui/button"
-import { Delayed } from "@/shared/ui/delayed"
-import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
-import { SettingsEmptyState } from "@/shared/ui/settings-panel"
+import { PageBody } from "@/shared/ui/page-body"
+import { PageHeader } from "@/shared/ui/page-header"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
 
 import { RoomForm } from "./room-form"
 
@@ -21,7 +21,7 @@ export function NewRoomPage() {
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto grid w-full max-w-xl gap-8 px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
+      <PageBody width="form" className="grid gap-8">
         <PageHeader
           align="center"
           spaceAfter="none"
@@ -29,32 +29,30 @@ export function NewRoomPage() {
           description="Chat with several bots in one place."
         />
         {bots.data === undefined && bots.isError ? (
-          <div role="alert" className="grid justify-items-center gap-2 text-md text-destructive">
-            <p>Could not load bots.</p>
-            <Button variant="outline" onClick={() => void bots.refetch()}>
-              Try again
-            </Button>
-          </div>
+          <ErrorState
+            message="Could not load bots."
+            retrying={bots.isFetching}
+            onRetry={() => void bots.refetch()}
+          />
         ) : bots.data === undefined ? (
-          <Delayed>
-            <p className="text-center text-md text-muted-foreground">Loading bots…</p>
-          </Delayed>
+          <LoadingState>Loading bots…</LoadingState>
         ) : memberBots.length === 0 ? (
-          <SettingsEmptyState>
-            <p>
-              A room needs at least one bot.{" "}
-              <Link to="/bots/gallery" className={QUIET_LINK}>
-                Add a bot
-              </Link>{" "}
-              first.
-            </p>
-          </SettingsEmptyState>
+          <EmptyState
+            title="No bots yet"
+            description="A room needs at least one bot."
+            action={
+              <Button variant="outline" size="sm" render={<Link to="/bots/new" />}>
+                New bot
+              </Button>
+            }
+          />
         ) : (
           <RoomForm
             placement="page"
             bots={memberBots}
             initial={{ name: "", botIds: [] }}
             submitLabel="Create room"
+            successMessage="Room created"
             onSubmit={async (input) => {
               const room = await actions.createRoom(input)
 
@@ -62,7 +60,7 @@ export function NewRoomPage() {
             }}
           />
         )}
-      </div>
+      </PageBody>
     </main>
   )
 }

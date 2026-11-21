@@ -11,11 +11,11 @@ import { ServiceLogo } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
 import {
   SettingsCard,
-  SettingsEmptyState,
   SettingsRow,
   SettingsSection,
   SettingsStatus,
 } from "@/shared/ui/settings-panel"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
 
 const PAGE_SIZE = 24
 const FEATURED = ["gmail", "googlecalendar", "googledrive", "slack", "github", "linear", "notion"]
@@ -79,7 +79,7 @@ export function PluginApps({ query }: { query: string }) {
       title: `Disconnect ${row.label}?`,
       description: "Bots lose access to this account until you reconnect.",
       destructive: true,
-      confirmLabel: "Disconnect",
+      confirmLabel: "Disconnect app",
     })
 
     if (confirmed) disconnect.mutate(row.id)
@@ -105,7 +105,7 @@ export function PluginApps({ query }: { query: string }) {
                 variant="outline"
                 size="sm"
                 disabled={busy}
-                aria-label={`Connect ${row.label}`}
+                aria-label={`${appAction(row)} ${row.label}`}
                 onClick={() => connect.mutate(row.id)}
               >
                 {appAction(row)}
@@ -142,29 +142,23 @@ export function PluginApps({ query }: { query: string }) {
       ) : null}
       <SettingsSection title={searching ? "Available apps matching your search" : "Available apps"}>
         {loadError ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 py-2">
-            <p role="alert" className="text-sm text-destructive">
-              {searching ? "Could not search apps." : "Could not load apps."}
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void (searching ? matches.refetch() : catalog.refetch())}
-            >
-              Try again
-            </Button>
-          </div>
+          <ErrorState
+            className="py-2"
+            message={searching ? "Couldn't search apps." : "Couldn't load apps."}
+            onRetry={() => void (searching ? matches.refetch() : catalog.refetch())}
+          />
         ) : null}
         {loading ? (
-          <output className="block py-2 text-sm text-muted-foreground">
+          <LoadingState className="py-2">
             {searching ? "Searching apps…" : "Loading apps…"}
-          </output>
+          </LoadingState>
         ) : null}
         {available.length ? <AvailableApps key={text} rows={available} renderRow={appRow} /> : null}
         {!loading && !loadError && !hasRows ? (
-          <SettingsEmptyState>
-            {searching ? "No matching apps." : "No apps available."}
-          </SettingsEmptyState>
+          <EmptyState
+            className="py-2"
+            title={searching ? "No apps match your search." : "No apps available."}
+          />
         ) : null}
       </SettingsSection>
     </section>

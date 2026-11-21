@@ -21,6 +21,8 @@ import { EffortSlider } from "@/shared/ui/effort-slider"
 import { ChevronDownIcon } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover"
+import { LoadingState } from "@/shared/ui/state-view"
+import { StatusDot } from "@/shared/ui/status-chip"
 
 import type { ModelPickerEngine } from "../model/picker-engines"
 import { useModelLists, type ModelList } from "../model/use-model-lists"
@@ -182,7 +184,7 @@ export function ModelPicker({
           <EngineLogo engine={modelLogoKey(engineId, model)} className="size-3.5" />
           <TriggerLabel engine={compact ? undefined : engine} list={current} model={model} />
         </span>
-        <ChevronDownIcon aria-hidden="true" className="size-3.5 shrink-0 opacity-60" />
+        <ChevronDownIcon aria-hidden="true" className="size-3.5 shrink-0" />
       </PopoverTrigger>
       <PopoverContent
         align="start"
@@ -217,17 +219,12 @@ export function ModelPicker({
                         "flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-left text-md whitespace-nowrap transition-colors outline-none focus-visible:focus-ring",
                         active
                           ? "bg-secondary font-medium text-foreground"
-                          : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
+                          : "text-muted-foreground hover:bg-hover hover:text-foreground",
                       )}
                     >
                       <EngineLogo engine={option.id} className="size-4" />
                       <span className="min-w-0 flex-1 truncate">{option.name}</span>
-                      {option.id === engineId ? (
-                        <span
-                          aria-label="In use"
-                          className="size-1.5 shrink-0 rounded-full bg-success"
-                        />
-                      ) : null}
+                      {option.id === engineId ? <StatusDot tone="success" label="In use" /> : null}
                     </button>
                   )
                 })}
@@ -247,11 +244,9 @@ export function ModelPicker({
               {list.status === "failed" ? (
                 <ManualModel key={browsing} message={list.message} onUse={pick} />
               ) : (
-                <CommandList className="max-h-none min-h-0 flex-1 overflow-y-auto">
+                <CommandList label="Models" className="max-h-none min-h-0 flex-1 overflow-y-auto">
                   {list.status === "loading" ? (
-                    <p className="py-6 text-center text-md text-muted-foreground">
-                      Loading models…
-                    </p>
+                    <LoadingState className="px-3">Loading models…</LoadingState>
                   ) : (
                     <CommandEmpty>No model matches.</CommandEmpty>
                   )}

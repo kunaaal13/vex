@@ -25,7 +25,7 @@ import { z } from "zod"
 import { SessionToken } from "../main/credentials/session-token"
 import { handlePageProtocol, registerPageScheme } from "../main/window/app-protocol"
 import { PAGE_ORIGIN } from "../main/window/urls"
-import { clickRoute } from "./click"
+import { clickRoute, pressRoute } from "./click"
 import { startFixtureApi, type FixtureApi } from "./fixture-api"
 import { MEASURE } from "./measure"
 import { ALL_SHOT_ROUTES, SHOT_ROUTES, WITHHELD, type ShotRoute } from "./routes"
@@ -537,6 +537,27 @@ async function capture(
         await load()
       }
 
+      // A saved look, like a saved scheme, would otherwise carry over to every screen after it.
+      const look = route.source
+        ? null
+        : await window.webContents.executeJavaScript('localStorage.getItem("vex-theme-colors")')
+
+      if (route.savedLook) {
+        const variant = { preset: route.savedLook, colors: null, custom: {} }
+        const colors = JSON.stringify({ light: variant, dark: variant })
+
+        await window.webContents.executeJavaScript(
+          `localStorage.setItem("vex-theme-colors", ${JSON.stringify(colors)})`,
+        )
+        await load()
+        errors.length = 0
+      } else if (look !== null && !route.source) {
+        await window.webContents.executeJavaScript(
+          'localStorage.removeItem("vex-theme-colors"); localStorage.removeItem("vex-theme-variables-v4")',
+        )
+        await load()
+      }
+
       await window.webContents.executeJavaScript(
         `Promise.race([document.fonts.ready, new Promise((resolve) => setTimeout(resolve, 3000))])`,
       )
@@ -554,6 +575,14 @@ async function capture(
 
       if (route.click) {
         const miss = await clickRoute(window.webContents, route.click)
+
+        if (miss) add(miss)
+
+        await wait(ACT_MS)
+      }
+
+      if (route.press) {
+        const miss = await pressRoute(window.webContents, route.press)
 
         if (miss) add(miss)
 
@@ -731,6 +760,8 @@ async function runCapture(): Promise<void> {
   for (const appearance of APPEARANCES) {
     for (const viewport of ORDER) {
       for (const route of SHOT_ROUTES) {
+        if (route.viewports && !route.viewports.includes(viewport)) continue
+
         shots.push(
           await capture(
             window,
@@ -1073,6 +1104,8 @@ async function runCompose(): Promise<void> {
 
   for (const route of routes) {
     for (const viewport of ORDER) {
+      if (route.viewports && !route.viewports.includes(viewport)) continue
+
       const tiles: { label: string; file: string }[] = []
       const differencesForScreen: string[] = []
 

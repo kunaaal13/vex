@@ -21,13 +21,8 @@ import { useStoredState } from "@/shared/hooks/use-stored-state"
 import { TAB_PAGES } from "@/shared/lib/screen-transition"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@/shared/ui/context-menu"
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/shared/ui/dropdown-menu"
+import { IconButton } from "@/shared/ui/icon-button"
 import {
   CalendarClock,
   House,
@@ -35,6 +30,7 @@ import {
   Plus,
   Search,
   Settings,
+  Settings2,
   Trash2,
   UsersRound,
 } from "@/shared/ui/icons"
@@ -56,7 +52,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/shared/ui/sidebar"
-import { IconTooltip, Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { SHELL_ROOT, SIDEBAR_KEY, SIDEBAR_SIZES, SidebarCollapsed } from "./app-shell-frame"
 import { BotRoster } from "./bot-roster"
@@ -67,17 +63,17 @@ import { PlanUsage } from "./plan-usage"
 import { ProjectNav } from "./project-nav"
 import { RouteFocus } from "./route-focus"
 import { SettingsNav } from "./settings-nav"
-import { ACTIVE_ROW, NewRow, RAIL, RailFace } from "./sidebar-rows"
+import { ACTIVE_ROW, MenuRow, NewRow, RAIL, RailFace } from "./sidebar-rows"
 import { UpdateReady } from "./update-ready"
 import { UserMenu } from "./user-menu"
 
 /** Room rows match the bot rows. */
-const ROW = cn("h-10 text-[14px]/5 font-medium text-sidebar-foreground", RAIL)
+const ROW = cn("h-10 font-medium text-sidebar-foreground", RAIL)
 
 /** Icon rows (Inbox, Settings): larger glyphs in the collapsed rail. */
 const ICON_ROW = cn(
   RAIL,
-  "h-10 text-[14px]/5 group-data-[collapsible=icon]:pl-3! [&>svg]:mx-[5px] [&>svg]:size-4 group-data-[collapsible=icon]:[&>svg]:mx-0 group-data-[collapsible=icon]:[&>svg]:size-5",
+  "h-10 group-data-[collapsible=icon]:pl-3! [&>svg]:mx-1.25 [&>svg]:size-4 group-data-[collapsible=icon]:[&>svg]:mx-0 group-data-[collapsible=icon]:[&>svg]:size-5",
 )
 
 /** The sidebar glyph: a rounded frame with its left panel filled. */
@@ -107,24 +103,15 @@ function SidebarToggle({ className }: { className?: string }) {
   const label = state === "collapsed" ? "Expand sidebar" : "Collapse sidebar"
 
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <button
-            type="button"
-            onClick={toggleSidebar}
-            aria-label={label}
-            className={cn(
-              "grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:focus-ring",
-              className,
-            )}
-          />
-        }
-      >
-        <SidebarGlyph className="size-3.5" />
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{label} ⌘B</TooltipContent>
-    </Tooltip>
+    <IconButton
+      label={label}
+      description="⌘B"
+      side="bottom"
+      onClick={toggleSidebar}
+      className={cn("hover:bg-sidebar-accent", className)}
+    >
+      <SidebarGlyph className="size-3.5" />
+    </IconButton>
   )
 }
 
@@ -141,22 +128,16 @@ function SidebarTopBar({ onSearch }: { onSearch: () => void }) {
   return (
     <div className="flex min-w-0 items-center gap-0.5 px-1">
       <div className="mr-auto" />
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              onClick={onSearch}
-              aria-label="Search"
-              data-analytics-action="open_search"
-              className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:focus-ring"
-            />
-          }
-        >
-          <Search className="size-4" aria-hidden="true" />
-        </TooltipTrigger>
-        <TooltipContent side="bottom">Search ⌘K</TooltipContent>
-      </Tooltip>
+      <IconButton
+        label="Search"
+        description="⌘K"
+        side="bottom"
+        onClick={onSearch}
+        data-analytics-action="open_search"
+        className="hover:bg-sidebar-accent"
+      >
+        <Search className="size-4" />
+      </IconButton>
       <SidebarToggle className="in-data-[desktop=darwin]:hidden" />
     </div>
   )
@@ -205,8 +186,8 @@ export function AppShell({ user }: { user: SessionUser }) {
 
   // Only a list that never loaded is worth a banner: a failed refetch keeps the last good data,
   // and the live socket brings the next change anyway.
-  const failed = [botList, roomList, inbox].find((list) => list.error && list.data === undefined)
-  const failure = failed?.error ?? null
+  const failed = [botList, roomList, inbox].filter((list) => list.error && list.data === undefined)
+  const failure = failed[0]?.error ?? null
 
   const state = {
     bots: botList.data ?? null,
@@ -247,6 +228,7 @@ export function AppShell({ user }: { user: SessionUser }) {
   const ownBar = useLocation({ select: (location) => hasOwnPhoneBar(location.pathname) })
 
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
 
   const now = useNow(60_000)
   const asks = (desk.data ?? []).filter((card) => cardNeedsUser(card, now)).length
@@ -259,7 +241,7 @@ export function AppShell({ user }: { user: SessionUser }) {
   async function onDeleteBot(bot: Bot) {
     const remove = await alert.confirm({
       title: `Delete ${bot.name}?`,
-      description: "Its whole conversation and memory go too. This cannot be undone.",
+      description: "Its chats, memory, routines and settings go too. This can't be undone.",
       destructive: true,
       confirmLabel: "Delete bot",
     })
@@ -272,7 +254,7 @@ export function AppShell({ user }: { user: SessionUser }) {
   async function onDeleteRoom(room: Room) {
     const remove = await alert.confirm({
       title: `Delete ${room.name}?`,
-      description: "Its messages go too; the bots keep their own chats.",
+      description: "Its messages go too. Each bot keeps its own chats. This can't be undone.",
       destructive: true,
       confirmLabel: "Delete room",
     })
@@ -310,7 +292,7 @@ export function AppShell({ user }: { user: SessionUser }) {
             </SidebarMenuButton>
             {needsYou > 0 ? (
               <SidebarMenuBadge
-                className="bg-warning/16 text-warning-text"
+                className="bg-warning-tint text-warning-text"
                 aria-label={`${needsYou} need you`}
               >
                 {needsYou}
@@ -331,7 +313,7 @@ export function AppShell({ user }: { user: SessionUser }) {
             <SidebarMenuItem>
               <SidebarMenuButton
                 tooltip="Vector: set up anything"
-                className={cn(RAIL, "h-10 text-[14px]/5 font-medium text-sidebar-foreground")}
+                className={ROW}
                 render={
                   <Link to="/bots/$botId" params={{ botId: vector.id }} activeProps={ACTIVE_ROW} />
                 }
@@ -344,7 +326,13 @@ export function AppShell({ user }: { user: SessionUser }) {
         </SidebarMenu>
       </SidebarGroup>
 
-      <BotRoster bots={state.bots} inbox={state.inbox} onDelete={(bot) => void onDeleteBot(bot)} />
+      <BotRoster
+        bots={state.bots}
+        inbox={state.inbox}
+        failed={botList.isError}
+        onRetry={() => void botList.refetch()}
+        onDelete={(bot) => void onDeleteBot(bot)}
+      />
 
       <ProjectNav userId={user.id} />
 
@@ -360,47 +348,58 @@ export function AppShell({ user }: { user: SessionUser }) {
         <SidebarMenu>
           {state.rooms?.length === 0 ? <NewRow to="/rooms/new" label="New room" /> : null}
           {state.rooms?.map((room) => (
-            <SidebarMenuItem key={room.id}>
-              <ContextMenu>
-                <ContextMenuTrigger
-                  render={
-                    <SidebarMenuButton
-                      tooltip={room.name}
-                      className={ROW}
-                      render={
-                        <Link
-                          to="/rooms/$roomId"
-                          params={{ roomId: room.id }}
-                          activeProps={ACTIVE_ROW}
-                        />
-                      }
-                    />
-                  }
-                >
-                  <span className="flex size-[26px] shrink-0 items-center justify-center group-data-[collapsible=icon]:size-7">
-                    <RoomAvatar
-                      avatars={room.botIds.flatMap((id) => botsById.get(id)?.avatar ?? [])}
-                    />
-                  </span>
-                  <span className="truncate">{room.name}</span>
-                </ContextMenuTrigger>
-                <ContextMenuContent className="w-44">
-                  <ContextMenuItem
+            <MenuRow
+              key={room.id}
+              name={room.name}
+              menuClassName="w-44"
+              items={
+                <>
+                  <DropdownMenuItem
                     onSelect={() =>
                       void navigate({ to: "/rooms/$roomId", params: { roomId: room.id } })
                     }
                   >
                     <UsersRound aria-hidden="true" />
                     Open room
-                  </ContextMenuItem>
-                  <ContextMenuSeparator />
-                  <ContextMenuItem variant="destructive" onSelect={() => void onDeleteRoom(room)}>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      void navigate({
+                        to: "/rooms/$roomId",
+                        params: { roomId: room.id },
+                        search: { edit: true },
+                      })
+                    }
+                  >
+                    <Settings2 aria-hidden="true" />
+                    Edit room…
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem variant="destructive" onSelect={() => void onDeleteRoom(room)}>
                     <Trash2 aria-hidden="true" />
                     Delete room…
-                  </ContextMenuItem>
-                </ContextMenuContent>
-              </ContextMenu>
-            </SidebarMenuItem>
+                  </DropdownMenuItem>
+                </>
+              }
+              row={
+                <SidebarMenuButton
+                  tooltip={room.name}
+                  className={ROW}
+                  render={
+                    <Link
+                      to="/rooms/$roomId"
+                      params={{ roomId: room.id }}
+                      activeProps={ACTIVE_ROW}
+                    />
+                  }
+                />
+              }
+            >
+              <span className="flex size-6.5 shrink-0 items-center justify-center group-data-[collapsible=icon]:size-7">
+                <RoomAvatar avatars={room.botIds.flatMap((id) => botsById.get(id)?.avatar ?? [])} />
+              </span>
+              <span className="truncate">{room.name}</span>
+            </MenuRow>
           ))}
         </SidebarMenu>
       </SidebarGroup>
@@ -435,7 +434,7 @@ export function AppShell({ user }: { user: SessionUser }) {
 
         <PlanUsage userId={user.id}>
           {(usageTrigger) => (
-            <SidebarFooter className="border-t border-sidebar-border/60">
+            <SidebarFooter className="border-t border-sidebar-border">
               <SidebarMenu className="flex-row items-center gap-1 group-data-[collapsible=icon]:flex-col">
                 <UserMenu
                   user={user}
@@ -444,21 +443,18 @@ export function AppShell({ user }: { user: SessionUser }) {
                 <SidebarMenuItem className="shrink-0">{usageTrigger}</SidebarMenuItem>
                 {inSettings ? null : (
                   <SidebarMenuItem className="shrink-0 group-data-[collapsible=icon]:hidden">
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <Link
-                            to="/settings"
-                            aria-label="Settings"
-                            className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
-                            activeProps={{ className: "bg-sidebar-selected text-foreground" }}
-                          />
-                        }
-                      >
-                        <Settings className="size-4" aria-hidden="true" />
-                      </TooltipTrigger>
-                      <TooltipContent side="top">Settings</TooltipContent>
-                    </Tooltip>
+                    <IconButton
+                      label="Settings"
+                      className="hover:bg-sidebar-accent"
+                      render={
+                        <Link
+                          to="/settings"
+                          activeProps={{ className: "bg-sidebar-selected text-foreground" }}
+                        />
+                      }
+                    >
+                      <Settings className="size-4" />
+                    </IconButton>
                   </SidebarMenuItem>
                 )}
               </SidebarMenu>
@@ -481,7 +477,13 @@ export function AppShell({ user }: { user: SessionUser }) {
             <p className="min-w-0 flex-1 truncate" title={state.error}>
               Could not load your bots, rooms or inbox.
             </p>
-            <Button size="xs" variant="ghost" onClick={() => void failed?.refetch()}>
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                for (const list of failed) void list.refetch()
+              }}
+            >
               Try again
             </Button>
           </div>
@@ -493,8 +495,13 @@ export function AppShell({ user }: { user: SessionUser }) {
       </SidebarInset>
       <TitleBarToggle />
       <RouteFocus />
-      <CommandPalette userId={user.id} open={paletteOpen} onOpenChange={setPaletteOpen} />
-      <ShortcutsSheet />
+      <CommandPalette
+        userId={user.id}
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        onShowShortcuts={() => setShortcutsOpen(true)}
+      />
+      <ShortcutsSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </SidebarProvider>
   )
 }

@@ -84,16 +84,12 @@ function CommitmentDetail({
           <p className="whitespace-pre-wrap text-muted-foreground">{item.condition}</p>
         </div>
         {item.status === "open" && item.resolveProposed ? (
-          <p className="grid gap-1 rounded-lg bg-success/10 px-3 py-2 text-xs">
+          <p className="grid gap-1 rounded-lg border border-success-edge bg-success-tint px-3 py-2 text-xs text-success">
             <span className="font-medium">
               {bot?.name ?? "The bot"} found this done and is waiting for you to confirm.
             </span>
-            {item.evidence ? (
-              <span className="text-muted-foreground">Evidence: {item.evidence}</span>
-            ) : null}
-            <span className="text-muted-foreground">
-              Resolve to close it, or save an update to keep it open.
-            </span>
+            {item.evidence ? <span>Evidence: {item.evidence}</span> : null}
+            <span>Resolve to close it, or save an update to keep it open.</span>
           </p>
         ) : null}
         {item.note ? (

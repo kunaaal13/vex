@@ -16,7 +16,16 @@ import { chatRunnerId } from "@vex/core/projects/chat-runner"
 import { errorMessage } from "@vex/core/shared/errors"
 import { ASK_USER } from "@vex/core/tools/ask-user"
 import { saveAsSkillPrompt } from "@vex/core/tools/reply-tools"
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 
 import { projectsOfBot } from "@/entities/project"
 import { ThinkingBubble } from "@/entities/timeline"
@@ -26,7 +35,7 @@ import { ChangesPanel, type ChangesTarget } from "@/features/code-changes"
 import { FindInChat } from "@/features/find-in-chat"
 import { GitActions } from "@/features/project-git"
 import { useBotPins } from "@/shared/api/bot-pins"
-import { useBotThread } from "@/shared/api/bot-thread"
+import { type BotThread, useBotThread } from "@/shared/api/bot-thread"
 import { type BotThreads } from "@/shared/api/bot-threads"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useModelFacts } from "@/shared/api/model-facts"
@@ -54,6 +63,7 @@ import {
 } from "@/shared/ui/icons"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import type { SlashAction } from "@/shared/ui/prompt-editor"
+import { ErrorState, LoadingState } from "@/shared/ui/state-view"
 import { TagsContext, tagMap } from "@/shared/ui/tag"
 import { toast } from "@/shared/ui/toast"
 
@@ -106,11 +116,44 @@ function activityLine({
   return messages.at(-1)?.status === "streaming" ? "writing…" : "thinking…"
 }
 
-/** The docked side chat: a new one waiting for its first question, or an open one. */
-type SideOpen = { kind: "new" } | { kind: "open"; thread: ThreadSummary }
+/**
+ * The docked side chat: a new one waiting for its first question, or an open one. `closing` while
+ * it plays its exit, before it unmounts.
+ */
+type SideOpen = ({ kind: "new" } | { kind: "open"; thread: ThreadSummary }) & { closing?: boolean }
 
 /** A side chat's timeline has no change sets of its own: files change from the main chat. */
 const NO_CHANGES: readonly ChangesView[] = []
+
+/**
+ * A chat with no messages on screen. Its history is still loading or failed to load, or it really
+ * is empty: only a read that succeeded may show the bot's "send a message to start".
+ */
+function EmptyChat({
+  live,
+  empty,
+}: {
+  live: Pick<BotThread, "loading" | "error" | "retry">
+  empty: ReactNode
+}) {
+  if (live.loading) {
+    return (
+      <div className="mx-auto w-full max-w-(--app-chat-max-width) flex-1 px-4">
+        <LoadingState>Loading this chat…</LoadingState>
+      </div>
+    )
+  }
+
+  if (live.error) {
+    return (
+      <div className="mx-auto w-full max-w-(--app-chat-max-width) flex-1 px-4">
+        <ErrorState message={live.error} onRetry={() => void live.retry()} />
+      </div>
+    )
+  }
+
+  return empty
+}
 
 /** One chat with the bot, live. */
 export function Conversation({
@@ -664,7 +707,7 @@ export function Conversation({
           <input {...files.inputProps} />
           <ReplyAnnouncement messages={outline} name={bot.name} turn={liveTurnTimes.at(-1)} />
           {files.dragging ? (
-            <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-brand/60 bg-background/80 text-md font-medium backdrop-blur-sm">
+            <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-xl border-2 border-dashed border-brand bg-background text-md font-medium">
               Drop files to attach them
             </div>
           ) : null}
@@ -693,20 +736,34 @@ export function Conversation({
             onOpenChange={setFinding}
           />
 
+          {/* Floats over the transcript's faded top edge, inside the chat column, so a failed
+              refresh never pushes the conversation down. */}
           {chats.error ? (
-            <div role="alert" className="px-4 text-md text-destructive">
-              Could not refresh chats. Showing the last loaded list.
-              <Button variant="ghost" onClick={() => void chats.retry()}>
-                Retry
-              </Button>
+            <div className="pointer-events-none absolute inset-x-0 top-(--app-header-height) z-10 px-4">
+              <div
+                role="alert"
+                className="pointer-events-auto mx-auto flex w-full max-w-(--app-chat-max-width) flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-destructive-edge bg-destructive-tint px-3 py-1.5 text-md text-destructive"
+              >
+                <p className="min-w-0 flex-1">
+                  Could not refresh the chat list. Showing the last one loaded.
+                </p>
+                <Button variant="outline" size="xs" onClick={() => void chats.retry()}>
+                  Try again
+                </Button>
+              </div>
             </div>
           ) : null}
 
           {messages.length === 0 ? (
-            <EmptyState
-              bot={bot}
-              projects={projectsOfBot(projects.data ?? [], botId)}
-              onPrompt={setDraft}
+            <EmptyChat
+              live={live}
+              empty={
+                <EmptyState
+                  bot={bot}
+                  projects={projectsOfBot(projects.data ?? [], botId)}
+                  onPrompt={setDraft}
+                />
+              }
             />
           ) : (
             <div className="@container relative flex min-h-0 flex-1 flex-col">
@@ -717,7 +774,7 @@ export function Conversation({
               >
                 <div
                   ref={content}
-                  className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 py-6 pr-4 pl-12 text-[13px] leading-5 @min-[52rem]:pl-4"
+                  className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 py-6 pr-4 pl-12 text-md leading-5 @min-[52rem]:pl-4"
                 >
                   {hasEarlier ? (
                     <Button
@@ -862,7 +919,9 @@ export function Conversation({
               openSide={(text) => chats.openSide(thread.id, text)}
               bringBack={chats.bringBack}
               onOpened={(opened) => setSide({ kind: "open", thread: opened })}
-              onClose={() => setSide(null)}
+              onClose={() => setSide((current) => current && { ...current, closing: true })}
+              closing={side.closing === true}
+              onExited={() => setSide(null)}
               timeline={sideTimeline}
             />
           </Suspense>

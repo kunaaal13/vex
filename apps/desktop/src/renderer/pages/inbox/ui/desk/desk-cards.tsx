@@ -17,6 +17,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
+import { IconButton } from "@/shared/ui/icon-button"
 import { AlarmClock, ChevronDown, CornerDownRight, MessageSquareText, X } from "@/shared/ui/icons"
 import { Kbd } from "@/shared/ui/kbd"
 import { SiteFavicon } from "@/shared/ui/link-chip"
@@ -28,6 +29,9 @@ import { wakeTime } from "../../model/inbox-actions"
 import type { useDeskActions } from "../../model/use-desk-actions"
 
 type DeskActions = ReturnType<typeof useDeskActions>
+
+/** The entrance a card plays when it arrives while the inbox is open; still on every visit. */
+const ENTRANCE = "animate-in duration-200 ease-out fade-in-0 slide-in-from-top-1"
 
 /** Drafts longer than this many lines (or characters) start folded, with "Show all". */
 const DRAFT_LINES = 4
@@ -59,12 +63,15 @@ export function DeskTask({
   bot,
   now,
   desk,
+  arrived = false,
   onOpenChat,
 }: {
   card: DeskCard
   bot: Bot | undefined
   now: number
   desk: DeskActions
+  /** True when the card landed while the inbox was open, so it plays its entrance. */
+  arrived?: boolean
   onOpenChat: () => void
 }) {
   const ref = useRef<HTMLElement>(null)
@@ -92,11 +99,9 @@ export function DeskTask({
       ref={ref}
       aria-label={`${bot?.name ?? "A bot"}: ${card.title}`}
       className={cn(
-        "group/card relative grid animate-in gap-3 rounded-2xl border bg-card p-4 shadow-xs duration-300 fade-in-0 slide-in-from-top-1",
-        "transition-[border-color,box-shadow]",
-        active
-          ? "border-warning/70 ring-3 ring-warning/15"
-          : "border-warning/30 hover:border-warning/50",
+        "group/card relative grid gap-3 rounded-lg border bg-card p-4 transition-[border-color]",
+        arrived ? ENTRANCE : null,
+        active ? "border-warning" : "border-warning-edge hover:border-warning",
       )}
     >
       <CardHeader card={card} bot={bot} now={now} active={active}>
@@ -203,12 +208,15 @@ export function DeskNote({
   bot,
   now,
   desk,
+  arrived = false,
   onOpenChat,
 }: {
   card: DeskCard
   bot: Bot | undefined
   now: number
   desk: DeskActions
+  /** True when the card landed while the inbox was open, so it plays its entrance. */
+  arrived?: boolean
   onOpenChat: () => void
 }) {
   const ref = useRef<HTMLElement>(null)
@@ -228,9 +236,10 @@ export function DeskNote({
       ref={ref}
       aria-label={`${bot?.name ?? "A bot"}: ${card.title}`}
       className={cn(
-        "group/card relative grid animate-in rounded-xl duration-300 fade-in-0 transition-colors",
-        active ? "bg-secondary" : "hover:bg-secondary/60",
-        open ? "gap-3 bg-secondary/40 p-3" : "px-2 py-2",
+        "group/card relative grid rounded-lg transition-colors",
+        arrived ? ENTRANCE : null,
+        active ? "bg-hover" : "hover:bg-hover",
+        open ? "gap-3 p-3" : "px-2 py-2",
       )}
     >
       <div className="flex items-center gap-3">
@@ -239,13 +248,15 @@ export function DeskNote({
           type="button"
           aria-expanded={open}
           aria-label={open ? `Hide ${card.title}` : `Show ${card.title}`}
-          className="absolute inset-0 cursor-pointer rounded-xl outline-none focus-visible:focus-ring"
+          className="absolute inset-0 cursor-pointer rounded-lg outline-none focus-visible:focus-ring-inset"
           onClick={() => setOpen((value) => !value)}
         />
         {bot ? <BotAvatar avatar={bot.avatar} size={28} /> : <span className="block size-7" />}
         <span className="grid min-w-0 flex-1 gap-0.5">
-          <span className="truncate text-md font-medium">{card.title}</span>
-          <span className="truncate text-xs text-muted-foreground">
+          <span className="truncate text-md font-medium" title={card.title}>
+            {card.title}
+          </span>
+          <span className="truncate text-xs text-muted-foreground" title={card.why}>
             <span className="text-foreground">{bot?.name ?? "A bot"}</span> · {card.why}
           </span>
         </span>
@@ -253,7 +264,9 @@ export function DeskNote({
           <span
             className={cn(
               "flex items-center gap-0.5 transition-opacity",
-              active || open ? "opacity-100" : "opacity-0 group-hover/card:opacity-100",
+              active || open
+                ? "opacity-100"
+                : "opacity-0 group-hover/card:opacity-100 pointer-coarse:opacity-100",
             )}
           >
             <CardTools card={card} now={now} busy={busy} onSnooze={snooze} onDismiss={dismiss} />
@@ -266,7 +279,7 @@ export function DeskNote({
           </time>
           <ChevronDown
             className={cn(
-              "size-3.5 text-muted-foreground transition-transform",
+              "size-3.5 text-muted-foreground transition-[rotate]",
               open ? "rotate-180" : "",
             )}
             aria-hidden="true"
@@ -348,7 +361,7 @@ function CardBody({ card }: { card: DeskCard }) {
                 href={source.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-1.5 rounded-full border bg-background/60 py-0.5 pr-2.5 pl-1.5 text-xs transition-colors hover:bg-secondary"
+                className="flex items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-1.5 text-xs transition-colors hover:bg-hover focus-visible:focus-ring"
               >
                 <SiteFavicon url={source.url} className="size-3.5" />
                 {source.label}
@@ -369,7 +382,7 @@ function Draft({ action }: { action: DeskAction }) {
   const long = text.split("\n").length > DRAFT_LINES || text.length > DRAFT_CHARS
 
   return (
-    <figure className="grid gap-1.5 rounded-r-lg border-l-2 border-warning/60 bg-muted/50 py-2.5 pr-3 pl-3.5">
+    <figure className="grid gap-1.5 rounded-r-lg border-l-2 border-warning-edge bg-muted py-2.5 pr-3 pl-3.5">
       <figcaption className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">
         Draft · {action.label}
       </figcaption>
@@ -388,7 +401,8 @@ function Draft({ action }: { action: DeskAction }) {
       {long ? (
         <button
           type="button"
-          className="justify-self-start text-xs text-link hover:underline"
+          aria-expanded={expanded}
+          className="justify-self-start rounded-xs text-xs text-link hover:underline focus-visible:focus-ring"
           onClick={() => setExpanded((value) => !value)}
         >
           {expanded ? "Show less" : "Show all"}
@@ -414,36 +428,30 @@ function CardTools({
 }) {
   return (
     <>
-      <IconTooltip label="Open chat (O)">
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Open chat"
-          render={
-            <Link
-              to="/bots/$botId"
-              params={{ botId: card.botId }}
-              search={{ thread: card.threadId }}
-            />
-          }
-        >
-          <MessageSquareText aria-hidden="true" />
-        </Button>
-      </IconTooltip>
+      <IconButton
+        label="Open chat"
+        description="Shortcut: O"
+        size="xs"
+        render={
+          <Link
+            to="/bots/$botId"
+            params={{ botId: card.botId }}
+            search={{ thread: card.threadId }}
+          />
+        }
+      >
+        <MessageSquareText />
+      </IconButton>
       <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              disabled={busy}
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Snooze"
-              title="Snooze (S)"
-            />
-          }
-        >
-          <AlarmClock aria-hidden="true" />
-        </DropdownMenuTrigger>
+        <IconTooltip label="Snooze" description="Shortcut: S">
+          <DropdownMenuTrigger
+            render={
+              <Button disabled={busy} variant="ghost" size="icon-xs" className="rounded-md" />
+            }
+          >
+            <AlarmClock aria-hidden="true" />
+          </DropdownMenuTrigger>
+        </IconTooltip>
         <DropdownMenuContent align="end" className="w-60">
           {snoozePresets(new Date(now)).map((preset) => (
             <DropdownMenuItem key={preset.id} onSelect={() => onSnooze(preset.until)}>
@@ -455,17 +463,15 @@ function CardTools({
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-      <IconTooltip label="Dismiss (X)">
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Dismiss"
-          disabled={busy}
-          onClick={onDismiss}
-        >
-          <X aria-hidden="true" />
-        </Button>
-      </IconTooltip>
+      <IconButton
+        label="Dismiss"
+        description="Shortcut: X"
+        size="xs"
+        disabled={busy}
+        onClick={onDismiss}
+      >
+        <X />
+      </IconButton>
     </>
   )
 }

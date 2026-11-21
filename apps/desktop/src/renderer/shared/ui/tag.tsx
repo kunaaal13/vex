@@ -49,7 +49,7 @@ const PILL = "mx-px inline rounded-md px-1 py-0.5 font-medium whitespace-nowrap"
 const PILL_TONE: Record<Tag["kind"], string> = {
   bot: "bg-brand/12 text-brand-text",
   skill: "bg-skill/12 text-skill",
-  server: "bg-info/12 text-info",
+  server: "bg-info-tint text-info",
   command: "bg-muted text-foreground",
 }
 

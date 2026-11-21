@@ -17,6 +17,7 @@ import { useHotkey } from "@/shared/hooks/use-hotkey"
 import { Button } from "@/shared/ui/button"
 import { CopyButton } from "@/shared/ui/copy-button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/shared/ui/dialog"
+import { IconButton } from "@/shared/ui/icon-button"
 import { Download, Maximize2, RefreshCw, X, ZoomIn, ZoomOut } from "@/shared/ui/icons"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
@@ -145,11 +146,9 @@ function ToolButton({
   children: ReactElement
 }) {
   return (
-    <IconTooltip label={label}>
-      <Button variant="ghost" size="icon-xs" aria-label={label} onClick={onClick}>
-        {children}
-      </Button>
-    </IconTooltip>
+    <IconButton label={label} size="xs" onClick={onClick}>
+      {children}
+    </IconButton>
   )
 }
 
@@ -217,13 +216,15 @@ function ViewFullScreen({
             <ZoomOut aria-hidden="true" />
           </ToolButton>
           <IconTooltip label="Actual size (0)">
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="xs"
+              aria-label={`Actual size, ${Math.round(zoom * 100)}%`}
               onClick={() => setZoom(1)}
-              className="h-6 min-w-11 cursor-pointer rounded-sm text-xs tabular-nums hover:bg-hover hover:text-foreground"
+              className="min-w-11 font-normal tabular-nums"
             >
               {Math.round(zoom * 100)}%
-            </button>
+            </Button>
           </IconTooltip>
           <ToolButton label="Zoom in (+)" onClick={() => zoomTo(step + 1)}>
             <ZoomIn aria-hidden="true" />
@@ -239,7 +240,7 @@ function ViewFullScreen({
           <div className="mx-auto w-full max-w-4xl px-6 py-10">
             {/* The frame lays out at 1/zoom of the card and is scaled back up to fill it. */}
             <div
-              className="overflow-hidden rounded-xl border bg-background p-4 shadow-lg"
+              className="overflow-hidden rounded-xl border bg-background p-4"
               style={{ height: height * zoom + 32 }}
             >
               {open ? (
@@ -282,11 +283,11 @@ function HtmlViewFrame({ view }: { view: HtmlView }) {
         onHeight={(next) => setHeight(Math.min(MAX_HEIGHT, next))}
         style={{ height: height ?? START_HEIGHT }}
         className={cn(
-          "-mx-2 w-[calc(100%+1rem)] transition-opacity duration-150",
+          "-mx-2 w-[calc(100%+1rem)] transition-opacity",
           height === null ? "opacity-0" : "opacity-100",
         )}
       />
-      <div className="absolute top-1 right-0 flex items-center gap-0.5 rounded-lg border bg-popover/90 p-0.5 opacity-0 shadow-xs backdrop-blur-sm transition-opacity duration-150 group-hover/view:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+      <div className="absolute top-1 right-0 flex items-center gap-0.5 rounded-lg border bg-popover p-0.5 opacity-0 transition-opacity group-hover/view:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
         <ToolButton label="Full screen" onClick={() => setFullScreen(true)}>
           <Maximize2 aria-hidden="true" />
         </ToolButton>

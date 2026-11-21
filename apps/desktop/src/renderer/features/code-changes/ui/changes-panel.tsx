@@ -6,9 +6,10 @@ import { type PointerEvent, type ReactNode, useRef, useState } from "react"
 import { z } from "zod"
 
 import { useStoredState } from "@/shared/hooks/use-stored-state"
-import { Button } from "@/shared/ui/button"
+import { scrollBehavior } from "@/shared/lib/motion"
 import { CodeDiff } from "@/shared/ui/code-diff"
 import { DiffStat } from "@/shared/ui/diff-stat"
+import { IconButton } from "@/shared/ui/icon-button"
 import {
   AlignJustify,
   ChevronLeft,
@@ -25,8 +26,10 @@ import {
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
 import { Sheet, SheetContent, SheetTitle } from "@/shared/ui/sheet"
 import { Skeleton } from "@/shared/ui/skeleton"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
+import { ErrorState } from "@/shared/ui/state-view"
+import { IconTooltip } from "@/shared/ui/tooltip"
 
+import { FILE_STATUS } from "../model/file-status"
 import {
   type ChangesPatchLoader,
   type ChangesScope,
@@ -66,14 +69,6 @@ const TREE_WIDTH = 240
 
 /** Past this many files, a folder tree reads better than a flat list (until one is picked). */
 const TREE_FROM = 7
-
-/** A git status as a coloured dot. */
-const STATUS_DOT = {
-  added: "bg-success",
-  modified: "bg-warning",
-  deleted: "bg-destructive",
-  renamed: "bg-info",
-} as const
 
 /** The tree inside its shadow root: no fill of its own, the app's UI font, quiet hover. */
 const TREE_CSS = `
@@ -128,27 +123,16 @@ function ToolbarButton({
   children: ReactNode
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={label}
-            aria-pressed={pressed}
-            disabled={disabled}
-            className={cn(
-              "text-muted-foreground hover:text-foreground",
-              pressed && "bg-hover text-foreground",
-            )}
-            onClick={onClick}
-          />
-        }
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{label}</TooltipContent>
-    </Tooltip>
+    <IconButton
+      label={label}
+      side="bottom"
+      aria-pressed={pressed}
+      disabled={disabled}
+      className={cn("hover:text-foreground", pressed && "bg-hover text-foreground")}
+      onClick={onClick}
+    >
+      {children}
+    </IconButton>
   )
 }
 
@@ -163,16 +147,15 @@ function IconSegment({
   children: ReactNode
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger render={<SegmentedControlItem value={value} aria-label={label} />}>
+    <IconTooltip label={label} side="bottom">
+      <SegmentedControlItem value={value} aria-label={label}>
         {children}
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{label}</TooltipContent>
-    </Tooltip>
+      </SegmentedControlItem>
+    </IconTooltip>
   )
 }
 
-/** A few changed files, one row each: status dot, name, folder, counts and a diffstat bar. */
+/** A few changed files, one row each: status letter, name, folder, counts and a diffstat bar. */
 function FileList({
   files,
   active,
@@ -193,13 +176,22 @@ function FileList({
               type="button"
               aria-current={file.path === active ? "true" : undefined}
               className={cn(
-                "flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
+                "flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground transition-colors outline-none hover:bg-hover hover:text-foreground focus-visible:focus-ring-inset",
                 file.path === active && "bg-hover text-foreground",
               )}
               title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
               onClick={() => onPick(file.path)}
             >
-              <span className={cn("size-1.5 shrink-0 rounded-full", STATUS_DOT[file.status])} />
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "w-3 shrink-0 text-center font-mono text-2xs",
+                  FILE_STATUS[file.status].tone,
+                )}
+              >
+                {FILE_STATUS[file.status].letter}
+              </span>
+              <span className="sr-only">{FILE_STATUS[file.status].label}</span>
               <span className="shrink-0 text-foreground">
                 {at < 0 ? file.path : file.path.slice(at + 1)}
               </span>
@@ -210,7 +202,7 @@ function FileList({
               )}
               <span className="flex-1" />
               {file.binary ? (
-                <span className="text-3xs">binary</span>
+                <span className="text-2xs">binary</span>
               ) : (
                 <>
                   <DiffStat added={file.added} removed={file.removed} />
@@ -314,6 +306,8 @@ export function ChangesPanel({
   const [width, setWidth] = useState(prefs.width)
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
   const [active, setActive] = useState<string | null>(target.path)
+  // Held here, so closing plays the drawer's exit before the owner unmounts it.
+  const [open, setOpen] = useState(true)
 
   const index = Math.max(
     0,
@@ -336,7 +330,7 @@ export function ChangesPanel({
     setFolded((current) => new Set([...current].filter((entry) => entry !== path)))
     diffsRef.current
       ?.querySelector(`[data-path="${CSS.escape(path)}"]`)
-      ?.scrollIntoView({ block: "start", behavior: "smooth" })
+      ?.scrollIntoView({ block: "start", behavior: scrollBehavior() })
   }
 
   const toggle = (path: string) =>
@@ -377,18 +371,23 @@ export function ChangesPanel({
   }
 
   return (
-    <Sheet open onOpenChange={(open) => (open ? null : onClose())}>
+    <Sheet
+      open={open}
+      onOpenChange={setOpen}
+      onOpenChangeComplete={(next) => {
+        if (!next) onClose()
+      }}
+    >
       <SheetContent
         side="right"
         showCloseButton={false}
         style={{ width: width + treeWidth }}
-        overlayClassName="bg-black/25 supports-backdrop-filter:backdrop-blur-[1.5px]"
-        className="gap-0 overflow-hidden rounded-2xl border border-border-light bg-app-content p-0 shadow-2xl data-[side=right]:inset-y-3 data-[side=right]:right-3 data-[side=right]:h-auto data-[side=right]:max-w-[calc(100vw-1.5rem)] data-[side=right]:border-l data-[side=right]:sm:max-w-[calc(100vw-1.5rem)]"
+        className="gap-0 overflow-hidden rounded-xl border border-border-light bg-app-content p-0 shadow-dialog data-[side=right]:inset-y-3 data-[side=right]:right-3 data-[side=right]:h-auto data-[side=right]:max-w-[calc(100vw-1.5rem)] data-[side=right]:border-l data-[side=right]:sm:max-w-[calc(100vw-1.5rem)]"
       >
         <button
           type="button"
           aria-label="Resize the changes drawer (arrow keys)"
-          className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize transition-colors hover:bg-primary/25 focus-visible:bg-primary/30 focus-visible:outline-none"
+          className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize transition-colors outline-none hover:bg-border focus-visible:focus-ring-inset"
           onPointerDown={startResize}
           onKeyDown={(event) => {
             const by = { ArrowLeft: 32, ArrowRight: -32 }[event.key]
@@ -464,7 +463,7 @@ export function ChangesPanel({
               <ChevronsDownUp aria-hidden="true" />
             )}
           </ToolbarButton>
-          <ToolbarButton label="Close changes" onClick={onClose}>
+          <ToolbarButton label="Close changes" onClick={() => setOpen(false)}>
             <X aria-hidden="true" />
           </ToolbarButton>
         </header>
@@ -514,9 +513,11 @@ export function ChangesPanel({
           >
             {patch.loading ? <DiffSkeleton /> : null}
             {patch.error ? (
-              <p className="px-1 text-xs text-destructive">
-                Could not load the diff. Close the pane and open it again.
-              </p>
+              <ErrorState
+                message="Couldn't load the diff."
+                onRetry={patch.retry}
+                className="px-1 py-2"
+              />
             ) : null}
             {set?.truncated && patch.files.length === 0 && !patch.loading ? (
               <p className="px-1 text-sm text-muted-foreground">

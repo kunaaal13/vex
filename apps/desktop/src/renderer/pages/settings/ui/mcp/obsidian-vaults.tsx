@@ -1,11 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import {
   type ConnectObsidianVault,
   type ObsidianVault,
   type ObsidianVaultAccess,
 } from "@vex/core/plugins/obsidian"
 import type { RunnerSummary } from "@vex/core/protocol/runner"
-import { errorMessage } from "@vex/core/shared/errors"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -13,15 +13,16 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
-import { Delayed } from "@/shared/ui/delayed"
+import { IconButton } from "@/shared/ui/icon-button"
 import { BookOpen, Plus, Unplug } from "@/shared/ui/icons"
+import { QUIET_LINK } from "@/shared/ui/page-header"
 import {
   SettingsCard,
-  SettingsEmptyState,
   SettingsRow,
   SettingsSection,
   SettingsStatus,
 } from "@/shared/ui/settings-panel"
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
 
 import {
   connectVault,
@@ -66,7 +67,7 @@ function statusOf(vault: ObsidianVault, runners: readonly RunnerSummary[] | null
 function statusNote(status: VaultStatus): string | null {
   if (status === "offline") return "Bots can use this vault when the computer is online."
 
-  if (status === "outdated") return "Update the runner on that computer to use Obsidian."
+  if (status === "outdated") return "Update Vex on that computer to use Obsidian."
 
   if (status === "unpaired") return "Pair the computer again, then connect the vault again here."
 
@@ -110,7 +111,13 @@ export function VaultList({
   onDisconnect: (vault: ObsidianVault) => void
 }) {
   if (vaults.length === 0) {
-    return <SettingsEmptyState>No vault connected yet.</SettingsEmptyState>
+    return (
+      <EmptyState
+        className="py-2"
+        title="No vaults yet"
+        description="Connect a vault to let bots read your notes."
+      />
+    )
   }
 
   return (
@@ -166,26 +173,41 @@ function VaultRow({
           >
             Manage
           </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="rounded-full text-muted-foreground"
-            aria-label={`Disconnect ${vault.name}`}
+          <IconButton
+            label={`Disconnect ${vault.name}`}
+            className="text-muted-foreground"
             disabled={busy}
             onClick={() => onDisconnect(vault)}
           >
-            <Unplug aria-hidden="true" />
-          </Button>
+            <Unplug />
+          </IconButton>
         </span>
       }
     >
       <p className="text-xs text-muted-foreground">{accessLine(vault, bots, accessLoading)}</p>
-      {note ? <p className="pt-1 text-xs text-warning">{note}</p> : null}
+      {note ? <p className="pt-1 text-xs text-warning-text">{note}</p> : null}
     </SettingsRow>
   )
 }
 
-/** Obsidian vaults in Settings → Plugins: connect, change grants and disconnect. */
+/** Why no vault can be connected yet: no paired computer is online, or none has Obsidian support. */
+function ComputerNote({ paired }: { paired: boolean | undefined }) {
+  if (paired) {
+    return <p className="text-xs text-warning-text">Start a paired computer to connect a vault.</p>
+  }
+
+  return (
+    <p className="text-xs text-warning-text">
+      Pair a computer or update Vex on one in{" "}
+      <Link to="/settings/runners" className={QUIET_LINK}>
+        Computers
+      </Link>
+      .
+    </p>
+  )
+}
+
+/** Obsidian vaults on the Plugins page: connect, change grants and disconnect. */
 export function ObsidianSection() {
   const { userId } = useHubActions()
   const queryClient = useQueryClient()
@@ -231,7 +253,7 @@ export function ObsidianSection() {
       title: `Disconnect ${vault.name}?`,
       description: "Bots lose this access. The vault's files stay on the computer.",
       destructive: true,
-      confirmLabel: "Disconnect",
+      confirmLabel: "Disconnect vault",
     })
 
     if (!remove) return
@@ -254,29 +276,35 @@ export function ObsidianSection() {
         </Button>
       }
     >
-      {vaults.error ? (
-        <p role="alert" className="text-md text-destructive">
-          {errorMessage(vaults.error, "Could not load vaults.")}
-        </p>
+      {vaults.isError ? (
+        <ErrorState
+          className="py-2"
+          message="Couldn't load vaults."
+          onRetry={() => void vaults.refetch()}
+          retrying={vaults.isFetching}
+        />
       ) : null}
-      {vaults.isPending ? (
-        <Delayed>
-          <p className="text-md text-muted-foreground">Loading…</p>
-        </Delayed>
+      {vaults.isPending ? <LoadingState className="py-2">Loading vaults…</LoadingState> : null}
+      {runners.isError ? (
+        <ErrorState
+          className="py-2"
+          message="Couldn't load computers."
+          onRetry={() => void runners.refetch()}
+          retrying={runners.isFetching}
+        />
       ) : null}
-      {!runners.isPending && eligible.length === 0 ? (
-        <p className="text-xs text-warning">
-          {runners.error
-            ? "Could not load computers."
-            : allRunners?.some((runner) => runner.capabilities.includes("obsidian"))
-              ? "Start a paired computer to connect a vault."
-              : "Pair or update a computer in Settings → Computers."}
-        </p>
+      {runners.isSuccess && eligible.length === 0 ? (
+        <ComputerNote
+          paired={allRunners?.some((runner) => runner.capabilities.includes("obsidian"))}
+        />
       ) : null}
-      {roster.error && bots === null ? (
-        <p role="alert" className="text-xs text-destructive">
-          Could not load bots.
-        </p>
+      {roster.isError && bots === null ? (
+        <ErrorState
+          className="py-2"
+          message="Couldn't load bots."
+          onRetry={() => void roster.refetch()}
+          retrying={roster.isFetching}
+        />
       ) : null}
       {vaults.data ? (
         <VaultList

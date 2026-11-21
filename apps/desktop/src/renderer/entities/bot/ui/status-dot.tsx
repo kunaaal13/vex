@@ -8,6 +8,7 @@ import {
   MessageSquareText,
   ShieldQuestion,
 } from "@/shared/ui/icons"
+import { STATUS_TONE } from "@/shared/ui/status-chip"
 
 /** How one bot state shows on its avatar: the words, glyph and badge colour for it. */
 interface StatusLook {
@@ -22,7 +23,12 @@ const STATUS = {
     icon: ShieldQuestion,
     badge: "bg-warning text-warning-foreground",
   },
-  working: { label: "Working", icon: Loader2, badge: "bg-success text-success-foreground" },
+  // Live work is the info hue everywhere ("running" in the shared tone map), never green.
+  working: {
+    label: "Working",
+    icon: Loader2,
+    badge: cn(STATUS_TONE.running.fill, "text-info-on-fill"),
+  },
   unread: {
     label: "New reply",
     icon: MessageSquareText,
