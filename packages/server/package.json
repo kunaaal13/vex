@@ -91,7 +91,7 @@
   },
   "dependencies": {
     "@block65/webcrypto-web-push": "2.0.0",
-    "@cloudflare/puppeteer": "1.4.0",
+    "@cloudflare/puppeteer": "2.0.1",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/server": "2.4.0",
     "@vex/core": "workspace:*",
