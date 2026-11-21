@@ -14,7 +14,6 @@ import {
   requestText,
   sentText,
 } from "@vex/core/tools/delegation"
-import { errorMessage } from "@vex/core/utils/errors"
 import { hasKey, isArray, isString } from "@vex/core/utils/guards"
 import { queuedAttachments } from "@vex/server/chat/attachment-cells"
 import { openTurnOf, threadExists } from "@vex/server/chat/thread-store"
@@ -27,6 +26,7 @@ import type { BotHost, ScheduledPayloads } from "../host"
 import { botPaused } from "../paused"
 import type { BackgroundTurn, BackgroundTurnInput, TurnTools } from "../types"
 import { botThread, chatFiles, turnShares } from "./bots"
+import { startDelegationOnce } from "./delegation-start"
 
 /**
  * Async delegation between one user's bots. `message_bot` stores a task and hands it over
@@ -57,6 +57,8 @@ export async function askBot(
   if ("error" in handover) return { ok: false, output: handover.error }
 
   const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+
+  turn.stop.signal.throwIfAborted()
   const bots = await hub.listBots()
 
   const to = bots.find(
@@ -81,33 +83,38 @@ export async function askBot(
   }
 
   const taskId = `${turn.turnId}:${call.callId}`
-  const now = Date.now()
+  const outcome = await startDelegationOnce(turn.stop.signal, {
+    recorded: () => host.sql`SELECT 1 FROM delegations WHERE task_id = ${taskId}`.length > 0,
+    recipient: () => getAgentByName(host.env.BOT_AGENT, botAgentName(turn.userId, to.id)),
+    scheduleExpiry: (now) =>
+      host.schedule(new Date(now + DELEGATION_DEADLINE_MS), "expireDelegation", { taskId }),
+    record: (now) => {
+      const [added] = host.sql`INSERT OR IGNORE INTO delegations
+        (task_id, thread_id, turn_id, to_bot_id, to_name, hops, background, answering, created_at)
+        VALUES (${taskId}, ${turn.threadId}, ${turn.turnId}, ${to.id}, ${to.name}, ${turn.hops + 1},
+          ${turn.background ? 1 : 0}, ${answeringRequest(host, turn.turnId)}, ${now})
+        RETURNING task_id`
 
-  host.sql`INSERT OR IGNORE INTO delegations
-    (task_id, thread_id, turn_id, to_bot_id, to_name, hops, background, answering, created_at)
-    VALUES (${taskId}, ${turn.threadId}, ${turn.turnId}, ${to.id}, ${to.name}, ${turn.hops + 1},
-      ${turn.background ? 1 : 0}, ${answeringRequest(host, turn.turnId)}, ${now})`
+      return added !== undefined
+    },
+    send: (other) =>
+      other.botRequest({
+        from: { id: from.id, name: from.name },
+        taskId,
+        text: message,
+        hops: turn.hops + 1,
+        attachments: handover.files,
+      }),
+  })
 
-  const other = await getAgentByName(host.env.BOT_AGENT, botAgentName(turn.userId, to.id))
+  if (outcome === "already_tracked")
+    return { ok: true, output: `Task ${taskId} was already recorded and was not sent again.` }
 
-  const sent = await other
-    .botRequest({
-      from: { id: from.id, name: from.name },
-      taskId,
-      text: message,
-      hops: turn.hops + 1,
-      attachments: handover.files,
-    })
-    .then(() => true)
-    .catch((cause: unknown) => errorMessage(cause, "the request did not arrive"))
-
-  if (sent !== true) {
-    host.sql`DELETE FROM delegations WHERE task_id = ${taskId} AND status = 'pending'`
-
-    return { ok: false, output: `Could not reach ${to.name}: ${sent}. Try again shortly.` }
-  }
-
-  await host.schedule(new Date(now + DELEGATION_DEADLINE_MS), "expireDelegation", { taskId })
+  if (outcome === "unconfirmed")
+    return {
+      ok: false,
+      output: `Could not confirm that ${to.name} received task ${taskId}. It may still run. Do not submit it again; wait for the answer or deadline.`,
+    }
 
   return { ok: true, output: sentText(to.name, taskId) }
 }
