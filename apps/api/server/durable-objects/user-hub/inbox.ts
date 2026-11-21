@@ -89,7 +89,7 @@ export class HubInbox {
   private async readInbox(botId: number, loading: LoadingInbox): Promise<void> {
     const items = await this.host.inboxItems(botId).catch(() => null)
 
-    // A push (`setBotInbox`) while this read was out is newer than its answer.
+    // A push or roster removal can replace or discard this read while it is out.
     if (this.inboxes.get(botId) !== loading) return
 
     this.inboxes.set(botId, items ? { status: "loaded", items } : { status: "failed" })
@@ -203,12 +203,14 @@ export class HubInbox {
   private inboxView(): InboxEntry[] {
     const now = this.host.now()
     const known = new Set(this.host.listBots().map((bot) => bot.id))
-    const reported = [...this.inboxes.keys()].flatMap((id) =>
-      known.has(id) ? this.itemsOf(id) : [],
-    )
 
-    for (const [key, held] of this.heldWork) if (held.until <= now) this.heldWork.delete(key)
+    for (const id of this.inboxes.keys()) if (!known.has(id)) this.inboxes.delete(id)
 
+    for (const [key, held] of this.heldWork) {
+      if (held.until <= now || !known.has(held.item.botId)) this.heldWork.delete(key)
+    }
+
+    const reported = [...this.inboxes.keys()].flatMap((id) => this.itemsOf(id))
     const items = withHeldWork(
       reported,
       [...this.heldWork.values()].map((held) => held.item),

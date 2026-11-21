@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test"
 import { VECTOR_ORB } from "@vex/core/bots/avatars"
 import { Bot } from "@vex/core/bots/schema"
 import { WORKING_GRACE_MS } from "@vex/core/inbox/lifecycle"
-import type { InboxItem } from "@vex/core/inbox/schema"
+import { type InboxItem, InboxMessage } from "@vex/core/inbox/schema"
 import { approvalNotice } from "@vex/core/notify/push-messages"
 import { createCommitment, getCommitment } from "@vex/server/commitments/store"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
@@ -162,15 +162,17 @@ test("commitment transition and its notice roll back together if synchronous enq
   expect(broadcasts).toEqual([])
 })
 
-test("inbox retains ended work only through the grace timer and keeps pushed reports", async () => {
-  const { storage, sql, listBots, broadcast, schedule } = setup()
+test("inbox retains ended work only for known bots and only through the grace timer", async () => {
+  const { storage, sql, broadcast, broadcasts, schedule } = setup()
+  const other = { ...bot, id: 2, name: "Other helper" }
+  let bots = [bot, other]
   let now = 1000
   let reads = 0
   const timers: (() => void)[] = []
   const inbox = new HubInbox({
     storage,
     sql,
-    listBots,
+    listBots: () => bots,
     broadcast,
     schedule,
     now: () => now,
@@ -184,7 +186,7 @@ test("inbox retains ended work only through the grace timer and keeps pushed rep
     },
   })
   const working: InboxItem = {
-    botId: 1,
+    botId: bot.id,
     threadId: 2,
     threadTitle: "Task",
     kind: "working",
@@ -192,16 +194,35 @@ test("inbox retains ended work only through the grace timer and keeps pushed rep
     at: now,
   }
 
-  inbox.setBotInbox(1, [working])
-  inbox.setBotInbox(1, [{ ...working, kind: "unread", text: "Done", at: now + 1 }])
-  expect((await inbox.inbox())[0]?.kind).toBe("working")
+  for (const { id } of bots) {
+    inbox.setBotInbox(id, [{ ...working, botId: id }])
+    inbox.setBotInbox(id, [{ ...working, botId: id, kind: "unread", text: "Done", at: now + 1 }])
+  }
+
+  const visible = async () => (await inbox.inbox()).map(({ botId, kind }) => [botId, kind])
+
+  expect(await visible()).toEqual([
+    [bot.id, "working"],
+    [other.id, "working"],
+  ])
   expect(reads).toBe(0)
-  expect(timers).toHaveLength(1)
+  expect(timers).toHaveLength(2)
+
+  bots = [other]
+  expect(await visible()).toEqual([[other.id, "working"]])
+
+  inbox.setBotInbox(bot.id, [working])
+  inbox.setBotInbox(bot.id, [{ ...working, kind: "unread", text: "Late result", at: now + 2 }])
+
+  const latest = InboxMessage.parse(JSON.parse(broadcasts.at(-1) ?? "null"))
+
+  expect(latest.items.map(({ botId, kind }) => [botId, kind])).toEqual([[other.id, "working"]])
 
   now += WORKING_GRACE_MS + 50
-  timers[0]?.()
 
-  expect((await inbox.inbox())[0]?.kind).toBe("unread")
+  for (const callback of timers) callback()
+
+  expect(await visible()).toEqual([[other.id, "unread"]])
 })
 
 /** One read of a bot's inbox items that the test answers. */
@@ -211,13 +232,13 @@ interface PendingRead {
 }
 
 /** An inbox whose reads from the bot answer when the test says. */
-function pendingReads() {
+function pendingReads(knownBots?: () => Bot[]) {
   const { storage, sql, listBots, broadcast, schedule } = setup()
   const reads: PendingRead[] = []
   const inbox = new HubInbox({
     storage,
     sql,
-    listBots,
+    listBots: knownBots ?? listBots,
     broadcast,
     schedule,
     now: () => 1000,
@@ -275,4 +296,22 @@ test("a read that answers after a pushed update does not replace it", async () =
   expect((await pending).map((entry) => entry.text)).toEqual(["Newer"])
   expect((await inbox.inbox()).map((entry) => entry.text)).toEqual(["Newer"])
   expect(reads).toHaveLength(1)
+})
+
+test("a read from before roster removal cannot replace a fresh read for that ID", async () => {
+  let bots = [bot]
+  const { inbox, reads } = pendingReads(() => bots)
+  const old = inbox.inbox()
+
+  bots = []
+  expect(await inbox.inbox()).toEqual([])
+
+  bots = [bot]
+  const current = inbox.inbox()
+
+  expect(reads).toHaveLength(2)
+  reads[1]?.resolve([{ ...unread, text: "Fresh" }])
+  expect((await current).map(({ text }) => text)).toEqual(["Fresh"])
+  reads[0]?.resolve([unread])
+  expect((await old).map(({ text }) => text)).toEqual(["Fresh"])
 })
