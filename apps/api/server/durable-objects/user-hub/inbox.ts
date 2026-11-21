@@ -189,7 +189,9 @@ export class HubInbox {
    */
   async updateInboxThread(input: UpdateInboxThreadInput): Promise<InboxThreadState | null> {
     const { botId, threadId, action } = input
-    const previous = this.inboxThreadStates().get(inboxThreadKey(botId, threadId)) ?? null
+    const [row] = this.host.sql`SELECT * FROM inbox_threads
+      WHERE bot_id = ${botId} AND thread_id = ${threadId}`
+    const previous = row ? toInboxThreadState(InboxThreadRow.parse(row)) : null
 
     await this.writeInboxThread(
       botId,
@@ -224,13 +226,16 @@ export class HubInbox {
     threadId: number,
     state: InboxThreadState | null,
   ): Promise<void> {
-    this.host.sql`DELETE FROM inbox_threads WHERE bot_id = ${botId} AND thread_id = ${threadId}`
-
     if (state) {
       this.host.sql`INSERT INTO inbox_threads
         (bot_id, thread_id, pinned_at, snoozed_at, snoozed_until, done_at)
         VALUES (${botId}, ${threadId}, ${state.pinnedAt}, ${state.snoozedAt},
-          ${state.snoozedUntil}, ${state.doneAt})`
+          ${state.snoozedUntil}, ${state.doneAt})
+        ON CONFLICT (bot_id, thread_id) DO UPDATE SET pinned_at = excluded.pinned_at,
+          snoozed_at = excluded.snoozed_at, snoozed_until = excluded.snoozed_until,
+          done_at = excluded.done_at`
+    } else {
+      this.host.sql`DELETE FROM inbox_threads WHERE bot_id = ${botId} AND thread_id = ${threadId}`
     }
 
     const wakeAt = state?.snoozedUntil ?? 0

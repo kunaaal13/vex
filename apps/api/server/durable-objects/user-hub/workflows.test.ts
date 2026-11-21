@@ -260,7 +260,7 @@ function pendingReads(knownBots?: () => Bot[]) {
       }),
   })
 
-  return { inbox, reads, timers }
+  return { inbox, reads, timers, storage }
 }
 
 const unread: InboxItem = {
@@ -271,6 +271,55 @@ const unread: InboxItem = {
   text: "Done",
   at: 900,
 }
+
+test("a rejected inbox update leaves the original pin intact and can be retried", async () => {
+  const { inbox, storage } = pendingReads()
+  const target = { botId: bot.id, threadId: unread.threadId }
+  const other = { ...target, threadId: target.threadId + 1 }
+  const visible = async () =>
+    (await inbox.inbox()).map(({ threadId, pinned }) => [threadId, pinned])
+  const bothPinned = [
+    [target.threadId, true],
+    [other.threadId, true],
+  ]
+
+  inbox.setBotInbox(bot.id, [unread, { ...unread, threadId: other.threadId }])
+  expect(await inbox.updateInboxThread({ ...target, action: { type: "pin" } })).toBeNull()
+  await inbox.updateInboxThread({ ...other, action: { type: "pin" } })
+  expect(await visible()).toEqual(bothPinned)
+
+  storage.sql.exec(`CREATE TRIGGER fail_inbox_done BEFORE INSERT ON inbox_threads
+    WHEN NEW.done_at IS NOT NULL
+    BEGIN SELECT RAISE(ABORT, 'Fixture inbox update failed'); END`)
+  const done = { ...target, action: { type: "done" as const } }
+  const failure = await inbox.updateInboxThread(done).catch((cause: unknown) => cause)
+
+  expect(failure).toMatchObject({ message: "Fixture inbox update failed" })
+  expect(await visible()).toEqual(bothPinned)
+
+  storage.sql.exec("DROP TRIGGER fail_inbox_done")
+  const previous = await inbox.updateInboxThread(done)
+
+  expect(previous).toEqual({ pinnedAt: 1000, snoozedAt: null, snoozedUntil: null, doneAt: null })
+  expect(await visible()).toEqual([[other.threadId, true]])
+
+  await inbox.restoreInboxThread({ ...target, state: previous })
+  expect(await visible()).toEqual(bothPinned)
+  await inbox.updateInboxThread({ ...target, action: { type: "unpin" } })
+  expect(await visible()).toEqual([
+    [target.threadId, false],
+    [other.threadId, true],
+  ])
+  expect(
+    storage.sql
+      .exec(
+        "SELECT 1 FROM inbox_threads WHERE bot_id = ? AND thread_id = ?",
+        bot.id,
+        target.threadId,
+      )
+      .toArray(),
+  ).toEqual([])
+})
 
 test("a newer active item retires only its chat's old working hold", async () => {
   const { inbox } = pendingReads()
