@@ -27,10 +27,12 @@ import { getAgentByName } from "agents"
 import { z } from "zod"
 
 import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "../constants"
-import { append, publicCallId } from "../conversation/events"
+import { append, flushReasoning, flushText, publicCallId, publish } from "../conversation/events"
+import { pushInbox } from "../conversation/inbox"
 import type { BotHost } from "../host"
 import type { TurnTools } from "../types"
-import { pushCard, settleCard } from "./cards"
+import { pushCard } from "./cards"
+import { checkSecretCard, commitSecretCard, saveSealedSecret } from "./secret-card-store"
 
 /**
  * Masked secrets: `request_secret` cards, the values the user enters on them (sealed in `secrets`,
@@ -81,41 +83,21 @@ export function listSecrets(host: BotHost): SecretSummary[] {
     .map(toSummary)
 }
 
-/** Seals `value` and stores it under the request's name, binding, placement and purpose. */
-async function storeSecret(
-  host: BotHost,
-  request: SecretRequest,
-  value: string,
-): Promise<SecretSummary> {
+/** Seals the value for this bot and name without changing stored state. */
+async function sealSecret(host: BotHost, name: string, value: string) {
   const { userId, botId } = ownerOf(host)
   const [key] = await openingKeys(host, userId)
 
-  const sealed = await seal(key, value, sealContext(botId, request.name))
-  const now = Date.now()
+  return seal(key, value, sealContext(botId, name))
+}
 
-  host.storage.sql.exec(
-    `INSERT INTO secrets (name, origin, placement, purpose, ciphertext, iv, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (name) DO UPDATE SET origin = excluded.origin, placement = excluded.placement,
-        purpose = excluded.purpose, ciphertext = excluded.ciphertext, iv = excluded.iv,
-        updated_at = excluded.updated_at`,
-    request.name,
-    request.origin,
-    JSON.stringify(request.placement),
-    request.purpose,
-    sealed.ciphertext,
-    sealed.iv,
-    now,
-    now,
-  )
+function maskNewSecret(host: BotHost, value: string): void {
+  for (const [turnId, { redactor }] of host.state.redactions) {
+    redactor.add([value])
+    const reasoning = host.state.reasoning.get(turnId)
 
-  const row = secretRow(host, request.name)
-
-  if (!row) throw new Error("The secret was not saved")
-
-  for (const state of host.state.redactions.values()) state.redactor.add([value])
-
-  return toSummary(row)
+    if (reasoning) reasoning.delta = redactor.text(reasoning.delta)
+  }
 }
 
 async function verifySecret(
@@ -234,11 +216,44 @@ export async function provideSecret(
     throw socketError("conflict", "This request is closed. Ask the bot to request it again.")
   }
 
-  const summary = await storeSecret(host, requestOfCard(host, cardId), value)
+  const active = () => {
+    const turn = host.state.running.get(card.turn_id)
 
-  settleCard(host, cardId, "allow")
+    return (
+      turn?.threadId === card.thread_id &&
+      !turn.stop.signal.aborted &&
+      !host.state.pendingClosures.has(card.thread_id)
+    )
+  }
+  const request = requestOfCard(host, cardId)
+  const sealed = await sealSecret(host, request.name, value)
 
-  return summary
+  checkSecretCard(host.storage, card, active)
+  maskNewSecret(host, value)
+  flushText(host, card.turn_id)
+  flushReasoning(host, card.turn_id)
+  const { row, record } = commitSecretCard(host.storage, card, request, sealed, active)
+  const running = host.state.running.get(card.turn_id)
+
+  if (running) {
+    running.lastActivity = record.at
+    running.lastEventType = "answer"
+  }
+
+  const waiting = host.state.waiting.get(cardId)
+
+  host.state.waiting.delete(cardId)
+  waiting?.("allow")
+
+  try {
+    pushInbox(host)
+    publish(host, record)
+  } catch {
+    // The answer is durable; reconnect can replay it even when live publication failed.
+    console.warn("Could not publish a saved secret's answer")
+  }
+
+  return toSummary(row)
 }
 
 /** A new value for a stored secret (bot settings → Replace); origin and placement stay. */
@@ -253,7 +268,17 @@ export async function replaceSecret(
 
   const { origin, placement, purpose } = toSummary(row)
 
-  return storeSecret(host, { name, origin, placement, purpose }, value)
+  const sealed = await sealSecret(host, name, value)
+  const saved = saveSealedSecret(
+    host.storage,
+    { name, origin, placement, purpose },
+    sealed,
+    Date.now(),
+  )
+
+  maskNewSecret(host, value)
+
+  return toSummary(saved)
 }
 
 /** Forgets a stored secret; the bot can ask for it again. */
