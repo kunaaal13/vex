@@ -432,6 +432,47 @@ export class HubConnectors {
     botId: number,
     call: { serverId: string; toolName: string; argsJson: string },
   ): Promise<ToolResultText> {
+    this.assertMcpToolAllowed(botId, call)
+
+    const originalNative = this.nativeConnectors().get(call.serverId)
+
+    await this.deps.mcp.waitForConnections({ timeout: 10_000 })
+
+    this.assertMcpToolAllowed(botId, call)
+
+    const native = this.nativeConnectors().get(call.serverId)
+
+    if (native?.connector !== originalNative?.connector)
+      throw new Error("That connection changed before the tool could start")
+
+    if (native) {
+      const token = await this.grantAccessToken(call.serverId)
+
+      // Read live settings again after grant preparation, before starting the native action.
+      this.assertMcpToolAllowed(botId, call)
+
+      if (this.nativeConnectors().get(call.serverId)?.connector !== native.connector)
+        throw new Error("That connection changed before the tool could start")
+
+      if (!token) throw new Error(`Sign in to ${native.name} again in Settings → Plugins`)
+
+      return runNativeTool(native.connector, call.toolName, JSON.parse(call.argsJson), token)
+    }
+
+    if (!this.deps.getMcpServers().servers[call.serverId])
+      throw new Error("That server is no longer connected")
+
+    const args = JsonValue.parse(JSON.parse(call.argsJson))
+    const result = await this.deps.mcp.callTool({
+      serverId: call.serverId,
+      name: call.toolName,
+      arguments: isObject(args) ? args : {},
+    })
+
+    return mcpResultText(result)
+  }
+
+  private assertMcpToolAllowed(botId: number, call: { serverId: string; toolName: string }): void {
     if (!this.serverIdsOf(botId).includes(call.serverId)) {
       throw new Error("This bot is not allowed to use that server")
     }
@@ -452,28 +493,6 @@ export class HubConnectors {
     if (server && isTregCatalog(server.server_url) && !TREG_CATALOG_TOOLS.has(call.toolName)) {
       throw new Error("Vex supports catalog lookups and data reads on this Treg connection.")
     }
-
-    await this.deps.mcp.waitForConnections({ timeout: 10_000 })
-
-    const native = this.nativeConnectors().get(call.serverId)
-
-    if (native) {
-      const token = await this.grantAccessToken(call.serverId)
-
-      if (!token) throw new Error(`Sign in to ${native.name} again in Settings → Plugins`)
-
-      return runNativeTool(native.connector, call.toolName, JSON.parse(call.argsJson), token)
-    }
-
-    const args = JsonValue.parse(JSON.parse(call.argsJson))
-
-    const result = await this.deps.mcp.callTool({
-      serverId: call.serverId,
-      name: call.toolName,
-      arguments: isObject(args) ? args : {},
-    })
-
-    return mcpResultText(result)
   }
 
   /**

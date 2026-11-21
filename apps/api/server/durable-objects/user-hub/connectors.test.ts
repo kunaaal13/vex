@@ -88,7 +88,7 @@ function fakeSql() {
  * One hub whose plugin session is served by `PLUGIN_SERVER_ID`, beside a server the person added
  * themselves under the same name, plus a bot to give either to.
  */
-function hub() {
+function hub(waitForConnections = async () => {}) {
   const sql = fakeSql()
   const calls: { serverId: string; name: string; arguments: unknown }[] = []
   const removed: string[] = []
@@ -124,7 +124,7 @@ function hub() {
     storage: { transactionSync: (run: () => void) => run() },
     env: { VEX_ORIGIN: "https://app.tryvex.cc", OAUTH_KV: { delete: async () => {} } },
     mcp: {
-      waitForConnections: async () => {},
+      waitForConnections,
       callTool: async (call: { serverId: string; name: string; arguments: unknown }) => {
         calls.push(call)
 
@@ -147,6 +147,33 @@ function hub() {
 
   return { calls, connectors: new HubConnectors(deps), removed, tools }
 }
+
+test.each(["server", "tool"])(
+  "revoking the %s while MCP connects prevents dispatch",
+  async (scope) => {
+    const ready = Promise.withResolvers<void>()
+    const { calls, connectors } = hub(() => ready.promise)
+    const toolName = "READ_EXAMPLE"
+
+    connectors.setBotServers({ botId: BOT_ID, serverIds: [OWN_SERVER_ID] })
+
+    const result = connectors
+      .callMcpTool(BOT_ID, {
+        serverId: OWN_SERVER_ID,
+        toolName,
+        argsJson: "{}",
+      })
+      .catch((cause: unknown) => errorMessage(cause, "no error"))
+
+    if (scope === "server") connectors.setBotServers({ botId: BOT_ID, serverIds: [] })
+    else connectors.setBotTool({ botId: BOT_ID, serverId: OWN_SERVER_ID, toolName, enabled: false })
+
+    ready.resolve()
+
+    expect(await result).toContain(scope === "server" ? "not allowed" : "switched off")
+    expect(calls).toEqual([])
+  },
+)
 
 test("the plugin server reaches a bot's opt-in list, and its tools dispatch", async () => {
   const { calls, connectors, tools } = hub()
