@@ -275,18 +275,32 @@ export class RoomAgent extends Agent<Env, RoomState> {
 
     for (let turns = 0; turns < MAX_BOT_TURNS && queue.length > 0; turns++) {
       const next = queue.shift()
-      const bot = members.find((member) => member.id === next)
+      const current = await hub.getRoom(owner.roomId)
+
+      if (!current) {
+        try {
+          this.publish(null)
+        } catch {
+          // Deletion may already have destroyed the room's local log.
+        }
+
+        return
+      }
+
+      // Keep the original round order and leave any new members for the next round.
+      const eligible = members.filter((member) => current.botIds.includes(member.id))
+      const bot = eligible.find((member) => member.id === next)
 
       if (!bot) continue
 
-      const reply = await this.ask(owner.userId, room, members, bot)
+      const reply = await this.ask(owner.userId, current, eligible, bot)
 
       if (reply === null) continue
 
       replies.push({ name: bot.name, text: reply })
 
-      // A hand-off: members the reply @mentions answer next, once each per round.
-      for (const id of mentionedIn(reply, members)) {
+      // Queue @mentioned members without adding duplicate pending turns.
+      for (const id of mentionedIn(reply, eligible)) {
         if (id !== bot.id && !queue.includes(id)) queue.push(id)
       }
     }
