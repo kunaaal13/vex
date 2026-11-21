@@ -69,3 +69,67 @@ test("only an actual cursor from this chat advances what the inbox marks seen", 
     close()
   }
 })
+
+test("quiet check-ins do not displace the latest real unread reply", () => {
+  const { storage, close } = sqliteStorage()
+
+  try {
+    applyMigrations(storage, BOT_AGENT_MIGRATIONS)
+    const threadId = createThread(storage, 1)
+    const unread = () =>
+      inboxItems(storage, 1, (_action, detail) => detail)
+        .filter((item) => item.kind === "unread")
+        .map((item) => item.text)
+
+    reply(storage, threadId, "First report", 2)
+    reply(storage, threadId, "NOTHING", 3)
+    expect(unread()).toEqual(["First report"])
+    reply(storage, threadId, "\nNOTHING\t", 4)
+    expect(unread()).toEqual(["First report"])
+
+    const latest = reply(storage, threadId, "New report", 5)
+
+    expect(unread()).toEqual(["New report"])
+    markSeen(storage, threadId, latest.seq)
+    reply(storage, threadId, " NOTHING ", 6)
+    expect(unread()).toEqual([])
+
+    reply(storage, threadId, "nothing!", 7)
+    expect(unread()).toEqual(["nothing!"])
+    reply(storage, threadId, "NOTHING", 8)
+    expect(unread()).toEqual(["nothing!"])
+  } finally {
+    close()
+  }
+})
+
+test("quiet-only chats produce no inbox item and do not bypass a failed reply", () => {
+  const { storage, close } = sqliteStorage()
+
+  try {
+    applyMigrations(storage, BOT_AGENT_MIGRATIONS)
+    const quietOnly = createThread(storage, 1)
+    const threadId = createThread(storage, 1)
+    const kinds = () => inboxItems(storage, 1, (_action, detail) => detail).map(({ kind }) => kind)
+
+    reply(storage, quietOnly, " NOTHING ", 2)
+    expect(kinds()).toEqual([])
+    reply(storage, threadId, "Earlier report", 3)
+    const turnId = startTurn(storage, threadId, 4)
+
+    appendEvent(storage, { threadId, turnId, at: 4, event: { type: "text", delta: "Running" } })
+    expect(kinds()).toEqual(["working"])
+    appendEvent(storage, {
+      threadId,
+      turnId,
+      at: 5,
+      event: { type: "error", message: "Fixture failure" },
+    })
+    endTurn(storage, turnId, "error", 5)
+    expect(kinds()).toEqual(["failed"])
+    reply(storage, threadId, "NOTHING", 6)
+    expect(kinds()).toEqual([])
+  } finally {
+    close()
+  }
+})
