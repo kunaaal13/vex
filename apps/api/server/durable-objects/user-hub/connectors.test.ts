@@ -99,7 +99,10 @@ function fakeSql() {
  * One hub whose plugin session is served by `PLUGIN_SERVER_ID`, beside a server the person added
  * themselves under the same name, plus a bot to give either to.
  */
-function hub(waitForConnections = async () => {}) {
+function hub(
+  waitForConnections = async () => {},
+  beforeAdd?: (name: string, url: string) => Promise<void>,
+) {
   const sql = fakeSql()
   const calls: { serverId: string; name: string; arguments: unknown }[] = []
   const removed: string[] = []
@@ -142,7 +145,14 @@ function hub(waitForConnections = async () => {}) {
         return { content: [{ type: "text", text: "sent" }] }
       },
     },
-    addMcpServer: async () => ({ id: "unused" }),
+    addMcpServer: async (name: string, url: string) => {
+      await beforeAdd?.(name, url)
+      const id = `fixture-${name}`
+
+      servers[id] = { name, server_url: url, state: "ready", auth_url: null, error: null }
+
+      return { id }
+    },
     removeMcpServer: async (serverId: string) => {
       removed.push(serverId)
     },
@@ -158,6 +168,52 @@ function hub(waitForConnections = async () => {}) {
 
   return { calls, connectors: new HubConnectors(deps), removed, tools }
 }
+
+test("a remote Connect reserves only its own name and releases it after failure", async () => {
+  const first = { name: "reports", url: "https://first.fixture.test/mcp" }
+  const retry = { ...first, url: "https://retry.fixture.test/mcp" }
+  const other = { name: "projects", url: "https://other.fixture.test/mcp" }
+  const adding = Promise.withResolvers<void>()
+  const finish = Promise.withResolvers<void>()
+  const failure = new Error("Fixture registration failed")
+  const added: string[] = []
+  const { connectors } = hub(undefined, async (_name, url) => {
+    added.push(url)
+
+    if (url === first.url) {
+      adding.resolve()
+      await finish.promise
+    }
+  })
+  const pending = connectors.connectMcpServer(first).catch((cause: unknown) => cause)
+
+  try {
+    await adding.promise
+
+    const duplicate = await connectors
+      .connectMcpServer(retry)
+      .catch((cause: unknown) => errorMessage(cause, "Unexpected error"))
+
+    expect(duplicate).toBe("A server named reports is already connected")
+    expect(added).toEqual([first.url])
+
+    const native = await connectors
+      .connectMcpServer({ ...first, url: "kriya://gmail" })
+      .catch((cause: unknown) => errorMessage(cause, "Unexpected error"))
+
+    expect(native).toContain("Connect Gmail or Google Calendar from Apps")
+    expect(await connectors.connectMcpServer(other)).toMatchObject(other)
+    expect(added).toEqual([first.url, other.url])
+
+    finish.reject(failure)
+    expect(await pending).toBe(failure)
+    expect(await connectors.connectMcpServer(retry)).toMatchObject(retry)
+    expect(added).toEqual([first.url, other.url, retry.url])
+  } finally {
+    finish.reject(failure)
+    await pending
+  }
+})
 
 /** A native-only fixture with sealed dummy grant bytes and a dispatch function that never calls out. */
 async function nativeHub(

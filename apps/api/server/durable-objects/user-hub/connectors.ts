@@ -126,29 +126,38 @@ type NativeGrantPreparation = PreparedNativeGrant | { stale: true } | undefined
 /** Owns this user's connectors workflows and their local state. */
 export class HubConnectors {
   private readonly skillsChecked = new Set<string>()
+  private readonly connectingNames = new Set<string>()
 
   constructor(private readonly deps: HubConnectorsDependencies) {}
 
   /** Connects a remote MCP server for this user. OAuth servers come back with an `authUrl` to visit. */
   async connectMcpServer(input: ConnectMcpServerInput): Promise<McpServerSummary> {
-    const parsed = input
-    const { name, url } = parsed
+    const { name, url } = input
+    const native = nativeConnectorOf(url)
 
-    if (Object.values(this.connectorState().servers).some((server) => server.name === name)) {
+    if (
+      (!native && this.connectingNames.has(name)) ||
+      Object.values(this.connectorState().servers).some((server) => server.name === name)
+    ) {
       throw new Error(`A server named ${name} is already connected`)
     }
 
-    if (nativeConnectorOf(url)) {
+    if (native) {
       throw new Error("Connect Gmail or Google Calendar from Apps in Settings → Plugins.")
     }
 
-    const id = await this.addRemote(parsed)
+    this.connectingNames.add(name)
 
-    const summary = this.listMcpServers().find((server) => server.id === id)
+    try {
+      const id = await this.addRemote(input)
+      const summary = this.listMcpServers().find((server) => server.id === id)
 
-    if (!summary) throw new Error("The server did not register")
+      if (!summary) throw new Error("The server did not register")
 
-    return summary
+      return summary
+    } finally {
+      this.connectingNames.delete(name)
+    }
   }
 
   /** Adds a remote MCP server through the agents SDK; returns its id. */
