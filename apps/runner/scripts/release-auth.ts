@@ -50,8 +50,10 @@ export function releaseMetadata(index: number, version: string, digest: string):
 }
 
 /** Read only the packaged version marker; do not unpack or execute the runner. */
-export function checkArchiveVersion(archive: string, version: string): void {
-  const marker = Bun.spawnSync(["tar", "-xOzf", archive, "release-version"], {
+export function checkArchiveVersion(archive: Uint8Array, version: string): void {
+  // Use the hashed bytes directly. GNU tar treats a Windows drive letter as a remote host.
+  const marker = Bun.spawnSync(["tar", "-xOzf", "-", "release-version"], {
+    stdin: archive,
     stderr: "ignore",
   })
 
@@ -168,7 +170,7 @@ async function verifyOrRecord(): Promise<void> {
     if (digest !== release.sha256)
       throw new Error("The Vex runner archive differs from its signature.")
 
-    checkArchiveVersion(temporary, release.version)
+    checkArchiveVersion(bytes, release.version)
 
     return
   }

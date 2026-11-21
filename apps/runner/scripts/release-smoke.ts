@@ -94,23 +94,17 @@ try {
   await Bun.write(join(source, "release-version"), "1.2.3\n")
   await chmod(join(source, "vex"), 0o700)
 
-  const packed = await run([
-    "tar",
-    "-czf",
-    archive,
-    "-C",
-    source,
-    "main.js",
-    "install.sh",
-    "vex",
-    "release-version",
-  ])
+  const packed = Bun.spawnSync(
+    ["tar", "-czf", "-", "main.js", "install.sh", "vex", "release-version"],
+    { cwd: source, env },
+  )
 
-  assert.equal(packed.status, 0, packed.error)
+  assert.equal(packed.exitCode, 0, packed.stderr.toString())
 
-  const archiveBytes = await Bun.file(archive).bytes()
+  const archiveBytes = packed.stdout
   const digest = createHash("sha256").update(archiveBytes).digest("hex")
 
+  await Bun.write(archive, archiveBytes)
   await Bun.write(checksum, `${digest}\n`)
   await Bun.write(
     join(bin, "curl"),

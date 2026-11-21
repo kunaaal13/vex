@@ -10,8 +10,7 @@ if (!directory || !sequence || !version || !/^[1-9][0-9]*$/.test(sequence))
 
 if (process.stdin.isTTY) throw new Error("Supply the Ed25519 signing key on stdin.")
 
-const archivePath = join(directory, "vex-runner.tar.gz")
-const archive = await Bun.file(archivePath).bytes()
+const archive = await Bun.file(join(directory, "vex-runner.tar.gz")).bytes()
 const digest = createHash("sha256").update(archive).digest("hex")
 const expected = await Bun.file(join(directory, "release.sha256")).text()
 
@@ -19,7 +18,7 @@ if (expected.trim() !== digest) throw new Error("The built runner archive and ch
 
 const metadata = releaseMetadata(Number(sequence), version, digest)
 
-checkArchiveVersion(archivePath, version)
+checkArchiveVersion(archive, version)
 
 const key = createPrivateKey(await Bun.stdin.text())
 
