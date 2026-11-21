@@ -29,7 +29,6 @@ export interface VexMcpApi {
     text: string,
     chatId: number | null,
   ): Promise<{ chatId: number; reply: string | null; status: "replied" | "working" | "queued" }>
-  answerCard(botId: number, cardId: string, allow: boolean): Promise<void>
   runRoutine(botId: number, routineId: number): Promise<{ chatId: number }>
   messageRoom(roomId: number, text: string): Promise<void>
   readRoom(roomId: number, limit: number): Promise<{ name: string; text: string }[]>
@@ -214,28 +213,6 @@ export function buildMcpServer(api: VexMcpApi, scopes: readonly string[]): McpSe
       await api.messageRoom(found.id, message)
 
       return text(`Posted to ${found.name}. Read the replies with read_room.`)
-    },
-  )
-
-  server.registerTool(
-    "answer_card",
-    {
-      description:
-        "Allow or deny a bot's pending approval card, as the user. Find cards with inbox (kind card).",
-      inputSchema: z.object({
-        bot: BotArg,
-        card: z.string().describe("The card id"),
-        allow: z.boolean(),
-      }),
-    },
-    async ({ bot, card, allow }) => {
-      const found = await findBot(api, bot)
-
-      if (!found) return unknownBot(bot)
-
-      await api.answerCard(found.id, card, allow)
-
-      return text(allow ? "Allowed." : "Denied.")
     },
   )
 

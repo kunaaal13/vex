@@ -99,6 +99,7 @@ export function answerFromComposer(
     type: "user_msg",
     text: message.text,
     clientId: message.clientId,
+    ownerAuthored: true,
   })
   settleCard(host, found.cardId, "allow", undefined, found.reply)
 

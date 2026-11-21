@@ -60,11 +60,13 @@ The installer checks the archive and installs pinned adapters. It starts a login
 
 ### Update the runner
 
-On macOS and Linux, the installed `vex` command lives in `~/.local/bin`. The runner checks for updates when it starts and about every six hours while it runs. It verifies each download, then restarts when no work or delivery is pending. Updates keep the pairing and workspace.
+On macOS and Linux, the installed `vex` command lives in `~/.local/bin`. The runner checks for updates when it starts and about every six hours. It verifies the signed release and archive, then restarts when no work or delivery is pending. Updates keep the pairing and workspace.
 
 Run `vex update` or `vex upgrade` to check now. To turn automatic checks off, run `vex update --disable-auto`. To turn them back on, run `vex update --enable-auto`. Manual updates work with either setting.
 
-If an older install has no `vex` command, run the installer again when the runner is idle. It keeps the current pairing. Use `bash -s -- --repair` after removing the old computer from Vex. Existing automation can still pass a legacy pairing token to a downloaded installer on stdin with `--pair`.
+For the first signed install, stop an older runner while it is idle. Obtain the installer and verifier from a vetted checkout or other independently verified source. Install `release-trust.json` in `~/.vex/runner` from the separate release authority. It contains the Ed25519 public key in `publicKey` and a positive release floor in `minimumSequence`. Run the trusted Bash installer with `--require-signed`, or the trusted Windows installer with `-RequireSigned`. Keep the trust file and signed release state in place across reinstalls. Automatic updates require trust enrollment.
+
+A release operator supplies the offline PEM private key on stdin to `bun --no-env-file apps/runner/scripts/sign-release.ts <runner-assets> <sequence> <version>`. Use a sequence higher than the last signed release. The script produces `release.json` and `release.sig` for the archive in that directory. Keep the private key with the separate signer.
 
 ### Run project CI
 

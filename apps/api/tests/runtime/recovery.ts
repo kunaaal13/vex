@@ -229,6 +229,7 @@ export async function checkRecovery(mf: Miniflare, name: string, authorization: 
       type: "user_msg",
       text: waiting.text,
       clientId: waiting.clientId,
+      ownerAuthored: true,
     })
     assert.notEqual(fresh.turnId, turnId)
     assert.deepEqual(await queue(again), { items: [], paused: false })

@@ -164,6 +164,7 @@ import {
   standingPermissionsOf,
   updateStandingPermission,
 } from "@vex/server/chat/permission-store"
+import { verifyMcpTokenRotation } from "@vex/server/connectors/mcp/oauth-provider"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { GitHubCiStore } from "@vex/server/github-automation/ci-store"
 import { GitHubAutomationStore } from "@vex/server/github-automation/store"
@@ -476,7 +477,7 @@ export class UserHub extends Agent<Env> {
       env: this.env,
       storage: this.ctx.storage,
       sql: this.sql.bind(this),
-      openSite: (site) => this.browser.openSite(site),
+      verifyMcpTokens: (keys) => verifyMcpTokenRotation(this.ctx.storage, this.name, keys),
       refreshModels: (engine) => this.engines.refreshModels(engine),
       checkKey: (provider, key) => checkKey(provider, key),
     }))
@@ -1640,6 +1641,11 @@ export class UserHub extends Agent<Env> {
   /** The plaintext key, for this user's own BotAgents over DO RPC only; never a browser callable. */
   async getApiKey(provider: ApiKeyProvider): Promise<string | null> {
     return this.credentials.getApiKey(provider)
+  }
+
+  /** Checks and re-seals this account's credentials without exposing them. */
+  verifyCredentialRotation() {
+    return this.credentials.verifyRotation()
   }
 
   @callable()

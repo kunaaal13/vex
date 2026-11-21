@@ -50,7 +50,7 @@ function ownerOf(host: BotHost): { userId: string; botId: number } {
 const sealContext = (botId: number, name: string) => `bot_secrets:${botId}:${name}`
 
 /** Keys that may open a stored secret, current first (`MASTER_KEY_PREVIOUS` during a rotation). */
-async function openingKeys(host: BotHost, userId: string): Promise<CryptoKey[]> {
+async function openingKeys(host: BotHost, userId: string): Promise<[CryptoKey, ...CryptoKey[]]> {
   const previous = hasKey(host.env, "MASTER_KEY_PREVIOUS") ? host.env.MASTER_KEY_PREVIOUS : null
   const current = await deriveUserKey(host.env.MASTER_KEY, userId)
 
@@ -90,8 +90,6 @@ async function storeSecret(
   const { userId, botId } = ownerOf(host)
   const [key] = await openingKeys(host, userId)
 
-  if (!key) throw new Error("No sealing key")
-
   const sealed = await seal(key, value, sealContext(botId, request.name))
   const now = Date.now()
 
@@ -120,32 +118,74 @@ async function storeSecret(
   return toSummary(row)
 }
 
-/** Opens a stored secret for one call; re-seals it when an old master key opened it. */
-async function openSecret(host: BotHost, row: SecretRow): Promise<string> {
-  const { userId, botId } = ownerOf(host)
+async function verifySecret(
+  host: BotHost,
+  row: SecretRow,
+  botId: number,
+  keys: [CryptoKey, ...CryptoKey[]],
+) {
   const context = sealContext(botId, row.name)
-  const keys = await openingKeys(host, userId)
+  const { plaintext, keyIndex } = await openWithAny(keys, row, context)
 
-  const { plaintext, keyIndex } = await openWithAny(
-    keys,
-    { ciphertext: row.ciphertext, iv: row.iv },
-    context,
-  )
-
-  const current = keys[0]
-
-  if (keyIndex > 0 && current) {
-    const sealed = await seal(current, plaintext, context)
-
-    host.storage.sql.exec(
-      "UPDATE secrets SET ciphertext = ?, iv = ? WHERE name = ?",
+  if (keyIndex > 0) {
+    const sealed = await seal(keys[0], plaintext, context)
+    const updated = host.storage.sql.exec(
+      `UPDATE secrets SET ciphertext = ?, iv = ?
+       WHERE name = ? AND ciphertext = ? AND iv = ?`,
       sealed.ciphertext,
       sealed.iv,
       row.name,
+      row.ciphertext,
+      row.iv,
     )
+
+    return updated.rowsWritten === 1 ? ({ plaintext, outcome: "resealed" } as const) : null
   }
 
-  return plaintext
+  const current = host.storage.sql.exec(
+    "SELECT 1 FROM secrets WHERE name = ? AND ciphertext = ? AND iv = ?",
+    row.name,
+    row.ciphertext,
+    row.iv,
+  )
+
+  return current.toArray().length ? ({ plaintext, outcome: "current" } as const) : null
+}
+
+/** Opens a stored secret for one call, rejecting snapshots changed during the read. */
+async function openSecret(host: BotHost, row: SecretRow): Promise<string> {
+  const { userId, botId } = ownerOf(host)
+  const keys = await openingKeys(host, userId)
+  const verified = await verifySecret(host, row, botId, keys)
+
+  if (!verified) throw new Error("The secret changed. Try the request again.")
+
+  return verified.plaintext
+}
+
+/** Verifies this bot's own stored secrets without returning names, bindings, or values. */
+export async function verifyBotCredentialRotation(host: BotHost) {
+  const { userId, botId } = ownerOf(host)
+  const keys = await openingKeys(host, userId)
+  const secrets = { current: 0, resealed: 0, unverified: 0 }
+  const names = host.sql<{ name: string }>`SELECT name FROM secrets`
+
+  for (const { name } of names) {
+    try {
+      const row = secretRow(host, name)
+
+      if (!row) continue
+
+      toSummary(row)
+      const verified = await verifySecret(host, row, botId, keys)
+
+      secrets[verified?.outcome ?? "unverified"]++
+    } catch {
+      secrets.unverified++
+    }
+  }
+
+  return { scope: "bot", previousKeyConfigured: keys.length > 1, secrets } as const
 }
 
 /**

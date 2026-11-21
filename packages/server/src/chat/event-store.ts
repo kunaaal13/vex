@@ -146,9 +146,12 @@ export function admitUserTurn(
   text: string,
   clientId: string,
   attachments: readonly AttachmentRef[],
-  queuedId?: number,
+  options: { queuedId?: number; ownerAuthored?: boolean } = {},
 ): AdmittedTurn {
+  const { queuedId, ownerAuthored } = options
   const message: Extract<LogEvent, { type: "user_msg" }> = { type: "user_msg", text, clientId }
+
+  if (ownerAuthored) message.ownerAuthored = true
 
   if (attachments.length > 0) message.attachments = [...attachments]
 
@@ -232,7 +235,11 @@ export function branchThread(
 
       const event =
         record.event.type === "user_msg"
-          ? { ...record.event, clientId: `branch:${threadId}:${record.seq}` }
+          ? {
+              ...record.event,
+              clientId: `branch:${threadId}:${record.seq}`,
+              ownerAuthored: undefined,
+            }
           : record.event
 
       records.push(appendEvent(storage, { threadId, turnId, event, at: record.at }))

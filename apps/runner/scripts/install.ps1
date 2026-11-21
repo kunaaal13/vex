@@ -5,13 +5,14 @@ param(
     [switch] $Browser,
     [switch] $Headless,
     [switch] $Repair,
+    [switch] $RequireSigned,
     [switch] $Help
 )
 
 $ErrorActionPreference = 'Stop'
 
 if ($Help) {
-    Write-Output 'Usage: install.ps1 [-Origin https://app.tryvex.cc] [-Browser|-Headless] [-Repair]'
+    Write-Output 'Usage: install.ps1 [-Origin https://app.tryvex.cc] [-Browser|-Headless] [-Repair] [-RequireSigned]'
     return
 }
 
@@ -38,15 +39,10 @@ if ([Security.Principal.WindowsIdentity]::GetCurrent().IsSystem -or -not $env:US
 }
 
 $Digest = 'VEX_RUNNER_ARCHIVE_SHA256'
-
-if ($Digest -notmatch '^[0-9a-f]{64}$') {
-    throw 'This installer has no pinned checksum. Download it again from Vex.'
-}
-
 $ProfileRoot = $env:USERPROFILE
 $RunnerHome = Join-Path $ProfileRoot '.vex\runner'
-$Release = Join-Path $RunnerHome $Digest
-$Main = Join-Path $Release 'main.js'
+$Trust = Join-Path $RunnerHome 'release-trust.json'
+$State = Join-Path $RunnerHome 'signed-release.json'
 $env:Path = (Join-Path $ProfileRoot '.bun\bin') + ';' + $env:Path
 
 foreach ($Name in @('bun.exe', 'node.exe', 'git.exe', 'curl.exe', 'tar.exe')) {
@@ -80,12 +76,69 @@ try {
 $Staging = $null
 
 try {
+    $Signed = $RequireSigned -or (Test-Path -LiteralPath $Trust) -or (Test-Path -LiteralPath $State)
+    $Staging = Join-Path $RunnerHome ('.install.' + [IO.Path]::GetRandomFileName())
+    New-Item -ItemType Directory -Path $Staging | Out-Null
+
+    if ($Signed) {
+        if (-not (Test-Path -LiteralPath $Trust -PathType Leaf)) {
+            throw 'Install the trusted Vex release key independently.'
+        }
+
+        $VerifierSource = @'
+VEX_RUNNER_RELEASE_AUTH_SOURCE
+'@
+        if ($VerifierSource -like 'VEX_RUNNER_RELEASE_AUTH_*') {
+            if (-not $PSScriptRoot) { throw 'The Vex release verifier is missing.' }
+
+            $Verifier = Join-Path $PSScriptRoot 'release-auth.ts'
+            if (-not (Test-Path -LiteralPath $Verifier -PathType Leaf)) {
+                throw 'The Vex release verifier is missing.'
+            }
+        } else {
+            $Verifier = Join-Path $Staging 'release-auth.js'
+            [IO.File]::WriteAllText($Verifier, $VerifierSource, [Text.Encoding]::UTF8)
+        }
+
+        $Manifest = Join-Path $Staging 'release.json'
+        $Signature = Join-Path $Staging 'release.sig'
+        foreach ($File in @('release.json', 'release.sig')) {
+            & curl.exe --disable --proto '=https' -fsS --connect-timeout 10 --max-time 20 --max-filesize 8192 -o (Join-Path $Staging $File) "$Origin/runner/$File"
+            if ($LASTEXITCODE -ne 0) { throw 'Could not download the signed Vex release.' }
+        }
+
+        $Verified = & bun.exe --no-env-file $Verifier verify $RunnerHome $Manifest $Signature
+        if ($LASTEXITCODE -ne 0 -or $Verified -cnotmatch '^([0-9a-f]{64}) ([0-9]+\.[0-9]+\.[0-9]+) (recorded|new)$') {
+            throw 'Could not authenticate the Vex runner release.'
+        }
+
+        $Digest = $Matches[1]
+        $Version = $Matches[2]
+        $Recorded = $Matches[3] -eq 'recorded'
+    } elseif ($Digest -cnotmatch '^[0-9a-f]{64}$') {
+        throw 'This installer needs a trusted Vex release or its built-in checksum.'
+    }
+
+    $Release = Join-Path $RunnerHome $Digest
+    $Main = Join-Path $Release 'main.js'
+    if ($Signed -and -not $Recorded -and (Test-Path -LiteralPath $Release -PathType Container)) {
+        foreach ($File in @('release.json', 'release.sig')) {
+            $Receipt = Join-Path $Release ('.signed-' + $File)
+            if (-not (Test-Path -LiteralPath $Receipt -PathType Leaf)) {
+                throw 'This release folder has no matching verified receipt. Move it aside before retrying.'
+            }
+
+            $IncomingHash = (Get-FileHash -LiteralPath (Join-Path $Staging $File)).Hash
+            if ((Get-FileHash -LiteralPath $Receipt).Hash -ne $IncomingHash) {
+                throw 'This release folder has no matching verified receipt. Move it aside before retrying.'
+            }
+        }
+    }
+
     if (-not (Test-Path -LiteralPath $Main -PathType Leaf)) {
-        $Staging = Join-Path $RunnerHome ('.install.' + [IO.Path]::GetRandomFileName())
-        New-Item -ItemType Directory -Path $Staging | Out-Null
         $Archive = Join-Path $Staging 'runner.tar.gz'
 
-        & curl.exe --proto '=https' -fsS --retry 2 -o $Archive "$Origin/runner/vex-runner.tar.gz"
+        & curl.exe --disable --proto '=https' -fsS --retry 2 --connect-timeout 10 --max-time 90 --max-filesize 25000000 -o $Archive "$Origin/runner/vex-runner.tar.gz"
 
         if ($LASTEXITCODE -ne 0) { throw 'Could not download Vex Runner.' }
 
@@ -104,9 +157,22 @@ try {
             throw "The runner release folder is incomplete. Move it aside and try again: $Release"
         }
 
+        if ($Signed) {
+            $ActualVersion = & bun.exe --no-env-file (Join-Path $Extracted 'main.js') --version
+            if ($LASTEXITCODE -ne 0 -or $ActualVersion -cne $Version) {
+                throw 'The runner version differs from its signed release.'
+            }
+
+            Copy-Item -LiteralPath $Manifest -Destination (Join-Path $Extracted '.signed-release.json')
+            Copy-Item -LiteralPath $Signature -Destination (Join-Path $Extracted '.signed-release.sig')
+        }
+
         Move-Item -LiteralPath $Extracted -Destination $Release
-        Remove-Item -LiteralPath $Staging -Recurse -Force
-        $Staging = $null
+    }
+
+    if ($Signed) {
+        & bun.exe --no-env-file $Verifier record $RunnerHome $Manifest $Signature (Join-Path $Staging 'accepted.json')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not record the verified Vex runner release.' }
     }
 
     & bun.exe --no-env-file $Main install-adapters

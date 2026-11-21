@@ -29,7 +29,6 @@ import { withTagHint } from "@vex/core/chat/tags"
 import { userErrorText } from "@vex/core/chat/user-errors"
 import { COMMITMENT_REPORT, COMMITMENT_TOOLS } from "@vex/core/commitments/tools"
 import { FALLBACK_CARD_CALL, fallbackCard, fallbackCardNeeded } from "@vex/core/desk/desk"
-import { DESK_DECISION_CLIENT_PREFIX } from "@vex/core/desk/desk"
 import { DESK_POST } from "@vex/core/desk/tools"
 import { GATEWAY_HOST } from "@vex/core/engines/acp-profiles"
 import { TURN_ATTACHMENTS } from "@vex/core/engines/attachment-parts"
@@ -92,6 +91,7 @@ import { interruptOpenTurns } from "@vex/server/chat/event-store"
 import {
   clientIdOfTurn,
   lastSeqOf,
+  ownerTextOfTurn,
   threadMessages,
   threadToolEvents,
   turnOfClientId,
@@ -138,7 +138,6 @@ import {
   turnDisplayedPermissionRequest,
   type ApprovedCall,
 } from "../permission-conversation"
-import { extractTrustedUserText, isSyntheticTurnClientId } from "../permissions"
 import { cliPermission, runTool } from "../tools/dispatch"
 import { secretValues } from "../tools/secrets"
 import type { BackgroundTurn, BackgroundTurnInput, GuestEngine, TurnTools } from "../types"
@@ -893,45 +892,41 @@ export async function runTurn(
     let approvedCalls: ApprovedCall[] = []
 
     const turnClientId = clientIdOfTurn(host.storage, turnId)
-    const isHumanTrigger = !background && !isSyntheticTurnClientId(turnClientId)
 
-    if (isHumanTrigger) {
-      const latestUser = threadMessages(host.storage, threadId).findLast(
-        (message) => message.role === "user",
-      )
+    if (!background) {
+      trustedPrompt = ownerTextOfTurn(host.storage, turnId) ?? ""
 
-      if (latestUser) {
-        const extracted = extractTrustedUserText(latestUser, background)
+      // This reply could have been queued before the question reached the browser.
+      const confirmation = readBareConfirmation(trustedPrompt)
 
-        trustedPrompt = extracted.trusted ?? ""
+      if (queued && confirmation !== "none") trustedPrompt = ""
 
-        // This reply could have been queued before the question reached the browser.
-        if (queued && readBareConfirmation(trustedPrompt) !== "none") trustedPrompt = ""
+      if (trustedPrompt) {
+        const resolved = await resolveConversationalPermissions(host, {
+          botId: owner.botId,
+          botName: bot.name,
+          availableBotNames: [bot, ...others].map((entry) => entry.name),
+          threadId,
+          turnId,
+          userMessage: trustedPrompt,
+          standingPermissions,
+          signal: stop.signal,
+        }).catch(() => ({ note: "", standingChanged: false, approved: [], gateNote: null }))
 
-        if (trustedPrompt) {
-          const resolved = await resolveConversationalPermissions(host, {
-            botId: owner.botId,
-            botName: bot.name,
-            availableBotNames: [bot, ...others].map((entry) => entry.name),
-            threadId,
-            turnId,
-            userMessage: trustedPrompt,
-            standingPermissions,
-            signal: stop.signal,
-          }).catch(() => ({ note: "", standingChanged: false, approved: [], gateNote: null }))
+        permissionNote = resolved.note
+        approvedCalls = resolved.approved
+        gateNote = resolved.gateNote
 
-          permissionNote = resolved.note
-          approvedCalls = resolved.approved
-          gateNote = resolved.gateNote
+        if (resolved.standingChanged) {
+          const refreshed = await loadStanding()
 
-          if (resolved.standingChanged) {
-            const refreshed = await loadStanding()
-
-            standingPermissions = refreshed.rules
-            policyUnavailable = !refreshed.ok
-          }
+          standingPermissions = refreshed.rules
+          policyUnavailable = !refreshed.ok
         }
       }
+
+      // A confirmation can settle its recorded proposal. The next tool still needs its own basis.
+      if (confirmation !== "none") trustedPrompt = ""
     }
 
     stop.signal.throwIfAborted()
@@ -1004,10 +999,7 @@ export async function runTurn(
       lastActivity: Date.now(),
       lastEventType: null,
       setupNote: setupNoteText,
-      preApproved:
-        background || turnClientId?.startsWith(DESK_DECISION_CLIENT_PREFIX)
-          ? null
-          : takeDeskAllow(host, threadId),
+      preApproved: background ? null : takeDeskAllow(host, turnClientId),
       checkId,
       readOnly: checkId !== null || guesting,
     }

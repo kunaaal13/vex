@@ -209,7 +209,13 @@ import { listBotPermissionAudits } from "./bot-agent/permissions"
 import { liveView, onRequest, screen } from "./bot-agent/tools/browser"
 import { answer, expireCard, hasOpenCard, remindCard } from "./bot-agent/tools/cards"
 import { gatewayRequest } from "./bot-agent/tools/dispatch"
-import { deleteSecret, listSecrets, provideSecret, replaceSecret } from "./bot-agent/tools/secrets"
+import {
+  deleteSecret,
+  listSecrets,
+  provideSecret,
+  replaceSecret,
+  verifyBotCredentialRotation,
+} from "./bot-agent/tools/secrets"
 import { diagnostics } from "./bot-agent/vector"
 import { revertFiles, undoRevertFiles } from "./bot-agent/workspace/checkpoints"
 import {
@@ -796,7 +802,7 @@ export class BotAgent extends Agent<Env> {
    */
   @callable()
   async send(input: SendInput): Promise<{ turnId: number | null }> {
-    return send(this.host, input)
+    return send(this.host, input, "composer")
   }
 
   /**
@@ -828,7 +834,7 @@ export class BotAgent extends Agent<Env> {
   }
 
   /**
-   * A message from an MCP client, as the user: into `threadId`, or the client's own chat
+   * A message from an MCP client: into `threadId`, or the client's own chat
    * ("MCP · <client>"). Queued when the chat is busy. Waits up to `MCP_WAIT_MS` for the reply.
    */
   async mcpMessage(input: {
@@ -968,6 +974,11 @@ export class BotAgent extends Agent<Env> {
   @callable()
   listSecrets(): SecretSummary[] {
     return listSecrets(this.host)
+  }
+
+  /** Checks this bot's secret rotation without returning the record names or values. */
+  verifyCredentialRotation() {
+    return verifyBotCredentialRotation(this.host)
   }
 
   /** A new value for a stored secret (bot settings); its origin and placement stay. */

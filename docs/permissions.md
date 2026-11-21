@@ -149,8 +149,9 @@ nothing it guarded is left; naming a tool or a category turns off the rules it c
 ## When a reply counts as approval
 
 Vex displays its own question for one pending request or proposed standing rule. The latest assistant
-message must contain that question and match the sequence saved on the request. A bare "yes" approves
-the request or saves the rule. A bare "no" closes it. A rule proposal expires after 30 minutes.
+message must contain that question and match the sequence saved on the request. When the signed-in
+owner types a reply in chat, a bare "yes" approves that request or saves the rule. A bare "no" closes
+it. A rule proposal expires after 30 minutes.
 Revocations and Never rules apply immediately.
 
 A bare answer that ties to nothing approves nothing. While a request is still waiting, the chat
@@ -211,8 +212,9 @@ Audits and settled consents are append-only today. There is no retention job.
   (`beginUntrustedRead` holds a slot inside the evaluation lock).
 - A Desk draft skips review only for benign, flag-free, non-critical calls.
 - A CLI ask that looks like a gateway call must be non-mutating and name a tool this turn offers.
-- Synthetic wakes (`continue:`, `routine:`, `room:`, `mcp:` and friends) never count as a human
-  granting consent.
+- The server records owner-authored chat text at ingress and carries that marker through the
+  queue. Messages without the marker are context only. MCP clients send messages and read cards.
+  The owner answers cards from the app or an authenticated notification.
 - Every verdict is audited with a plain-English reason.
 
 ## Known gaps
@@ -232,11 +234,6 @@ The two independent reviews of the first cut named these open, and they are the 
   can share one hash. An ACP path carried outside `rawInput` (`engines/cli-scope.ts`) and a browser
   reference that resolves against the live tab are not in that envelope, and nothing re-verifies it
   at the boundary. Until then an approval names the action it was granted for, not the bytes.
-- `acp-client.ts` approves display-hidden call IDs before the gate runs, so an ask the adapter
-  chooses not to show never reaches it.
-- Trusted intent is still inferred from text (`extractTrustedUserText`), not from an origin the
-  server recorded at ingress, so MCP text stored as a user message can be read as the owner's
-  words.
 - A connector's read hint still sets a tool's `effect` (`connectors/mcp/catalog.ts`), and the CLI
   read-only guard and the list of tools a guest is offered read that field alone. The tool-side
   read-only guard in `runTool` and the unreadable-rule hold share one test,
