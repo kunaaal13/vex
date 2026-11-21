@@ -19,15 +19,15 @@
     "test:acp-startup": "bun scripts/acp-startup-smoke.ts"
   },
   "dependencies": {
-    "@agentclientprotocol/claude-agent-acp": "0.107.0",
-    "@agentclientprotocol/codex-acp": "2.6.0",
+    "@agentclientprotocol/claude-agent-acp": "0.108.1",
+    "@agentclientprotocol/codex-acp": "2.7.0",
     "@vex/core": "workspace:*",
     "@vex/engines": "workspace:*",
     "yaml": "2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@agentclientprotocol/sdk": "2.4.0",
+    "@agentclientprotocol/sdk": "2.8.0",
     "@types/bun": "^1.3.13",
     "@types/node": "^26.6.6",
     "@vex/test-support": "workspace:*"
