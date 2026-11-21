@@ -321,29 +321,31 @@ export class HubEngines {
     version: string | null,
   ): Promise<ModelInfo[] | null> {
     if (engine.kind === "cli") {
+      const cli = RunnerEngine.safeParse(engine.id)
+
+      if (!cli.success) throw new Error(`No sandbox login for engine ${engine.id}`)
+
       // A cloud sign-in lists through the sandbox; without one, ask an online runner's CLI.
-      const credentials = await this.credentialsFor(engine.id).catch(() => null)
+      // Discovery already checks the revision and owns its own bounded retry.
+      const credentials = await this.openCliCredentials(cli.data).catch(() => null)
 
       if (this.modelCredentialVersion(engine) !== version) return null
 
       const hasLogin =
         credentials !== null && Object.values(credentials).some((value) => Boolean(value))
 
-      const runnerEngine = RunnerEngine.safeParse(engine.id)
       const runners = this.deps.env.RUNNER_HUB.getByName(this.deps.name())
+      const runnerId = hasLogin ? null : await runners.onlineRunnerFor(cli.data)
 
-      const runnerId =
-        !hasLogin && runnerEngine.success ? await runners.onlineRunnerFor(runnerEngine.data) : null
-
-      if (runnerId && runnerEngine.success) {
+      if (runnerId) {
         if (this.modelCredentialVersion(engine) !== version) return null
 
-        const listed = await runners.listModels(runnerId, runnerEngine.data)
+        const listed = await runners.listModels(runnerId, cli.data)
 
         return HubEngines.cliModelInfo(listed)
       }
 
-      const currentCredentials = await this.credentialsFor(engine.id)
+      const currentCredentials = await this.openCliCredentials(cli.data)
 
       if (this.modelCredentialVersion(engine) !== version) return null
 
@@ -390,20 +392,22 @@ export class HubEngines {
     return listModels(engine, { ai: this.deps.env.AI }, apiKey)
   }
 
+  private cliCredentialVersion(engineId: RunnerEngine): string {
+    const { hosted, fallback } = CLI_CREDENTIAL_PROVIDERS[engineId]
+    const [row] = this.deps.sql<{ hosted: string | null; fallback: string | null }>`
+      SELECT (SELECT hex(iv) FROM api_keys WHERE provider = ${hosted}) AS hosted,
+             (SELECT hex(iv) FROM api_keys WHERE provider = ${fallback}) AS fallback`
+
+    // Each hex revision has no colon, and an absent key occupies its own slot.
+    return `${row?.hosted ?? "-"}:${row?.fallback ?? "-"}`
+  }
+
   /** A sealed row's random IV changes when its credential or settings are replaced. */
   private modelCredentialVersion(engine: EngineProfile): string | null {
     if (engine.kind === "cli") {
       const cli = RunnerEngine.safeParse(engine.id)
 
-      if (!cli.success) return null
-
-      const { hosted, fallback } = CLI_CREDENTIAL_PROVIDERS[cli.data]
-      const [row] = this.deps.sql<{ hosted: string | null; fallback: string | null }>`
-        SELECT (SELECT hex(iv) FROM api_keys WHERE provider = ${hosted}) AS hosted,
-               (SELECT hex(iv) FROM api_keys WHERE provider = ${fallback}) AS fallback`
-
-      // Each hex revision has no colon, and an absent key occupies its own slot.
-      return `${row?.hosted ?? "-"}:${row?.fallback ?? "-"}`
+      return cli.success ? this.cliCredentialVersion(cli.data) : null
     }
 
     if (engine.keyProvider === CUSTOM_ENGINE_ID) {
@@ -463,24 +467,32 @@ export class HubEngines {
 
   /** A CLI engine's login, opened for one sandbox call. DO RPC for this user's BotAgents only. */
   async credentialsFor(engineId: string): Promise<AcpCredentials> {
-    if (engineId === "codex") {
-      const { hosted, fallback } = CLI_CREDENTIAL_PROVIDERS.codex
-      const codexAuth = await this.deps.getApiKey(hosted)
+    const cli = RunnerEngine.safeParse(engineId)
 
-      return { codexAuth, openaiKey: codexAuth ? null : await this.deps.getApiKey(fallback) }
+    if (!cli.success) throw new Error(`No sandbox login for engine ${engineId}`)
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const version = this.cliCredentialVersion(cli.data)
+      const credentials = await this.openCliCredentials(cli.data).catch((cause: unknown) => {
+        if (this.cliCredentialVersion(cli.data) === version) throw cause
+
+        return null
+      })
+
+      if (credentials && this.cliCredentialVersion(cli.data) === version) return credentials
     }
 
-    if (engineId === "claude-code") {
-      const { hosted, fallback } = CLI_CREDENTIAL_PROVIDERS["claude-code"]
-      const claudeAuth = await this.deps.getApiKey(hosted)
+    throw new Error("The sandbox login changed while it was opening. Try again.")
+  }
 
-      return {
-        claudeAuth,
-        anthropicKey: claudeAuth ? null : await this.deps.getApiKey(fallback),
-      }
-    }
+  private async openCliCredentials(engineId: RunnerEngine): Promise<AcpCredentials> {
+    const { hosted, fallback } = CLI_CREDENTIAL_PROVIDERS[engineId]
+    const login = await this.deps.getApiKey(hosted)
+    const apiKey = login ? null : await this.deps.getApiKey(fallback)
 
-    throw new Error(`No sandbox login for engine ${engineId}`)
+    return engineId === "codex"
+      ? { codexAuth: login, openaiKey: apiKey }
+      : { claudeAuth: login, anthropicKey: apiKey }
   }
 
   /** `models` with models.dev facts for `engineId` attached; unchanged when models.dev is out of reach. */

@@ -361,6 +361,78 @@ test("missing subscription login falls back to the matching API key", async () =
   }
 })
 
+test.each(["codex-auth", "claude-auth"] as const)(
+  "a %s sign-in during a pending Codex fallback affects only its own credential pair",
+  async (provider) => {
+    const db = fixture()
+    const opening = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    const reads: ApiKeyProvider[] = []
+    const engines = enginesFor(db, async (key) => {
+      const credential = readUsageLogin(db, key)
+
+      reads.push(key)
+
+      if (key === "openai") {
+        opening.resolve()
+        await resume.promise
+      }
+
+      return credential
+    })
+
+    try {
+      setUsageLogin(db, "openai", 1)
+      const reading = engines.credentialsFor("codex")
+
+      await opening.promise
+      setUsageLogin(db, provider, 2)
+      resume.resolve()
+
+      const codex = provider === "codex-auth"
+
+      expect(await reading).toEqual(
+        codex
+          ? { codexAuth: "fixture-2", openaiKey: null }
+          : { codexAuth: null, openaiKey: "fixture-1" },
+      )
+      expect(reads).toEqual(
+        codex ? ["codex-auth", "openai", "codex-auth"] : ["codex-auth", "openai"],
+      )
+    } finally {
+      resume.resolve()
+      db.close()
+    }
+  },
+)
+
+test.each([1, 2])("opening a login retries only once across %i seal changes", async (changes) => {
+  const db = fixture()
+
+  try {
+    let reads = 0
+    const engines = enginesFor(db, async (provider) => {
+      const credential = readUsageLogin(db, provider)
+
+      if (++reads <= changes) setUsageLogin(db, provider, reads + 1)
+
+      return credential
+    })
+
+    setUsageLogin(db, "claude-auth", 1)
+    const reading = engines.credentialsFor("claude-code").catch((cause: unknown) => cause)
+
+    expect(await reading).toEqual(
+      changes === 1
+        ? { claudeAuth: "fixture-2", anthropicKey: null }
+        : new Error("The sandbox login changed while it was opening. Try again."),
+    )
+    expect(reads).toBe(2)
+  } finally {
+    db.close()
+  }
+})
+
 interface CliDiscoveryFixture {
   getApiKey?: (provider: ApiKeyProvider) => Promise<string | null>
   sandboxModels?: (engineId: string, credentials: AcpCredentials) => Promise<AcpModel[]>
