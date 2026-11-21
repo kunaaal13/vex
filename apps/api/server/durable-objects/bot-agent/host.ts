@@ -32,6 +32,8 @@ export interface BotState {
   turnStops: Map<number, AbortController>
   /** This bot's browser tabs, one per chat; opened by the first browser tool call. */
   browserTabs: BrowserTabs | undefined
+  /** Chat handoffs that still own a recording or a native Live View session. */
+  browserHandoffs: Set<number>
   /** A memory review is running; another waits for the next threshold. */
   reviewing: boolean
   /** A pending inbox push to the UserHub. */
@@ -120,6 +122,7 @@ export function initialState(): BotState {
     running: new Map<number, TurnTools>(),
     turnStops: new Map<number, AbortController>(),
     browserTabs: undefined,
+    browserHandoffs: new Set<number>(),
     reviewing: false,
     inboxTimer: null,
     pausedQueues: new Set<number>(),

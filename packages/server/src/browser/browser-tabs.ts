@@ -29,6 +29,7 @@ import {
 } from "@vex/core/browser/teach-recorder"
 import { z } from "zod"
 
+import { handoffDeadline } from "./handoff-deadline"
 import { checkUrl } from "./page-url"
 
 /** A tab idle this long closes, freeing its Browser Rendering session. */
@@ -44,6 +45,8 @@ export interface BrowserBinding {
 
 /** How long a Live View link may wait before it is opened; once open, it lasts as long as the tab. */
 const LIVE_VIEW_MS = 5 * 60_000
+/** Give the native completion event a short grace period before retiring an uncertain tab. */
+const HANDOFF_END_GRACE_MS = 5_000
 
 /** One frame of a tab's screen; null when the tab closed. */
 export type ScreenFrame = { frame: string; url: string } | null
@@ -57,6 +60,7 @@ interface Recording {
   fromIndex: number
   /** The `evaluateOnNewDocument` script, removed when the recording stops. */
   scriptId: string
+  exposed: boolean
 }
 
 /** Where saved sign-ins come from and go back to (the user's hub, for one bot). */
@@ -77,6 +81,7 @@ interface Tab {
   last: ScreenFrame
   /** True while the user has the tab; it never closes for idleness then. */
   handedOff: boolean
+  endHandoffSoon?: () => void
   recording: Recording | null
   /** Saved sites this tab is signed in to; their sign-ins are refreshed when it closes. */
   restored: Set<string>
@@ -187,38 +192,65 @@ export class BrowserTabs {
   async handoff(key: string, instructions: string, timeoutMs: number): Promise<HandoffResult> {
     const tab = this.existing(key)
 
+    if (tab.handedOff) throw new Error("The tab already has a handoff.")
+
     clearTimeout(tab.timer)
     tab.handedOff = true
 
-    try {
-      const ended = new Promise<HandoffResult>((resolve) => {
-        tab.cdp.once("Cloudflare.handoffComplete", (event) => {
-          const report = HandoffEnded.safeParse(event).data
-          const success = report?.success === true
+    let resolveHandoff: (result: HandoffResult) => void = () => undefined
+    const ended = new Promise<HandoffResult>((resolve) => {
+      resolveHandoff = resolve
+    })
+    const onEnded = (event: unknown) => {
+      const report = HandoffEnded.safeParse(event).data
+      const success = report?.success === true
 
-          resolve(
-            success
-              ? { success }
-              : { success, reason: report?.reason || "The user could not finish" },
-          )
-        })
-        tab.browser.once("disconnected", () =>
-          resolve({ success: false, reason: "The browser closed" }),
-        )
+      resolveHandoff(
+        success ? { success } : { success, reason: report?.reason || "The user could not finish" },
+      )
+    }
+    const onDisconnected = () => resolveHandoff({ success: false, reason: "The browser closed" })
+    let uncertain = false
+
+    try {
+      tab.cdp.on("Cloudflare.handoffComplete", onEnded)
+      tab.browser.on("disconnected", onDisconnected)
+
+      const started = tab.cdp.send("Cloudflare.handoff", { instructions, timeout: timeoutMs })
+      const { result, finishSoon } = handoffDeadline<HandoffResult>({
+        started,
+        ended,
+        deadlineMs: timeoutMs + HANDOFF_END_GRACE_MS,
+        graceMs: HANDOFF_END_GRACE_MS,
+        expire: () => {
+          uncertain = true
+
+          return { success: false, reason: "Live View did not close in time" }
+        },
       })
 
-      await tab.cdp.send("Cloudflare.handoff", { instructions, timeout: timeoutMs })
+      tab.endHandoffSoon = finishSoon
 
-      return await ended
+      return await result
+    } catch (cause) {
+      // A transport failure may mean the command arrived without its reply. Only the protocol's
+      // definitive unsupported-method response makes card-only use of this tab safe.
+      uncertain = !unavailableNativeHandoff(cause)
+
+      throw cause
     } finally {
+      delete tab.endHandoffSoon
+      tab.cdp.off("Cloudflare.handoffComplete", onEnded)
+      tab.browser.off("disconnected", onDisconnected)
       tab.handedOff = false
 
-      if (this.tabs.get(key) === tab) this.keepAlive(key, tab)
+      if (uncertain) this.discardUncertainHandoff(key, tab)
+      else if (this.tabs.get(key) === tab) this.keepAlive(key, tab)
     }
   }
 
   /** Ends the chat's handoff from Vex's side (the card's buttons); a no-op without one. */
-  async finishHandoff(key: string, success: boolean): Promise<void> {
+  finishHandoff(key: string, success: boolean): void {
     const tab = this.tabs.get(key)
 
     if (!tab?.handedOff) return
@@ -227,46 +259,85 @@ export class BrowserTabs {
 
     if (!success) ended.reason = "The user stopped in Vex"
 
-    await tab.cdp.send("Cloudflare.handoffComplete", ended).catch(() => undefined)
+    tab.endHandoffSoon?.()
+    void tab.cdp.send("Cloudflare.handoffComplete", ended).catch(() => undefined)
   }
 
-  /** Starts recording what the user does in the chat's tab, in this page and every page after. */
-  async startRecording(key: string): Promise<void> {
+  /** A late event from an uncertain native handoff must not reach any replacement session. */
+  private discardUncertainHandoff(key: string, tab: Tab): void {
+    clearTimeout(tab.timer)
+
+    try {
+      if (this.tabs.get(key) === tab) {
+        this.tabs.delete(key)
+        this.onFrame(key, null)
+      }
+    } finally {
+      // Unlike ordinary idle close, never persist a browser profile from an uncertain handoff.
+      void tab.browser.close().catch(() => undefined)
+    }
+  }
+
+  /** Starts recording and returns cleanup bound to this exact tab and recording. */
+  async startRecording(
+    key: string,
+    signal: AbortSignal,
+  ): Promise<(() => Promise<TeachRecording>) | null> {
+    signal.throwIfAborted()
+
     const tab = this.existing(key)
 
-    if (tab.recording) return
+    if (tab.recording) return null
 
-    const history = await tab.cdp.send("Page.getNavigationHistory")
-    const recording: Recording = { events: [], fromIndex: history.currentIndex, scriptId: "" }
+    const recording: Recording = { events: [], fromIndex: 0, scriptId: "", exposed: false }
+    let tracking = true
 
-    await tab.page.exposeFunction(TEACH_BINDING, (json: unknown) => {
-      const event = parseTeachEvent(String(json))
-
-      if (!event) return
-
-      recording.events.push(event)
-
-      if (recording.events.length > MAX_TEACH_EVENTS) recording.events.shift()
-    })
-
-    recording.scriptId = (await tab.page.evaluateOnNewDocument(RECORDER)).identifier
+    // Claim before the first await so simultaneous tool calls cannot share the recorder.
     tab.recording = recording
-    await tab.page.evaluate(RECORDER).catch(() => undefined)
+
+    try {
+      const history = await tab.cdp.send("Page.getNavigationHistory")
+
+      signal.throwIfAborted()
+      recording.fromIndex = history.currentIndex
+
+      await tab.page.exposeFunction(TEACH_BINDING, (json: unknown) => {
+        if (!tracking || signal.aborted || tab.recording !== recording) return
+
+        const event = parseTeachEvent(String(json))
+
+        if (!event) return
+
+        recording.events.push(event)
+
+        if (recording.events.length > MAX_TEACH_EVENTS) recording.events.shift()
+      })
+      recording.exposed = true
+      signal.throwIfAborted()
+      recording.scriptId = (await tab.page.evaluateOnNewDocument(RECORDER)).identifier
+      signal.throwIfAborted()
+      await tab.page.evaluate(RECORDER).catch(() => undefined)
+    } catch (cause) {
+      tracking = false
+      await this.removeRecording(tab, recording)
+
+      throw cause
+    }
+
+    let finished: Promise<TeachRecording> | null = null
+
+    return () => {
+      tracking = false
+      finished ??= this.finishRecording(tab, recording)
+
+      return finished
+    }
   }
 
-  /** Stops the chat's recording and returns it; empty when nothing was recording. */
-  async stopRecording(key: string): Promise<TeachRecording> {
-    const tab = this.tabs.get(key)
-    const recording = tab?.recording
-
-    if (!tab || !recording) return { pages: [], events: [] }
-
-    tab.recording = null
-
+  private async finishRecording(tab: Tab, recording: Recording): Promise<TeachRecording> {
     const history = await tab.cdp.send("Page.getNavigationHistory").catch(() => null)
 
-    await tab.page.removeScriptToEvaluateOnNewDocument(recording.scriptId).catch(() => undefined)
-    await tab.page.removeExposedFunction(TEACH_BINDING).catch(() => undefined)
+    await this.removeRecording(tab, recording)
 
     const entries = history?.entries.slice(recording.fromIndex, history.currentIndex + 1) ?? []
 
@@ -274,6 +345,18 @@ export class BrowserTabs {
       pages: entries.map((entry) => ({ url: entry.url, title: entry.title })),
       events: recording.events,
     }
+  }
+
+  private async removeRecording(tab: Tab, recording: Recording): Promise<void> {
+    if (tab.recording !== recording) return
+
+    if (recording.scriptId)
+      await tab.page.removeScriptToEvaluateOnNewDocument(recording.scriptId).catch(() => undefined)
+
+    if (recording.exposed)
+      await tab.page.removeExposedFunction(TEACH_BINDING).catch(() => undefined)
+
+    tab.recording = null
   }
 
   /** Where the chat's tab is in its history, to ask later which sites were visited since. */
@@ -441,6 +524,19 @@ export class BrowserTabs {
 
     tab.timer = setTimeout(() => void this.close(key), IDLE_MS)
   }
+}
+
+function unavailableNativeHandoff(cause: unknown): boolean {
+  if (!(cause instanceof Error)) return false
+
+  const original = "originalMessage" in cause ? cause.originalMessage : undefined
+  const code = "code" in cause ? cause.code : undefined
+
+  return (
+    code === -32601 ||
+    original === "Method not found" ||
+    original === "'Cloudflare.handoff' wasn't found"
+  )
 }
 
 /** Checks network requests as well as the first navigation, including redirects and frames. */
