@@ -370,8 +370,13 @@ export async function chatGit(host: BotHost, input: ChatGitInput): Promise<GitRe
 
   if (!chatPlacementMatches(host.storage, threadId, placement)) return result
 
+  const currentBranch = chatProjectOf(host.storage, threadId)?.branch
+
+  // A status read must not overwrite a branch change recorded while it was running.
+  if (action.kind === "status" && currentBranch !== placement.branch) return result
+
   // The chat shows the branch its folder is on; keep it in step with what git reports.
-  if (chatProjectOf(host.storage, threadId)?.branch !== result.status.branch) {
+  if (currentBranch !== result.status.branch) {
     setChatBranch(host.storage, threadId, result.status.branch)
     publishThreads(host)
   }
