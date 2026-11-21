@@ -297,6 +297,7 @@ async function gitPlace(
   host: BotHost,
   threadId: number,
   captured?: ChatPlacement,
+  noPlaceMessage = "Git actions are for chats in a project",
 ): Promise<{ userId: string; runnerId: string; project: RunnerProject }> {
   const owner = parseBotAgentName(host.name)
 
@@ -317,7 +318,7 @@ async function gitPlace(
   if (place.kind === "refused") throw socketError("not_found", place.message)
 
   if (place.kind !== "project" || !runnerId) {
-    throw socketError("not_found", "Git actions are for chats in a project")
+    throw socketError("not_found", noPlaceMessage)
   }
 
   return { userId: owner.userId, runnerId, project: place.project }
@@ -428,34 +429,33 @@ export async function removeChatWorktree(
   input: RemoveChatWorktreeInput,
 ): Promise<WorktreeRemoval> {
   const { threadId, deleteBranch } = RemoveChatWorktreeInput.parse(input)
-  const owner = parseBotAgentName(host.name)
-
-  if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
 
   requireIdleChat(host, threadId, "remove the worktree")
 
-  const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
-  const stored = await hub.getBot(owner.botId)
+  const placement = chatPlacementOf(host.storage, threadId)
+  const noWorktree = "This chat has no worktree"
 
-  if (!stored) throw socketError("not_found", "This bot no longer exists")
+  if (!placement) throw socketError("not_found", noWorktree)
 
-  const bot = chatBot(host, threadId, stored)
-  const place = await chatWorkFolder(host, owner.userId, threadId, bot)
-  const runnerId = runnerOf(bot)
+  const { userId, runnerId, project } = await gitPlace(host, threadId, placement, noWorktree).catch(
+    (cause) => {
+      requireGitPlacement(host, threadId, placement)
 
-  if (place.kind === "refused") throw socketError("not_found", place.message)
+      throw cause
+    },
+  )
 
-  if (place.kind !== "project" || !place.project.worktree || !runnerId) {
-    throw socketError("not_found", "This chat has no worktree")
-  }
+  requireGitPlacement(host, threadId, placement)
 
-  const runner = host.env.RUNNER_HUB.getByName(owner.userId)
+  if (!project.worktree) throw socketError("not_found", noWorktree)
+
+  const runner = host.env.RUNNER_HUB.getByName(userId)
 
   requireIdleChat(host, threadId, "remove the worktree")
 
   return runner.removeWorktree({
     runnerId,
-    project: { ...place.project, worktree: place.project.worktree },
+    project: { ...project, worktree: project.worktree },
     deleteBranch,
   })
 }
