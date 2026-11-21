@@ -211,8 +211,9 @@ export function vectorDeps(host: BotHost, userId: string, signal: AbortSignal): 
       return listPeople(host.env.DB, Date.now(), host.env)
     },
     invite: async (email) => {
-      if (!(await sendWorkosInvite(host.env, userId, email)))
-        throw new Error("Only the owner or an admin can invite")
+      const sent = await sendWorkosInvite(host.env, userId, email, { signal })
+
+      if (!sent) throw new Error("Only the owner or an admin can invite")
 
       return email
     },

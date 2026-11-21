@@ -4,7 +4,13 @@ import { URL } from "node:url"
 
 import { Miniflare } from "miniflare"
 
-import { inviteBuyer, missingWorkosSettings, type WorkosEnv } from "./workos"
+import {
+  type InvitationClient,
+  inviteBuyer,
+  missingWorkosSettings,
+  sendWorkosInvite,
+  type WorkosEnv,
+} from "./workos"
 
 test("missingWorkosSettings names every setting sign-in cannot work without", () => {
   expect(
@@ -56,6 +62,7 @@ const mf = new Miniflare({
   ],
 })
 let db: D1Database
+const ADMIN_ID = "invite_fixture_admin"
 
 /** How long a hook here may take to boot local workerd and apply the file's migrations. */
 const WORKER_RUNTIME_TIMEOUT_MS = 60_000
@@ -77,6 +84,12 @@ beforeAll(async () => {
     .prepare("INSERT INTO user (id, name, email, workos_user_id) VALUES (?, ?, ?, ?)")
     .bind("user_renewal", "Renewal", "renewal@example.com", "workos_renewal")
     .run()
+  await db.batch([
+    db
+      .prepare("INSERT INTO user (id, name, email) VALUES (?, ?, ?)")
+      .bind(ADMIN_ID, "Fixture admin", "admin@fixture.test"),
+    db.prepare("INSERT INTO user_roles (user_id, role) VALUES (?, 'admin')").bind(ADMIN_ID),
+  ])
 })
 
 afterAll(() => mf.dispose())
@@ -85,7 +98,7 @@ function client(options: {
   open?: { organizationId: string | null; state: string }[]
   users?: { email: string; id: string }[]
   sent?: string[]
-}) {
+}): InvitationClient {
   return {
     listUsers: async () => ({ data: options.users ?? [] }),
     listInvitations: async () => ({ data: options.open ?? [] }),
@@ -94,6 +107,71 @@ function client(options: {
     },
   }
 }
+
+test("stopping while WorkOS lists existing invitations prevents a new email", async () => {
+  const stop = new AbortController()
+  const checking = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  const sent: string[] = []
+  const workos: InvitationClient = {
+    ...client({ sent }),
+    listInvitations: async () => {
+      checking.resolve()
+      await resume.promise
+
+      return { data: [] }
+    },
+  }
+  const pending = Promise.allSettled([
+    sendWorkosInvite({ ...ENV, DB: db }, ADMIN_ID, "guest@fixture.test", {
+      signal: stop.signal,
+      client: workos,
+    }),
+  ])
+
+  await checking.promise
+  stop.abort()
+  resume.resolve()
+
+  expect(await pending).toEqual([{ status: "rejected", reason: stop.signal.reason }])
+  expect(sent).toEqual([])
+})
+
+test("an active admin sends once and Stop cannot hide that issued invitation's result", async () => {
+  const stop = new AbortController()
+  const sending = Promise.withResolvers<void>()
+  const finish = Promise.withResolvers<void>()
+  const sent: string[] = []
+  const workos: InvitationClient = {
+    ...client({}),
+    sendInvitation: async ({ email }) => {
+      sent.push(email)
+      sending.resolve()
+      await finish.promise
+    },
+  }
+  const pending = sendWorkosInvite({ ...ENV, DB: db }, ADMIN_ID, " Guest@Fixture.test ", {
+    signal: stop.signal,
+    client: workos,
+  })
+
+  await sending.promise
+  stop.abort()
+  finish.resolve()
+
+  expect(await pending).toBe(true)
+  expect(sent).toEqual(["guest@fixture.test"])
+})
+
+test("an account without an admin role still cannot send a manual invitation", async () => {
+  const sent: string[] = []
+  const result = await sendWorkosInvite({ ...ENV, DB: db }, "user_renewal", "guest@fixture.test", {
+    client: client({ sent }),
+  })
+
+  expect(result).toBe(false)
+  expect(sent).toEqual([])
+})
 
 test("a buyer without an identity is invited once", async () => {
   const sent: string[] = []

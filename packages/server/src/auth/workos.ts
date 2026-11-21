@@ -971,11 +971,17 @@ export interface InvitationClient {
 }
 
 /** One invitation per address: asking twice must not mail twice or stack up codes. */
-async function inviteOnce(client: InvitationClient, address: string): Promise<void> {
+async function inviteOnce(
+  client: InvitationClient,
+  address: string,
+  signal?: AbortSignal,
+): Promise<void> {
   // Any pending invitation suppresses a resend, so the question is about the set, not the newest.
   const open = await client.listInvitations({ email: address, limit: 100 }).catch(() => {
     throw new WorkosUnavailable()
   })
+
+  signal?.throwIfAborted()
 
   if (open.data.some((invite) => invite.state === "pending" && !invite.organizationId)) return
 
@@ -989,17 +995,26 @@ function invitationClient(env: WorkosEnv, client?: InvitationClient): Invitation
   return client ?? workosClient(env).userManagement
 }
 
+interface WorkosInviteOptions {
+  signal?: AbortSignal
+  client?: InvitationClient
+}
+
 /** Owners and admins invite people by email, through WorkOS. */
 export async function sendWorkosInvite(
   env: WorkosEnv,
   userId: string,
   email: string,
+  { signal, client }: WorkosInviteOptions = {},
 ): Promise<boolean> {
+  signal?.throwIfAborted()
   const role = await roleOf(env.DB, userId)
+
+  signal?.throwIfAborted()
 
   if (role !== "owner" && role !== "admin") return false
 
-  await inviteOnce(invitationClient(env), email.trim().toLowerCase())
+  await inviteOnce(invitationClient(env, client), email.trim().toLowerCase(), signal)
 
   return true
 }
