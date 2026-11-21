@@ -24,6 +24,7 @@ import { type RunnerRegistry, tooOld } from "./registry"
 
 interface PendingReply<T> {
   runnerId: string
+  expectedReply?: RunnerAnswer["type"]
   resolve: (value: T) => void
   reject: (error: Error) => void
 }
@@ -34,6 +35,7 @@ interface RunnerReplySetup {
   timeoutMs: number
   timeoutError: string
   sendError: string
+  expectedReply?: RunnerAnswer["type"]
 }
 
 /** Owns reply, timeout, and synchronous send failure for one request. Never resends it. */
@@ -62,6 +64,8 @@ function runnerReply<T>(
         if (retire()) reject(error)
       },
     }
+
+    if (request.expectedReply) reply.expectedReply = request.expectedReply
 
     pending.set(requestId, reply)
     timeout = setTimeout(() => reply.reject(new Error(timeoutError)), timeoutMs)
@@ -119,9 +123,12 @@ interface PendingGuard {
 /** A runner's answer to one of the hub's requests (folder listings, git actions). */
 type RunnerAnswer = Extract<FromRunner, { type: "dirs.listed" | "worktree.removed" | "git.result" }>
 
-interface PendingRequest {
-  resolve: (answer: RunnerAnswer) => void
-  reject: (error: Error) => void
+interface RunnerOperation {
+  capability: RunnerCapability
+  doing: string
+  expectedReply: RunnerAnswer["type"]
+  timeoutMs?: number
+  unconfirmed?: string
 }
 
 interface PendingUninstall {
@@ -150,7 +157,7 @@ export class RunnerRequests {
   /** Local auto-200m-2 permission reviews waiting for `guard.reviewed`, by request id. */
   private readonly guardRequests = new Map<string, PendingGuard>()
   /** Other requests sent to a runner (folder listings), waiting for its answer, by request id. */
-  private readonly requests = new Map<string, PendingRequest>()
+  private readonly requests = new Map<string, PendingReply<RunnerAnswer>>()
   /** Uninstalls waiting for `service.uninstalled`, by request id. */
   private readonly uninstalls = new Map<string, PendingUninstall>()
   /** Vault actions waiting for `obsidian.result`, by request id. */
@@ -215,8 +222,12 @@ export class RunnerRequests {
       case "dirs.listed":
       case "worktree.removed":
       case "git.result": {
-        this.requests.get(message.requestId)?.resolve(message)
-        this.requests.delete(message.requestId)
+        const request = this.requests.get(message.requestId)
+
+        if (request?.runnerId === runnerId && request?.expectedReply === message.type) {
+          request.resolve(message)
+        }
+
         break
       }
 
@@ -451,11 +462,11 @@ export class RunnerRequests {
   async listDirs(input: z.output<typeof ListDirsInput>): Promise<DirListing> {
     const { runnerId, path } = input
 
-    const answer = await this.request(runnerId, "projects", "browse its folders", (requestId) => ({
-      type: "dirs.list",
-      requestId,
-      path,
-    }))
+    const answer = await this.request(
+      runnerId,
+      { capability: "projects", doing: "browse its folders", expectedReply: "dirs.listed" },
+      (requestId) => ({ type: "dirs.list", requestId, path }),
+    )
 
     if (answer.type !== "dirs.listed" || !answer.listing) {
       throw new Error(answer.error ?? "The runner could not list that folder")
@@ -473,10 +484,14 @@ export class RunnerRequests {
 
     const answer = await this.request(
       runnerId,
-      "worktrees",
-      "remove worktrees",
+      {
+        capability: "worktrees",
+        doing: "remove worktrees",
+        expectedReply: "worktree.removed",
+        timeoutMs: RESTORE_ANSWER_MS,
+        unconfirmed: "The runner could not confirm removal. Check the worktree before retrying.",
+      },
       (requestId) => ({ type: "worktree.remove", requestId, project, deleteBranch }),
-      RESTORE_ANSWER_MS,
     )
 
     if (answer.type !== "worktree.removed" || !answer.removed) {
@@ -492,14 +507,24 @@ export class RunnerRequests {
    */
   async runGit(input: RunnerGitInput): Promise<GitResult> {
     const { runnerId, project, action } = input
+    const operation: RunnerOperation = {
+      capability: "git",
+      doing: "run git actions",
+      expectedReply: "git.result",
+      timeoutMs: GIT_ANSWER_MS,
+    }
 
-    const answer = await this.request(
-      runnerId,
-      "git",
-      "run git actions",
-      (requestId) => ({ type: "git.run", requestId, project, action }),
-      GIT_ANSWER_MS,
-    )
+    if (action.kind !== "status") {
+      operation.unconfirmed =
+        "The runner could not confirm the git action. Check the repository before retrying."
+    }
+
+    const answer = await this.request(runnerId, operation, (requestId) => ({
+      type: "git.run",
+      requestId,
+      project,
+      action,
+    }))
 
     if (answer.type !== "git.result" || !answer.result) {
       throw new Error(answer.error ?? "The runner could not run that git action")
@@ -556,15 +581,14 @@ export class RunnerRequests {
 
   /**
    * Sends a runner one request and waits for its answer. Rejects when the runner is offline, lacks
-   * `capability` (named in `doing` for the update hint), or does not answer in `ms`.
+   * the capability, or does not answer before the deadline. An unconfirmed write is not retried.
    */
   private request(
     runnerId: string,
-    capability: RunnerCapability,
-    doing: string,
+    operation: RunnerOperation,
     message: (requestId: string) => ToRunner,
-    ms = LIST_ANSWER_MS,
   ): Promise<RunnerAnswer> {
+    const { capability, doing, expectedReply, timeoutMs = LIST_ANSWER_MS, unconfirmed } = operation
     const row = this.registry.rows().find((candidate) => candidate.id === runnerId)
     const name = row?.name ?? "This runner"
 
@@ -579,12 +603,17 @@ export class RunnerRequests {
 
     const requestId = crypto.randomUUID()
 
-    return new Promise<RunnerAnswer>((resolve, reject) => {
-      this.requests.set(requestId, { resolve, reject })
-      this.send(runnerId, message(requestId))
-      setTimeout(() => {
-        if (this.requests.delete(requestId)) reject(new Error(`${name} did not answer`))
-      }, ms)
-    })
+    return runnerReply(
+      this.requests,
+      {
+        requestId,
+        runnerId,
+        expectedReply,
+        timeoutMs,
+        timeoutError: unconfirmed ?? `${name} did not answer`,
+        sendError: unconfirmed ?? `Could not reach the runner to ${doing}`,
+      },
+      () => this.send(runnerId, message(requestId)),
+    )
   }
 }

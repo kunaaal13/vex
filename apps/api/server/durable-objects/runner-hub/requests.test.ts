@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test"
 
-import { RunnerRestoreInput, RunnerSummary, type ToRunner } from "@vex/core/protocol/runner"
+import {
+  RunnerGitInput,
+  RunnerRestoreInput,
+  RunnerSummary,
+  type ToRunner,
+} from "@vex/core/protocol/runner"
 
 import { RunnerRequests } from "./requests"
 
@@ -199,4 +204,67 @@ test("a disconnected restore reports an uncertain result without retrying", asyn
     "runner",
   )
   expect(await again).toEqual({ restored: 1, removed: 0 })
+})
+
+test("project request disconnects distinguish reads from unconfirmed writes", async () => {
+  let offline = true
+  const sent: ToRunner[] = []
+  const requests = new RunnerRequests(
+    {
+      rows: () => [
+        {
+          id: "runner",
+          name: "test runner",
+          token_hash: "fixture",
+          engines: "[]",
+          version: null,
+          protocol: 3,
+          capabilities: "[]",
+          created_at: 1,
+          last_seen: null,
+        },
+      ],
+      capable: () => true,
+      listRunners: () => [],
+    },
+    () => true,
+    (_runnerId, message) => {
+      sent.push(message)
+
+      if (offline) throw new Error("Socket send failed")
+    },
+  )
+  const input = RunnerGitInput.parse({
+    runnerId: "runner",
+    project: { id: 1, path: "/fixture/project" },
+    action: { kind: "push" },
+  })
+  const read = await requests
+    .runGit({ ...input, action: { kind: "status" } })
+    .catch((cause: Error) => cause.message)
+  const write = await requests.runGit(input).catch((cause: Error) => cause.message)
+
+  expect(read).toBe("Could not reach the runner to run git actions")
+  expect(write).toBe(
+    "The runner could not confirm the git action. Check the repository before retrying.",
+  )
+  expect(sent).toHaveLength(2)
+  offline = false
+
+  const dirs = requests.listDirs({ runnerId: "runner", path: null })
+  const message = sent.at(-1)
+
+  if (message?.type !== "dirs.list") throw new Error("Expected a folder listing")
+
+  const listing = {
+    path: "/fixture",
+    home: "/fixture",
+    parent: null,
+    branch: null,
+    git: false,
+    dirs: [],
+  }
+
+  requests.handle({ type: "dirs.listed", requestId: message.requestId, listing }, "runner")
+  expect(await dirs).toEqual(listing)
 })
