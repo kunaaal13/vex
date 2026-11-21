@@ -132,6 +132,8 @@ export function branchChat(host: BotHost, input: BranchThreadInput): ThreadSumma
     requestId,
   })
 
+  if (branchId === null) throw socketError("not_found", "No such finished turn in this chat")
+
   publishThreads(host)
 
   const created = listThreads(host.storage).find((thread) => thread.id === branchId)

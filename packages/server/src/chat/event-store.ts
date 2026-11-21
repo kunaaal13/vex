@@ -256,12 +256,22 @@ export function branchThread(storage: DurableObjectStorage, input: BranchCut) {
   return { threadId, records }
 }
 
-/** Commits a regular chat branch, its inherited workspace and its request receipt together. */
+/** Commits a regular branch, workspace and receipt together; null without a finished source cut. */
 export function createChatBranch(
   storage: DurableObjectStorage,
   input: BranchCut & { requestId: string },
-): number {
+): number | null {
   return storage.transactionSync(() => {
+    const [cut] = storage.sql
+      .exec(
+        "SELECT 1 FROM turns WHERE id = ? AND thread_id = ? AND ended_at IS NOT NULL",
+        input.throughTurnId,
+        input.threadId,
+      )
+      .toArray()
+
+    if (!cut) return null
+
     const branch = branchThread(storage, input)
 
     copyChatProject(storage, input.threadId, branch.threadId)

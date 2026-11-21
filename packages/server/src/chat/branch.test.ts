@@ -73,6 +73,14 @@ function setup(withWorkspace = false) {
   return { storage, threadId, turns }
 }
 
+function branchCounts(storage: DurableObjectStorage) {
+  return storage.sql
+    .exec(`SELECT (SELECT COUNT(*) FROM threads) AS threads,
+      (SELECT COUNT(*) FROM turns) AS turns, (SELECT COUNT(*) FROM events) AS events,
+      (SELECT COUNT(*) FROM messages) AS messages, (SELECT COUNT(*) FROM branches) AS branches`)
+    .one()
+}
+
 describe("branching a chat", () => {
   test("copies turns up to the chosen one, without cards, under fresh client ids", () => {
     const { storage, threadId, turns } = setup()
@@ -93,6 +101,30 @@ describe("branching a chat", () => {
     expect(threadMessages(storage, threadId)).toHaveLength(4)
   })
 
+  test("a cut must be an exact finished turn of the source chat", () => {
+    const { storage, threadId } = setup()
+    const otherThread = createThread(storage, 25, "Other chat")
+    const otherTurn = startTurn(storage, otherThread, 26)
+
+    endTurn(storage, otherTurn, "done", 27)
+
+    const unfinished = startTurn(storage, threadId, 30)
+    const before = branchCounts(storage)
+
+    for (const throughTurnId of [otherTurn, unfinished + 1, unfinished]) {
+      expect(
+        createChatBranch(storage, {
+          threadId,
+          throughTurnId,
+          requestId: "fixture-invalid-cut",
+          title: "Trip (branch)",
+          now: 100,
+        }),
+      ).toBeNull()
+      expect(branchCounts(storage)).toEqual(before)
+    }
+  })
+
   test.each([
     { step: "receipt", trigger: "BEFORE INSERT ON branches" },
     { step: "workspace binding", trigger: "BEFORE UPDATE OF runs_on ON threads" },
@@ -105,22 +137,19 @@ describe("branching a chat", () => {
       title: "Trip (branch)",
       now: 100,
     }
-    const counts = () =>
-      storage.sql
-        .exec(`SELECT (SELECT COUNT(*) FROM threads) AS threads,
-          (SELECT COUNT(*) FROM turns) AS turns, (SELECT COUNT(*) FROM events) AS events,
-          (SELECT COUNT(*) FROM messages) AS messages, (SELECT COUNT(*) FROM branches) AS branches`)
-        .one()
-    const before = counts()
+    const before = branchCounts(storage)
 
     storage.sql.exec(`CREATE TRIGGER fail_branch ${trigger}
       BEGIN SELECT RAISE(ABORT, 'Fixture branch write failed'); END`)
 
     expect(() => createChatBranch(storage, input)).toThrow("Fixture branch write failed")
-    expect(counts()).toEqual(before)
+    expect(branchCounts(storage)).toEqual(before)
 
     storage.sql.exec("DROP TRIGGER fail_branch")
     const branchId = createChatBranch(storage, input)
+
+    if (branchId === null) throw new Error("The retry did not create a branch")
+
     const receipt = storage.sql
       .exec("SELECT * FROM branches WHERE request_id = ?", input.requestId)
       .one()
