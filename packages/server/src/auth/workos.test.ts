@@ -64,6 +64,15 @@ const mf = new Miniflare({
 let db: D1Database
 const ADMIN_ID = "invite_fixture_admin"
 
+async function seedAdmin(id: string) {
+  await db.batch([
+    db
+      .prepare("INSERT INTO user (id, name, email) VALUES (?, ?, ?)")
+      .bind(id, "Fixture admin", `${id}@fixture.test`),
+    db.prepare("INSERT INTO user_roles (user_id, role) VALUES (?, 'admin')").bind(id),
+  ])
+}
+
 /** How long a hook here may take to boot local workerd and apply the file's migrations. */
 const WORKER_RUNTIME_TIMEOUT_MS = 60_000
 
@@ -84,12 +93,7 @@ beforeAll(async () => {
     .prepare("INSERT INTO user (id, name, email, workos_user_id) VALUES (?, ?, ?, ?)")
     .bind("user_renewal", "Renewal", "renewal@example.com", "workos_renewal")
     .run()
-  await db.batch([
-    db
-      .prepare("INSERT INTO user (id, name, email) VALUES (?, ?, ?)")
-      .bind(ADMIN_ID, "Fixture admin", "admin@fixture.test"),
-    db.prepare("INSERT INTO user_roles (user_id, role) VALUES (?, 'admin')").bind(ADMIN_ID),
-  ])
+  await seedAdmin(ADMIN_ID)
 })
 
 afterAll(() => mf.dispose())
@@ -170,6 +174,41 @@ test("an account without an admin role still cannot send a manual invitation", a
   })
 
   expect(result).toBe(false)
+  expect(sent).toEqual([])
+})
+
+test.each([
+  { existing: false, description: "refuses a new send" },
+  { existing: true, description: "still acknowledges an existing invitation" },
+])("an admin demoted while listing $description", async ({ existing }) => {
+  const adminId = `invite_demoted_${existing}`
+
+  await seedAdmin(adminId)
+
+  const listing = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  const sent: string[] = []
+  const workos: InvitationClient = {
+    ...client({ sent }),
+    listInvitations: async () => {
+      listing.resolve()
+      await resume.promise
+
+      return { data: existing ? [{ organizationId: null, state: "pending" }] : [] }
+    },
+  }
+  const pending = sendWorkosInvite({ ...ENV, DB: db }, adminId, "guest@fixture.test", {
+    client: workos,
+  })
+
+  try {
+    await listing.promise
+    await db.prepare("UPDATE user_roles SET role = 'member' WHERE user_id = ?").bind(adminId).run()
+  } finally {
+    resume.resolve()
+  }
+
+  expect(await pending).toBe(existing)
   expect(sent).toEqual([])
 })
 

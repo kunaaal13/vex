@@ -975,7 +975,8 @@ async function inviteOnce(
   client: InvitationClient,
   address: string,
   signal?: AbortSignal,
-): Promise<void> {
+  canSend?: () => Promise<boolean>,
+): Promise<boolean> {
   // Any pending invitation suppresses a resend, so the question is about the set, not the newest.
   const open = await client.listInvitations({ email: address, limit: 100 }).catch(() => {
     throw new WorkosUnavailable()
@@ -983,11 +984,21 @@ async function inviteOnce(
 
   signal?.throwIfAborted()
 
-  if (open.data.some((invite) => invite.state === "pending" && !invite.organizationId)) return
+  if (open.data.some((invite) => invite.state === "pending" && !invite.organizationId)) return true
+
+  if (canSend) {
+    const allowed = await canSend()
+
+    signal?.throwIfAborted()
+
+    if (!allowed) return false
+  }
 
   await client.sendInvitation({ email: address }).catch(() => {
     throw new WorkosUnavailable()
   })
+
+  return true
 }
 
 /** The WorkOS User Management client an invitation runs against, or the one a test passed in. */
@@ -1007,16 +1018,20 @@ export async function sendWorkosInvite(
   email: string,
   { signal, client }: WorkosInviteOptions = {},
 ): Promise<boolean> {
-  signal?.throwIfAborted()
-  const role = await roleOf(env.DB, userId)
+  const canSend = async () => {
+    const role = await roleOf(env.DB, userId)
+
+    return role === "owner" || role === "admin"
+  }
 
   signal?.throwIfAborted()
+  const allowed = await canSend()
 
-  if (role !== "owner" && role !== "admin") return false
+  signal?.throwIfAborted()
 
-  await inviteOnce(invitationClient(env, client), email.trim().toLowerCase(), signal)
+  if (!allowed) return false
 
-  return true
+  return inviteOnce(invitationClient(env, client), email.trim().toLowerCase(), signal, canSend)
 }
 
 /** What a purchase invitation did: mailed a way in, or found a linked Vex account. */
