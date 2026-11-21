@@ -38,7 +38,7 @@ import {
   lastContextTokens,
   saveCompaction,
 } from "@vex/server/chat/compaction-store"
-import { createChatBranch } from "@vex/server/chat/event-store"
+import { branchForRequest, createChatBranch } from "@vex/server/chat/event-store"
 import {
   changesAt,
   eventsAfter,
@@ -100,20 +100,28 @@ export function renameChat(host: BotHost, input: RenameThreadInput): void {
 
 /**
  * "Branch from here": a new chat holding this one's turns up to and including `turnId`, to try
- * another direction. Refused while a reply is being written; a repeated request returns the same
- * branch. A CLI bot starts the branch in a new session, from the handoff summary.
+ * another direction. Refused while a reply is being written; an identical request reuses its
+ * existing branch if still visible. A CLI bot starts the branch in a new session, from the handoff
+ * summary.
  */
 export function branchChat(host: BotHost, input: BranchThreadInput): ThreadSummary {
   const { threadId, turnId, requestId } = BranchThreadInput.parse(input)
+  const receipt = branchForRequest(host.storage, { threadId, throughTurnId: turnId, requestId })
 
-  const [done] = host.sql<{ thread_id: number }>`
-    SELECT thread_id FROM branches WHERE request_id = ${requestId}`
+  if (receipt === "conflict") {
+    throw socketError(
+      "conflict",
+      "This branch request was already used for a different chat or turn.",
+    )
+  }
 
-  const existing = done
-    ? listThreads(host.storage).find((thread) => thread.id === done.thread_id)
-    : undefined
+  if (receipt !== null) {
+    const existing = listThreads(host.storage).find((thread) => thread.id === receipt)
 
-  if (existing) return existing
+    if (!existing) throw socketError("not_found", "That branch is no longer available")
+
+    return existing
+  }
 
   if (openTurnOf(host.storage, threadId)) {
     throw socketError("busy", "A reply is still being written in this chat")

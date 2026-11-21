@@ -258,6 +258,26 @@ export function branchThread(storage: DurableObjectStorage, input: BranchCut) {
   return { threadId, records }
 }
 
+/** A branch request can be replayed only with the same source chat and turn. */
+export function branchForRequest(
+  storage: DurableObjectStorage,
+  input: Pick<BranchCut, "threadId" | "throughTurnId"> & { requestId: string },
+): number | "conflict" | null {
+  const [receipt] = storage.sql
+    .exec<{ thread_id: number; source_thread_id: number; through_turn_id: number }>(
+      "SELECT thread_id, source_thread_id, through_turn_id FROM branches WHERE request_id = ?",
+      input.requestId,
+    )
+    .toArray()
+
+  if (!receipt) return null
+
+  return receipt.source_thread_id === input.threadId &&
+    receipt.through_turn_id === input.throughTurnId
+    ? receipt.thread_id
+    : "conflict"
+}
+
 /** Commits a regular branch, workspace and receipt together; null without a finished source cut. */
 export function createChatBranch(
   storage: DurableObjectStorage,

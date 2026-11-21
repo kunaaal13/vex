@@ -1,8 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
-import { appendEvent, branchThread, createChatBranch } from "@vex/server/chat/event-store"
+import {
+  appendEvent,
+  branchForRequest,
+  branchThread,
+  createChatBranch,
+} from "@vex/server/chat/event-store"
 import { threadMessages } from "@vex/server/chat/history-store"
-import { createThread, endTurn, startTurn } from "@vex/server/chat/thread-store"
+import {
+  archiveThread,
+  createThread,
+  endTurn,
+  listThreads,
+  startTurn,
+} from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import {
@@ -123,6 +134,39 @@ describe("branching a chat", () => {
       ).toBeNull()
       expect(branchCounts(storage)).toEqual(before)
     }
+  })
+
+  test("a branch receipt replays only its exact source chat and turn", () => {
+    const { storage, threadId, turns } = setup()
+    const otherThread = createThread(storage, 25, "Other chat")
+    const input = {
+      threadId,
+      throughTurnId: turns[0] ?? 0,
+      requestId: "fixture-branch-replay",
+      title: "Trip (branch)",
+      now: 100,
+    }
+
+    expect(branchForRequest(storage, input)).toBeNull()
+
+    const branchId = createChatBranch(storage, input)
+
+    if (branchId === null) throw new Error("The branch was not created")
+
+    const before = branchCounts(storage)
+    const timeline = threadMessages(storage, branchId)
+
+    expect(branchForRequest(storage, input)).toBe(branchId)
+    expect(branchForRequest(storage, { ...input, threadId: otherThread })).toBe("conflict")
+    expect(branchForRequest(storage, { ...input, throughTurnId: turns[1] ?? 0 })).toBe("conflict")
+    expect(branchCounts(storage)).toEqual(before)
+    expect(threadMessages(storage, branchId)).toEqual(timeline)
+
+    archiveThread(storage, branchId)
+
+    expect(branchForRequest(storage, input)).toBe(branchId)
+    expect(listThreads(storage).some(({ id }) => id === branchId)).toBe(false)
+    expect(branchCounts(storage)).toEqual(before)
   })
 
   test.each([
