@@ -145,6 +145,11 @@ export function vectorDeps(host: BotHost, userId: string, signal: AbortSignal): 
   const hub = () => getAgentByName(host.env.USER_HUB, userId)
   const withHub = <Result>(start: (ready: Awaited<ReturnType<typeof hub>>) => Promise<Result>) =>
     dispatchAfterPreparation(signal, hub, start)
+  const mutateBot = async <Result>(start: () => Promise<Result>): Promise<Result> => {
+    signal.throwIfAborted()
+
+    return start()
+  }
 
   return {
     setup: () => vectorSetup(host, userId),
@@ -158,24 +163,21 @@ export function vectorDeps(host: BotHost, userId: string, signal: AbortSignal): 
     setSkillGlobal: (id, global) => withHub((ready) => ready.setSkillGlobal({ id, global })),
     deleteBot: (botId) => withHub((ready) => ready.deleteBot({ botId })),
     bot: async (botId) => {
+      signal.throwIfAborted()
       const agent = await getAgentByName(host.env.BOT_AGENT, botAgentName(userId, botId))
 
       return {
-        saveRoutine: (input) => agent.saveRoutine(input),
+        saveRoutine: (input) => mutateBot(() => agent.saveRoutine(input)),
         setRoutinePaused: async (id, paused) => {
-          await agent.setRoutinePaused({ id, paused })
+          await mutateBot(() => agent.setRoutinePaused({ id, paused }))
         },
         runRoutine: async (id) => {
-          await agent.runRoutineNow({ id })
+          await mutateBot(() => agent.runRoutineNow({ id }))
         },
-        deleteRoutine: async (id) => {
-          await agent.deleteRoutine({ id })
-        },
+        deleteRoutine: (id) => mutateBot(() => agent.deleteRoutine({ id })),
         listChats: () => agent.listThreads(),
         staleChats: (before) => agent.staleChats(before),
-        archiveChat: async (id) => {
-          await agent.archiveThread({ threadId: id })
-        },
+        archiveChat: (id) => mutateBot(() => agent.archiveThread({ threadId: id })),
         readChat: (chatId, limit) => agent.chatTranscript(chatId, limit),
       }
     },
