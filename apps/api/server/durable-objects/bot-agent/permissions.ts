@@ -309,6 +309,8 @@ export async function evaluateActionPermission(
     approvedConsent?: PendingConsent | undefined
   },
 ): Promise<PermissionEvaluation> {
+  assertToolTurnActive(turn)
+
   const redactor = host.state?.redactions.get(turn.turnId)?.redactor
   const safe = (text: string) => redactor?.text(text) ?? text
   const safeBasis = (basis: PermissionBasis): PermissionBasis => {
@@ -328,7 +330,10 @@ export async function evaluateActionPermission(
   const proposalHash = await argsHash(opts.def.name, proposalInput(opts.input, opts.binding))
   const cacheKey = `${opts.def.name}:${opts.cli?.scope ?? ""}:${proposalHash}`
 
+  assertToolTurnActive(turn)
   await refreshStandingPermissions(turn)
+  assertToolTurnActive(turn)
+
   const held = policyHoldReason(turn, { def: opts.def, input: opts.input, cli: opts.cli })
 
   if (held) {
@@ -467,9 +472,14 @@ export async function evaluateActionPermission(
 
   const evaluation = await evaluatePermission(evalInput)
 
+  assertToolTurnActive(turn)
+
   let settled = evaluation
 
   if (evaluation.verdict === "allow") await refreshStandingPermissions(turn)
+
+  // Never spend a pending approval, publish a verdict, or cache an allow after Stop.
+  assertToolTurnActive(turn)
 
   if (
     evaluation.verdict === "allow" &&
@@ -551,6 +561,7 @@ export function recordAskConsent(
   evaluation: PermissionEvaluation,
   opts: { toolName: string; actionClass: string; input: JsonValue },
 ): PendingConsent {
+  assertToolTurnActive(turn)
   turn.askedConsent = true
 
   const detail = evaluation.descriptor.targetHint ?? ""
@@ -566,6 +577,11 @@ export function recordAskConsent(
     argsHash: evaluation.argsHash,
     argsJson: canonicalJson(opts.input),
   })
+}
+
+export function assertToolTurnActive(turn: Pick<TurnTools, "stop">): void {
+  if (turn.stop.signal.aborted)
+    throw new Error("This turn was stopped and can no longer use tools.")
 }
 
 /** Recent plain-English permission audits for one bot, callable by UI/API. */

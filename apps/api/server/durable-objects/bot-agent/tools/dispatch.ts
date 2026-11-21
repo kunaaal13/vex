@@ -77,6 +77,7 @@ import { pinFromTool, reactToUser } from "../conversation/pins"
 import type { BotHost } from "../host"
 import {
   alternativeGuidanceMessage,
+  assertToolTurnActive,
   beginUntrustedRead,
   conversationalAskMessage,
   deskPreApprovalEligible,
@@ -599,7 +600,10 @@ export async function runTool(
 
     if (preApproved) {
       const blockedReply = await enqueuePermissionCheck(turn, def.effect !== "read", async () => {
+        assertToolTurnActive(turn)
         await refreshStandingPermissions(turn)
+        assertToolTurnActive(turn)
+
         // A Desk tap skips the ask, never the deterministic boundary or the audit trail.
         const held = policyHoldReason(turn, { def, input: permissionInput })
 
@@ -687,6 +691,8 @@ export async function runTool(
           input: permissionInput,
           approvedConsent,
         })
+
+        assertToolTurnActive(turn)
 
         if (evaluation.verdict === "ask") {
           if (approvedConsent) return { ok: false, output: evaluation.reason }
@@ -799,9 +805,15 @@ export async function cliPermission(
       input: inputJson,
       cli: { kind: ask.kind, scope: ask.scope },
       binding,
+    }).catch((cause: unknown) => {
+      if (turn.stop.signal.aborted) return null
+
+      throw cause
     })
 
-    if (evaluation.verdict === "allow") return !turn.stop.signal.aborted
+    if (!evaluation || turn.stop.signal.aborted) return false
+
+    if (evaluation.verdict === "allow") return true
 
     if (evaluation.verdict === "deny_with_alternative") {
       turn.denialsThisTurn += 1
@@ -827,14 +839,18 @@ const DENIAL_STEER_DELAY_MS = 500
 async function steerDenialReason(host: BotHost, turn: TurnTools, text: string): Promise<void> {
   const key = cliTurnKey(turn.botId, turn.turnId)
 
-  if (!turn.cli) return
+  const cli = turn.cli
+
+  if (!cli || turn.stop.signal.aborted) return
 
   // The rejection travels back as this RPC's return; a moment's wait lets it reach the CLI first,
   // so the words arrive as a reply to the denial rather than while it still waits on the ask.
   await new Promise((resolve) => setTimeout(resolve, DENIAL_STEER_DELAY_MS))
 
+  if (turn.stop.signal.aborted || turn.cli !== cli) return
+
   const steered =
-    turn.cli === "runner"
+    cli === "runner"
       ? host.env.RUNNER_HUB.getByName(turn.userId).steerTurn(key, text)
       : host.env.SANDBOX.getByName(turn.userId).steerTurn(key, text)
 
