@@ -4,6 +4,7 @@ import { useEffect } from "react"
 import { useAppAnalytics } from "@/app/analytics/app-analytics"
 import { AppShell } from "@/app/layout/app-shell"
 import { AppShellSkeleton } from "@/app/layout/app-shell-skeleton"
+import { RootError } from "@/app/layout/route-error"
 import { GreetingSession } from "@/features/contextual-greetings"
 import { BotConnectionProvider } from "@/shared/api/bot-connection"
 import { HubProvider } from "@/shared/api/hub"
@@ -70,6 +71,8 @@ export const Route = createFileRoute("/_authed")({
    * groups), which is what lets it paint before the session round trip finishes.
    */
   pendingComponent: AppShellSkeleton,
+  // The shell itself failed, so there is no shell to fail inside: the whole window.
+  errorComponent: RootError,
   pendingMs: 0,
   pendingMinMs: 0,
   beforeLoad: async ({ location }) => {

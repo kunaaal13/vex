@@ -7,11 +7,10 @@ import type {
 } from "@vex/core/projects/schema"
 import { useCallback } from "react"
 
+import { useBotAccount } from "@/shared/api/bot-connection"
+import { botLiveKeys } from "@/shared/api/bot-realtime"
 import { useBotStream } from "@/shared/hooks/use-bot-stream"
 import { browserTimezone } from "@/shared/lib/timezone"
-
-import { useBotAccount } from "./bot-connection"
-import { botLiveKeys } from "./bot-realtime"
 
 /** One shared chat-list snapshot per bot of the signed-in account, reconciled by its socket. */
 export function useBotThreads(botId: number) {

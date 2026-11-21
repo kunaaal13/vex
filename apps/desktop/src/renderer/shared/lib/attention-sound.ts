@@ -51,12 +51,14 @@ export function prepareAttentionSound(): void {
   if (!attentionSoundEnabled()) return
 
   const unlock = () => {
-    void unlockAttentionSound().then((ready) => {
+    void (async () => {
+      const ready = await unlockAttentionSound()
+
       if (!ready) return
 
       window.removeEventListener("pointerup", unlock)
       window.removeEventListener("keydown", unlock)
-    })
+    })()
   }
 
   window.addEventListener("pointerup", unlock)
@@ -93,9 +95,13 @@ function ding(): void {
     level.gain.exponentialRampToValueAtTime(0.001, end)
     tone.start(start)
     tone.stop(end)
-    tone.onended = () => {
-      tone.disconnect()
-      level.disconnect()
-    }
+    tone.addEventListener(
+      "ended",
+      () => {
+        tone.disconnect()
+        level.disconnect()
+      },
+      { once: true },
+    )
   }
 }

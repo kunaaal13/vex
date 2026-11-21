@@ -45,8 +45,8 @@ export const hubQueries = {
         readJson(api.v1["plugins"].$get({ query: { q: query } }, { init: { signal } })),
       enabled: query.length > 0,
       staleTime: 0,
-      refetchInterval: (query) =>
-        query.state.data?.some((row) => row.state === "sign-in-started") ? 10_000 : false,
+      refetchInterval: (search) =>
+        search.state.data?.some((row) => row.state === "sign-in-started") ? 10_000 : false,
     }),
   mcpServers: (userId: string) =>
     queryOptions({

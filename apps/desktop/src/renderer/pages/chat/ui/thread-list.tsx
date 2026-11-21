@@ -3,7 +3,7 @@ import type { Bot } from "@vex/core/bots/schema"
 import type { ThreadSummary } from "@vex/core/chat/schema"
 import { lazy, Suspense, useState } from "react"
 
-import type { BotThreads } from "@/shared/api/bot-threads"
+import type { BotThreads } from "@/entities/thread"
 import { useHotkey } from "@/shared/hooks/use-hotkey"
 import { Button } from "@/shared/ui/button"
 import { ChevronsUpDown, Plus } from "@/shared/ui/icons"

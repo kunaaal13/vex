@@ -6,6 +6,7 @@ import {
   type ObsidianVaultAccess,
 } from "@vex/core/plugins/obsidian"
 import type { RunnerSummary } from "@vex/core/protocol/runner"
+import { errorMessage } from "@vex/core/utils/errors"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"

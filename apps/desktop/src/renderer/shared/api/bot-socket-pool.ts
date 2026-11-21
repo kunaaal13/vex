@@ -1,12 +1,13 @@
-import { ServerMessage } from "@vex/core/protocol/bot-socket"
-import { type FinalClose, finalCloseReason } from "@vex/core/shared/failure"
-import { hasKey, isNumber, isString } from "@vex/core/shared/guards"
+import { parseServerMessage, type ServerMessage } from "@vex/core/protocol/bot-socket"
+import { hasKey, isString } from "@vex/core/utils/guards"
 import { AgentClient } from "agents/client"
 
 import { agentSocketTarget } from "@/shared/lib/desktop"
 
+import { closeKind, type SocketClose } from "./socket-close"
+
 /** How a bot socket closed: `lost` reconnects on its own, the rest need the person. */
-export type BotClose = "lost" | FinalClose
+export type BotClose = SocketClose
 
 /** Narrow listeners share one validated stream without a React state/context broadcast. */
 export interface BotListener {
@@ -26,29 +27,6 @@ export interface BotSocket {
 
 /** `WebSocket.OPEN`, spelled out: the global is missing in some runtimes and test doubles. */
 export const SOCKET_OPEN = 1
-
-/**
- * Close codes a server sends for a socket that will not come back. The agents SDK treats these as
- * terminal and stops reconnecting, so the socket behind them is dead until the person acts.
- */
-function closedForGood(event: MessageEvent): boolean {
-  if (!hasKey(event, "code") || !isNumber(event.code)) return false
-
-  return event.code === 1008 || (event.code >= 4000 && event.code <= 4999)
-}
-
-/**
- * How a close reads. A terminal code carries the reason it closed: a session that ended, or an
- * account that is turned off. A terminal close with neither reason is read as an ended session,
- * since signing in again is the remedy that can still work.
- */
-function closeKind(event: MessageEvent): BotClose {
-  if (!closedForGood(event)) return "lost"
-
-  const reason = hasKey(event, "reason") && isString(event.reason) ? event.reason : ""
-
-  return finalCloseReason(reason) ?? "ended"
-}
 
 /** How long a socket outlives its last lease, so back-to-back commands share one handshake. */
 export const IDLE_CLOSE_MS = 15_000
@@ -110,9 +88,12 @@ function parseFrame(data: unknown): ServerMessage | null {
     return null
   }
 
-  const message = ServerMessage.safeParse(parsed)
+  const read = parseServerMessage(parsed)
 
-  if (message.success) return message.data
+  // Records of an event type this build does not know yet (a newer server): the rest still apply.
+  if (read && read.dropped > 0) console.warn("Dropped unknown bot events", read.dropped)
+
+  if (read) return read.message
 
   const type = frameType(parsed)
 

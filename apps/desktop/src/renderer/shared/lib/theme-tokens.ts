@@ -263,9 +263,9 @@ function knownEdits(
   custom: Record<string, ChromeTheme>,
   variant: ThemeVariant,
 ): Record<string, ChromeTheme> {
-  const known = presetsFor(variant).map((preset) => preset.id)
+  const known = new Set(presetsFor(variant).map((preset) => preset.id))
 
-  return Object.fromEntries(Object.entries(custom).filter(([id]) => known.includes(id)))
+  return Object.fromEntries(Object.entries(custom).filter(([id]) => known.has(id)))
 }
 
 const HEX = /^#[0-9a-f]{6}$/i
@@ -494,7 +494,7 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
 
   /** The subtlest line of the ink that clears `minimum` against every fill in `fills`. */
   const line = (minimum: number, fills: Rgb[]) =>
-    rgba(ink, Math.max(...fills.map((fill) => lineAlpha(fill, ink, minimum))))
+    rgba(ink, Math.max(...fills.map((under) => lineAlpha(under, ink, minimum))))
 
   /** A hue laid over whatever fill it sits on: the tint and the edge drawn around it. */
   const tint = (hue: string) => rgba(parseHex(hue), TINT[variant])
@@ -859,10 +859,13 @@ function readableWhere(
   return mix(color, target, high)
 }
 
-function formatHex(color: Rgb): string {
-  const part = (value: number) => value.toString(16).padStart(2, "0")
+/** One colour channel as two hex digits. */
+function hexPart(value: number): string {
+  return value.toString(16).padStart(2, "0")
+}
 
-  return `#${part(color.red)}${part(color.green)}${part(color.blue)}`
+function formatHex(color: Rgb): string {
+  return `#${hexPart(color.red)}${hexPart(color.green)}${hexPart(color.blue)}`
 }
 
 function rgba(color: Rgb, alpha: number): string {

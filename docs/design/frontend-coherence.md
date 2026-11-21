@@ -10,6 +10,8 @@ The import graph is already clean: no same-layer cross-slice or upward import, a
 
 Landed: deletions 1–4, 8 and 10–13 below (the beam subtree, the chat split, the dead modules, `card.tsx`, `setting-pill.ts`, the `SettingsHeader` alias, the page shells, `text-text-secondary`, the second bubble) and the `approval-mode` fold. Shared parts that landed: `PageBody`, `PickerPill`, `MessageBubble` (`entities/timeline`), `StateView` (`LoadingState`, `EmptyState`, `ErrorState`), `IconButton` and `StatusDot` (`shared/ui/status-chip.tsx`; the bot avatar dot spends its tones). [Interface](../interface.md) now records the tokens, and its type and motion families supersede section 4's scales.
 
+Also landed: bot delete is one action, `features/delete-bot`, used by the sidebar and bot settings (the entity-actions contract in section 3 still applies when `BotMenu` lands); chats and a room's live turn share `turnCards` for card and subagent assembly; the thread and room models moved to `entities/thread` and `entities/room`, leaving transports in `shared/api`; `ConnectionStrip` moved to `shared/ui` and serves chats and rooms.
+
 Still open: the remaining folds (5–7), the zero-consumer tokens (14, `--status-open` remains), `Panel`, `SidebarRow`, the `Composer` bindings cut and the entity action menus.
 
 ## 1. Current structure, and the target

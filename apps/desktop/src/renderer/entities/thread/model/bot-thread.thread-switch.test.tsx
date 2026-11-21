@@ -3,10 +3,10 @@ import { afterEach, expect, test } from "bun:test"
 import { act, cleanup, renderHook } from "@testing-library/react"
 import type { ReactNode } from "react"
 
+import { BotConnectionsContext } from "@/shared/api/bot-connection"
+import { createBotSocketPool, type BotSocketPool } from "@/shared/api/bot-socket-pool"
 import { TestBotSocket } from "@/tests/bot-socket"
 
-import { BotConnectionsContext } from "./bot-connection"
-import { createBotSocketPool, type BotSocketPool } from "./bot-socket-pool"
 import { useBotThread } from "./bot-thread"
 
 const pools: BotSocketPool[] = []

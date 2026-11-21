@@ -1,11 +1,9 @@
 import type { Bot } from "@vex/core/bots/schema"
-import type { ApprovalCard } from "@vex/core/chat/cards"
-import { nestSubagentCards, nestSubagentSteps } from "@vex/core/chat/tool-calls"
 
-import { ApprovalCardView, SubagentRun, ThinkingBubble, ToolChip } from "@/entities/timeline"
+import { useBotThread } from "@/entities/thread"
+import { SubagentRun, ThinkingBubble, ToolChip, turnCards } from "@/entities/timeline"
 import { HtmlViews, MessageAttachments } from "@/features/attachments"
 import { useBotSecretActions } from "@/shared/api/bot-secrets"
-import { useBotThread } from "@/shared/api/bot-thread"
 import { useLiveView } from "@/shared/api/live-view"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Markdown } from "@/shared/ui/markdown"
@@ -35,24 +33,19 @@ export function LiveTurn({
   const liveView = useLiveView(bot.id)
   const secrets = useBotSecretActions(bot.id)
 
-  const firstOpenCard = cards.find((card) => card.state === "open")
-  const nested = nestSubagentSteps(toolCalls)
-  // A card a subagent's step asked sits in that subagent's row, under the step.
-  const nestedCards = nestSubagentCards(cards, toolCalls)
-
-  const cardView = (card: ApprovalCard, inRow: boolean) => (
-    <ApprovalCardView
-      key={`c${card.id}`}
-      card={card}
-      onAnswer={(input) => void answer(input)}
-      onStop={() => void stop()}
-      shortcuts={card.id === firstOpenCard?.id}
-      openBrowser={liveView}
-      provideSecret={secrets.provide}
-      botId={bot.id}
-      nested={inRow}
-    />
-  )
+  const {
+    calls: nested,
+    cards: nestedCards,
+    render: cardView,
+  } = turnCards({
+    cards,
+    toolCalls,
+    answer,
+    stop,
+    openBrowser: liveView,
+    provideSecret: secrets.provide,
+    botId: bot.id,
+  })
 
   const turnId = Math.max(
     0,

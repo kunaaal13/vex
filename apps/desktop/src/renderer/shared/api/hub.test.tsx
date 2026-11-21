@@ -2,7 +2,7 @@ import { afterAll, afterEach, expect, mock, test } from "bun:test"
 
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query"
 import { act, cleanup, render } from "@testing-library/react"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { type ReactNode, type RefObject, StrictMode } from "react"
 
 import { botKeys } from "./bot-keys"

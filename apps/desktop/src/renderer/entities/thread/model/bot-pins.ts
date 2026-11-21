@@ -2,10 +2,9 @@ import { useQuery } from "@tanstack/react-query"
 import type { PinnedMessage } from "@vex/core/chat/schema"
 import { useMemo } from "react"
 
+import { useBotAccount } from "@/shared/api/bot-connection"
+import { botLiveKeys } from "@/shared/api/bot-realtime"
 import { useBotCommands } from "@/shared/hooks/use-bot-commands"
-
-import { useBotAccount } from "./bot-connection"
-import { botLiveKeys } from "./bot-realtime"
 
 /** A bot's pinned messages across its chats, kept fresh by its socket, and the pin calls. */
 export interface BotPins {

@@ -6,6 +6,7 @@ import {
   TemplateCategory,
   type TemplateListing,
 } from "@vex/core/templates/template-schema"
+import { errorMessage } from "@vex/core/utils/errors"
 import { z } from "zod"
 
 import { useHubActions } from "@/shared/api/hub"

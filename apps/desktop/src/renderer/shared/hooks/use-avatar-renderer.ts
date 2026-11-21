@@ -126,16 +126,16 @@ export function useAvatarRenderer(
 
     if (tintColor) {
       const hex = Number.parseInt(tintColor.slice(1), 16)
-      const tint = { r: (hex >> 16) & 255, g: (hex >> 8) & 255, b: hex & 255 }
+      const rgb = { r: (hex >> 16) & 255, g: (hex >> 8) & 255, b: hex & 255 }
 
       // Small avatars and GPU fallbacks use the same tint mix as the metal mask.
       color = gold
         ? {
-            r: Math.round(tint.r * 0.6 + GOLD.r * 0.4),
-            g: Math.round(tint.g * 0.6 + GOLD.g * 0.4),
-            b: Math.round(tint.b * 0.6 + GOLD.b * 0.4),
+            r: Math.round(rgb.r * 0.6 + GOLD.r * 0.4),
+            g: Math.round(rgb.g * 0.6 + GOLD.g * 0.4),
+            b: Math.round(rgb.b * 0.6 + GOLD.b * 0.4),
           }
-        : tint
+        : rgb
     }
 
     // BotAvatar applies brightness 2 (dark) / 0.6 (light); keep the approved silver ink after it.

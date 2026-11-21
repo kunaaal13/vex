@@ -8,10 +8,13 @@ import { AgentClient } from "agents/client"
 
 import { agentSocketTarget, type AgentSocketTarget } from "@/shared/lib/desktop"
 
+import { closeKind, type SocketClose } from "./socket-close"
+
 /** The room events consumed by its live/history hook. */
 export interface RoomListener {
   onOpen: () => void
-  onClose: () => void
+  /** How the socket closed, read like a bot socket's: `lost` reconnects on its own. */
+  onClose: (close: SocketClose) => void
   onStateUpdate: (state: RoomState) => void
 }
 
@@ -22,6 +25,8 @@ export interface RoomTransport {
   historyAfter: (afterId: number) => Promise<RoomMessage[]>
   send: (input: RoomSendInput) => Promise<void>
   pin: (input: RoomPinInput) => Promise<void>
+  /** Starts a new handshake now instead of waiting for the SDK's backoff. */
+  reconnect: () => void
   close: () => void
 }
 
@@ -40,12 +45,22 @@ export function connectRoom(
     onStateUpdate: (state) => {
       const parsed = RoomState.safeParse(state)
 
-      if (parsed.success) listener.onStateUpdate(parsed.data)
+      if (parsed.success) {
+        listener.onStateUpdate(parsed.data)
+
+        return
+      }
+
+      // A state this build cannot read (a newer server) leaves the room as it was; say where.
+      console.warn(
+        "Dropped an unreadable room state",
+        parsed.error.issues.map((issue) => issue.path.join(".")),
+      )
     },
   })
 
   client.addEventListener("open", listener.onOpen)
-  client.addEventListener("close", listener.onClose)
+  client.addEventListener("close", (event) => listener.onClose(closeKind(event)))
 
   return {
     trail: async (afterId) => Messages.parse(await client.call("messageTrail", [{ afterId }])),
@@ -58,6 +73,7 @@ export function connectRoom(
     pin: async (input) => {
       await client.call("pinMessage", [input])
     },
+    reconnect: () => client.reconnect(),
     close: () => client.close(),
   }
 }

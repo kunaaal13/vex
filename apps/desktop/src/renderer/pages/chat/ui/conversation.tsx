@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { attachmentSupport } from "@vex/core/attachments/support"
 import type { Bot } from "@vex/core/bots/schema"
-import { canRevertFrom, type ChangesView } from "@vex/core/chat/changes"
+import type { ChangesView } from "@vex/core/chat/changes"
 import type { ChatMessage } from "@vex/core/chat/messages"
 import { nextPromptPlan, nextPromptText } from "@vex/core/chat/next-prompt"
 import type { SkillSuggestion } from "@vex/core/chat/reply-blocks"
@@ -13,30 +13,20 @@ import { type ToolCallView } from "@vex/core/chat/tool-calls"
 import { toolLabel } from "@vex/core/connectors/mcp/catalog"
 import { engineById } from "@vex/core/engines/catalog"
 import { chatRunnerId } from "@vex/core/projects/chat-runner"
-import { errorMessage } from "@vex/core/shared/errors"
 import { ASK_USER } from "@vex/core/tools/ask-user"
 import { saveAsSkillPrompt } from "@vex/core/tools/reply-tools"
-import {
-  lazy,
-  type ReactNode,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { projectsOfBot } from "@/entities/project"
+import { useBotPins } from "@/entities/thread"
+import { useBotThread } from "@/entities/thread"
+import { type BotThreads } from "@/entities/thread"
 import { ThinkingBubble } from "@/entities/timeline"
 import { useComposer } from "@/features/attachments"
 import { ChatOutline } from "@/features/chat-outline"
 import { ChangesPanel, type ChangesTarget } from "@/features/code-changes"
 import { FindInChat } from "@/features/find-in-chat"
 import { GitActions } from "@/features/project-git"
-import { useBotPins } from "@/shared/api/bot-pins"
-import { type BotThread, useBotThread } from "@/shared/api/bot-thread"
-import { type BotThreads } from "@/shared/api/bot-threads"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useModelFacts } from "@/shared/api/model-facts"
 import { useTags } from "@/shared/api/tags"
@@ -46,40 +36,28 @@ import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
 import { useDesktopWindowing } from "@/shared/hooks/use-desktop-windowing"
 import { useDraftStash } from "@/shared/hooks/use-draft-stash"
 import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
-import { useLatest } from "@/shared/hooks/use-latest"
 import { useNextPromptSetting } from "@/shared/hooks/use-next-prompt-setting"
 import { useShowingChat } from "@/shared/hooks/use-showing-chat"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
-import { saveDraft } from "@/shared/lib/drafts"
 import { recallHistory } from "@/shared/lib/prompt-recall"
 import { Button } from "@/shared/ui/button"
-import {
-  GitCompare,
-  MessageSquarePlus,
-  Paperclip,
-  Settings,
-  SideChat,
-  Users,
-} from "@/shared/ui/icons"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
-import type { SlashAction } from "@/shared/ui/prompt-editor"
-import { ErrorState, LoadingState } from "@/shared/ui/state-view"
 import { TagsContext, tagMap } from "@/shared/ui/tag"
-import { toast } from "@/shared/ui/toast"
 
 import { useCliCommands } from "../api/cli-commands"
 import { useNextPrompt } from "../api/next-prompt"
-import { createChatDrafts } from "../model/chat-branching"
-import { droppedFrom, revertBeforeRewind, type Rewind } from "../model/chat-rewind"
-import { useSecondOpinion } from "../model/second-opinion"
 import { ChatHeader } from "./chat-header"
+import { ChatLoadFailed, ChatLoading, transcriptState } from "./chat-load-state"
+import { chatSlashActions } from "./chat-slash-actions"
 import { ComposerDock } from "./composer-dock"
 import { EmptyState } from "./empty-state"
 import { QuoteSelection } from "./quote-selection"
 import { ReplyAnnouncement } from "./reply-announcement"
 import type { SideTimeline } from "./side-chat-panel"
 import { MESSAGE_ATTRIBUTE, Timeline } from "./timeline-view"
+import { useChatRewind } from "./use-chat-rewind"
 import { useColdResume } from "./use-cold-resume"
+import { useGuestOpinion } from "./use-guest-opinion"
 import { usePinJump } from "./use-pin-jump"
 
 /*
@@ -124,36 +102,6 @@ type SideOpen = ({ kind: "new" } | { kind: "open"; thread: ThreadSummary }) & { 
 
 /** A side chat's timeline has no change sets of its own: files change from the main chat. */
 const NO_CHANGES: readonly ChangesView[] = []
-
-/**
- * A chat with no messages on screen. Its history is still loading or failed to load, or it really
- * is empty: only a read that succeeded may show the bot's "send a message to start".
- */
-function EmptyChat({
-  live,
-  empty,
-}: {
-  live: Pick<BotThread, "loading" | "error" | "retry">
-  empty: ReactNode
-}) {
-  if (live.loading) {
-    return (
-      <div className="mx-auto w-full max-w-(--app-chat-max-width) flex-1 px-4">
-        <LoadingState>Loading this chat…</LoadingState>
-      </div>
-    )
-  }
-
-  if (live.error) {
-    return (
-      <div className="mx-auto w-full max-w-(--app-chat-max-width) flex-1 px-4">
-        <ErrorState message={live.error} onRetry={() => void live.retry()} />
-      </div>
-    )
-  }
-
-  return empty
-}
 
 /** One chat with the bot, live. */
 export function Conversation({
@@ -213,14 +161,11 @@ export function Conversation({
   const navigate = useNavigate()
   const facts = useModelFacts(bot.engineId, bot.model)
   const [advanced] = useAdvancedMode()
-  const { available: nativeWindowing, allowed: windowing } = useDesktopWindowing()
+  const { allowed: windowing } = useDesktopWindowing()
   const [finding, setFinding] = useState(false)
   const [changesTarget, setChangesTarget] = useState<ChangesTarget | null>(null)
   // The docked side chat: `new` until its first question forks this chat.
   const [side, setSide] = useState<SideOpen | null>(null)
-  // A branch or an edit waiting on "Revert files too?".
-  const [rewind, setRewind] = useState<Rewind | null>(null)
-  const changeSets = useLatest(changes)
   const latestChanges = changes.at(-1)
   const chatChanged = latestChanges?.chatFiles.length ?? 0
 
@@ -229,14 +174,9 @@ export function Conversation({
     (seq: number, path: string | null) => setChangesTarget({ seq, scope: "turn", path }),
     [],
   )
-  const secondOpinion = useSecondOpinion(botId, thread.id)
-  const roster = useQuery(hubQueries.bots(user.id))
   const projects = useQuery(hubQueries.projects(user.id))
   // A project chat's breadcrumb starts at its project.
   const chatProject = projects.data?.find((item) => item.id === thread.project?.projectId)
-  // The composer's text when "Second opinion" was picked; null keeps the dialog closed.
-  const [askingGuest, setAskingGuest] = useState<string | null>(null)
-  const guestBots = (roster.data ?? []).filter((candidate) => candidate.kind === "bot")
   const cliCommands = useCliCommands(bot)
   const tags = useTags({ bot, commands: cliCommands })
   const pins = useBotPins(botId)
@@ -255,9 +195,7 @@ export function Conversation({
   // Only a loaded list proving the pinned id is gone counts: a pending or failed list, an unpinned
   // chat (cloud or this computer) and a runner that is merely offline say nothing about removal.
   const runnerRemoved =
-    runnerId !== null &&
-    runners.isSuccess &&
-    runners.data?.some((runner) => runner.id === runnerId) === false
+    runnerId !== null && runners.isSuccess && !runners.data.some((runner) => runner.id === runnerId)
   const runnerMissing = cliBot && ((!cloud && runnerId === null) || runnerRemoved)
   const cold = useColdResume(send)
 
@@ -273,20 +211,11 @@ export function Conversation({
   // `settled` holds every sent prompt and keeps its identity while a reply streams.
   const history = useMemo(() => recallHistory(settled), [settled])
 
-  const startOpinion = useActionMutation({
-    mutationFn: secondOpinion.start,
-    onSuccess: () => setDraft(""),
-    errorMessage: "Could not start the second opinion",
-  })
-
-  const continueOpinion = useActionMutation({
-    mutationFn: secondOpinion.continueRound,
-    errorMessage: "Could not continue the second opinion",
-  })
-
-  const closeOpinion = useActionMutation({
-    mutationFn: secondOpinion.close,
-    errorMessage: "Could not close the second opinion",
+  const guest = useGuestOpinion({
+    userId: user.id,
+    botId,
+    threadId: thread.id,
+    onStarted: () => setDraft(""),
   })
 
   const sendText = useActionMutation({
@@ -331,28 +260,18 @@ export function Conversation({
     [setDraft],
   )
 
-  const branchChat = useActionMutation({
-    mutationFn: (turnId: number) => chats.branch(thread.id, turnId),
-    onSuccess: (branch) =>
-      navigate({ to: "/bots/$botId", params: { botId }, search: { thread: branch.id } }),
-    successMessage: "Branched into a new chat",
-    errorMessage: "Could not branch this chat",
+  const rewind = useChatRewind({
+    userId: user.id,
+    botId,
+    threadId: thread.id,
+    chats,
+    messages: latestMessages,
+    hasEarlier,
+    changes,
+    revertFiles,
+    undoRevertFiles,
   })
-
-  const chatDrafts = createChatDrafts({
-    create: chats.create,
-    branch: (throughTurnId) => chats.branch(thread.id, throughTurnId),
-    saveDraft: (destinationId, text) => saveDraft(user.id, `bot:${botId}:${destinationId}`, text),
-  })
-  const editInBranch = useActionMutation({
-    mutationFn: (message: ChatMessage) =>
-      chatDrafts.edit(message, latestMessages.current[0]?.turnId, hasEarlier),
-    onSuccess: (branch) => {
-      void navigate({ to: "/bots/$botId", params: { botId }, search: { thread: branch.id } })
-    },
-    successMessage: "Edit your message in this branch, then send it",
-    errorMessage: "Could not branch to edit this message",
-  })
+  const { chatDrafts, editHere, branchHere } = rewind
 
   // "Start fresh": the draft moves to a new chat, ready to send there.
   const startFresh = useActionMutation({
@@ -365,8 +284,6 @@ export function Conversation({
     errorMessage: "Could not start a new chat",
   })
 
-  const editTurn = editInBranch.mutate
-  const branchTurn = branchChat.mutate
   const sendMutate = sendText.mutate
   const sendHere = useCallback((text: string) => sendMutate(text), [sendMutate])
   const saveMutate = saveSkill.mutate
@@ -388,16 +305,12 @@ export function Conversation({
       <Timeline
         bot={bot}
         {...view}
-        transcript={
-          nativeWindowing
-            ? {
-                scroller: sideScroller,
-                followingEnd: sideFollowingEnd,
-                expanded: !windowing || finding,
-                reveal: null,
-              }
-            : undefined
-        }
+        transcript={{
+          scroller: sideScroller,
+          followingEnd: sideFollowingEnd,
+          expanded: !windowing || finding,
+          reveal: null,
+        }}
         onSaveSkill={(skill) => view.onSend(saveAsSkillPrompt(skill.name))}
         onRetry={(failed) => {
           const plan = retryPlan(failed, view.messages, view.toolCalls)
@@ -410,71 +323,12 @@ export function Conversation({
         onTogglePin={togglePinHere}
       />
     ),
-    [bot, finding, nativeWindowing, pinnedSeqs, togglePinHere, windowing],
+    [bot, finding, pinnedSeqs, togglePinHere, windowing],
   )
 
-  const rewindNow = useCallback(
-    (next: Rewind) => {
-      if (next.kind === "edit") editTurn(next.message)
-      else branchTurn(next.turnId)
-    },
-    [editTurn, branchTurn],
-  )
-
-  // A plain toast, not a mutation: Undo still works once the page has moved to the branch.
-  const undoRevert = useCallback(() => {
-    toast.promise(undoRevertFiles(), {
-      loading: "Putting the files back…",
-      success: "Files put back as they were",
-      error: (cause: unknown) => ({
-        message: "Could not undo the revert",
-        description: errorMessage(cause, "Try again."),
-      }),
-    })
-  }, [undoRevertFiles])
-
-  // The folder comes back first; a failed revert leaves the chat where it is.
-  const revertThenRewind = useActionMutation({
-    mutationFn: (next: Rewind) =>
-      revertBeforeRewind(next, {
-        revertFiles: async (fromTurnId) => {
-          await revertFiles(fromTurnId)
-        },
-        rewind: rewindNow,
-      }),
-    loadingMessage: "Reverting files…",
-    successMessage: "Files reverted",
-    successAction: () => ({ label: "Undo", onClick: undoRevert }),
-    successDuration: 15_000,
-    errorMessage: "Could not revert the files",
-  })
-
-  const revertAndRewind = revertThenRewind.mutate
-
-  // Ask about the files only when a dropped turn changed some that can be put back.
-  const rewindOrAsk = useCallback(
-    (next: Rewind) => {
-      const revertable = canRevertFrom(changeSets.current, droppedFrom(next))
-
-      if (revertable) setRewind(next)
-      else rewindNow(next)
-    },
-    [changeSets, rewindNow],
-  )
-
-  const editHere = useCallback(
-    (message: ChatMessage) => rewindOrAsk({ kind: "edit", message }),
-    [rewindOrAsk],
-  )
-  const branchHere = useCallback(
-    (turnId: number) => rewindOrAsk({ kind: "branch", turnId }),
-    [rewindOrAsk],
-  )
   const [revealSeq, setRevealSeq] = useState<number | null>(null)
 
   const revealTurn = (seq: number) => {
-    if (!nativeWindowing) return false
-
     setRevealSeq(seq)
 
     return messages.some((message) => message.firstSeq === seq)
@@ -512,6 +366,18 @@ export function Conversation({
   }
 
   const knownTags = useMemo(() => tagMap(tags), [tags])
+  // One object per change that matters, so typing in the composer leaves the memoized timeline be.
+  const transcript = useMemo(
+    () => ({
+      scroller,
+      followingEnd,
+      expanded: !windowing || finding,
+      reveal: at ?? revealSeq,
+      // Find needs every row; trimming waits until it closes.
+      onTrim: finding ? undefined : trim,
+    }),
+    [scroller, followingEnd, windowing, finding, at, revealSeq, trim],
+  )
 
   // Only the running turn's calls count: a call an interrupted turn left "running" would
   // otherwise pin the header line to it.
@@ -530,6 +396,11 @@ export function Conversation({
   const waiting = busy && cards.some((card) => card.state === "open")
   const asking = cards.some((card) => card.state === "open" && card.action === ASK_USER.name)
   const activity = activityLine({ waiting, messages, running: runningCall })
+  const shown = transcriptState({
+    count: messages.length,
+    replaying: live.replaying,
+    failed: live.replayFailed,
+  })
 
   const [suggestOn] = useNextPromptSetting()
   const promptPlan =
@@ -565,6 +436,7 @@ export function Conversation({
     loading: live.loading,
     loadingEarlier,
     turnOf: live.turnOf,
+    outlineComplete: live.outlineComplete,
     loadOutline,
     loadThrough,
     cancelHistory,
@@ -630,74 +502,21 @@ export function Conversation({
     await navigate({ to: "/bots/$botId", params: { botId }, search: { thread: fresh.id } })
   }
 
-  // What `/` can do in this chat, besides skills and the CLI's commands.
-  const slashActions: SlashAction[] = [
-    {
-      id: "new-chat",
-      label: "New chat",
-      detail: `Start fresh with ${bot.name}`,
-      icon: MessageSquarePlus,
-      keywords: "clear reset start",
-      run: () => void startChat(),
+  const slashActions = chatSlashActions({
+    bot,
+    attach: support,
+    changesIn: latestChanges ? (chatProject?.name ?? "Home") : null,
+    canAskGuest: bot.kind === "bot" && !guest.opinion,
+    canFork,
+    startChat: () => void startChat(),
+    openPicker: files.openPicker,
+    reviewChanges: () => {
+      if (latestChanges) setChangesTarget({ seq: latestChanges.seq, scope: "chat", path: null })
     },
-    ...(support.reason === null
-      ? [
-          {
-            id: "attach",
-            label: "Attach files",
-            detail: support.hint ?? "Images, PDFs and text",
-            icon: Paperclip,
-            keywords: "upload file image",
-            run: files.openPicker,
-          },
-        ]
-      : []),
-    ...(latestChanges
-      ? [
-          {
-            id: "changes",
-            label: "Review changes",
-            detail: `What this chat changed in ${chatProject?.name ?? "Home"}`,
-            icon: GitCompare,
-            keywords: "diff files",
-            run: () => setChangesTarget({ seq: latestChanges.seq, scope: "chat", path: null }),
-          },
-        ]
-      : []),
-    ...(bot.kind === "bot" && !secondOpinion.opinion
-      ? [
-          {
-            id: "second-opinion",
-            label: "Second opinion",
-            detail: "Bring in another bot or model as a read-only guest",
-            icon: Users,
-            keywords: "review guest compare consult",
-            // What is typed so far is the question; the slash command itself is already gone.
-            run: () => setAskingGuest(draft),
-          },
-        ]
-      : []),
-    ...(canFork
-      ? [
-          {
-            id: "side-chat",
-            label: "Side chat",
-            detail: "Ask on the side while this chat keeps going · /btw",
-            icon: SideChat,
-            keywords: "btw aside fork question",
-            run: () => setSide({ kind: "new" }),
-          },
-        ]
-      : []),
-    {
-      id: "settings",
-      label: "Bot settings",
-      detail: "Engine, permissions, skills and memory",
-      icon: Settings,
-      keywords: "configure",
-      run: () => void navigate({ to: "/bots/$botId/settings", params: { botId } }),
-    },
-  ]
+    askGuest: guest.ask,
+    openSideChat: () => setSide({ kind: "new" }),
+    openSettings: () => void navigate({ to: "/bots/$botId/settings", params: { botId } }),
+  })
 
   return (
     // Tags (skills, servers) in every message of this chat show as pills.
@@ -754,18 +573,18 @@ export function Conversation({
             </div>
           ) : null}
 
-          {messages.length === 0 ? (
-            <EmptyChat
-              live={live}
-              empty={
-                <EmptyState
-                  bot={bot}
-                  projects={projectsOfBot(projects.data ?? [], botId)}
-                  onPrompt={setDraft}
-                />
-              }
+          {shown === "empty" ? (
+            <EmptyState
+              bot={bot}
+              projects={projectsOfBot(projects.data ?? [], botId)}
+              onPrompt={setDraft}
             />
-          ) : (
+          ) : null}
+          {shown === "loading" ? <ChatLoading /> : null}
+          {shown === "failed" ? (
+            <ChatLoadFailed message={live.error} onRetry={() => void live.retry()} />
+          ) : null}
+          {shown === "transcript" ? (
             <div className="@container relative flex min-h-0 flex-1 flex-col">
               <section
                 ref={scroller}
@@ -813,17 +632,7 @@ export function Conversation({
                     pinned={pins.pinned}
                     onTogglePin={togglePinHere}
                     notes={notes}
-                    transcript={
-                      nativeWindowing
-                        ? {
-                            scroller,
-                            followingEnd,
-                            expanded: !windowing || finding,
-                            reveal: at ?? revealSeq,
-                            onTrim: trim,
-                          }
-                        : undefined
-                    }
+                    transcript={transcript}
                   />
                   {viewingHistory ? (
                     <Button
@@ -858,7 +667,7 @@ export function Conversation({
                 onReveal={revealTurn}
                 onOpen={loadOutline}
                 revealSeq={revealSeq}
-                observeWindow={nativeWindowing}
+                observeWindow
               />
               <JumpToLatest
                 visible={viewingHistory || !atEnd}
@@ -877,7 +686,7 @@ export function Conversation({
                 }}
               />
             </div>
-          )}
+          ) : null}
 
           <ComposerDock
             bot={bot}
@@ -896,9 +705,9 @@ export function Conversation({
             started={messages.length > 0}
             pinFailed={pinJump.failed}
             onRetryPin={pinJump.retry}
-            opinion={secondOpinion.opinion}
-            onContinueOpinion={() => continueOpinion.mutate()}
-            onCloseOpinion={() => closeOpinion.mutate()}
+            opinion={guest.opinion}
+            onContinueOpinion={guest.continueRound}
+            onCloseOpinion={guest.close}
             asking={asking}
             suggestion={suggestion}
             history={history}
@@ -944,34 +753,25 @@ export function Conversation({
           </Suspense>
         ) : null}
       </div>
-      {askingGuest === null ? null : (
+      {guest.asking === null ? null : (
         <Suspense fallback={null}>
           <SecondOpinionDialog
             open
             host={bot}
-            bots={guestBots}
-            question={askingGuest}
-            onStart={(request) => {
-              setAskingGuest(null)
-              startOpinion.mutate(request)
-            }}
-            onCancel={() => setAskingGuest(null)}
+            bots={guest.guests}
+            question={guest.asking}
+            onStart={guest.start}
+            onCancel={guest.cancel}
           />
         </Suspense>
       )}
-      {rewind === null ? null : (
+      {rewind.pending === null ? null : (
         <Suspense fallback={null}>
           <RevertFilesDialog
-            rewind={rewind}
-            onKeep={(next) => {
-              setRewind(null)
-              rewindNow(next)
-            }}
-            onRevert={(next) => {
-              setRewind(null)
-              revertAndRewind(next)
-            }}
-            onCancel={() => setRewind(null)}
+            rewind={rewind.pending}
+            onKeep={rewind.keep}
+            onRevert={rewind.revert}
+            onCancel={rewind.cancel}
           />
         </Suspense>
       )}

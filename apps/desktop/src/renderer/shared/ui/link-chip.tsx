@@ -1,8 +1,9 @@
 // Link chips in chat: a site's favicon and name in place of a bare URL.
 
 import { cn } from "cn"
-import { type ReactNode, useEffect, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useState } from "react"
 
+import { useEventListener } from "@/shared/hooks/use-event-listener"
 import {
   cachedFavicon,
   describeLink,
@@ -66,11 +67,34 @@ export function SiteFavicon({
   return fallback ?? <GlobeIcon aria-hidden="true" className={className} />
 }
 
-/** A link's leading icon: the GitHub mark for GitHub, the site's favicon otherwise. */
+/**
+ * A link's leading icon: the GitHub mark for GitHub, the site's favicon otherwise. Links in chat
+ * are model-authored, so the favicon is fetched only once the reader points at or focuses the
+ * link; until then (and for a host never asked about) a globe stands in, and no request names it.
+ */
 export function LinkIcon({ url, className = ICON }: { url: string; className?: string }) {
+  const host = hostnameOf(url)
+  const [link, setLink] = useState<HTMLElement | null>(null)
+  const [wanted, setWanted] = useState(() => host !== null && cachedFavicon(host) !== undefined)
+  const holder = useCallback(
+    (node: HTMLSpanElement | null) => setLink(node?.closest("a") ?? null),
+    [],
+  )
+
+  useEventListener("pointerenter", () => setWanted(true), { target: link, enabled: !wanted })
+  useEventListener("focusin", () => setWanted(true), { target: link, enabled: !wanted })
+
   if (describeLink(url).isGitHub) return <GitHubMark className={className} />
 
-  return <SiteFavicon url={url} className={className} />
+  return (
+    <span ref={holder} className="contents">
+      {wanted ? (
+        <SiteFavicon url={url} className={className} />
+      ) : (
+        <GlobeIcon aria-hidden="true" className={className} />
+      )}
+    </span>
+  )
 }
 
 /** A bare URL as a short chip: favicon plus `owner/repo#12` or the URL without its scheme. */

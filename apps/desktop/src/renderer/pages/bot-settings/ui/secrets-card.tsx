@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { Bot } from "@vex/core/bots/schema"
 import { placementText } from "@vex/core/tools/secrets"
+import { errorMessage } from "@vex/core/utils/errors"
 import { SECRET_MIN_LENGTH, type SecretSummary, SecretValue } from "@vex/core/vault/schema"
 import { useState } from "react"
 

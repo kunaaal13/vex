@@ -1,13 +1,13 @@
 import type { AttachmentRef } from "@vex/core/attachments/schema"
 import type { RoomMessage, RoomState } from "@vex/core/rooms/schema"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
 
+import { useOutlineTrail } from "@/shared/api/outline-trail"
+import { connectRoom, type RoomTransport } from "@/shared/api/room-transport"
+import type { ConnectionState, SocketClose } from "@/shared/api/socket-close"
 import { useAbortable } from "@/shared/hooks/use-abortable"
 import { useOnChange } from "@/shared/hooks/use-on-change"
-
-import { useOutlineTrail } from "./outline-trail"
-import { connectRoom, type RoomTransport } from "./room-transport"
 
 /** Combine older pages and live updates without losing messages that leave the live window. */
 function mergeMessages(
@@ -53,6 +53,17 @@ function containsMessage(messages: readonly RoomMessage[], id: number): boolean 
 }
 
 /**
+ * Whether a live window starts past the next id the read outline expects: messages came and left
+ * the window while nothing was listening. An outline not read yet has nothing to miss.
+ */
+function skipsAhead(trail: readonly RoomMessage[], live: readonly RoomMessage[]): boolean {
+  const last = trail.at(-1)
+  const first = live[0]
+
+  return last !== undefined && first !== undefined && first.id > last.id + 1
+}
+
+/**
  * One room, live, with older messages loaded only when the rail needs them. The outline is read
  * once `loadOutline` asks for it, and live updates keep it current after that.
  */
@@ -67,6 +78,7 @@ export function useRoom(
   const [loadingEarlier, setLoadingEarlier] = useState(false)
   const [historyError, setHistoryError] = useState<string | null>(null)
   const [trailError, setTrailError] = useState<string | null>(null)
+  const [connection, setConnection] = useState<ConnectionState>("open")
   const loading = useRef(false)
   const historyScope = useAbortable()
 
@@ -82,6 +94,7 @@ export function useRoom(
     wanted: outlineWanted,
     load: loadTrail,
     fold: foldTrail,
+    stale: staleTrail,
     abort: abortTrail,
     reset: resetTrail,
   } = useOutlineTrail<RoomMessage>({
@@ -116,6 +129,14 @@ export function useRoom(
     })
     // Messages leave the live window as new ones arrive; a read outline keeps them.
     foldTrail(next.messages.filter((message) => !containsMessage(trailMessages, message.id)))
+
+    // More arrived while the socket was down than the live window holds: the outline missed the
+    // ones between, so it reads on from where it stopped.
+    if (skipsAhead(trailMessages, next.messages)) {
+      staleTrail()
+      void refreshTrail()
+    }
+
     setLiveMessages((current) => {
       const offset = current.length - next.messages.length
 
@@ -137,10 +158,13 @@ export function useRoom(
     })
   })
   const onOpen = useEffectEvent(() => {
+    setConnection("open")
+
     // A read the last connection cut off continues; a complete outline reads nothing again.
     if (outlineWanted()) void refreshTrail()
   })
-  const onClose = useEffectEvent(() => {
+  const onClose = useEffectEvent((close: SocketClose) => {
+    setConnection(close)
     abortTrail()
     historyScope.abort()
     loading.current = false
@@ -154,32 +178,33 @@ export function useRoom(
     setHistoryError(null)
     setTrailError(null)
     setLoadingEarlier(false)
+    setConnection("open")
   })
 
   useEffect(() => {
     loading.current = false
 
     let active = true
-    const connection = connect(`${userId}:${roomId}`, {
+    const socket = connect(`${userId}:${roomId}`, {
       onOpen: () => {
         if (active) onOpen()
       },
-      onClose: () => {
-        if (active) onClose()
+      onClose: (close) => {
+        if (active) onClose(close)
       },
       onStateUpdate: (next) => {
         if (active) onStateUpdate(next)
       },
     })
 
-    room.current = connection
+    room.current = socket
 
     return () => {
       active = false
       room.current = null
       resetTrail()
       historyScope.abort()
-      connection.close()
+      socket.close()
     }
   }, [connect, userId, roomId, historyScope, resetTrail])
 
@@ -339,5 +364,9 @@ export function useRoom(
     retryTrail: refreshTrail,
     loadOutline,
     setPinned,
+    /** The room's socket: open, or how it closed (`lost` reconnects on its own). */
+    connection,
+    /** Reconnects a lost socket now instead of waiting for the next attempt. */
+    reconnect: () => room.current?.reconnect(),
   }
 }

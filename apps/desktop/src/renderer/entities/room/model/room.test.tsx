@@ -2,11 +2,12 @@ import { afterEach, expect, test } from "bun:test"
 
 import { act, cleanup, renderHook } from "@testing-library/react"
 import type { RoomMessage, RoomState } from "@vex/core/rooms/schema"
-import { isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 import { StrictMode } from "react"
 
+import type { RoomListener, RoomTransport } from "@/shared/api/room-transport"
+
 import { useRoom } from "./room"
-import type { RoomListener, RoomTransport } from "./room-transport"
 
 interface PendingPage {
   cursor: number
@@ -19,6 +20,7 @@ class TestRoomTransport implements RoomTransport {
   earlier: PendingPage[] = []
   newer: PendingPage[] = []
   closes = 0
+  reconnects = 0
 
   constructor(readonly listener: RoomListener) {}
 
@@ -41,6 +43,9 @@ class TestRoomTransport implements RoomTransport {
   }
   async send() {}
   async pin() {}
+  reconnect() {
+    this.reconnects += 1
+  }
   close() {
     this.closes += 1
   }
@@ -159,7 +164,7 @@ test("reconnect retires late outline and history responses", async () => {
     oldLoad = result.current.loadThrough(2)
   })
   act(() => {
-    room.listener.onClose()
+    room.listener.onClose("lost")
     room.listener.onOpen()
     room.listener.onStateUpdate(state([9, 10]))
   })
@@ -264,7 +269,7 @@ test("the outline is read once the rail asks, and live updates keep it after a r
   await act(async () => requiredAt(room.trails, 0).resolve([1, 2, 3, 4, 5].map(message)))
 
   act(() => {
-    room.listener.onClose()
+    room.listener.onClose("lost")
     room.listener.onOpen()
     room.listener.onStateUpdate(state([5, 6]))
   })
@@ -298,4 +303,36 @@ test("StrictMode retires its first connection and ignores that connection's late
   expect(result.current.messages.map((item) => item.id)).toEqual([1])
   unmount()
   expect(requiredAt(connections, 1).closes).toBe(1)
+})
+
+test("the room reports how its socket closed, and a retry reconnects it", () => {
+  const { room, result } = harness()
+
+  expect(result.current.connection).toBe("open")
+  act(() => room.listener.onClose("lost"))
+  expect(result.current.connection).toBe("lost")
+  act(() => result.current.reconnect())
+  expect(room.reconnects).toBe(1)
+  act(() => room.listener.onOpen())
+  expect(result.current.connection).toBe("open")
+  act(() => room.listener.onClose("ended"))
+  expect(result.current.connection).toBe("ended")
+})
+
+test("a reconnect that skipped past the outline reads on from where it stopped", async () => {
+  const { room, result } = harness()
+
+  act(() => room.listener.onStateUpdate(state([4, 5])))
+  act(() => result.current.loadOutline())
+  await act(async () => requiredAt(room.trails, 0).resolve([1, 2, 3, 4, 5].map(message)))
+
+  // Messages 6 to 9 came and went while the socket was down.
+  act(() => {
+    room.listener.onClose("lost")
+    room.listener.onOpen()
+    room.listener.onStateUpdate(state([10, 11]))
+  })
+  expect(room.trails.map((page) => page.cursor)).toEqual([0, 5])
+  await act(async () => requiredAt(room.trails, 1).resolve([6, 7, 8, 9, 10, 11].map(message)))
+  expect(result.current.outline.map((item) => item.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
 })

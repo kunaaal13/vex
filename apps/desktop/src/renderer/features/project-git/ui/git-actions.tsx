@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import type { ChatProject, GitAction, GitResult, GitStatus } from "@vex/core/projects/schema"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { type FormEvent, useState } from "react"
 
 import { BranchChip } from "@/entities/project"

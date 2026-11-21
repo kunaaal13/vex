@@ -2,7 +2,7 @@ import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-q
 import { Link } from "@tanstack/react-router"
 import type { BotRoutinesOverview } from "@vex/api/types"
 import type { Routine, RoutineOutcome } from "@vex/core/routines/schema"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { useState } from "react"
 
 import { foreignZone, fullTime, RoutinePreview, runTime, scheduleText } from "@/entities/routine"

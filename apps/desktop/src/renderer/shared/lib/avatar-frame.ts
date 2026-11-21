@@ -27,7 +27,8 @@ export function avatarProfile(avatar: BotLook) {
       finish: "stock" as const,
       speed: 1,
       frame: (time: number) => ({
-        dots: sculptureFrame(sculpture, time).dots.map((dot) => ({ ...dot, white: 0 })),
+        // Each frame's dots are fresh, so they take their tint in place.
+        dots: sculptureFrame(sculpture, time).dots.map((dot) => Object.assign(dot, { white: 0 })),
         lines: [],
       }),
     }

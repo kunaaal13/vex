@@ -1,5 +1,5 @@
 import type { AttachmentRef } from "@vex/core/attachments/schema"
-import { describeFailure } from "@vex/core/shared/failure"
+import { describeFailure } from "@vex/core/utils/failure"
 import { useCallback, useRef, useState } from "react"
 
 import { readDraft, saveDraft } from "@/shared/lib/drafts"

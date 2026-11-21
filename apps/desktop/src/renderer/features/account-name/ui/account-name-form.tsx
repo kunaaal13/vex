@@ -27,8 +27,8 @@ export function AccountNameForm({
   const fieldId = useId()
   const [name, setName] = useState(initialName)
   const save = useMutation({
-    mutationFn: async (name: string) => {
-      const response = await api.v1.account.name.$patch({ json: { name } })
+    mutationFn: async (nextName: string) => {
+      const response = await api.v1.account.name.$patch({ json: { name: nextName } })
 
       if (!response.ok) throw new Error("Could not save your name. Try again.")
     },

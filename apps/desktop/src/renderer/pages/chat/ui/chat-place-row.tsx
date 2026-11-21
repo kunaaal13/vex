@@ -2,11 +2,11 @@ import type { Bot } from "@vex/core/bots/schema"
 import type { ThreadSummary } from "@vex/core/chat/schema"
 import { chatRunnerFor, chatRunnerId } from "@vex/core/projects/chat-runner"
 import type { Project } from "@vex/core/projects/schema"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { lazy, Suspense, useState } from "react"
 
+import type { BotThreads } from "@/entities/thread"
 import { BranchPicker } from "@/features/project-git"
-import type { BotThreads } from "@/shared/api/bot-threads"
 import { LASTING_TOAST, toast } from "@/shared/ui/toast"
 
 import { useChatProject } from "../model/use-chat-project"

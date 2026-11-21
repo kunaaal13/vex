@@ -1,4 +1,4 @@
-import { isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 
 import { type SendMessage, useMessageDraft } from "@/shared/hooks/use-message-draft"
 import { useRetireOnChange } from "@/shared/hooks/use-retire-on-change"

@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router"
 
-import type { ConnectionState } from "@/shared/api/bot-thread"
+import type { ConnectionState } from "@/shared/api/socket-close"
 import { signInRoute } from "@/shared/lib/return-to"
 import { Button } from "@/shared/ui/button"
 import { Unplug } from "@/shared/ui/icons"
@@ -22,7 +22,7 @@ const WORDS = {
   },
   ended: {
     lead: "Session ended.",
-    tail: () => "Sign in again to keep this chat working.",
+    tail: () => "Sign in again to keep working.",
   },
   disabled: {
     lead: "Your account is turned off.",
@@ -31,7 +31,7 @@ const WORDS = {
 } satisfies Record<Exclude<ConnectionState, "open">, StripWords>
 
 /**
- * A dropped chat socket can reconnect right away. An ended session needs sign-in, and a
+ * A dropped live socket (a chat's, a room's) can reconnect right away. An ended session needs sign-in, and a
  * disabled account needs its owner to turn it back on.
  */
 export function ConnectionStrip({

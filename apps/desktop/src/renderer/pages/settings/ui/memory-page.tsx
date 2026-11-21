@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { errorMessage } from "@vex/core/utils/errors"
 
 import { MemoryHistory } from "@/features/memory-history"
 import { useHubActions } from "@/shared/api/hub"
@@ -17,7 +18,6 @@ export function MemoryPage() {
   const query = hubQueries.userMemory(userId)
   const memory = useQuery(query)
 
-  const write = (input: MemorySave) => writeUserMemory(input)
   const publish = (saved: UserMemory) => queryClient.setQueryData(query.queryKey, saved)
 
   return (
@@ -29,7 +29,7 @@ export function MemoryPage() {
       {memory.data ? (
         <MemoryEditor
           latest={memory.data}
-          write={write}
+          write={writeUserMemory}
           publish={publish}
           history={
             <MemoryHistory

@@ -141,7 +141,7 @@ import {
   ZoomOutIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type HugeiconsIconProps, type IconSvgElement } from "@hugeicons/react"
-import { isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 import type * as React from "react"
 
 /** Props an app icon takes: SVG attributes plus Hugeicons' `size` and `strokeWidth`. */

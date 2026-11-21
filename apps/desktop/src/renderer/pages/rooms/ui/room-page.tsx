@@ -5,17 +5,17 @@ import type { Bot } from "@vex/core/bots/schema"
 import type { ChatMessage } from "@vex/core/chat/messages"
 import { engineById } from "@vex/core/engines/catalog"
 import type { Room, RoomMessage } from "@vex/core/rooms/schema"
-import { errorMessage } from "@vex/core/shared/errors"
-import { isNull } from "@vex/core/shared/guards"
-import { type FormEvent, memo, useCallback, useEffect, useMemo, useRef } from "react"
+import { errorMessage } from "@vex/core/utils/errors"
+import { isNull } from "@vex/core/utils/guards"
+import { type FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 
+import { useRoom } from "@/entities/room"
 import { MessageBubble } from "@/entities/timeline"
 import { HtmlViews, MessageAttachments, PendingFiles, useComposer } from "@/features/attachments"
 import { ChatOutline, turnAnchor } from "@/features/chat-outline"
 import { FindInChat } from "@/features/find-in-chat"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
-import { useRoom } from "@/shared/api/room"
 import { useTags } from "@/shared/api/tags"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
@@ -24,6 +24,8 @@ import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
+import { ConnectionStrip } from "@/shared/ui/connection-strip"
+import { Delayed } from "@/shared/ui/delayed"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/shared/ui/dialog"
 import { Loader2, Settings2 } from "@/shared/ui/icons"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
@@ -167,6 +169,8 @@ function RoomChat({
     retryTrail,
     loadOutline,
     setPinned,
+    connection,
+    reconnect,
   } = useRoom(userId, room.id)
   // Members run different models; each reads what its model can and gets a note for the rest.
   const composer = useComposer({ userId, key: `room:${room.id}`, send, accept: ACCEPT })
@@ -419,6 +423,9 @@ function RoomChat({
               {composer.error}
             </p>
           ) : null}
+          {connection === "open" ? null : (
+            <ConnectionStrip connection={connection} busy={working !== null} onRetry={reconnect} />
+          )}
           <Composer
             value={composer.draft}
             onChange={composer.setDraft}

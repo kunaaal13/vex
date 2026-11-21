@@ -10,7 +10,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router"
 import { cleanup, render, screen, waitFor } from "@testing-library/react"
-import { SessionExpiredError } from "@vex/core/shared/failure"
+import { SessionExpiredError } from "@vex/core/utils/failure"
 import { act, type ReactNode } from "react"
 
 import { toast, ToastViewport } from "@/shared/ui/toast"
@@ -61,6 +61,16 @@ function SaveButton({ title, mutationFn }: { title: string; mutationFn: () => Pr
   )
 }
 
+/** A write that fails with a database driver's own words. */
+const failWithDriverText = async () => {
+  throw new Error("D1_ERROR: UNIQUE constraint failed: bots.name")
+}
+
+/** A write that fails because the session ended on a chat page. */
+const failWithEndedSession = async () => {
+  throw new SessionExpiredError("/bots/1?thread=2")
+}
+
 test("a failed fetch warns the write may already have happened", async () => {
   let calls = 0
 
@@ -85,12 +95,8 @@ test("a failed fetch warns the write may already have happened", async () => {
 })
 
 test("a failure Vex cannot explain keeps the caller's sentence and drops the driver text", async () => {
-  const mutationFn = async () => {
-    throw new Error("D1_ERROR: UNIQUE constraint failed: bots.name")
-  }
-
   await renderWithToasts(() => (
-    <SaveButton title="Could not rename the bot" mutationFn={mutationFn} />
+    <SaveButton title="Could not rename the bot" mutationFn={failWithDriverText} />
   ))
 
   await act(async () => screen.getByRole("button").click())
@@ -101,12 +107,8 @@ test("a failure Vex cannot explain keeps the caller's sentence and drops the dri
 })
 
 test("an ended session carries the failed write's page to sign-in", async () => {
-  const mutationFn = async () => {
-    throw new SessionExpiredError("/bots/1?thread=2")
-  }
-
   const { router } = await renderWithToasts(() => (
-    <SaveButton title="Could not save the project" mutationFn={mutationFn} />
+    <SaveButton title="Could not save the project" mutationFn={failWithEndedSession} />
   ))
 
   await act(async () => screen.getByRole("button").click())

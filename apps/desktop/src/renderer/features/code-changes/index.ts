@@ -8,5 +8,5 @@ export { TurnChanges } from "./ui/turn-changes"
 
 /** Loads the viewer, parser and file tree when the user opens a change set. */
 export const ChangesPanel = lazy(() =>
-  import("./ui/changes-panel").then(({ ChangesPanel }) => ({ default: ChangesPanel })),
+  import("./ui/changes-panel").then((module) => ({ default: module.ChangesPanel })),
 )

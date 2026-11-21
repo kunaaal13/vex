@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { FEATURED_MCP_SERVERS } from "@vex/core/connectors/mcp/directory"
 import type { ConnectMcpServerInput, McpDirectoryEntry } from "@vex/core/connectors/mcp/schema"
+import { errorMessage } from "@vex/core/utils/errors"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"

@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router"
-import type { Bot } from "@vex/core/bots/schema"
 import { cardNeedsUser } from "@vex/core/desk/desk"
 import { needsYouCount } from "@vex/core/inbox/inbox"
 import type { Room } from "@vex/core/rooms/schema"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { cn } from "cn"
 import { useMemo, useState } from "react"
 
+import { useDeleteBot } from "@/features/delete-bot"
 import { ShortcutsSheet } from "@/features/shortcuts-sheet"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
@@ -157,24 +157,14 @@ export function AppShell({ user }: { user: SessionUser }) {
   useAppViewport()
 
   const navigate = useNavigate()
-  const { actions, forgetBot } = useHubActions()
+  const { actions } = useHubActions()
   const alert = useAlert()
   const botList = useQuery(hubQueries.bots(user.id))
   const roomList = useQuery(hubQueries.rooms(user.id))
   const inbox = useQuery(hubQueries.inbox(user.id))
   const desk = useQuery(hubQueries.desk(user.id))
 
-  const deleteBot = useActionMutation({
-    mutationFn: actions.deleteBot,
-    // Leave the bot's pages before its caches go, so they never render "not found".
-    onSuccess: async (_, botId) => {
-      await navigate({ to: "/" })
-      void forgetBot(botId)
-    },
-    loadingMessage: "Deleting bot…",
-    successMessage: "Bot deleted",
-    errorMessage: "Could not delete bot",
-  })
+  const deleteBot = useDeleteBot()
 
   const deleteRoom = useActionMutation({
     mutationFn: actions.deleteRoom,
@@ -237,19 +227,6 @@ export function AppShell({ user }: { user: SessionUser }) {
   useAppBadge(needsYou)
 
   const [collapsed, setCollapsed] = useStoredState(SIDEBAR_KEY, SidebarCollapsed, false)
-
-  async function onDeleteBot(bot: Bot) {
-    const remove = await alert.confirm({
-      title: `Delete ${bot.name}?`,
-      description: "Its chats, memory, routines and settings go too. This can't be undone.",
-      destructive: true,
-      confirmLabel: "Delete bot",
-    })
-
-    if (!remove) return
-
-    deleteBot.mutate(bot.id)
-  }
 
   async function onDeleteRoom(room: Room) {
     const remove = await alert.confirm({
@@ -331,7 +308,7 @@ export function AppShell({ user }: { user: SessionUser }) {
         inbox={state.inbox}
         failed={botList.isError}
         onRetry={() => void botList.refetch()}
-        onDelete={(bot) => void onDeleteBot(bot)}
+        onDelete={(bot) => void deleteBot.confirmDelete(bot)}
       />
 
       <ProjectNav userId={user.id} />

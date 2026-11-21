@@ -4,11 +4,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 
+import { BotConnectionsContext } from "@/shared/api/bot-connection"
+import { reconcileBotMessage, refreshBotSnapshots } from "@/shared/api/bot-realtime"
+import { createBotSocketPool } from "@/shared/api/bot-socket-pool"
 import { TestBotSocket } from "@/tests/bot-socket"
 
-import { BotConnectionsContext } from "./bot-connection"
-import { reconcileBotMessage, refreshBotSnapshots } from "./bot-realtime"
-import { createBotSocketPool } from "./bot-socket-pool"
 import { useBotThreads } from "./bot-threads"
 
 afterEach(cleanup)

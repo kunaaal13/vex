@@ -1,5 +1,5 @@
 import { useRouter } from "@tanstack/react-router"
-import { isString } from "@vex/core/shared/guards"
+import { isString } from "@vex/core/utils/guards"
 import type { PostHog as PostHogClient } from "posthog-js/dist/module.full.no-external"
 import { useEffect } from "react"
 

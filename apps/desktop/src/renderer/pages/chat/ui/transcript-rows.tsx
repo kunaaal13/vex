@@ -1,4 +1,4 @@
-import { isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 import {
   createContext,
   type ReactNode,
@@ -15,6 +15,7 @@ import { useDebouncedValue } from "@/shared/hooks/use-debounced-value"
 import { useLatest } from "@/shared/hooks/use-latest"
 
 import { rowAt, trimCut } from "../model/transcript-trim"
+import { RowBoundary } from "./row-boundary"
 
 const OVERSCAN = 1000
 const RAPID_OVERSCAN = 250
@@ -126,6 +127,25 @@ function survives(seq: number | undefined, layout: Layout) {
   return seq !== undefined && rowOfSeq(layout, seq) !== undefined
 }
 
+/** Scrolls so the row keyed `key` sits `offset` px below the scroller's top again. */
+function holdRow(
+  scroller: HTMLElement,
+  grid: HTMLElement,
+  key: string | undefined,
+  offset: number | undefined,
+) {
+  if (key === undefined || offset === undefined) return
+
+  const row = grid.querySelector(`[${ROW}="${CSS.escape(key)}"]`)
+
+  if (!row) return
+
+  const now = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+
+  if (Math.abs(now - offset) >= 1)
+    scroller.scrollTo({ top: scroller.scrollTop + now - offset, behavior: "instant" })
+}
+
 function originOf(scroller: HTMLElement, content: HTMLElement) {
   return (
     content.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
@@ -164,7 +184,9 @@ export function TranscriptRows({
   const [landed, setLanded] = useState<number | null>(null)
   const selectionDrag = useRef(false)
   const restoredAnchor = useRef<{ key: string; offset: number } | null>(null)
-  const virtual = !expanded && !keyboard && !selecting && !focused && rows.length >= 60
+  // Find, selection and keyboard reading need every row, mounted and kept.
+  const holding = keyboard || selecting || focused
+  const virtual = !expanded && !holding && rows.length >= 60
   // Row identity is what changes a layout: a streamed reply moves no row's key, seq or outline,
   // so folding its text into the same list reuses the offsets built before it.
   const layout = useMemo(() => layoutOf(rows, measured, gap), [rows, measured, gap])
@@ -188,11 +210,12 @@ export function TranscriptRows({
   if (reveal !== landed && revealRow !== undefined && revealRow >= start && revealRow < end)
     setLanded(reveal)
 
-  // Only a windowed transcript at rest trims: find, selection and keyboard reading need every row.
-  // A jump still on its way holds its row; once it lands, the reader may scroll on and leave it.
+  // A transcript at rest trims whether or not it is windowed; a caller that needs every row (find)
+  // leaves `onTrim` unset. A jump still on its way holds its row; once it lands, the reader may
+  // scroll on and leave it.
   const reach = Math.max(TRIM_REACH_MIN_PX, view.height * TRIM_REACH_SCREENS)
   const cut =
-    onTrim && virtual && !rapid && view.anchor !== undefined
+    onTrim && !holding && !rapid && view.anchor !== undefined
       ? trimCut(layout, top, reach, reveal === landed ? null : reveal)
       : null
   const settledCut = useDebouncedValue(cut, TRIM_SETTLE_MS)
@@ -214,25 +237,19 @@ export function TranscriptRows({
     if (followingEnd.current) return
 
     if (virtual !== previous.virtual) {
-      const key = view.anchorKey
-
-      if (key === undefined || view.anchorOffset === undefined) return
-
-      const row = grid.querySelector(`[${ROW}="${CSS.escape(key)}"]`)
-
-      if (row) {
-        const offset = row.getBoundingClientRect().top - element.getBoundingClientRect().top
-
-        element.scrollTo({
-          top: element.scrollTop + offset - view.anchorOffset,
-          behavior: "instant",
-        })
-      }
+      holdRow(element, grid, view.anchorKey, view.anchorOffset)
 
       return
     }
 
-    if (!virtual) return
+    if (!virtual) {
+      // A trim dropped the rows above the reader of a full transcript: hold the row they were
+      // reading where it was on screen, whether or not the browser anchored it already.
+      if (previous.firstKey !== firstKey && !survives(previous.firstSeq, layout))
+        holdRow(element, grid, view.anchorKey, view.anchorOffset)
+
+      return
+    }
 
     // The front changed: older rows arrived (a prepend), or a trim dropped the rows that were
     // there. A prepend holds the old first row until the new ones are measured; a drop corrects
@@ -567,7 +584,7 @@ export function TranscriptRows({
     spacer(index)
     children.push(
       <div key={row.key} data-transcript-row={row.key} className="min-w-0 empty:hidden">
-        {row.content}
+        <RowBoundary>{row.content}</RowBoundary>
       </div>,
     )
   }

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { Commitment, CommitmentCheck } from "@vex/core/commitments/schema"
 import type { RoutineSchedule } from "@vex/core/routines/schema"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { useId } from "react"
 
 import { scheduleText } from "@/entities/routine"

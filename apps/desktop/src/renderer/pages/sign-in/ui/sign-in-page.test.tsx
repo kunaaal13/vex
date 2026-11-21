@@ -257,6 +257,27 @@ test("a ticket this app started redeems and opens the app", async () => {
   expect(sessionStorage.getItem(HANDOFF_KEY)).toBeNull()
 })
 
+test("a redeemed ticket returns to the page with its query and hash", async () => {
+  sessionStorage.setItem(HANDOFF_KEY, "n".repeat(32))
+  sessionStorage.setItem(HANDOFF_TIME_KEY, String(Date.now()))
+  sessionStorage.setItem(HANDOFF_VERIFIER_KEY, "v".repeat(32))
+  sessionStorage.setItem(HANDOFF_REDIRECT_KEY, "/elsewhere?thread=3#turn-2")
+
+  const view = await renderSignIn({
+    ticket: "t".repeat(32),
+    handoffNonce: "n".repeat(32),
+  })
+
+  await act(async () => {})
+
+  const { location } = view.router.state
+
+  expect(view.getByText("Elsewhere")).toBeDefined()
+  expect(location.pathname).toBe("/elsewhere")
+  expect(location.searchStr).toBe("?thread=3")
+  expect(location.hash).toBe("turn-2")
+})
+
 test("an expired ticket says so and offers the button again", async () => {
   collectResult = null
 

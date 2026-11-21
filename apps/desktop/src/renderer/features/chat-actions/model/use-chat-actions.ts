@@ -1,6 +1,6 @@
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 
-import { useBotThreads } from "@/shared/api/bot-threads"
+import { useBotThreads } from "@/entities/thread"
 import { useAlert } from "@/shared/ui/alert"
 import { toast } from "@/shared/ui/toast"
 

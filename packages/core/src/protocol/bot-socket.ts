@@ -72,3 +72,40 @@ export const ServerMessage = z.discriminatedUnion("type", [
 ])
 
 export type ServerMessage = z.infer<typeof ServerMessage>
+
+/** An `events` frame whose records are read one at a time by `parseServerMessage`. */
+const LooseEventsMessage = EventsMessage.extend({ events: z.array(z.unknown()) })
+
+/** A server frame that parsed, and how many of its event records were dropped as unknown. */
+export interface ParsedServerMessage {
+  message: ServerMessage
+  /** Event records of an `events` frame this build could not read, left out of `message`. */
+  dropped: number
+}
+
+/**
+ * Reads one server frame. An `events` frame keeps every record this build knows when another is
+ * of a newer event type, so one unknown record cannot drop the batch; null for anything else
+ * that does not parse.
+ */
+export function parseServerMessage(raw: unknown): ParsedServerMessage | null {
+  const strict = ServerMessage.safeParse(raw)
+
+  if (strict.success) return { message: strict.data, dropped: 0 }
+
+  const loose = LooseEventsMessage.safeParse(raw)
+
+  if (!loose.success) return null
+
+  const events: EventRecord[] = []
+  let dropped = 0
+
+  for (const item of loose.data.events) {
+    const record = EventRecord.safeParse(item)
+
+    if (record.success) events.push(record.data)
+    else dropped += 1
+  }
+
+  return { message: { type: "events", threadId: loose.data.threadId, events }, dropped }
+}

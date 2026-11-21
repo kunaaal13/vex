@@ -1,6 +1,6 @@
 import type { ApiType } from "@vex/api/types"
-import { ApiFailure, SessionExpiredError } from "@vex/core/shared/failure"
-import { hasKey, isString } from "@vex/core/shared/guards"
+import { ApiFailure, SessionExpiredError } from "@vex/core/utils/failure"
+import { hasKey, isString } from "@vex/core/utils/guards"
 import { hc } from "hono/client"
 
 import { returnTo } from "@/shared/lib/return-to"

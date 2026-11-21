@@ -90,27 +90,28 @@ test("a custom composer layout keeps its editor, attachments and controls usable
   expect(attach).toHaveBeenCalledTimes(1)
 })
 
+/** A composer whose draft and send button stay empty until "Prepare" is pressed. */
+function Draft() {
+  const [ready, setReady] = useState(false)
+
+  return (
+    <TooltipProvider>
+      <button type="button" onClick={() => setReady(true)}>
+        Prepare
+      </button>
+      <Composer
+        value={ready ? "Hello" : ""}
+        onChange={() => {}}
+        onSubmit={() => {}}
+        label="Message"
+        placeholder="Message"
+        canSend={ready}
+      />
+    </TooltipProvider>
+  )
+}
+
 test("the send button stays accessible while the decorative ring mounts", async () => {
-  function Draft() {
-    const [ready, setReady] = useState(false)
-
-    return (
-      <TooltipProvider>
-        <button type="button" onClick={() => setReady(true)}>
-          Prepare
-        </button>
-        <Composer
-          value={ready ? "Hello" : ""}
-          onChange={() => {}}
-          onSubmit={() => {}}
-          label="Message"
-          placeholder="Message"
-          canSend={ready}
-        />
-      </TooltipProvider>
-    )
-  }
-
   const view = await renderPage(() => <Draft />)
 
   expect(view.getByRole("button", { name: "Send" })).toHaveProperty("disabled", true)

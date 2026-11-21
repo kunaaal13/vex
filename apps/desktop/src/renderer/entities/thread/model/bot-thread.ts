@@ -21,12 +21,13 @@ import { reduceTurnTimes, type TurnTime } from "@vex/core/chat/turn-times"
 import type { RestoreResult } from "@vex/core/engines/events"
 import { type UsageLimit } from "@vex/core/engines/limit-schema"
 import { type AnswerInput } from "@vex/core/rules/schema"
-import { describeFailure } from "@vex/core/shared/failure"
-import { isUndefined } from "@vex/core/shared/guards"
+import { describeFailure } from "@vex/core/utils/failure"
+import { isUndefined } from "@vex/core/utils/guards"
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { useBotAccount } from "@/shared/api/bot-connection"
-import type { BotClose } from "@/shared/api/bot-socket-pool"
+import { useOutlineTrail } from "@/shared/api/outline-trail"
+import type { ConnectionState } from "@/shared/api/socket-close"
 import { useAbortable } from "@/shared/hooks/use-abortable"
 import { useBotStream } from "@/shared/hooks/use-bot-stream"
 import { useEventListener } from "@/shared/hooks/use-event-listener"
@@ -38,7 +39,6 @@ import {
   transitionThreadReplay,
   type ThreadReplayAction,
 } from "./bot-thread-replay"
-import { useOutlineTrail } from "./outline-trail"
 
 /** Everything the chat shows, folded from the same events the server stores. */
 export interface ThreadView {
@@ -187,12 +187,6 @@ export function trimView(view: ThreadView, turnId: number): ThreadView {
   }
 }
 
-/**
- * The chat's socket: `open` streams, `lost` reconnects on its own, and `ended` and `disabled` are
- * final — only signing in again, or the account being turned back on, brings the chat back.
- */
-export type ConnectionState = "open" | BotClose
-
 interface HistoryView {
   view: ThreadView
   fromTurn: number
@@ -324,6 +318,8 @@ export function useBotThread(
   const [paging, setPaging] = useState<ThreadWindow>(EMPTY_WINDOW)
   const [loadingEarlier, setLoadingEarlier] = useState(false)
   const [ready, setReady] = useState(false)
+  /** The latest replay failed: the chat may hold nothing because it could not load. */
+  const [replayFailed, setReplayFailed] = useState(false)
   const [connection, setConnection] = useState<ConnectionState>("open")
   const [historyView, setHistoryView] = useState<HistoryView | null>(null)
   const replayState = useRef(initialThreadReplay())
@@ -418,6 +414,7 @@ export function useBotThread(
 
   const {
     messages: trailMessages,
+    complete: outlineRead,
     wanted: outlineWanted,
     want: wantOutline,
     load: loadTrail,
@@ -500,6 +497,7 @@ export function useBotThread(
 
       advanceReplay({ type: "succeed", records: result.events, cursor: result.cursor })
       setError(null)
+      setReplayFailed(false)
       // The conversation is usable now; auxiliary reads and the outline land on their own.
       setReady(true)
       void readOutline()
@@ -515,6 +513,7 @@ export function useBotThread(
       // Keep the chat live past the missing replay; the next replay reloads the window whole.
       advanceReplay({ type: "fail" })
       setError(describeFailure(cause, "Could not load this chat.").message)
+      setReplayFailed(true)
       setReady(true)
     }
   }
@@ -550,6 +549,7 @@ export function useBotThread(
 
     setView(EMPTY)
     setError(null)
+    setReplayFailed(false)
     setQueue(EMPTY_QUEUE)
     setLimit(null)
     setPaging(EMPTY_WINDOW)
@@ -948,6 +948,12 @@ export function useBotThread(
     connection,
     hasEarlier: historyView?.hasEarlier ?? paging.hasEarlier,
     loading: !ready || loadingEarlier,
+    /** The first replay of this connection has not answered yet. */
+    replaying: !ready,
+    /** The latest replay failed; `retry` replays again. */
+    replayFailed,
+    /** The outline lists every message of the chat, so a seq it lacks is not in the chat. */
+    outlineComplete: ready && (outlineRead || !paging.hasEarlier),
     loadingEarlier,
     loadEarlier,
     loadThrough,
