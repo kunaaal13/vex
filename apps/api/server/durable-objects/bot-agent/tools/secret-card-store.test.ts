@@ -11,6 +11,7 @@ import type { Sealed } from "@vex/server/vault/sealing"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import {
+  checkSecretSlot,
   commitSecretCard,
   replaceSealedSecret,
   saveSealedSecret,
@@ -33,7 +34,7 @@ afterEach(() => {
   for (const close of cleanups.splice(0)) close()
 })
 
-function fixture() {
+function fixture(hasSecret = true) {
   const { storage, close } = sqliteStorage()
 
   cleanups.push(close)
@@ -52,7 +53,9 @@ function fixture() {
       detail: request.purpose,
     },
   })
-  saveSealedSecret(storage, request, sealed(1), 4)
+
+  if (hasSecret) saveSealedSecret(storage, request, sealed(1), 4)
+
   const card = cardById(storage, "card")
 
   if (!card) throw new Error("Expected a card")
@@ -66,9 +69,10 @@ function fixture() {
 
 test("expiry before sealing finishes prevents any change to the stored value", async () => {
   const { storage, card, stored } = fixture()
+  const expected = stored()
   const sealing = Promise.withResolvers<Sealed>()
   const write = sealing.promise
-    .then((box) => commitSecretCard(storage, card, request, box, () => true))
+    .then((box) => commitSecretCard(storage, card, request, expected, box, () => true))
     .catch((cause: unknown) => cause)
 
   appendEvent(storage, {
@@ -89,7 +93,9 @@ test("expiry before sealing finishes prevents any change to the stored value", a
 test("a stopped turn cannot save through a card whose expiry could not be recorded", () => {
   const { storage, card, stored } = fixture()
 
-  expect(() => commitSecretCard(storage, card, request, sealed(2), () => false)).toThrow("conflict")
+  expect(() => commitSecretCard(storage, card, request, stored(), sealed(2), () => false)).toThrow(
+    "conflict",
+  )
   expect(stored().ciphertext).toEqual(sealed(1).ciphertext)
   expect(cardById(storage, card.id)?.state).toBe("open")
 })
@@ -100,7 +106,7 @@ test("failure to commit the answer rolls back the secret bytes", () => {
   storage.sql.exec(
     "CREATE TRIGGER reject_answer BEFORE INSERT ON events WHEN NEW.type = 'answer' BEGIN SELECT RAISE(ABORT, 'answer unavailable'); END",
   )
-  expect(() => commitSecretCard(storage, card, request, sealed(2), () => true)).toThrow(
+  expect(() => commitSecretCard(storage, card, request, stored(), sealed(2), () => true)).toThrow(
     "answer unavailable",
   )
   expect(stored().ciphertext).toEqual(sealed(1).ciphertext)
@@ -109,12 +115,54 @@ test("failure to commit the answer rolls back the secret bytes", () => {
 
 test("successful commit stores the bytes and emits only a secret-free answer", () => {
   const { storage, card, stored } = fixture()
-  const saved = commitSecretCard(storage, card, request, sealed(2), () => true)
+  const saved = commitSecretCard(storage, card, request, stored(), sealed(2), () => true)
 
   expect(saved.record.event).toEqual({ type: "answer", cardId: card.id, decision: "allow" })
   expect(stored().ciphertext).toEqual(sealed(2).ciphertext)
   expect(cardById(storage, card.id)?.state).toBe("allowed")
 })
+
+test.each(["removed", "replaced", "created"] as const)(
+  "a slot %s while sealing leaves the card open and its current value unchanged",
+  async (change) => {
+    const { storage, card, stored } = fixture(change !== "created")
+    const expected = change === "created" ? null : stored()
+    const events = () => storage.sql.exec("SELECT type, payload FROM events ORDER BY seq").toArray()
+    const before = events()
+    const sealing = Promise.withResolvers<Sealed>()
+    const write = sealing.promise
+      .then((box) => commitSecretCard(storage, card, request, expected, box, () => true))
+      .catch((cause: unknown) => cause)
+
+    if (change === "removed") {
+      storage.sql.exec("DELETE FROM secrets WHERE name = ?", request.name)
+    } else if (change === "replaced") {
+      replaceSealedSecret(storage, stored(), sealed(2), 5)
+    } else {
+      saveSealedSecret(storage, request, sealed(2), 5)
+    }
+
+    expect(() => checkSecretSlot(storage, request.name, expected)).toThrow("conflict")
+    sealing.resolve(sealed(3))
+    expect(await write).toEqual(
+      new Error("conflict: This secret changed while you were saving it. Try again."),
+    )
+    expect(events()).toEqual(before)
+    expect(cardById(storage, card.id)?.state).toBe("open")
+
+    const current = change === "removed" ? null : stored()
+
+    if (current) expect(current.ciphertext).toEqual(sealed(2).ciphertext)
+    else expect(storage.sql.exec("SELECT name FROM secrets").toArray()).toEqual([])
+
+    checkSecretSlot(storage, request.name, current)
+    const retry = commitSecretCard(storage, card, request, current, sealed(4), () => true)
+
+    expect(retry.record.event).toEqual({ type: "answer", cardId: card.id, decision: "allow" })
+    expect(stored().ciphertext).toEqual(sealed(4).ciphertext)
+    expect(cardById(storage, card.id)?.state).toBe("allowed")
+  },
+)
 
 test("a settings replacement finishing after deletion cannot recreate the value", async () => {
   const { storage, stored } = fixture()

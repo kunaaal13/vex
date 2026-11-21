@@ -80,6 +80,21 @@ export function secretStillMatches(
   return rows.toArray().length === 1
 }
 
+/** A pending card save may replace only the sealed slot it saw before preparing the value. */
+export function checkSecretSlot(
+  storage: DurableObjectStorage,
+  name: string,
+  expected: Sealed | null,
+): void {
+  const current = expected
+    ? secretStillMatches(storage, name, expected)
+    : storage.sql.exec("SELECT 1 FROM secrets WHERE name = ?", name).toArray().length === 0
+
+  if (!current) {
+    throw socketError("conflict", "This secret changed while you were saving it. Try again.")
+  }
+}
+
 /** Checks the original approval, not another card or a turn that continued after the seal. */
 export function checkSecretCard(
   storage: DurableObjectStorage,
@@ -106,11 +121,13 @@ export function commitSecretCard(
   storage: DurableObjectStorage,
   card: CardRow,
   request: SecretRequest,
+  expected: Sealed | null,
   sealed: Sealed,
   active: () => boolean,
 ) {
   return storage.transactionSync(() => {
     checkSecretCard(storage, card, active)
+    checkSecretSlot(storage, request.name, expected)
 
     const now = Date.now()
     const row = saveSealedSecret(storage, request, sealed, now)

@@ -32,6 +32,7 @@ import type { TurnTools } from "../types"
 import { publishCommittedCardAnswer, waitOnBotCard } from "./cards"
 import {
   checkSecretCard,
+  checkSecretSlot,
   commitSecretCard,
   replaceSealedSecret,
   secretStillMatches,
@@ -230,13 +231,15 @@ export async function provideSecret(
     )
   }
   const request = requestOfCard(host, cardId)
+  const expected = secretRow(host, request.name)
   const sealed = await sealSecret(host, request.name, value)
 
   checkSecretCard(host.storage, card, active)
+  checkSecretSlot(host.storage, request.name, expected)
   maskNewSecret(host, value)
   flushText(host, card.turn_id)
   flushReasoning(host, card.turn_id)
-  const { row, record } = commitSecretCard(host.storage, card, request, sealed, active)
+  const { row, record } = commitSecretCard(host.storage, card, request, expected, sealed, active)
 
   publishCommittedCardAnswer(host, record)
 
