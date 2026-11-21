@@ -4,7 +4,7 @@ import { errorMessage } from "@vex/core/shared/errors"
 
 import { SandboxLogin } from "./login"
 
-function loginWithOutput(chunks: string[]) {
+function loginWithOutput(chunks: string[], keepOpen = false) {
   let stopped = false
   let saved = false
   const encoder = new TextEncoder()
@@ -14,7 +14,7 @@ function loginWithOutput(chunks: string[]) {
         controller.enqueue(encoder.encode(text))
       }
 
-      controller.close()
+      if (!keepOpen) controller.close()
     },
   })
   const process: ExecProcess = {
@@ -45,6 +45,7 @@ function loginWithOutput(chunks: string[]) {
       },
       delete: async () => true,
     },
+    20,
   )
 
   return { login, stopped: () => stopped, saved: () => saved }
@@ -74,4 +75,15 @@ test("a device sign-in accepts a prompt split across consecutive output chunks",
   expect(prompt.code).toBe("TEST-CODE")
   expect(stopped()).toBe(false)
   expect(saved()).toBe(true)
+})
+
+test("an unresponsive provider CLI times out and is stopped without saving a login", async () => {
+  const { login, stopped, saved } = loginWithOutput([], true)
+  const result = await login
+    .startLogin("codex")
+    .catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))
+
+  expect(result).toBe("Sign-in did not start. Try again.")
+  expect(stopped()).toBe(true)
+  expect(saved()).toBe(false)
 })

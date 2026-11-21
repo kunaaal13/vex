@@ -16,6 +16,7 @@ interface PendingLogin {
 
 const LOGIN_KEY = "pending-login"
 const MAX_PROMPT_CHARS = 32_768
+const PROMPT_TIMEOUT_MS = 30_000
 
 /** Where a device-code sign-in writes its login, apart from the turns' state dir. */
 const LOGIN_HOME = "/home/agent/.cli-login"
@@ -41,6 +42,7 @@ export class SandboxLogin {
   constructor(
     private readonly container: LoginContainer,
     private readonly storage: LoginStorage,
+    private readonly promptTimeoutMs = PROMPT_TIMEOUT_MS,
   ) {}
 
   /**
@@ -82,21 +84,10 @@ export class SandboxLogin {
     }
 
     const reader = process.stdout.pipeThrough(new TextDecoderStream()).getReader()
-    let prompt: LoginPrompt | null = null
-    let output = ""
+    let prompt: LoginPrompt
 
     try {
-      while (!prompt) {
-        const { done, value } = await reader.read()
-
-        if (done || output.length + value.length > MAX_PROMPT_CHARS) {
-          throw new Error("The sign-in prompt was not available")
-        }
-
-        output += value
-        prompt = parseLoginPrompt(flow.kind, output, Date.now())
-      }
-
+      prompt = await this.waitForPrompt(flow.kind, reader)
       await this.storage.put(LOGIN_KEY, { engineId, prompt } satisfies PendingLogin)
     } catch {
       process.kill()
@@ -203,6 +194,38 @@ export class SandboxLogin {
     }
 
     return { status: { state: "pending" }, loginFile: null }
+  }
+
+  private async waitForPrompt(
+    kind: LoginPrompt["kind"],
+    reader: ReadableStreamDefaultReader<string>,
+  ): Promise<LoginPrompt> {
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timeout = setTimeout(
+        () => reject(new Error("The sign-in prompt timed out")),
+        this.promptTimeoutMs,
+      )
+    })
+    let output = ""
+
+    try {
+      for (;;) {
+        const { done, value } = await Promise.race([reader.read(), deadline])
+
+        if (done || output.length + value.length > MAX_PROMPT_CHARS) {
+          throw new Error("The sign-in prompt was not available")
+        }
+
+        output += value
+
+        const prompt = parseLoginPrompt(kind, output, Date.now())
+
+        if (prompt) return prompt
+      }
+    } finally {
+      clearTimeout(timeout)
+    }
   }
 
   private async watchLogin(process: ExecProcess, reader: ReadableStreamDefaultReader<string>) {
