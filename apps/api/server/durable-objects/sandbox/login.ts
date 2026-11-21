@@ -15,23 +15,32 @@ interface PendingLogin {
 }
 
 const LOGIN_KEY = "pending-login"
+const MAX_PROMPT_CHARS = 32_768
 
 /** Where a device-code sign-in writes its login, apart from the turns' state dir. */
 const LOGIN_HOME = "/home/agent/.cli-login"
 
 const encoder = new TextEncoder()
 
+interface LoginContainer extends Pick<SandboxContainer, "run"> {
+  container(): Promise<Pick<Container, "exec" | "setInactivityTimeout">>
+}
+
+interface LoginStorage {
+  get<T>(key: string): Promise<T | undefined>
+  put<T>(key: string, value: T): Promise<void>
+  delete(key: string): Promise<boolean>
+}
+
 /** Owns a vendor sign-in process and its persisted recovery state through collection or expiry. */
 export class SandboxLogin {
   /** The sign-in CLI, while this object has stayed in memory since starting it. */
   private loginProcess: ExecProcess | null = null
   private loginFailure: string | null = null
-  /** Everything the sign-in CLI has printed, in memory only. */
-  private loginOutput = ""
 
   constructor(
-    private readonly container: Pick<SandboxContainer, "container" | "run">,
-    private readonly storage: Pick<DurableObjectStorage, "get" | "put" | "delete">,
+    private readonly container: LoginContainer,
+    private readonly storage: LoginStorage,
   ) {}
 
   /**
@@ -66,42 +75,40 @@ export class SandboxLogin {
       stderr: "combined",
     })
 
-    if (!process.stdout) throw new Error("The sign-in process has no stdout")
+    if (!process.stdout) {
+      process.kill()
+
+      throw new Error("The sign-in process has no stdout")
+    }
 
     const reader = process.stdout.pipeThrough(new TextDecoderStream()).getReader()
     let prompt: LoginPrompt | null = null
+    let output = ""
 
-    this.loginOutput = ""
-
-    while (!prompt) {
-      const { done, value } = await reader.read()
-
-      if (done) throw new Error(`Sign-in did not start: ${this.loginOutput.trim().slice(-300)}`)
-
-      this.loginOutput += value
-      prompt = parseLoginPrompt(flow.kind, this.loginOutput, Date.now())
-    }
-
-    await this.storage.put(LOGIN_KEY, { engineId, prompt } satisfies PendingLogin)
-    this.loginProcess = process
-
-    // Keep reading: a paste-back sign-in prints its token here. A failed exit is reported while
-    // this object stays in memory; a device sign-in's success is read from its login file.
-    void (async () => {
-      for (;;) {
+    try {
+      while (!prompt) {
         const { done, value } = await reader.read()
 
-        if (done) break
+        if (done || output.length + value.length > MAX_PROMPT_CHARS) {
+          throw new Error("The sign-in prompt was not available")
+        }
 
-        this.loginOutput += value
+        output += value
+        prompt = parseLoginPrompt(flow.kind, output, Date.now())
       }
 
-      const exitCode = await process.exitCode
+      await this.storage.put(LOGIN_KEY, { engineId, prompt } satisfies PendingLogin)
+    } catch {
+      process.kill()
+      reader.releaseLock()
 
-      if (this.loginProcess === process && exitCode !== 0) {
-        this.loginFailure = "Sign-in was cancelled or the code expired"
-      }
-    })()
+      throw new Error("Sign-in did not start. Try again.")
+    }
+
+    this.loginProcess = process
+
+    // Drain output so the CLI can finish, without retaining or exposing its diagnostics.
+    void this.watchLogin(process, reader)
 
     return prompt
   }
@@ -198,13 +205,30 @@ export class SandboxLogin {
     return { status: { state: "pending" }, loginFile: null }
   }
 
+  private async watchLogin(process: ExecProcess, reader: ReadableStreamDefaultReader<string>) {
+    try {
+      while (!(await reader.read()).done) {
+        // The login result is read from its file, not stdout.
+      }
+
+      const exitCode = await process.exitCode
+
+      if (this.loginProcess === process && exitCode !== 0) {
+        this.loginFailure = "Sign-in was cancelled or the code expired"
+      }
+    } catch {
+      if (this.loginProcess === process) this.loginFailure = "Sign-in was interrupted. Try again."
+    } finally {
+      reader.releaseLock()
+    }
+  }
+
   private async pendingLogin(): Promise<PendingLogin | null> {
     return (await this.storage.get<PendingLogin>(LOGIN_KEY)) ?? null
   }
 
   private async endLogin(): Promise<void> {
     this.loginProcess = null
-    this.loginOutput = ""
     this.loginFailure = null
     await this.storage.delete(LOGIN_KEY)
   }
