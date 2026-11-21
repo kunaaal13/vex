@@ -6,7 +6,7 @@ import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import { type BotHost, initialState } from "../host"
-import { listQueue, publishQueue, resumeQueue } from "./queue-state"
+import { listQueue, publishQueue, resumeQueue, steerQueue } from "./queue-state"
 import { finalizeTurn } from "./turn-finalization"
 
 const cleanup: (() => void)[] = []
@@ -189,4 +189,58 @@ test("receipt recovery never closes a newer open turn", async () => {
   expect(
     host.storage.sql.exec("SELECT ended_at, outcome FROM turns WHERE id = ?", turnId).one(),
   ).toEqual({ ended_at: 100, outcome: "done" })
+})
+
+test("a stale steer leaves the current turn and the rest of the queue alone", async () => {
+  const { host, threadId, turnId, broadcasts } = fixture()
+
+  let stopped = false
+
+  host.state.pausedQueues.add(threadId)
+
+  const before = listQueue(host, { threadId })
+  const [remaining] = before.items
+
+  if (!remaining) throw new Error("Expected a queued item")
+
+  await steerQueue(
+    host,
+    { threadId, id: remaining.id + 1 },
+    {
+      inject: async () => false,
+      stop: async () => {
+        stopped = true
+      },
+    },
+  )
+
+  expect(listQueue(host, { threadId })).toEqual(before)
+  expect(openTurnOf(host.storage, threadId)?.id).toBe(turnId)
+  expect(stopped).toBe(false)
+  expect(broadcasts).toHaveLength(0)
+})
+
+test("a queued item that could not be injected resumes that queue and stops the running turn", async () => {
+  const { host, threadId } = fixture()
+  const stopRequests: number[] = []
+
+  host.state.pausedQueues.add(threadId)
+
+  const [item] = listQueue(host, { threadId }).items
+
+  if (!item) throw new Error("Expected a queued item")
+
+  await steerQueue(
+    host,
+    { threadId, id: item.id },
+    {
+      inject: async () => false,
+      stop: async (id) => {
+        stopRequests.push(id)
+      },
+    },
+  )
+
+  expect(listQueue(host, { threadId }).paused).toBe(false)
+  expect(stopRequests).toEqual([threadId])
 })

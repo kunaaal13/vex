@@ -11,7 +11,7 @@ import { openTurnOf } from "@vex/server/chat/thread-store"
 import { append, publishUserTurn } from "../conversation/events"
 import type { BotHost } from "../host"
 import { settleCard } from "../tools/cards"
-import { publishQueue } from "./queue-state"
+import { publishQueue, steerQueue } from "./queue-state"
 
 /** Each chat's queue of waiting messages, Stop and Steer, and the watch on delegated turns. */
 
@@ -29,28 +29,11 @@ export async function stop(host: BotHost, input: ThreadIdInput): Promise<void> {
  * extension), and the message joins that turn's log. Otherwise, or with files attached, it moves
  * to the front and the running turn stops for it.
  */
-export async function steer(host: BotHost, input: QueuedItemInput): Promise<void> {
-  const { threadId, id } = QueuedItemInput.parse(input)
-  const injected = await steerIntoTurn(host, threadId, id)
-
-  if (injected) return
-
-  host.sql`UPDATE queued SET position =
-    COALESCE((SELECT MIN(position) FROM queued WHERE thread_id = ${threadId}), 0) - 1
-    WHERE id = ${id} AND thread_id = ${threadId}`
-
-  // Steering may await the runner while finalization fails. Only explicit resume closes it.
-  if (host.state.pendingClosures.has(threadId)) {
-    publishQueue(host, threadId)
-
-    return
-  }
-
-  host.state.pausedQueues.delete(threadId)
-  publishQueue(host, threadId)
-
-  if (openTurnOf(host.storage, threadId)) await stopThread(host, threadId)
-  else await drainQueue(host, threadId)
+export function steer(host: BotHost, input: QueuedItemInput): Promise<void> {
+  return steerQueue(host, input, {
+    inject: (threadId, id) => steerIntoTurn(host, threadId, id),
+    stop: (threadId) => stopThread(host, threadId),
+  })
 }
 
 /**

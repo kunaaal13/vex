@@ -1,7 +1,8 @@
-import type { ThreadQueue } from "@vex/core/chat/queue-schema"
+import { QueuedItemInput, type ThreadQueue } from "@vex/core/chat/queue-schema"
 import { ThreadIdInput } from "@vex/core/chat/schema"
 import type { ServerMessage } from "@vex/core/protocol/bot-socket"
 import { queuedAttachments } from "@vex/server/chat/attachment-cells"
+import { openTurnOf } from "@vex/server/chat/thread-store"
 
 import type { BotHost } from "../host"
 import { closeExecutionTurn } from "./close-turn"
@@ -33,6 +34,44 @@ export async function resumeQueue(host: QueueResumeHost, input: ThreadIdInput): 
   host.state.pausedQueues.delete(threadId)
   publishQueue(host, threadId)
   await host.drainQueue(threadId)
+}
+
+type QueueSteerHost = QueueStateHost & Pick<BotHost, "storage" | "drainQueue">
+
+interface QueueSteerExecution {
+  inject(threadId: number, id: number): Promise<boolean>
+  stop(threadId: number): Promise<void>
+}
+
+/** Promotes an item only if its running CLI did not take it. */
+export async function steerQueue(
+  host: QueueSteerHost,
+  input: QueuedItemInput,
+  execution: QueueSteerExecution,
+): Promise<void> {
+  const { threadId, id } = QueuedItemInput.parse(input)
+  const injected = await execution.inject(threadId, id)
+
+  if (injected) return
+
+  const [promoted] = host.sql<{ id: number }>`UPDATE queued SET position =
+    COALESCE((SELECT MIN(position) FROM queued WHERE thread_id = ${threadId}), 0) - 1
+    WHERE id = ${id} AND thread_id = ${threadId} RETURNING id`
+
+  if (!promoted) return
+
+  // Steering may await the runner while finalization fails. Only explicit resume closes it.
+  if (host.state.pendingClosures.has(threadId)) {
+    publishQueue(host, threadId)
+
+    return
+  }
+
+  host.state.pausedQueues.delete(threadId)
+  publishQueue(host, threadId)
+
+  if (openTurnOf(host.storage, threadId)) await execution.stop(threadId)
+  else await host.drainQueue(threadId)
 }
 
 /** Reads queued messages, retaining the pause while durable closure is unresolved. */
