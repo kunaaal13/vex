@@ -28,8 +28,8 @@ interface LoginContainer extends Pick<SandboxContainer, "run"> {
 }
 
 interface LoginStorage {
-  get<T>(key: string): Promise<T | undefined>
-  put<T>(key: string, value: T): Promise<void>
+  get(key: string): Promise<PendingLogin | undefined>
+  put(key: string, value: PendingLogin): Promise<void>
   delete(key: string): Promise<boolean>
 }
 
@@ -38,6 +38,7 @@ export class SandboxLogin {
   /** The sign-in CLI, while this object has stayed in memory since starting it. */
   private loginProcess: ExecProcess | null = null
   private loginFailure: string | null = null
+  private startingLogin: { engineId: string; prompt: Promise<LoginPrompt> } | null = null
 
   constructor(
     private readonly container: LoginContainer,
@@ -52,6 +53,26 @@ export class SandboxLogin {
    * sign-in survives this object being evicted.
    */
   async startLogin(engineId: string): Promise<LoginPrompt> {
+    const starting = this.startingLogin
+
+    if (starting) {
+      if (starting.engineId === engineId) return starting.prompt
+
+      throw new Error("Another sign-in is already starting.")
+    }
+
+    const prompt = this.launchLogin(engineId)
+
+    this.startingLogin = { engineId, prompt }
+
+    try {
+      return await prompt
+    } finally {
+      this.startingLogin = null
+    }
+  }
+
+  private async launchLogin(engineId: string): Promise<LoginPrompt> {
     const pending = await this.pendingLogin()
     const live = pending?.prompt.kind === "device" || this.loginProcess !== null
 
@@ -247,7 +268,7 @@ export class SandboxLogin {
   }
 
   private async pendingLogin(): Promise<PendingLogin | null> {
-    return (await this.storage.get<PendingLogin>(LOGIN_KEY)) ?? null
+    return (await this.storage.get(LOGIN_KEY)) ?? null
   }
 
   private async endLogin(): Promise<void> {

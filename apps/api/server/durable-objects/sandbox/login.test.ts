@@ -1,54 +1,74 @@
 import { expect, test } from "bun:test"
 
+import type { LoginPrompt } from "@vex/core/engines/cli-login"
 import { errorMessage } from "@vex/core/shared/errors"
 
 import { SandboxLogin } from "./login"
 
 function loginWithOutput(chunks: string[], keepOpen = false) {
   let stopped = false
-  let saved = false
+  let stored: { engineId: string; prompt: LoginPrompt } | undefined
+  let launches = 0
   const encoder = new TextEncoder()
-  const stdout = new ReadableStream<Uint8Array>({
-    start(controller) {
-      for (const text of chunks) {
-        controller.enqueue(encoder.encode(text))
-      }
 
-      if (!keepOpen) controller.close()
-    },
-  })
-  const process: ExecProcess = {
-    stdin: null,
-    stdout,
-    stderr: null,
-    pid: 1,
-    isPty: false,
-    exitCode: Promise.resolve(0),
-    output: async () => ({ stdout: new ArrayBuffer(0), stderr: new ArrayBuffer(0), exitCode: 0 }),
-    kill: () => {
-      stopped = true
-    },
-    resize: () => {},
+  function inContainer(): ExecProcess {
+    const stdout = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const text of chunks) {
+          controller.enqueue(encoder.encode(text))
+        }
+
+        if (!keepOpen) controller.close()
+      },
+    })
+
+    return {
+      stdin: null,
+      stdout,
+      stderr: null,
+      pid: 1,
+      isPty: false,
+      exitCode: Promise.resolve(0),
+      output: async () => ({ stdout: new ArrayBuffer(0), stderr: new ArrayBuffer(0), exitCode: 0 }),
+      kill: () => {
+        stopped = true
+      },
+      resize: () => {},
+    }
   }
+
   const login = new SandboxLogin(
     {
       run: async () => "",
       container: async () => ({
-        exec: async () => process,
+        exec: async () => {
+          launches += 1
+
+          return inContainer()
+        },
         setInactivityTimeout: async () => {},
       }),
     },
     {
-      get: async () => undefined,
-      put: async () => {
-        saved = true
+      get: async () => stored,
+      put: async (_key, value) => {
+        stored = value
       },
-      delete: async () => true,
+      delete: async () => {
+        stored = undefined
+
+        return true
+      },
     },
     20,
   )
 
-  return { login, stopped: () => stopped, saved: () => saved }
+  return {
+    login,
+    stopped: () => stopped,
+    saved: () => stored !== undefined,
+    launches: () => launches,
+  }
 }
 
 test("a CLI that exits before the sign-in prompt gets a safe retry message", async () => {
@@ -86,4 +106,31 @@ test("an unresponsive provider CLI times out and is stopped without saving a log
   expect(result).toBe("Sign-in did not start. Try again.")
   expect(stopped()).toBe(true)
   expect(saved()).toBe(false)
+})
+
+test("two windows starting device sign-in share one prompt and launch", async () => {
+  const { login, launches, saved } = loginWithOutput([
+    "Open https://example.com/device and enter TEST-CODE\n",
+  ])
+  const [first, second] = await Promise.all([login.startLogin("codex"), login.startLogin("codex")])
+
+  expect(first.code).toBe("TEST-CODE")
+  expect(second).toEqual(first)
+  expect(launches()).toBe(1)
+  expect(saved()).toBe(true)
+})
+
+test("a shared launch failure leaves a fresh sign-in free to start", async () => {
+  const { login, launches } = loginWithOutput(["Opening your browser…"])
+  const shared = await Promise.allSettled([login.startLogin("codex"), login.startLogin("codex")])
+
+  expect(shared.map((result) => result.status)).toEqual(["rejected", "rejected"])
+  expect(launches()).toBe(1)
+
+  const retry = await login
+    .startLogin("codex")
+    .catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))
+
+  expect(retry).toBe("Sign-in did not start. Try again.")
+  expect(launches()).toBe(2)
 })
