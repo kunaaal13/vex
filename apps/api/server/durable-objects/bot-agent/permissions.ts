@@ -18,6 +18,7 @@ import {
   type HistoryObservation,
   type PermissionEvalContext,
 } from "@vex/core/rules/context"
+import { readBareConfirmation } from "@vex/core/rules/conversation"
 import {
   evaluatePermission,
   type EvaluatePermissionInput,
@@ -27,7 +28,7 @@ import type { ToolDef } from "@vex/core/tools/schema"
 import { hasKey, isNonEmptyString, isString } from "@vex/core/utils/guards"
 import type { JsonValue } from "@vex/core/utils/json"
 import { createCloudGuardianReviewers } from "@vex/engines/permission-review"
-import { threadMessages, threadToolEventsTail } from "@vex/server/chat/history-store"
+import { permissionHistory, threadToolEventsTail } from "@vex/server/chat/history-store"
 import {
   consumePendingConsent,
   recentPermissionAudits,
@@ -47,103 +48,6 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   })
 
   return { promise, resolve }
-}
-
-const UNTRUSTED_MESSAGE_PREFIX =
-  /^\[(?:Email|Webhook|From\s|Request from\s|Answer from\s|Tool|Delivery body\s|Attached file\s|Watching|Diagnosis)/i
-
-const ROOM_HEADER_PREFIX = /^\[Room\s+"[^"]+":/i
-const ROOM_USER_LINE = /^User:\s*(.*)$/
-const ROOM_SPEAKER_LINE = /^[A-Z][\w .-]{0,40}:\s/
-const SYNTHETIC_CLIENT_PREFIXES = [
-  "continue:",
-  "edge:",
-  "relay:",
-  "desk-",
-  "check:",
-  "hook:",
-  "routine:",
-  "limit:",
-  "link:",
-  "opinion:",
-  "side:",
-  "room:",
-  "branch:",
-  "mcp:",
-]
-
-/** Whether a turn's `clientId` represents a synthetic/automated wake rather than direct human chat. */
-export function isSyntheticTurnClientId(clientId: string | null): boolean {
-  if (!clientId) return false
-
-  for (const prefix of SYNTHETIC_CLIENT_PREFIXES) {
-    if (clientId.startsWith(prefix)) return true
-  }
-
-  return false
-}
-
-/** Extracts only the human user's words from a Room turn block, treating bot lines as untrusted. */
-export function extractRoomHumanText(roomTurnText: string): string {
-  const lines = roomTurnText.split("\n")
-  const userLines: string[] = []
-  let capturingUser = false
-
-  for (const line of lines) {
-    const userMatch = ROOM_USER_LINE.exec(line)
-
-    if (userMatch) {
-      capturingUser = true
-      const body = userMatch[1]?.trim()
-
-      if (body) userLines.push(body)
-
-      continue
-    }
-
-    if (line.startsWith("[") || ROOM_SPEAKER_LINE.test(line)) {
-      capturingUser = false
-      continue
-    }
-
-    if (capturingUser && line.trim()) {
-      userLines.push(line.trim())
-    }
-  }
-
-  return userLines.join("\n").trim()
-}
-
-/**
- * Separates trusted human user intent from untrusted external or inter-bot messages embedded in a
- * thread's user-slot event (`background`, `speaker`, `[… · information]`, or `[Room …]` blocks).
- */
-export function extractTrustedUserText(
-  message: { text: string; speaker?: unknown },
-  background: boolean,
-): { trusted: string | null; untrusted: string | null } {
-  const trimmed = message.text.trim()
-
-  if (!trimmed) return { trusted: null, untrusted: null }
-
-  if (background || message.speaker !== undefined) {
-    return { trusted: null, untrusted: trimmed }
-  }
-
-  if (ROOM_HEADER_PREFIX.test(trimmed)) {
-    const humanOnly = extractRoomHumanText(trimmed)
-
-    return {
-      trusted: humanOnly || null,
-      untrusted: trimmed,
-    }
-  }
-
-  if (trimmed.includes("· information]") || UNTRUSTED_MESSAGE_PREFIX.test(trimmed)) {
-    return { trusted: null, untrusted: trimmed }
-  }
-
-  return { trusted: trimmed, untrusted: null }
 }
 
 function formatUntrustedToolSnippet(toolName: string, output: JsonValue): string {
@@ -227,24 +131,28 @@ export function buildPermissionEvalContext(
 ): PermissionEvalContext {
   const redactor = host.state?.redactions.get(turn.turnId)?.redactor
   const safe = (text: string) => redactor?.text(text) ?? text
-  const messages = threadMessages(host.storage, turn.threadId)
+  const messages = permissionHistory(host.storage, turn.threadId, 14)
   const trustedUserMessages: string[] = []
   const untrustedObservations: string[] = [...turn.untrustedObservations]
   const history: HistoryObservation[] = []
 
-  for (const message of messages.slice(-14)) {
-    if (message.role === "user") {
-      const split = extractTrustedUserText(message, turn.background)
+  for (const { message, ownerAuthored } of messages) {
+    const text = message.text.trim()
 
-      if (split.trusted) {
-        trustedUserMessages.push(split.trusted)
-        history.push({ role: "user", text: split.trusted, untrusted: false })
-      } else if (split.untrusted) {
-        untrustedObservations.push(split.untrusted)
-        history.push({ role: "system", text: split.untrusted, untrusted: true })
-      }
-    } else if (message.text.trim()) {
-      history.push({ role: "assistant", text: message.text.trim(), untrusted: false })
+    if (!text) continue
+
+    if (message.role !== "user") {
+      history.push({ role: "assistant", text, untrusted: true })
+
+      continue
+    }
+
+    if (ownerAuthored && !turn.background && readBareConfirmation(text) === "none") {
+      trustedUserMessages.push(text)
+      history.push({ role: "user", text, untrusted: false })
+    } else {
+      untrustedObservations.push(text)
+      history.push({ role: "system", text, untrusted: true })
     }
   }
 

@@ -16,7 +16,7 @@ import type { BackgroundTurn, BackgroundTurnInput, GuestEngine, TurnTools } from
 
 export interface BotState {
   /** Desk actions' tools waiting for their chat's next foreground turn (`deskRun`), by thread. */
-  deskAllows: Map<number, string>
+  deskAllows: Map<string, string>
   /** Commitment checks waiting for their chat's next background turn (`runCommitmentCheck`). */
   checkTurns: Map<number, string>
   /**
@@ -113,7 +113,7 @@ export interface BotHost {
 /** The state a new BotAgent starts with. */
 export function initialState(): BotState {
   return {
-    deskAllows: new Map<number, string>(),
+    deskAllows: new Map<string, string>(),
     checkTurns: new Map<number, string>(),
     guestTurns: new Map<number, GuestEngine>(),
     waiting: new Map<string, (decision: CardDecision, reason?: string, reply?: string) => void>(),

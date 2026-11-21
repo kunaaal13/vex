@@ -13,6 +13,8 @@ export const UserMessageEvent = z.object({
   type: z.literal("user_msg"),
   text: z.string().max(MAX_MESSAGE_LENGTH),
   clientId: ClientId,
+  /** Set by the server for text received from the signed-in owner's composer. */
+  ownerAuthored: z.literal(true).optional(),
   /** References only; the bytes live in R2. */
   attachments: AttachmentRefs.optional(),
   /** Set when someone else said it in the user's place: a second opinion's guest or conclusions. */

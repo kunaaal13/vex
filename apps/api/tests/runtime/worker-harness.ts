@@ -94,6 +94,7 @@ export async function startWorker(
   accountUsage = false,
   fastUploadSweep = false,
   github?: GitHubFixtureBindings,
+  previousMasterKey?: string,
 ) {
   const built = await buildWorker(directory)
   let source = fastUploadSweep
@@ -137,6 +138,8 @@ export async function startWorker(
   if (github) {
     for (const [name, value] of Object.entries(github)) providers[name] = { type: "text", value }
   }
+
+  if (previousMasterKey) providers.MASTER_KEY_PREVIOUS = { type: "text", value: previousMasterKey }
 
   if (buyer?.composioKey) providers.COMPOSIO_API_KEY = { type: "text", value: buyer.composioKey }
 
@@ -318,7 +321,10 @@ export async function startWorker(
                     return Response.json({ exists: !!(await env.BLOBS.head('u/' + name + '/attachments/' + params.get('head'))) })
                   }
                   const agent = env.BOT_AGENT.getByName(name)
-                  if (new URL(request.url).searchParams.has("start")) {
+                  if (params.has("mcpMessage")) {
+                    return Response.json(await agent.mcpMessage(await request.json()))
+                  }
+                  if (params.has("start")) {
                     await agent.fetch("https://localhost/")
                   }
                   return Response.json(await agent.attachmentIds())

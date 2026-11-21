@@ -33,6 +33,25 @@ verify_archive() {
   (cd "$staging" && printf '%s  runner.tar.gz\n' "$digest" | sha256sum --check --status)
 }
 
+# The bundle embeds the verifier. Running from a trusted checkout can use its source file.
+prepare_verifier() {
+  local source_script=${BASH_SOURCE[0]:-}
+  verifier="$staging/release-auth.js"
+  cat >"$verifier" <<'VEX_RUNNER_VERIFIER_EOF'
+VEX_RUNNER_RELEASE_AUTH_SOURCE
+VEX_RUNNER_VERIFIER_EOF
+  if [[ $(head -n 1 -- "$verifier") == VEX_RUNNER_RELEASE_AUTH_* ]]; then
+    [[ -n $source_script ]] || fail 'The Vex release verifier is missing.'
+    verifier="$(dirname -- "$source_script")/release-auth.ts"
+    [[ -f $verifier ]] || fail 'The Vex release verifier is missing.'
+  fi
+}
+
+record_verified_release() {
+  bun --no-env-file "$verifier" record "$runner_home" "$staging/release.json" "$staging/release.sig" "$staging/accepted.json" ||
+    fail 'Could not record the verified Vex runner release.'
+}
+
 # flock is absent on macOS. mkdir also serializes installs across both platforms.
 acquire_lock() {
   local dir="$1/install.lock.d"
@@ -86,12 +105,15 @@ main() {
   local foreground=false
   local uninstall=false
   local update=false
+  local signed=false
   local service_available=true
   local digest='VEX_RUNNER_ARCHIVE_SHA256'
   local runner_home="$HOME/.vex/runner"
   local release="$runner_home/$digest"
   local pairing_code
-  local arg uid
+  local arg uid file
+  local verifier verified version actual_version recorded
+  local protocols='=https,http'
 
   if [[ ${1:-} == https://* || ${1:-} == http://* ]]; then
     origin=$1
@@ -109,10 +131,12 @@ main() {
       --foreground) foreground=true ;;
       --uninstall) uninstall=true ;;
       --update-only) update=true ;;
+      --require-signed) signed=true ;;
       --help|-h)
         printf '%s\n' 'Usage: install.sh [Vex origin] [--browser|--headless] [--repair] [--foreground]' \
           'Use --pair to enter a legacy pairing token.' \
           'Use --pair-stdin to read a pairing token from stdin without prompts.' \
+          'Use --require-signed with an independently configured release trust file.' \
           'Use --uninstall to stop the login service and clear its local pairing.'
         return
         ;;
@@ -170,19 +194,41 @@ main() {
     fail 'A Vex runner install is already in progress. If one was interrupted, check ~/.vex/runner/install.lock.d.'
   staging=$(mktemp -d "$runner_home/.install.XXXXXXXX")
 
-  if [[ $update == true ]]; then
-    digest=$(curl --proto '=https,http' -fsS --connect-timeout 10 --max-time 20 --max-filesize 256 \
-      "$origin/runner/release.sha256") || fail 'Could not check for a Vex update.'
-    [[ $digest =~ ^[0-9a-f]{64}$ ]] || fail 'Vex returned an invalid release.'
-    if [[ $(readlink "$runner_home/current" || true) == "$digest" ]]; then
+  local trust="$runner_home/release-trust.json"
+  local state="$runner_home/signed-release.json"
+  if [[ $update == true || -e $trust || -L $trust || -e $state || -L $state ]]; then
+    signed=true
+  fi
+  if [[ $signed == true ]]; then
+    [[ -f $trust && $origin == https://* ]] ||
+      fail 'Install the trusted Vex release key independently and use HTTPS.'
+    protocols='=https'
+    prepare_verifier
+    for file in release.json release.sig; do
+      curl --disable --proto '=https' -fsS --connect-timeout 10 --max-time 20 --max-filesize 8192 \
+        -o "$staging/$file" "$origin/runner/$file" || fail 'Could not download the signed Vex release.'
+    done
+    verified=$(bun --no-env-file "$verifier" verify "$runner_home" "$staging/release.json" "$staging/release.sig") ||
+      fail 'Could not authenticate the Vex runner release.'
+    IFS=' ' read -r digest version recorded <<<"$verified"
+    [[ $digest =~ ^[0-9a-f]{64}$ && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+      fail 'Vex returned an invalid release.'
+    release="$runner_home/$digest"
+    if [[ -d $release && $recorded != recorded ]] && { ! cmp -s "$staging/release.json" "$release/.signed-release.json" ||
+      ! cmp -s "$staging/release.sig" "$release/.signed-release.sig"; }; then
+      fail 'This release folder has no matching verified receipt. Move it aside before retrying.'
+    fi
+    if [[ $update == true && -f $release/main.js && $(readlink "$runner_home/current" || true) == "$digest" ]]; then
+      record_verified_release
       printf '%s\n' 'Vex is up to date.'
       return
     fi
-    release="$runner_home/$digest"
+  else
+    [[ $digest =~ ^[0-9a-f]{64}$ ]] || fail 'This installer needs a trusted Vex release or its built-in checksum.'
   fi
 
   if [[ ! -d $release ]]; then
-    curl --proto '=https,http' -fsS --retry 2 --connect-timeout 10 --max-time 90 --max-filesize 25000000 -o "$staging/runner.tar.gz" \
+    curl --disable --proto "$protocols" -fsS --retry 2 --connect-timeout 10 --max-time 90 --max-filesize 25000000 -o "$staging/runner.tar.gz" \
       "$origin/runner/vex-runner.tar.gz"
     verify_archive "$staging" "$digest" ||
       fail 'The runner download failed its integrity check. Run the install command again.'
@@ -191,10 +237,15 @@ main() {
     tar -xzf "$staging/runner.tar.gz" -C "$staging/release"
     [[ -x $staging/release/vex && -f $staging/release/install.sh ]] ||
       fail 'The runner release is incomplete.'
+    actual_version=$(bun --no-env-file "$staging/release/main.js" --version)
+    if [[ $signed == true ]]; then
+      [[ $actual_version == "$version" ]] || fail 'The runner version differs from its signed release.'
+      cp -- "$staging/release.json" "$staging/release/.signed-release.json"
+      cp -- "$staging/release.sig" "$staging/release/.signed-release.sig"
+    fi
     if [[ $uninstall != true ]]; then
       bun --no-env-file "$staging/release/main.js" install-adapters
     fi
-    bun --no-env-file "$staging/release/main.js" --version >/dev/null
     if [[ $uninstall == true ]]; then
       release="$staging/release"
     else
@@ -207,6 +258,10 @@ main() {
   if [[ $uninstall == true ]]; then
     VEX_RUNNER_INSTALLER_PID=$$ bun --no-env-file "$release/main.js" uninstall
     return
+  fi
+
+  if [[ $signed == true ]]; then
+    record_verified_release
   fi
 
   if [[ $update == true ]]; then

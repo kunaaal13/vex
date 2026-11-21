@@ -20,6 +20,8 @@ function hubSql(storage: DurableObjectStorage): HubCredentialsDependencies["sql"
   }
 }
 
+const emptyMcpRotation = async () => ({ current: 0, resealed: 0, unverified: 0 })
+
 test("credentials and browser sign-ins survive master-key rotation with grants intact", async () => {
   const { storage, close } = sqliteStorage()
 
@@ -35,7 +37,7 @@ test("credentials and browser sign-ins survive master-key rotation with grants i
       sql,
       storage,
       env: { MASTER_KEY: oldMaster },
-      openSite: (site) => browser.openSite(site),
+      verifyMcpTokens: emptyMcpRotation,
       refreshModels: (engine) => {
         refreshed.push(engine.id)
       },
@@ -97,7 +99,7 @@ test("credentials and browser sign-ins survive master-key rotation with grants i
       sql,
       storage,
       env: { MASTER_KEY: newMaster, MASTER_KEY_PREVIOUS: oldMaster },
-      openSite: (site) => rotatedBrowser.openSite(site),
+      verifyMcpTokens: emptyMcpRotation,
       refreshModels: (engine) => {
         refreshed.push(engine.id)
       },
@@ -185,7 +187,7 @@ test("a custom endpoint keeps its URL and key together, and only that URL", asyn
           return master
         },
       },
-      openSite: async () => null,
+      verifyMcpTokens: emptyMcpRotation,
       refreshModels: () => undefined,
       checkKey: async () => null,
     })
@@ -234,7 +236,7 @@ test("a custom endpoint keeps its URL and key together, and only that URL", asyn
       sql,
       storage,
       env: { MASTER_KEY: newMaster, MASTER_KEY_PREVIOUS: master },
-      openSite: async () => null,
+      verifyMcpTokens: emptyMcpRotation,
       refreshModels: () => undefined,
       checkKey: async () => null,
     })
@@ -251,7 +253,7 @@ test("a custom endpoint keeps its URL and key together, and only that URL", asyn
       sql,
       storage,
       env: { MASTER_KEY: newMaster },
-      openSite: async () => null,
+      verifyMcpTokens: emptyMcpRotation,
       refreshModels: () => undefined,
       checkKey: async () => null,
     })

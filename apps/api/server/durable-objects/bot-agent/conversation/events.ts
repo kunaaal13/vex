@@ -241,8 +241,11 @@ export function startUserTurn(
   text: string,
   clientId: string,
   attachments: readonly AttachmentRef[] = [],
+  ownerAuthored = false,
 ): number {
-  const admitted = admitUserTurn(host.storage, threadId, text, clientId, attachments)
+  const admitted = admitUserTurn(host.storage, threadId, text, clientId, attachments, {
+    ownerAuthored,
+  })
 
   publishUserTurn(host, admitted)
 

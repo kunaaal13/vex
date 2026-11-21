@@ -45,6 +45,8 @@ export function callSocket(
     | "engineLoginStatus"
     | "setApiKey"
     | "removeApiKey"
+    | "replaceSecret"
+    | "deleteSecret"
     | "setCustomProvider"
     | "connectMcpServer"
     | "connectPlugin"

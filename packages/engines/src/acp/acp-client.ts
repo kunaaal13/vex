@@ -198,12 +198,6 @@ export async function runAcpTurn(
         await bridge.event(event)
     })
     .onRequest("session/request_permission", async ({ params }) => {
-      // The CLI's own approval for a Vex tool (Codex in read-only mode asks before MCP calls,
-      // untitled): the gateway applies Vex's rules and card to that call, so this one is allowed.
-      if (updates.hidden.has(params.toolCall.toolCallId)) {
-        return permissionResponse(params.options, true)
-      }
-
       // Stop answers a waiting ask with `cancelled`, as ACP asks of a client cancelling a turn.
       const answer = await Promise.race([
         bridge.permission(permissionAsk(params, turn.cwd)),

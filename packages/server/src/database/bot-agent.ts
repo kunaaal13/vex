@@ -483,6 +483,7 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     result TEXT NOT NULL, PRIMARY KEY (thread_id, delivery_key)
   )`,
   `ALTER TABLE routines ADD COLUMN limit_retry_token TEXT`,
+  `ALTER TABLE queued ADD COLUMN owner_authored INTEGER NOT NULL DEFAULT 0`,
 ]
 
 /** A side chat's row (`side_chats`). */

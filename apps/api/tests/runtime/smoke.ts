@@ -10,6 +10,7 @@ import { checkAccountUsageShards } from "./account-usage-shards"
 import { checkAttachmentGc } from "./attachment-gc"
 import { checkAttentionTools } from "./attention-tools"
 import { checkConnections } from "./connections"
+import { checkCredentialRotation } from "./credential-rotation"
 import { checkDeskDecisions } from "./desk-decisions"
 import { checkGitHubAutomation } from "./github-automation"
 import { checkGitHubCi } from "./github-ci"
@@ -40,6 +41,7 @@ await checkAttachmentGc(await mkdtemp(join(directory, "attachment-gc-")))
 await checkPaidBuyer(await mkdtemp(join(directory, "buyer-")))
 await checkConnections(await mkdtemp(join(directory, "connections-")))
 await checkSecurity(await mkdtemp(join(directory, "security-")))
+await checkCredentialRotation(await mkdtemp(join(directory, "credential-rotation-")))
 await checkRunnerPairing(await mkdtemp(join(directory, "runner-pairing-")))
 await checkManagedComputer(await mkdtemp(join(directory, "managed-computer-")))
 await checkObsidian(await mkdtemp(join(directory, "obsidian-")))

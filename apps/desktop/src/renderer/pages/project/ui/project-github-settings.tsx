@@ -42,7 +42,8 @@ const AuthorizeQuery = z.strictObject({
   code_challenge_method: z.literal("S256"),
 })
 const RUN_TIME = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" })
-const RUN_LINK = "rounded-sm underline underline-offset-2 focus-visible:focus-ring"
+const RUN_LINK =
+  "rounded-sm underline underline-offset-2 focus-visible:focus-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center"
 const RUN_STATUS = {
   queued: "Queued",
   running: "Running",
@@ -233,6 +234,7 @@ function NativeCiRun({
   onTokenChange: (expiresAt: number | null) => void
 }) {
   const active = run.status === "queued" || run.status === "running"
+  const status = run.status === "completed" && run.exitCode !== 0 ? "failed" : run.status
 
   return (
     <SettingsRow
@@ -248,7 +250,7 @@ function NativeCiRun({
       }
       description={run.exitCode === null ? undefined : `Exit code ${run.exitCode}`}
       status={
-        <RunDetails status={RUN_STATUS[run.status]} timestamp={run.updatedAt} sha={run.headSha} />
+        <RunDetails status={RUN_STATUS[status]} timestamp={run.updatedAt} sha={run.headSha} />
       }
       control={
         active ? (
@@ -263,7 +265,7 @@ function NativeCiRun({
     >
       {run.output ? (
         <details className="mt-2 text-sm">
-          <summary className="w-fit cursor-pointer rounded-sm focus-visible:focus-ring">
+          <summary className="w-fit cursor-pointer rounded-sm focus-visible:focus-ring pointer-coarse:min-h-11 pointer-coarse:content-center">
             View output
           </summary>
           <p className="my-2 text-xs text-muted-foreground">
@@ -282,8 +284,10 @@ function NativeCiRun({
   )
 }
 
-function nativeCiLabel(enabled: boolean, seen: boolean) {
+function nativeCiLabel(enabled: boolean, seen: boolean, unavailable: boolean) {
   if (!enabled) return "Off"
+
+  if (unavailable) return "Unavailable"
 
   return seen ? "Runner seen recently" : "Waiting for runner"
 }
@@ -308,7 +312,8 @@ function NativeCiSettings({
   const descriptionId = useId()
 
   const enabled = ci.runnerId !== null
-  const seen = enabled && !unavailableReason && ci.runnerSeen
+  const unavailable = unavailableReason !== null
+  const seen = enabled && !unavailable && ci.runnerSeen
 
   return (
     <SettingsSection title="Native CI" className="not-first:mt-0">
@@ -328,7 +333,7 @@ function NativeCiSettings({
           status={
             <output>
               <SettingsStatus tone={seen ? "success" : "muted"}>
-                {nativeCiLabel(enabled, seen)}
+                {nativeCiLabel(enabled, seen, unavailable)}
               </SettingsStatus>
             </output>
           }
@@ -337,7 +342,7 @@ function NativeCiSettings({
               aria-label="Run native CI"
               aria-describedby={descriptionId}
               checked={enabled}
-              disabled={busy || (!enabled && unavailableReason !== null)}
+              disabled={busy || (!enabled && unavailable)}
               onCheckedChange={setEnabled}
             />
           }
@@ -349,7 +354,7 @@ function NativeCiSettings({
             run={run}
             repositoryUrl={repositoryUrl}
             projectId={projectId}
-            canIssue={enabled && !unavailableReason && !busy}
+            canIssue={enabled && !unavailable && !busy}
             onTokenChange={(expiresAt) => onTokenChange(run.id, expiresAt)}
           />
         ))}
@@ -381,6 +386,8 @@ export function ProjectGithubSettings({
     ? `${GITHUB_ORIGIN}/${encodeURIComponent(connection.owner)}/${encodeURIComponent(connection.name)}`
     : null
   const canConnect = Boolean(data?.available && !connection && !project.archived)
+  const connected = Boolean(data?.available && connection)
+  const connectionStatus = connection ? "Connected" : "Not connected"
 
   const connect = useActionMutation({
     mutationFn: async ({ repository: selectedRepository, install }: RepositoryConnection) => {
@@ -490,13 +497,17 @@ export function ProjectGithubSettings({
           <SettingsRow
             title={repository ?? "Pull request automation"}
             logo={<ServiceLogo name="GitHub" />}
-            description={connection ? `Default branch: ${connection.defaultBranch}` : undefined}
-            status={
+            description={
               connection ? (
-                <SettingsStatus tone="success">Connected</SettingsStatus>
-              ) : (
-                <SettingsStatus>{data.available ? "Not connected" : "Unavailable"}</SettingsStatus>
-              )
+                <span>
+                  Default branch: <span className="break-all">{connection.defaultBranch}</span>
+                </span>
+              ) : undefined
+            }
+            status={
+              <SettingsStatus tone={connected ? "success" : "muted"}>
+                {data.available ? connectionStatus : "Unavailable"}
+              </SettingsStatus>
             }
             control={
               connection ? (
@@ -546,8 +557,11 @@ export function ProjectGithubSettings({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={status.isFetching}
-                  onClick={() => void status.refetch()}
+                  aria-disabled={status.isFetching}
+                  className="aria-disabled:cursor-default aria-disabled:opacity-64"
+                  onClick={() => {
+                    if (!status.isFetching) void status.refetch()
+                  }}
                 >
                   Refresh
                 </Button>

@@ -66,19 +66,22 @@ test("unmount retires an in-flight poll", async () => {
 })
 
 test("a failed tick is caught and polling continues", async () => {
-  let calls = 0
+  const recovered = Promise.withResolvers<string>()
+  let firstTick = true
 
-  const { unmount } = renderHook(() =>
+  renderHook(() =>
     useAsyncPoll(async () => {
-      calls += 1
+      if (firstTick) {
+        firstTick = false
 
-      throw new Error("offline")
+        throw new Error("offline")
+      }
+
+      recovered.resolve("polled again")
     }, 5),
   )
 
-  await act(async () => {
-    await Bun.sleep(40)
-  })
-  unmount()
-  expect(calls).toBeGreaterThan(1)
+  const result = await recovered.promise
+
+  expect(result).toBe("polled again")
 })

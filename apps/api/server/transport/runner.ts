@@ -80,7 +80,10 @@ export async function runner(request: Request, env: Env, url: URL): Promise<Resp
 
   const installer = url.pathname === "/runner/install.sh" || url.pathname === "/runner/install.ps1"
 
-  const release = url.pathname === "/runner/release.sha256"
+  const release =
+    url.pathname === "/runner/release.sha256" ||
+    url.pathname === "/runner/release.json" ||
+    url.pathname === "/runner/release.sig"
 
   if (installer || release || url.pathname === "/runner/vex-runner.tar.gz") {
     if (request.method !== "GET" && request.method !== "HEAD") {
@@ -94,11 +97,13 @@ export async function runner(request: Request, env: Env, url: URL): Promise<Resp
     }
 
     const response = new Response(asset.body, asset)
+    let contentType = "application/gzip"
 
-    response.headers.set(
-      "Content-Type",
-      installer || release ? "text/plain; charset=utf-8" : "application/gzip",
-    )
+    if (installer || release) contentType = "text/plain; charset=utf-8"
+
+    if (url.pathname === "/runner/release.json") contentType = "application/json; charset=utf-8"
+
+    response.headers.set("Content-Type", contentType)
     response.headers.set("X-Content-Type-Options", "nosniff")
     response.headers.set("Cache-Control", "no-store")
 

@@ -8,7 +8,7 @@ import { publishThreads } from "./conversation/events"
 import type { BotHost } from "./host"
 
 /**
- * A message from an MCP client, as the user: into `threadId`, or the client's own chat
+ * A message from an MCP client: into `threadId`, or the client's own chat
  * ("MCP · <client>"). Queued when the chat is busy. Waits up to `MCP_WAIT_MS` for the reply.
  */
 export async function mcpMessage(
@@ -25,7 +25,11 @@ export async function mcpMessage(
   status: "replied" | "working" | "queued"
 }> {
   const threadId = input.threadId ?? mcpThread(host, input.client)
-  const { turnId } = await send(host, { threadId, text: input.text, clientId: input.clientId })
+  const { turnId } = await send(
+    host,
+    { threadId, text: input.text, clientId: input.clientId },
+    "automation",
+  )
 
   if (turnId === null) return { threadId, reply: null, status: "queued" }
 

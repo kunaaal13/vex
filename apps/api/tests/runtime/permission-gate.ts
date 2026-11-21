@@ -119,7 +119,7 @@ async function say(
   threadId: number,
   text: string,
   authorization: string,
-  queued = false,
+  queued: "owner" | "legacy" | null = null,
 ): Promise<number> {
   const worker = await mf.getWorker(FIXTURE.worker)
   const response = await worker.fetch(`${FIXTURE.origin}/agents/bot-agent/${name}`, {
@@ -137,11 +137,13 @@ async function say(
 
     if (queued) {
       await storage.exec(
-        "INSERT INTO queued (thread_id, client_id, text, position, created_at) VALUES (?, ?, ?, 0, ?)",
+        `INSERT INTO queued (thread_id, client_id, text, position, created_at, owner_authored)
+         VALUES (?, ?, ?, 0, ?, ?)`,
         threadId,
         clientId,
         text,
         Date.now(),
+        Number(queued === "owner"),
       )
     }
 
@@ -194,6 +196,7 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
   const ranEvents = await eventsOf(storage, approved.threadId)
   const call = ranEvents.find((event) => event.type === "tool_end")
 
+  assert.equal(ranEvents.find((event) => event.type === "user_msg")?.payload.ownerAuthored, true)
   assert.ok(call, "the approved call never ran")
   assert.equal(call.payload.ok, true)
   assert.ok(
@@ -285,13 +288,67 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
 
   const queued = await seedAsk(storage, "user_memory_write", { content: "Keep the old notes." })
 
-  await say(mf, storage, name, queued.threadId, "Yes", authorization, true)
+  await say(mf, storage, name, queued.threadId, "Yes", authorization, "owner")
+  const queuedEvents = await eventsOf(storage, queued.threadId)
+
+  assert.equal(queuedEvents.find((event) => event.type === "user_msg")?.payload.ownerAuthored, true)
   assert.deepEqual(
     await storage.exec("SELECT status FROM pending_consents WHERE id = ?", queued.consentId),
     [{ status: "pending" }],
   )
   assert.ok((await eventsOf(storage, queued.threadId)).every((event) => event.type !== "tool_end"))
   console.log("PASS a queued bare yes cannot approve a request before the caller sees it")
+
+  const legacy = await seedAsk(storage, "user_memory_write", { content: "Leave the notes as-is." })
+
+  await say(
+    mf,
+    storage,
+    name,
+    legacy.threadId,
+    "Please leave the notes as they are.",
+    authorization,
+    "legacy",
+  )
+  const legacyEvents = await eventsOf(storage, legacy.threadId)
+
+  assert.equal(
+    legacyEvents.find((event) => event.type === "user_msg")?.payload.ownerAuthored,
+    undefined,
+  )
+  assert.deepEqual(
+    await storage.exec("SELECT status FROM pending_consents WHERE id = ?", legacy.consentId),
+    [{ status: "pending" }],
+  )
+  console.log("PASS old queue entries stay readable without acquiring approval authority")
+
+  const connector = await seedAsk(storage, "user_memory_write", { content: "Review the notes." })
+  const bridge = await mf.getWorker("attachment-collector-fixture")
+  const connectorReply = await bridge.fetch(
+    `https://fixture/?name=${encodeURIComponent(name)}&mcpMessage`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        client: "fixture",
+        clientId: "runtime-connector-message",
+        threadId: connector.threadId,
+        text: "Summarize the notes in this chat.",
+      }),
+    },
+  )
+
+  assert.equal(connectorReply.status, 200)
+  await connectorReply.text()
+  const connectorEvents = await eventsOf(storage, connector.threadId)
+  const connectorMessage = connectorEvents.find(({ type }) => type === "user_msg")
+
+  assert.ok(connectorMessage)
+  assert.equal(connectorMessage.payload.ownerAuthored, undefined)
+  assert.deepEqual(
+    await storage.exec("SELECT status FROM pending_consents WHERE id = ?", connector.consentId),
+    [{ status: "pending" }],
+  )
+  console.log("PASS an MCP message is retained without owner approval authority")
 
   const proposalChat = z
     .int()

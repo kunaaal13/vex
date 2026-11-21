@@ -60,8 +60,14 @@ export async function steer(host: BotHost, input: QueuedItemInput): Promise<void
 async function steerIntoTurn(host: BotHost, threadId: number, id: number): Promise<boolean> {
   const turn = [...host.state.running.values()].find((running) => running.threadId === threadId)
 
-  const [item] = host.sql<{ text: string; client_id: string; attachments: string | null }>`
-    SELECT text, client_id, attachments FROM queued WHERE id = ${id} AND thread_id = ${threadId}`
+  const [item] = host.sql<{
+    text: string
+    client_id: string
+    attachments: string | null
+    owner_authored: number
+  }>`
+    SELECT text, client_id, attachments, owner_authored FROM queued
+    WHERE id = ${id} AND thread_id = ${threadId}`
 
   if (!turn?.cli || !item || queuedAttachments(item.attachments).length > 0) return false
 
@@ -77,10 +83,12 @@ async function steerIntoTurn(host: BotHost, threadId: number, id: number): Promi
   // The CLI has the message; the turn it joined may have ended while the answer came back, and
   // its log still records it there.
   host.sql`DELETE FROM queued WHERE id = ${id}`
+  host.state.deskAllows.delete(item.client_id)
   append(host, threadId, turn.turnId, {
     type: "user_msg",
     text: item.text,
     clientId: item.client_id,
+    ownerAuthored: item.owner_authored === 1 ? true : undefined,
   })
   turn.lastActivity = Date.now()
   publishQueue(host, threadId)
@@ -91,7 +99,11 @@ async function steerIntoTurn(host: BotHost, threadId: number, id: number): Promi
 export function unqueue(host: BotHost, input: QueuedItemInput): void {
   const { threadId, id } = QueuedItemInput.parse(input)
 
-  host.sql`DELETE FROM queued WHERE id = ${id} AND thread_id = ${threadId}`
+  const [removed] = host.sql<{ client_id: string }>`
+    DELETE FROM queued WHERE id = ${id} AND thread_id = ${threadId} RETURNING client_id`
+
+  if (removed) host.state.deskAllows.delete(removed.client_id)
+
   publishQueue(host, threadId)
 }
 
@@ -102,8 +114,8 @@ export function unqueue(host: BotHost, input: QueuedItemInput): void {
 export function updateQueued(host: BotHost, input: UpdateQueuedInput): void {
   const { threadId, id, text } = UpdateQueuedInput.parse(input)
 
-  const [item] = host.sql<{ attachments: string | null }>`
-    SELECT attachments FROM queued WHERE id = ${id} AND thread_id = ${threadId}`
+  const [item] = host.sql<{ attachments: string | null; client_id: string }>`
+    SELECT attachments, client_id FROM queued WHERE id = ${id} AND thread_id = ${threadId}`
 
   if (!item) throw socketError("not_found", "That message already started or left the queue")
 
@@ -112,6 +124,7 @@ export function updateQueued(host: BotHost, input: UpdateQueuedInput): void {
   }
 
   host.sql`UPDATE queued SET text = ${text} WHERE id = ${id} AND thread_id = ${threadId}`
+  host.state.deskAllows.delete(item.client_id)
   publishQueue(host, threadId)
 }
 
@@ -198,8 +211,9 @@ export async function drainQueue(host: BotHost, threadId: number): Promise<void>
     text: string
     client_id: string
     attachments: string | null
+    owner_authored: number
   }>`
-    SELECT id, text, client_id, attachments FROM queued WHERE thread_id = ${threadId}
+    SELECT id, text, client_id, attachments, owner_authored FROM queued WHERE thread_id = ${threadId}
     ORDER BY position, id LIMIT 1`
 
   if (!next) return
@@ -213,7 +227,7 @@ export async function drainQueue(host: BotHost, threadId: number): Promise<void>
       next.text,
       next.client_id,
       queuedAttachments(next.attachments),
-      next.id,
+      { queuedId: next.id, ownerAuthored: next.owner_authored === 1 },
     )
   } catch (cause) {
     host.state.pausedQueues.add(threadId)

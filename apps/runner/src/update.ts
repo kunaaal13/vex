@@ -1,12 +1,15 @@
-import { existsSync, readlinkSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, join } from "node:path"
 
 import { errorMessage } from "@vex/core/utils/errors"
+import { isObject } from "@vex/core/utils/guards"
 import type { RunnerHandle } from "@vex/runner/runner"
 
 const INSTALL_DIR = join(homedir(), ".vex", "runner")
 const DISABLED = join(INSTALL_DIR, "no-auto-update")
+const TRUST = join(INSTALL_DIR, "release-trust.json")
+const SIGNED_STATE = join(INSTALL_DIR, "signed-release.json")
 const RELEASE_ID = /^[0-9a-f]{64}$/
 const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000
 const RETRY_INTERVAL_MS = 15 * 60 * 1000
@@ -27,17 +30,29 @@ function selectedRelease(): string | null {
   try {
     const selected = readlinkSync(join(INSTALL_DIR, "current"))
 
-    return RELEASE_ID.test(selected) ? selected : null
+    if (!RELEASE_ID.test(selected)) return null
+
+    if (!existsSync(TRUST) && !existsSync(SIGNED_STATE)) return selected
+
+    const state: unknown = JSON.parse(readFileSync(SIGNED_STATE, "utf8"))
+
+    return isObject(state) && state.sha256 === selected ? selected : null
   } catch {
     return null
   }
 }
 
 async function stageRelease(url: string, release: string, quiet: boolean): Promise<void> {
-  // Use the paired server selected at install and the same lock, checksum and staging as install.sh.
-  const origin = new URL(url).origin
+  if (!existsSync(TRUST)) throw new Error("Configure the trusted Vex release key before updating.")
+
+  const server = URL.parse(url)
+
+  if (!server || server.protocol !== "https:" || server.username || server.password)
+    throw new Error("Vex runner updates require an HTTPS pairing.")
+
+  // The installed verifier uses the pairing's origin and the shared installer lock.
   const installer = join(INSTALL_DIR, release, "install.sh")
-  const child = Bun.spawn(["/bin/bash", installer, origin, "--update-only"], {
+  const child = Bun.spawn(["/bin/bash", installer, server.origin, "--update-only"], {
     stdout: quiet ? "ignore" : "inherit",
     stderr: quiet ? "ignore" : "inherit",
   })
@@ -94,7 +109,7 @@ export function watchRunnerUpdates(runner: RunnerHandle, url: string): () => voi
       return
     }
 
-    if (existsSync(DISABLED) || Date.now() < nextCheck) return
+    if (!existsSync(TRUST) || existsSync(DISABLED) || Date.now() < nextCheck) return
 
     checking = true
     nextCheck = Date.now() + UPDATE_INTERVAL_MS + Math.random() * 30 * 60 * 1000

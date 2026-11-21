@@ -27,9 +27,10 @@ For grounded reviews, keep logs private and treat repository content and command
 
 ## Protect production releases
 
-1. As the repository owner, protect `main` with pull request reviews and the `verify` status check.
-2. Create the `production` GitHub Actions environment. Set **Deployment branches and tags** to **Selected branches and tags** and add one **Branch** rule for `main`. Scope `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_DEPLOY_TOKEN` to this environment. Limit the token to the production Cloudflare resources.
-3. Set the repository variable `VEX_AUTO_DEPLOY=true` after the environment is ready. The release workflow checks the protected branch and the pre-existing environment before scheduling deployment. It checks the environment identity and main commit again before using deploy credentials.
+1. Protect `main` with a branch protection rule. Require a fresh PR approval and an up-to-date `verify` check issued by GitHub Actions. Apply the rule to administrators, with no bypass list, force pushes, or branch deletion. Store a repository-scoped Administration read token as `VEX_RELEASE_POLICY_TOKEN`.
+2. Create the `production` environment. Require a reviewer other than the workflow initiator, disable admin bypass, and allow only the `main` branch. Scope `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_DEPLOY_TOKEN` to this environment. Keep auto-deploy off if the repository plan cannot enforce required reviewers.
+3. Set the production variable `VEX_RUNNER_RELEASE_TRUST` to the runner public trust JSON. An independent signer verifies the release candidate from the successful `verify` job, signs its runner archive, and supplies `release.json` and `release.sig` as assets of the GitHub release tagged `runner-<commit-sha>`. Keep the private signing key outside GitHub Actions and Cloudflare app deployment. See [runner trust setup](../apps/runner/README.md#update-the-runner).
+4. Set `VEX_AUTO_DEPLOY=true` after testing the protected flow in staging. The deploy job checks current branch protection, the environment, and recorded approval for the run. It verifies the artifact and runner signature before deployment. Migrations must already be applied. The app and site deploy separately, followed by their smoke checks. To retry, start a new workflow run and get a fresh approval.
 
 ## Use a dedicated Linux CI computer
 

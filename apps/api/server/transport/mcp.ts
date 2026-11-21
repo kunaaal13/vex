@@ -108,9 +108,6 @@ function vexMcpApi(env: Env, { userId, client }: z.infer<typeof McpProps>): VexM
 
       return { chatId: result.threadId, reply: result.reply, status: result.status }
     },
-    answerCard: async (botId, cardId, allow) => {
-      await (await bot(botId)).answer({ cardId, decision: allow ? "allow" : "deny" })
-    },
     runRoutine: async (botId, routineId) => ({
       chatId: (await (await bot(botId)).runRoutineNow({ id: routineId })).threadId,
     }),

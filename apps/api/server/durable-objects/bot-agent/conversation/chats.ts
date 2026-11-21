@@ -381,7 +381,7 @@ export function toolCall(host: BotHost, input: ToolCallInput): ToolCallDetail {
 export async function send(
   host: BotHost,
   input: SendInput,
-  source: "composer" | "desk-decision" = "composer",
+  source: "composer" | "automation",
 ): Promise<{ turnId: number | null }> {
   const parsed = SendInput.safeParse(input)
 
@@ -416,7 +416,9 @@ export async function send(
 
       if (queue?.repeated) return { turnId: null }
 
-      if (source === "composer") {
+      const ownerAuthored = source === "composer"
+
+      if (ownerAuthored) {
         const answered = answerFromComposer(host, {
           threadId,
           text,
@@ -434,16 +436,17 @@ export async function send(
       ) {
         const files = attachments.length > 0 ? JSON.stringify(attachments) : null
 
-        host.sql`INSERT OR IGNORE INTO queued (thread_id, text, client_id, position, created_at, attachments)
+        host.sql`INSERT OR IGNORE INTO queued
+        (thread_id, text, client_id, position, created_at, attachments, owner_authored)
       SELECT ${threadId}, ${text}, ${clientId},
         COALESCE((SELECT MAX(position) FROM queued WHERE thread_id = ${threadId}), 0) + 1,
-        ${Date.now()}, ${files}`
+        ${Date.now()}, ${files}, ${Number(ownerAuthored)}`
         publishQueue(host, threadId)
 
         return { turnId: null }
       }
 
-      const turnId = startUserTurn(host, threadId, text, clientId, attachments)
+      const turnId = startUserTurn(host, threadId, text, clientId, attachments, ownerAuthored)
 
       // "Compact first": the summary is in place before the turn reads the chat.
       const run = parsed.data.compact

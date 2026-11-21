@@ -17,6 +17,16 @@ const installers = ["install.sh", "install.ps1"]
 
 /** The token in each installer that the archive's digest replaces. */
 const digestPlaceholder = "VEX_RUNNER_ARCHIVE_SHA256"
+const verifierPlaceholder = "VEX_RUNNER_RELEASE_AUTH_SOURCE"
+
+async function bundledInstaller(installer: string, verifier: string): Promise<string> {
+  const template = await Bun.file(join(runner, "scripts", installer)).text()
+
+  if (!template.includes(digestPlaceholder) || !template.includes(verifierPlaceholder))
+    throw new Error(`Missing release metadata fields in ${installer}`)
+
+  return template.replace(verifierPlaceholder, () => verifier.trimEnd())
+}
 
 async function stageRuntime(): Promise<void> {
   const lock: unknown = Bun.JSONC.parse(await Bun.file(join(runtime, "bun.lock")).text())
@@ -57,8 +67,20 @@ try {
 
   if (!result.success) throw new AggregateError(result.logs, "Could not bundle the runner")
 
+  const auth = await Bun.build({
+    entrypoints: [join(runner, "scripts", "release-auth.ts")],
+    target: "bun",
+    minify: true,
+  })
+  const verifier = auth.outputs[0]
+
+  if (!auth.success || !verifier)
+    throw new AggregateError(auth.logs, "Could not bundle release auth")
+
+  const verifierSource = await verifier.text()
+
   await stageRuntime()
-  await copyFile(join(runner, "scripts", "install.sh"), join(staging, "install.sh"))
+  await Bun.write(join(staging, "install.sh"), await bundledInstaller("install.sh", verifierSource))
   await copyFile(join(runner, "scripts", "vex"), join(staging, "vex"))
   await chmod(join(staging, "vex"), 0o700)
   await Promise.all(files.map((file) => utimes(join(staging, file), 0, 0)))
@@ -79,12 +101,12 @@ try {
 
   await Bun.write(join(out, "vex-runner.tar.gz"), gzip)
   await Bun.write(join(out, "release.sha256"), `${sha256}\n`)
+  await Promise.all(
+    ["release.json", "release.sig"].map((file) => rm(join(out, file), { force: true })),
+  )
 
   for (const installer of installers) {
-    const script = await Bun.file(join(runner, "scripts", installer)).text()
-
-    if (!script.includes(digestPlaceholder))
-      throw new Error(`Missing archive checksum in ${installer}`)
+    const script = await bundledInstaller(installer, verifierSource)
 
     await Bun.write(join(out, installer), script.replace(digestPlaceholder, sha256))
   }
