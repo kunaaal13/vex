@@ -366,6 +366,7 @@ interface CliDiscoveryFixture {
   sandboxModels?: (engineId: string, credentials: AcpCredentials) => Promise<AcpModel[]>
   onlineRunnerFor?: (engineId: RunnerEngine) => Promise<string | null>
   runnerModels?: (runnerId: string, engineId: RunnerEngine) => Promise<AcpModel[]>
+  loadModelFacts?: ConstructorParameters<typeof HubEngines>[0]["loadModelFacts"]
 }
 
 function unexpectedCliDiscovery(): never {
@@ -424,7 +425,7 @@ function enginesRecording(db: ReturnType<typeof fixture>, cli?: CliDiscoveryFixt
     getApiKey: cli?.getApiKey ?? (async (provider) => readUsageLogin(db, provider)),
     customCredential: async () => null,
     customProvider: () => null,
-    loadModelFacts: async () => null,
+    loadModelFacts: cli?.loadModelFacts ?? (async () => null),
   })
 
   return { engines, tasks }
@@ -579,6 +580,53 @@ test("CLI discovery does not dispatch an obsolete credential opened during prepa
     db.close()
   }
 })
+
+test.each(["discovered", "stored"] as const)(
+  "the picker drops %s models if the login changes while facts load",
+  async (source) => {
+    const db = fixture()
+    const readingFacts = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    const { engines } = enginesRecording(db, {
+      sandboxModels: async (_engineId, credentials) => {
+        const login = credentials.codexAuth
+
+        if (!login) throw new Error("Expected fixture login")
+
+        return [{ id: login, name: login }]
+      },
+      loadModelFacts: async () => {
+        readingFacts.resolve()
+        await resume.promise
+
+        return null
+      },
+    })
+
+    try {
+      setUsageLogin(db, "codex-auth", 1)
+
+      if (source === "stored") engines.noteCliModels("codex", [{ id: "fixture-1", name: "Old" }])
+
+      const listing = engines.listModels({ engineId: "codex" })
+
+      await readingFacts.promise
+      setUsageLogin(db, "codex-auth", 2)
+      // Hosted login replacement also drops the saved list in the credential store.
+      db.sql`DELETE FROM model_lists WHERE engine_id = 'codex'`
+      resume.resolve()
+
+      expect(await listing).toEqual([])
+      expect((await engines.listModels({ engineId: "codex" })).map(({ id }) => id)).toEqual([
+        "default",
+        "fixture-2",
+      ])
+    } finally {
+      resume.resolve()
+      db.close()
+    }
+  },
+)
 
 function saveWorkersModels(db: ReturnType<typeof fixture>, models: unknown, at = Date.now()) {
   db.sql`INSERT INTO model_lists (engine_id, models, fetched_at)

@@ -61,6 +61,11 @@ interface PreparedPlanUsage {
   usage: PlanUsage | null
 }
 
+interface VersionedModelList {
+  version: string | null
+  models: ModelInfo[]
+}
+
 interface EngineCapabilities {
   env: Pick<Env, "SANDBOX" | "RUNNER_HUB" | "AI">
   name(): string
@@ -423,7 +428,7 @@ export class HubEngines {
     return row?.revision ?? null
   }
 
-  private async fetchAndStoreModels(engine: EngineProfile): Promise<ModelInfo[] | null> {
+  private async fetchAndStoreModels(engine: EngineProfile): Promise<VersionedModelList | null> {
     const version = this.modelCredentialVersion(engine)
     const models = await this.fetchModels(engine, version)
 
@@ -431,7 +436,7 @@ export class HubEngines {
 
     if (models && models.length > 0) this.saveModels(engine.id, models)
 
-    return models ?? []
+    return { version, models: models ?? [] }
   }
 
   private saveModels(engineId: string, models: readonly ModelInfo[]): void {
@@ -508,14 +513,18 @@ export class HubEngines {
 
     if (!engine) throw new Error(`Unknown engine: ${engineId}`)
 
-    const models = await this.storedModels(engine)
+    const list = await this.storedModels(engine)
+
+    if (!list) return []
 
     // The picker offers what a bot can run a turn on; the stored row keeps every model and its
     // flag, so the turn gate can still answer for one the picker no longer shows.
-    return this.attachFacts(
+    const models = await this.attachFacts(
       engineId,
-      engine.keyProvider === null ? toolCallingModels(models) : models,
+      engine.keyProvider === null ? toolCallingModels(list.models) : list.models,
     )
+
+    return this.modelCredentialVersion(engine) === list.version ? models : []
   }
 
   /**
@@ -550,12 +559,13 @@ export class HubEngines {
   }
 
   /** An engine's list: the stored copy at once, a stale one refreshed behind the reply. */
-  private async storedModels(engine: EngineProfile): Promise<ModelInfo[]> {
+  private async storedModels(engine: EngineProfile): Promise<VersionedModelList | null> {
     const [row] = this.deps.sql<{ models: string; fetched_at: number }>`
       SELECT models, fetched_at FROM model_lists WHERE engine_id = ${engine.id}`
 
     // Stale-while-revalidate: a saved list comes back at once; an old one is refreshed behind it.
     if (row) {
+      const version = this.modelCredentialVersion(engine)
       const models = ModelInfo.array().parse(JSON.parse(row.models))
       const age = Date.now() - row.fetched_at
 
@@ -564,14 +574,14 @@ export class HubEngines {
 
       if (age > MODEL_LIST_TTL_MS || thin) this.refreshModels(engine)
 
-      return models
+      return { version, models }
     }
 
-    const models = await this.fetchAndStoreModels(engine)
+    const list = await this.fetchAndStoreModels(engine)
 
-    if (models !== null || !engine.keyProvider) return models ?? []
+    if (list !== null || !engine.keyProvider) return list
 
     // A replacement may have won while discovery was in flight. Read the current connection once.
-    return (await this.fetchAndStoreModels(engine)) ?? []
+    return this.fetchAndStoreModels(engine)
   }
 }
