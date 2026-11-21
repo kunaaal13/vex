@@ -181,10 +181,10 @@ export interface RoutineLimitRetryPayload {
   identity?: { threadId: number; createdAt: number }
 }
 
-/** The current routine this alarm may resume, including the existing one-off token exception. */
-export function routineForLimitRetry(
+/** The current routine an alarm may run, including its own auto-paused one-off token. */
+export function routineForScheduledRun(
   storage: DurableObjectStorage,
-  { id, identity, token }: RoutineLimitRetryPayload,
+  { id, identity, token }: Pick<RoutineLimitRetryPayload, "id" | "identity" | "token">,
 ): RoutineRow | null {
   const row = routineRow(storage, id)
 

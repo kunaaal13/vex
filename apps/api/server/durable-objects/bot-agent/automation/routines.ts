@@ -45,7 +45,7 @@ import {
   pauseRoutineWithReason,
   quietHoursOf,
   recordRoutineRun,
-  routineForLimitRetry,
+  routineForScheduledRun,
   routineIdentityCurrent,
   type RoutineLimitRetryPayload,
   routineRow,
@@ -224,6 +224,10 @@ export async function runRoutine(
 
   if (!row || row.paused === 1 || row.next_at !== payload.at) return
 
+  const target: Pick<RoutineLimitRetryPayload, "id" | "identity" | "token"> = {
+    id: row.id,
+    identity: { threadId: row.thread_id, createdAt: row.created_at },
+  }
   const nextAt = nextRunOutsideQuiet(
     RoutineSchedule.parse(JSON.parse(row.schedule)),
     quietHoursOf(row),
@@ -237,10 +241,13 @@ export async function runRoutine(
     const token = crypto.randomUUID()
 
     host.sql`UPDATE routines SET limit_retry_token = ${token} WHERE id = ${row.id}`
+    target.token = token
     row = { ...row, limit_retry_token: token }
   } else {
     setRoutineNext(host.storage, row.id, nextAt)
     await host.schedule(new Date(nextAt), "runRoutine", { id: row.id, at: nextAt })
+
+    if (!routineForScheduledRun(host.storage, target)) return
   }
 
   // Woken long after the run was due (asleep or down): skip it unless the routine asks for one
@@ -256,7 +263,11 @@ export async function runRoutine(
   }
 
   // The user paused the whole bot: this run is skipped and logged; the schedule carries on.
-  if (await botPaused(host)) {
+  const paused = await botPaused(host)
+
+  if (!routineForScheduledRun(host.storage, target)) return
+
+  if (paused) {
     recordRoutineRun(host.storage, row.id, {
       at: Date.now(),
       outcome: "skipped",
@@ -299,6 +310,8 @@ export async function runRoutine(
   }
 
   if (check.prompt !== null) {
+    if (!routineForScheduledRun(host.storage, target)) return
+
     await fireRoutine(host, row, payload.at, check.prompt)
 
     return
@@ -536,7 +549,7 @@ export async function runRoutineAfterLimit(
   host: BotHost,
   payload: RoutineLimitRetryPayload,
 ): Promise<void> {
-  const initial = routineForLimitRetry(host.storage, payload)
+  const initial = routineForScheduledRun(host.storage, payload)
 
   if (!initial || (!payload.token && openTurnOf(host.storage, initial.thread_id))) return
 
@@ -546,7 +559,7 @@ export async function runRoutineAfterLimit(
     : { ...payload, identity: { threadId: initial.thread_id, createdAt: initial.created_at } }
 
   const paused = await botPaused(host)
-  const row = routineForLimitRetry(host.storage, retry)
+  const row = routineForScheduledRun(host.storage, retry)
 
   if (!row) return
 

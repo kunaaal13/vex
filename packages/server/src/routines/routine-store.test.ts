@@ -11,7 +11,7 @@ import {
   insertRoutine,
   pauseRoutineWithReason,
   recordRoutineRun,
-  routineForLimitRetry,
+  routineForScheduledRun,
   routineIdentityCurrent,
   routineRow,
   routineRuns,
@@ -234,12 +234,12 @@ function watchRow(storage: DurableObjectStorage, id: number) {
   return row
 }
 
-describe("usage-limit retry identity", () => {
+describe("scheduled routine eligibility", () => {
   test("a bound retry keeps its routine, while an old unbound alarm can still find the initial row", () => {
     const storage = setup()
     const id = insertRoutine(storage, WATCH_FIELDS, 1, 100, 1)
     const legacy = { id, at: 100 }
-    const initial = routineForLimitRetry(storage, legacy)
+    const initial = routineForScheduledRun(storage, legacy)
 
     if (!initial) throw new Error("Expected the initial retry row")
 
@@ -248,43 +248,43 @@ describe("usage-limit retry identity", () => {
       identity: { threadId: initial.thread_id, createdAt: initial.created_at },
     }
 
-    expect(routineForLimitRetry(storage, bound)).toEqual(initial)
+    expect(routineForScheduledRun(storage, bound)).toEqual(initial)
     expect(
-      routineForLimitRetry(storage, { ...bound, identity: { threadId: 2, createdAt: 1 } }),
+      routineForScheduledRun(storage, { ...bound, identity: { threadId: 2, createdAt: 1 } }),
     ).toBeNull()
     expect(
-      routineForLimitRetry(storage, { ...bound, identity: { threadId: 1, createdAt: 2 } }),
+      routineForScheduledRun(storage, { ...bound, identity: { threadId: 1, createdAt: 2 } }),
     ).toBeNull()
 
     deleteRoutine(storage, id)
-    expect(routineForLimitRetry(storage, bound)).toBeNull()
+    expect(routineForScheduledRun(storage, bound)).toBeNull()
     expect(insertRoutine(storage, WATCH_FIELDS, 1, 200, 2)).toBe(id)
-    expect(routineForLimitRetry(storage, bound)).toBeNull()
-    expect(routineForLimitRetry(storage, legacy)?.created_at).toBe(2)
+    expect(routineForScheduledRun(storage, bound)).toBeNull()
+    expect(routineForScheduledRun(storage, legacy)?.created_at).toBe(2)
   })
 
-  test("a user pause blocks a retry, except for the current token on a finished one-off", () => {
+  test("a user pause blocks a scheduled run; only the exact one-off token allows an auto-paused run", () => {
     const storage = setup()
     const id = insertRoutine(storage, WATCH_FIELDS, 1, 100, 1)
     const legacy = { id, at: 100 }
     const bound = { ...legacy, identity: { threadId: 1, createdAt: 1 } }
     const token = "fixture-retry-token"
 
-    expect(routineForLimitRetry(storage, bound)).not.toBeNull()
+    expect(routineForScheduledRun(storage, bound)).not.toBeNull()
     setRoutinePaused(storage, id, true)
-    expect(routineForLimitRetry(storage, bound)).toBeNull()
+    expect(routineForScheduledRun(storage, bound)).toBeNull()
 
     pauseRoutineWithReason(storage, id, ONCE_DONE)
     storage.sql.exec("UPDATE routines SET limit_retry_token = ? WHERE id = ?", token, id)
 
-    expect(routineForLimitRetry(storage, bound)).toBeNull()
-    expect(routineForLimitRetry(storage, { ...bound, token })?.paused).toBe(1)
-    expect(routineForLimitRetry(storage, { ...legacy, token })?.paused).toBe(1)
-    expect(routineForLimitRetry(storage, { ...bound, token: "older-token" })).toBeNull()
+    expect(routineForScheduledRun(storage, bound)).toBeNull()
+    expect(routineForScheduledRun(storage, { ...bound, token })?.paused).toBe(1)
+    expect(routineForScheduledRun(storage, { ...legacy, token })?.paused).toBe(1)
+    expect(routineForScheduledRun(storage, { ...bound, token: "older-token" })).toBeNull()
 
     setRoutinePaused(storage, id, true)
 
-    expect(routineForLimitRetry(storage, { ...bound, token })).toBeNull()
+    expect(routineForScheduledRun(storage, { ...bound, token })).toBeNull()
   })
 })
 
