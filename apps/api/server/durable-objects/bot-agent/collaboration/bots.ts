@@ -1,6 +1,7 @@
 import type { HtmlView } from "@vex/core/attachments/html-view-schema"
 import type { AttachmentRef } from "@vex/core/attachments/schema"
 import { parseBotAgentName } from "@vex/core/auth/access"
+import type { Room } from "@vex/core/rooms/schema"
 import { queuedAttachments, storedViews } from "@vex/server/chat/attachment-cells"
 import {
   createThread,
@@ -8,6 +9,7 @@ import {
   renameThread,
   threadExists,
 } from "@vex/server/chat/thread-store"
+import { getAgentByName } from "agents/routing"
 
 import { withAttachmentPins } from "../../attachment-pins"
 import { publishThreads } from "../conversation/events"
@@ -59,6 +61,17 @@ export function roomThread(host: BotHost, room: { id: number; name: string }): n
   return threadId
 }
 
+async function readRoomRoster(
+  env: Env,
+  userId: string,
+  roomId: number,
+): Promise<Room["botIds"] | null> {
+  const hub = await getAgentByName(env.USER_HUB, userId)
+  const room = await hub.getRoom(roomId)
+
+  return room?.botIds ?? null
+}
+
 /**
  * A room's turn for this bot (DO RPC from its RoomAgent): `text` is what the room said since this
  * bot last spoke. Runs in the room's chat here as a normal turn, so asks open approval cards the
@@ -72,12 +85,19 @@ export async function roomMessage(
   text: string,
   clientId: string,
   attachments: readonly AttachmentRef[] = [],
+  readRoster = readRoomRoster,
 ): Promise<{ text: string; files: AttachmentRef[]; views: HtmlView[] } | null> {
   const owner = parseBotAgentName(host.name)
 
   if (!owner) throw new Error("This bot cannot take files")
 
   return withAttachmentPins(host.env, owner.userId, attachments, async (files) => {
+    // The room queued this turn using an earlier roster. Check after attachment preparation.
+    const roster = await readRoster(host.env, owner.userId, room.id).catch(() => null)
+
+    if (!roster?.includes(owner.botId))
+      throw new Error("Could not confirm this bot is still in the room.")
+
     const threadId = roomThread(host, room)
 
     const run = await host.backgroundTurn({
