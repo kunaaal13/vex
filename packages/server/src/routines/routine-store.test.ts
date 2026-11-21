@@ -5,9 +5,11 @@ import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import {
+  clearRunClientId,
   deleteRoutine,
   insertRoutine,
   recordRoutineRun,
+  routineIdentityCurrent,
   routineRow,
   routineRuns,
   runsInFlight,
@@ -171,6 +173,44 @@ describe("runs in flight", () => {
     deleteRoutine(storage, id)
 
     expect(routineRuns(storage, insertRoutine(storage, fields, 1, 100, 0))).toEqual([])
+  })
+
+  test("a current routine clears its exact marker but a prior completion cannot clear the newer marker", () => {
+    const storage = setup()
+    const id = insertRoutine(storage, WATCH_FIELDS, 1, 100, 1)
+    const row = watchRow(storage, id)
+    const earlier = `routine:${id}:100`
+    const later = `routine:${id}:200`
+
+    setRunClientId(storage, id, earlier)
+    setRunClientId(storage, id, later)
+
+    expect(routineIdentityCurrent(storage, row)).toBe(true)
+    expect(clearRunClientId(storage, row, earlier)).toBe(false)
+    expect(watchRow(storage, id).run_client_id).toBe(later)
+    expect(clearRunClientId(storage, row, later)).toBe(true)
+    expect(watchRow(storage, id).run_client_id).toBeNull()
+  })
+
+  test("a deleted routine cannot clear a replacement's marker even if both markers match", () => {
+    const storage = setup()
+    const id = insertRoutine(storage, WATCH_FIELDS, 1, 100, 1)
+    const old = watchRow(storage, id)
+    const clientId = `routine:${id}:100`
+
+    setRunClientId(storage, id, clientId)
+    deleteRoutine(storage, id)
+
+    expect(routineIdentityCurrent(storage, old)).toBe(false)
+    expect(clearRunClientId(storage, old, clientId)).toBe(false)
+
+    storage.sql.exec("INSERT INTO threads (id, title, created_at) VALUES (2, 'Replacement', 1)")
+    expect(insertRoutine(storage, WATCH_FIELDS, 2, 100, 1)).toBe(id)
+    setRunClientId(storage, id, clientId)
+
+    expect(routineIdentityCurrent(storage, old)).toBe(false)
+    expect(clearRunClientId(storage, old, clientId)).toBe(false)
+    expect(watchRow(storage, id).run_client_id).toBe(clientId)
   })
 })
 

@@ -172,6 +172,26 @@ export function routineRow(storage: DurableObjectStorage, id: number): RoutineRo
   return row ? RoutineRow.parse(row) : null
 }
 
+type RoutineIdentity = Pick<RoutineRow, "id" | "thread_id" | "created_at">
+
+const ROUTINE_IDENTITY = "id = ? AND thread_id = ? AND created_at = ?"
+
+function routineIdentityBindings(row: RoutineIdentity) {
+  return [row.id, row.thread_id, row.created_at] as const
+}
+
+/** Whether the same routine still owns this row, even when SQLite may reuse its id. */
+export function routineIdentityCurrent(
+  storage: DurableObjectStorage,
+  expected: RoutineIdentity,
+): boolean {
+  const rows = storage.sql
+    .exec(`SELECT 1 FROM routines WHERE ${ROUTINE_IDENTITY}`, ...routineIdentityBindings(expected))
+    .toArray()
+
+  return rows.length > 0
+}
+
 export function insertRoutine(
   storage: DurableObjectStorage,
   routine: RoutineFields,
@@ -242,19 +262,15 @@ export function updateRoutine(
   )
 }
 
-type WatchSnapshot = Pick<
-  RoutineRow,
-  "id" | "thread_id" | "created_at" | "watch" | "watch_hash" | "watch_text" | "checked_at"
->
+type WatchSnapshot = RoutineIdentity &
+  Pick<RoutineRow, "watch" | "watch_hash" | "watch_text" | "checked_at">
 
-const WATCH_SNAPSHOT = `id = ? AND thread_id = ? AND created_at = ? AND watch IS ?
+const WATCH_SNAPSHOT = `${ROUTINE_IDENTITY} AND watch IS ?
   AND watch_hash IS ? AND watch_text IS ? AND checked_at IS ?`
 
 function watchSnapshotBindings(row: WatchSnapshot) {
   return [
-    row.id,
-    row.thread_id,
-    row.created_at,
+    ...routineIdentityBindings(row),
     row.watch,
     row.watch_hash,
     row.watch_text,
@@ -304,6 +320,21 @@ export function setRoutinePaused(storage: DurableObjectStorage, id: number, paus
 /** A routine's run in flight (its client id, before the turn starts), or null once it is logged. */
 export function setRunClientId(storage: DurableObjectStorage, id: number, clientId: string | null) {
   storage.sql.exec("UPDATE routines SET run_client_id = ? WHERE id = ?", clientId, id)
+}
+
+/** Clears only the matching routine's own run marker, never a replacement or newer run. */
+export function clearRunClientId(
+  storage: DurableObjectStorage,
+  expected: RoutineIdentity,
+  clientId: string,
+): boolean {
+  const updated = storage.sql.exec(
+    `UPDATE routines SET run_client_id = NULL WHERE ${ROUTINE_IDENTITY} AND run_client_id = ?`,
+    ...routineIdentityBindings(expected),
+    clientId,
+  )
+
+  return updated.rowsWritten === 1
 }
 
 /** Routines with a run still in flight: after a restart, runs the restart cut off. */

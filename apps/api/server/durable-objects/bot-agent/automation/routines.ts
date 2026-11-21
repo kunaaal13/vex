@@ -38,12 +38,14 @@ import { recentActivity, threadMessages, turnOfClientId } from "@vex/server/chat
 import { createThread, openTurnOf, renameThread } from "@vex/server/chat/thread-store"
 import type { RoutineRow } from "@vex/server/database/bot-agent"
 import {
+  clearRunClientId,
   deleteRoutine,
   insertRoutine,
   markRoutineRun,
   pauseRoutineWithReason,
   quietHoursOf,
   recordRoutineRun,
+  routineIdentityCurrent,
   routineRow,
   routineRows,
   routineRuns,
@@ -196,9 +198,7 @@ export function runRoutineNow(host: BotHost, input: RoutineIdInput) {
       const check = await checkWatch(host, row, true).catch(() => null)
 
       if (check === "stale" || !watchCheckCurrent(host, row, check) || check?.prompt === null) {
-        host.sql`UPDATE routines SET run_client_id = NULL WHERE id = ${row.id}
-          AND thread_id = ${row.thread_id} AND created_at = ${row.created_at}
-          AND run_client_id = ${clientId}`
+        clearRunClientId(host.storage, row, clientId)
 
         return
       }
@@ -381,6 +381,8 @@ export async function fireRoutine(
   at: number,
   prompt: string,
 ): Promise<void> {
+  if (!routineIdentityCurrent(host.storage, row)) return
+
   const clientId = runClientId(row.id, at)
 
   // Stored before the turn starts and cleared once the run is logged: a restart in between leaves
@@ -390,7 +392,7 @@ export async function fireRoutine(
   try {
     await runAndLog(host, row, prompt, clientId)
   } finally {
-    setRunClientId(host.storage, row.id, null)
+    clearRunClientId(host.storage, row, clientId)
   }
 }
 
@@ -416,6 +418,9 @@ async function runAndLog(
   if (row.check_in === 1) turn.quiet = isQuietReply
 
   const run = await host.backgroundTurn(turn)
+
+  // The old thread keeps its turn, but a replacement routine must not inherit its result.
+  if (!routineIdentityCurrent(host.storage, row)) return
 
   if (run.status === "busy") {
     recordRoutineRun(host.storage, row.id, {
@@ -463,6 +468,8 @@ async function runAndLog(
       callId: ROUTINE_FAILED_CALL,
       card: routineFailureCard({ name: row.name, prompt: row.prompt }, error),
     })
+
+    if (!routineIdentityCurrent(host.storage, row)) return
   }
 
   if (failures >= MAX_FAILURES) {
