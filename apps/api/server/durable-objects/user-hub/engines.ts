@@ -1,4 +1,4 @@
-import type { AcpCredentials } from "@vex/core/engines/acp-profiles"
+import { type AcpCredentials, CLI_CREDENTIAL_PROVIDERS } from "@vex/core/engines/acp-profiles"
 import {
   CUSTOM_ENGINE_ID,
   ENGINES,
@@ -90,11 +90,6 @@ interface EngineCapabilities {
 const MODEL_LIST_TTL_MS = 6 * 60 * 60_000
 const PLAN_USAGE_TTL_MS = 2 * 60_000
 const BOT_PLAN_USAGE_TTL_MS = 10 * 60_000
-
-const CLI_CREDENTIAL_PROVIDERS = {
-  codex: { hosted: "codex-auth", fallback: "openai" },
-  "claude-code": { hosted: "claude-auth", fallback: "anthropic" },
-} as const
 
 const PLAN_ENGINES = [
   { engineId: "claude-code", provider: "claude-auth", read: readClaudeUsage },

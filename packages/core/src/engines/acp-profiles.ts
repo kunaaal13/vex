@@ -1,3 +1,6 @@
+import type { RunnerEngine } from "@vex/core/protocol/runner"
+import type { ApiKeyProvider } from "@vex/core/vault/key-schema"
+
 /**
  * How each CLI engine starts inside the sandbox, as data. `secret` is the user's sealed login
  * for that engine (opened by the hub just before the turn); it never leaves this setup.
@@ -24,6 +27,17 @@ export interface AcpCredentials {
   /** Fallback for Claude Code without a Claude plan login. */
   anthropicKey?: string | null
 }
+
+interface CliCredentialProviders {
+  hosted: ApiKeyProvider
+  fallback: ApiKeyProvider
+}
+
+/** The stored login and fallback key each hosted CLI can use. */
+export const CLI_CREDENTIAL_PROVIDERS = {
+  codex: { hosted: "codex-auth", fallback: "openai" },
+  "claude-code": { hosted: "claude-auth", fallback: "anthropic" },
+} as const satisfies Record<RunnerEngine, CliCredentialProviders>
 
 const HOME = "/home/agent"
 

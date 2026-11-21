@@ -1,4 +1,5 @@
 import { BrowserProfile } from "@vex/core/browser/browser-profile"
+import { CLI_CREDENTIAL_PROVIDERS } from "@vex/core/engines/acp-profiles"
 import { ENGINES, type EngineProfile } from "@vex/core/engines/catalog"
 import { CUSTOM_ENGINE_ID } from "@vex/core/engines/catalog"
 import type { CustomProviderInput, CustomProviderSummary } from "@vex/core/engines/custom-provider"
@@ -268,12 +269,27 @@ export class HubCredentials {
   }
 
   private refreshKeyModels(provider: ApiKeyProvider): void {
-    // A new key or login can see other models: drop the old lists and refresh the CLI's list.
-    for (const engine of ENGINES.filter((candidate) => candidate.keyProvider === provider)) {
-      this.deps.sql`DELETE FROM model_lists WHERE engine_id = ${engine.id}`
-
-      if (engine.kind === "cli") this.deps.refreshModels(engine)
+    for (const engine of this.invalidateKeyModels(provider)) {
+      // Only a hosted login save starts CLI discovery now; fallback keys refresh on the next read.
+      if (engine.kind === "cli" && engine.keyProvider === provider) this.deps.refreshModels(engine)
     }
+  }
+
+  private invalidateKeyModels(provider: ApiKeyProvider): EngineProfile[] {
+    const cliProviders = Object.entries(CLI_CREDENTIAL_PROVIDERS)
+    const affected = ENGINES.filter(
+      (engine) =>
+        engine.keyProvider === provider ||
+        cliProviders.some(
+          ([id, credentials]) => id === engine.id && credentials.fallback === provider,
+        ),
+    )
+
+    for (const { id } of affected) {
+      this.deps.sql`DELETE FROM model_lists WHERE engine_id = ${id}`
+    }
+
+    return affected
   }
 
   /** Fences an in-flight sign-in against credential replacement or removal. */
@@ -535,11 +551,7 @@ export class HubCredentials {
 
       if (provider === CODEX_LOGIN_PROVIDER) this.advanceCodexLoginFence(null)
 
-      for (const engine of ENGINES) {
-        if (engine.keyProvider === provider) {
-          this.deps.sql`DELETE FROM model_lists WHERE engine_id = ${engine.id}`
-        }
-      }
+      this.invalidateKeyModels(provider)
     })
   }
 

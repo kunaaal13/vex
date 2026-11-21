@@ -478,6 +478,55 @@ test.each(["remove", "replace", "another provider"])(
   },
 )
 
+test.each([
+  { provider: "openai", cli: "codex", unrelated: ["anthropic", "claude-code"] },
+  { provider: "anthropic", cli: "claude-code", unrelated: ["codex", "openai"] },
+] as const)(
+  "saving and removing the $provider key clears its API and fallback CLI model lists only",
+  async ({ provider, cli, unrelated }) => {
+    const { storage, close } = sqliteStorage()
+
+    try {
+      applyMigrations(storage, USER_HUB_MIGRATIONS)
+
+      const sql = hubSql(storage)
+      const refreshed: string[] = []
+      const credentials = new HubCredentials({
+        name: "test-user",
+        sql,
+        storage,
+        env: { MASTER_KEY: Buffer.alloc(32, 1).toString("base64") },
+        verifyMcpTokens: emptyMcpRotation,
+        refreshModels: (engine) => refreshed.push(engine.id),
+        checkKey: async () => null,
+      })
+      const seedModels = (ids: readonly string[]) => {
+        for (const id of ids)
+          sql`INSERT INTO model_lists (engine_id, models, fetched_at)
+          VALUES (${id}, '[]', 0)`
+      }
+      const cached = () =>
+        sql<{ engine_id: string }>`SELECT engine_id FROM model_lists ORDER BY engine_id`.map(
+          ({ engine_id }) => engine_id,
+        )
+      const preserved = [...unrelated]
+
+      await credentials.storeKey(provider, "initial-fixture-key")
+      seedModels([provider, cli, ...unrelated])
+
+      await credentials.setApiKey({ provider, key: "replacement-fixture-key" })
+      expect(cached()).toEqual(preserved)
+
+      seedModels([provider, cli])
+      credentials.removeApiKey({ provider })
+      expect(cached()).toEqual(preserved)
+      expect(refreshed).toEqual([])
+    } finally {
+      close()
+    }
+  },
+)
+
 test("a provider key removed while opening is not returned", async () => {
   const { storage, close } = sqliteStorage()
 
