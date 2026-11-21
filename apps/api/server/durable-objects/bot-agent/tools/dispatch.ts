@@ -338,11 +338,14 @@ export async function dispatch(
   }
 
   if (isVectorTool(def.name)) {
-    const result = await runVectorTool(vectorDeps(host, turn.userId), def.name, call.input)
+    const result = await runVectorTool(vectorDeps(host, turn.userId, signal), def.name, call.input)
 
     // Open pages show the new or changed bots, rooms and skills without a reload.
     if (def.effect !== "read") {
-      await (await getAgentByName(host.env.USER_HUB, turn.userId)).announceSetupChange()
+      await withHub((hub) => hub.announceSetupChange()).catch((cause: unknown) => {
+        // Stop can skip the notification without changing an already-settled tool result.
+        if (!signal.aborted || cause !== signal.reason) throw cause
+      })
     }
 
     return result
