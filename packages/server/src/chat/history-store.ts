@@ -27,6 +27,43 @@ export function clientIdOfTurn(storage: DurableObjectStorage, turnId: number): s
   return isString(row?.client_id) ? row.client_id : null
 }
 
+/** The original text of this turn, when it came from the signed-in owner. */
+export function ownerTextOfTurn(storage: DurableObjectStorage, turnId: number): string | null {
+  const [row] = storage.sql
+    .exec(
+      `SELECT CASE WHEN json_extract(payload, '$.origin') = 'user'
+        THEN json_extract(payload, '$.text') END AS text
+       FROM events WHERE turn_id = ? AND type = 'user_msg' ORDER BY seq LIMIT 1`,
+      turnId,
+    )
+    .toArray()
+
+  return isString(row?.text) ? row.text.trim() : null
+}
+
+/**
+ * Recent conversation with provenance from the exact opening event. The projection inserts
+ * messages in event sequence order, including when branches replay events into a new thread.
+ * Read by message id to use the index on (thread_id, id).
+ */
+export function permissionHistory(storage: DurableObjectStorage, threadId: number, limit: number) {
+  return storage.sql
+    .exec(
+      `SELECT m.*, CASE WHEN e.type = 'user_msg'
+         AND json_extract(e.payload, '$.origin') = 'user' THEN 1 ELSE 0 END AS owner_authored
+       FROM messages m LEFT JOIN events e ON e.seq = m.first_seq
+       WHERE m.thread_id = ? ORDER BY m.id DESC LIMIT ?`,
+      threadId,
+      limit,
+    )
+    .toArray()
+    .toReversed()
+    .map((row) => ({
+      message: toChatMessage(MessageRow.parse(row)),
+      ownerAuthored: row.owner_authored === 1,
+    }))
+}
+
 /** A thread's events after `fromSeq`, oldest first. */
 export function eventsAfter(
   storage: DurableObjectStorage,

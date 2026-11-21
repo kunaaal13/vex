@@ -1,6 +1,7 @@
 import { LogEvent } from "@vex/core/chat/events"
 import { inboxCard } from "@vex/core/inbox/inbox"
 import type { InboxItem, TurnActivity } from "@vex/core/inbox/schema"
+import { CHECK_IN_QUIET } from "@vex/core/routines/watch"
 import { hasKey, isString } from "@vex/core/utils/guards"
 
 /** What one BotAgent puts in the user's inbox, read from its own SQLite. */
@@ -10,9 +11,6 @@ const clip = (text: string, max = 160) => {
 
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
 }
-
-/** A finished reply that only says a check-in had nothing to report is not news. */
-const QUIET_REPLY = "NOTHING"
 
 function errorText(payload: string | null): string {
   try {
@@ -58,6 +56,34 @@ function turnActivity(
 
 /** How a card item reads in one line, from its action and detail (a question reads as itself). */
 export type CardText = (action: string, detail: string) => string
+
+/** Inbox history also includes interactive replies: only the exact marker is quiet here. */
+const isQuietInboxReply = (text: string) => text.trim() === CHECK_IN_QUIET
+
+/** Skip quiet completions in just this chat; a non-completed reply still blocks older ones. */
+function beforeQuietReply(
+  storage: DurableObjectStorage,
+  threadId: number,
+  beforeId: number,
+): { text: string; at: number } | null {
+  const earlier = storage.sql.exec<{ status: string; text: string; at: number | null }>(
+    `SELECT m.status, m.text, e.at FROM messages m LEFT JOIN events e ON e.seq = m.last_seq
+      WHERE m.thread_id = ? AND m.id < ? AND m.role = 'assistant'
+        AND m.last_seq > COALESCE((SELECT seq FROM thread_seen WHERE thread_id = ?), 0)
+      ORDER BY m.id DESC`,
+    threadId,
+    beforeId,
+    threadId,
+  )
+
+  for (const { status, text, at } of earlier) {
+    if (status !== "done" || at === null) return null
+
+    if (!isQuietInboxReply(text)) return { text, at }
+  }
+
+  return null
+}
 
 /**
  * This bot's inbox items: open cards (each carrying the card, see `inboxCard`), limits,
@@ -137,15 +163,22 @@ export function inboxItems(
   const busy = new Set(working.map((entry) => entry.threadId))
 
   const unread = storage.sql
-    .exec<{ thread_id: number; text: string; at: number }>(
-      `SELECT m.thread_id, m.text, e.at FROM messages m JOIN events e ON e.seq = m.last_seq
+    .exec<{ id: number; thread_id: number; text: string; at: number }>(
+      `SELECT m.id, m.thread_id, m.text, e.at FROM messages m JOIN events e ON e.seq = m.last_seq
         WHERE m.role = 'assistant' AND m.status = 'done'
           AND m.id = (SELECT MAX(id) FROM messages WHERE thread_id = m.thread_id AND role = 'assistant')
           AND m.last_seq > COALESCE((SELECT seq FROM thread_seen WHERE thread_id = m.thread_id), 0)`,
     )
     .toArray()
-    .filter((row) => !busy.has(row.thread_id) && row.text.trim() !== QUIET_REPLY)
-    .flatMap((row) => item("unread", row.thread_id, row.text, row.at))
+    .flatMap((row) => {
+      if (!titles.has(row.thread_id) || busy.has(row.thread_id)) return []
+
+      const reply = isQuietInboxReply(row.text)
+        ? beforeQuietReply(storage, row.thread_id, row.id)
+        : row
+
+      return reply ? item("unread", row.thread_id, reply.text, reply.at) : []
+    })
 
   const failed = storage.sql
     .exec<{ thread_id: number; ended_at: number; payload: string | null }>(
@@ -163,10 +196,11 @@ export function inboxItems(
   return [...cards, ...limits, ...routines, ...working, ...unread, ...failed]
 }
 
-/** The user has read a chat up to `seq`. Never moves backwards. */
+/** Marks a real event in this chat as seen. Never moves backwards. */
 export function markSeen(storage: DurableObjectStorage, threadId: number, seq: number): void {
   storage.sql.exec(
-    `INSERT INTO thread_seen (thread_id, seq) VALUES (?, ?)
+    `INSERT INTO thread_seen (thread_id, seq)
+      SELECT thread_id, seq FROM events WHERE thread_id = ? AND seq = ?
       ON CONFLICT (thread_id) DO UPDATE SET seq = MAX(seq, excluded.seq)`,
     threadId,
     seq,

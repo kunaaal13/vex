@@ -1,3 +1,4 @@
+import { ONCE_DONE } from "@vex/core/routines/run-rules"
 import {
   type LimitPolicy,
   type MissedRunPolicy,
@@ -212,6 +213,75 @@ export function routineRow(storage: DurableObjectStorage, id: number): RoutineRo
   return row ? RoutineRow.parse(row) : null
 }
 
+/** A usage-limit retry; older persisted alarms have no routine identity. */
+export interface RoutineLimitRetryPayload {
+  id: number
+  at: number
+  token?: string
+  identity?: { threadId: number; createdAt: number }
+}
+
+/** The current routine an alarm may run, including its own auto-paused one-off token. */
+export function routineForScheduledRun(
+  storage: DurableObjectStorage,
+  { id, identity, token }: Pick<RoutineLimitRetryPayload, "id" | "identity" | "token">,
+): RoutineRow | null {
+  const row = routineRow(storage, id)
+
+  if (!row) return null
+
+  if (identity && (row.thread_id !== identity.threadId || row.created_at !== identity.createdAt)) {
+    return null
+  }
+
+  if (token) return row.paused_reason === ONCE_DONE && row.limit_retry_token === token ? row : null
+
+  return row.paused === 1 ? null : row
+}
+
+/** Compares scheduling and run inputs, not counters or watch results written by the callback. */
+export function scheduledRoutineConfigMatches(
+  expected: RoutineRow,
+  current: RoutineRow | null,
+  expectedNext: number | null,
+): boolean {
+  return (
+    current !== null &&
+    current.next_at === expectedNext &&
+    current.name === expected.name &&
+    current.prompt === expected.prompt &&
+    current.schedule === expected.schedule &&
+    current.timezone === expected.timezone &&
+    current.watch === expected.watch &&
+    current.quiet_start === expected.quiet_start &&
+    current.quiet_end === expected.quiet_end &&
+    current.check_in === expected.check_in &&
+    current.stop_when === expected.stop_when &&
+    current.missed === expected.missed &&
+    current.on_limit === expected.on_limit
+  )
+}
+
+type RoutineIdentity = Pick<RoutineRow, "id" | "thread_id" | "created_at">
+
+const ROUTINE_IDENTITY = "id = ? AND thread_id = ? AND created_at = ?"
+
+function routineIdentityBindings(row: RoutineIdentity) {
+  return [row.id, row.thread_id, row.created_at] as const
+}
+
+/** Whether the same routine still owns this row, even when SQLite may reuse its id. */
+export function routineIdentityCurrent(
+  storage: DurableObjectStorage,
+  expected: RoutineIdentity,
+): boolean {
+  const rows = storage.sql
+    .exec(`SELECT 1 FROM routines WHERE ${ROUTINE_IDENTITY}`, ...routineIdentityBindings(expected))
+    .toArray()
+
+  return rows.length > 0
+}
+
 export function insertRoutine(
   storage: DurableObjectStorage,
   routine: RoutineFields,
@@ -282,19 +352,46 @@ export function updateRoutine(
   )
 }
 
-/** What a watch check saw: the page's text and its hash, kept for the next comparison. */
+type WatchSnapshot = RoutineIdentity &
+  Pick<RoutineRow, "watch" | "watch_hash" | "watch_text" | "checked_at">
+
+const WATCH_SNAPSHOT = `${ROUTINE_IDENTITY} AND watch IS ?
+  AND watch_hash IS ? AND watch_text IS ? AND checked_at IS ?`
+
+function watchSnapshotBindings(row: WatchSnapshot) {
+  return [
+    ...routineIdentityBindings(row),
+    row.watch,
+    row.watch_hash,
+    row.watch_text,
+    row.checked_at,
+  ] as const
+}
+
+/** Whether this exact watch source and baseline still belong to the same routine. */
+export function watchStateCurrent(storage: DurableObjectStorage, expected: WatchSnapshot): boolean {
+  const rows = storage.sql
+    .exec(`SELECT 1 FROM routines WHERE ${WATCH_SNAPSHOT}`, ...watchSnapshotBindings(expected))
+    .toArray()
+
+  return rows.length > 0
+}
+
+/** Saves the checked baseline only if the watch and its previous baseline still match. */
 export function setWatchState(
   storage: DurableObjectStorage,
-  id: number,
+  expected: WatchSnapshot,
   state: { hash: string; text: string; at: number },
-): void {
-  storage.sql.exec(
-    "UPDATE routines SET watch_hash = ?, watch_text = ?, checked_at = ? WHERE id = ?",
+): boolean {
+  const updated = storage.sql.exec(
+    `UPDATE routines SET watch_hash = ?, watch_text = ?, checked_at = ? WHERE ${WATCH_SNAPSHOT}`,
     state.hash,
     state.text,
     state.at,
-    id,
+    ...watchSnapshotBindings(expected),
   )
+
+  return updated.rowsWritten === 1
 }
 
 export function setRoutineNext(storage: DurableObjectStorage, id: number, nextAt: number | null) {
@@ -313,6 +410,36 @@ export function setRoutinePaused(storage: DurableObjectStorage, id: number, paus
 /** A routine's run in flight (its client id, before the turn starts), or null once it is logged. */
 export function setRunClientId(storage: DurableObjectStorage, id: number, clientId: string | null) {
   storage.sql.exec("UPDATE routines SET run_client_id = ? WHERE id = ?", clientId, id)
+}
+
+/** Claims the recovery marker before a run begins. A replay cannot claim the same active marker. */
+export function claimRunClientId(
+  storage: DurableObjectStorage,
+  expected: RoutineIdentity,
+  clientId: string,
+): boolean {
+  const updated = storage.sql.exec(
+    `UPDATE routines SET run_client_id = ? WHERE ${ROUTINE_IDENTITY} AND run_client_id IS NULL`,
+    clientId,
+    ...routineIdentityBindings(expected),
+  )
+
+  return updated.rowsWritten === 1
+}
+
+/** Clears only the matching routine's own run marker, never a replacement or newer run. */
+export function clearRunClientId(
+  storage: DurableObjectStorage,
+  expected: RoutineIdentity,
+  clientId: string,
+): boolean {
+  const updated = storage.sql.exec(
+    `UPDATE routines SET run_client_id = NULL WHERE ${ROUTINE_IDENTITY} AND run_client_id = ?`,
+    ...routineIdentityBindings(expected),
+    clientId,
+  )
+
+  return updated.rowsWritten === 1
 }
 
 /** Routines with a run still in flight: after a restart, runs the restart cut off. */

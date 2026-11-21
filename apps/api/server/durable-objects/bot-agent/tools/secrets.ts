@@ -26,12 +26,17 @@ import { deriveUserKey } from "@vex/server/vault/user-key"
 import { getAgentByName } from "agents"
 import { z } from "zod"
 
-import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "../constants"
-import { append, publicCallId } from "../conversation/events"
+import { append, flushReasoning, flushText, publicCallId } from "../conversation/events"
 import type { BotHost } from "../host"
 import type { TurnTools } from "../types"
-import { waitForCard } from "./card-wait"
-import { pushCard, settleCard } from "./cards"
+import { publishCommittedCardAnswer, waitOnBotCard } from "./cards"
+import {
+  checkSecretCard,
+  checkSecretSlot,
+  commitSecretCard,
+  replaceSealedSecret,
+  secretStillMatches,
+} from "./secret-card-store"
 
 /**
  * Masked secrets: `request_secret` cards, the values the user enters on them (sealed in `secrets`,
@@ -51,7 +56,7 @@ function ownerOf(host: BotHost): { userId: string; botId: number } {
 const sealContext = (botId: number, name: string) => `bot_secrets:${botId}:${name}`
 
 /** Keys that may open a stored secret, current first (`MASTER_KEY_PREVIOUS` during a rotation). */
-async function openingKeys(host: BotHost, userId: string): Promise<CryptoKey[]> {
+async function openingKeys(host: BotHost, userId: string): Promise<[CryptoKey, ...CryptoKey[]]> {
   const previous = hasKey(host.env, "MASTER_KEY_PREVIOUS") ? host.env.MASTER_KEY_PREVIOUS : null
   const current = await deriveUserKey(host.env.MASTER_KEY, userId)
 
@@ -82,71 +87,86 @@ export function listSecrets(host: BotHost): SecretSummary[] {
     .map(toSummary)
 }
 
-/** Seals `value` and stores it under the request's name, binding, placement and purpose. */
-async function storeSecret(
-  host: BotHost,
-  request: SecretRequest,
-  value: string,
-): Promise<SecretSummary> {
+/** Seals the value for this bot and name without changing stored state. */
+async function sealSecret(host: BotHost, name: string, value: string) {
   const { userId, botId } = ownerOf(host)
   const [key] = await openingKeys(host, userId)
 
-  if (!key) throw new Error("No sealing key")
-
-  const sealed = await seal(key, value, sealContext(botId, request.name))
-  const now = Date.now()
-
-  host.storage.sql.exec(
-    `INSERT INTO secrets (name, origin, placement, purpose, ciphertext, iv, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (name) DO UPDATE SET origin = excluded.origin, placement = excluded.placement,
-        purpose = excluded.purpose, ciphertext = excluded.ciphertext, iv = excluded.iv,
-        updated_at = excluded.updated_at`,
-    request.name,
-    request.origin,
-    JSON.stringify(request.placement),
-    request.purpose,
-    sealed.ciphertext,
-    sealed.iv,
-    now,
-    now,
-  )
-
-  const row = secretRow(host, request.name)
-
-  if (!row) throw new Error("The secret was not saved")
-
-  for (const state of host.state.redactions.values()) state.redactor.add([value])
-
-  return toSummary(row)
+  return seal(key, value, sealContext(botId, name))
 }
 
-/** Opens a stored secret for one call; re-seals it when an old master key opened it. */
-async function openSecret(host: BotHost, row: SecretRow): Promise<string> {
-  const { userId, botId } = ownerOf(host)
+function maskNewSecret(host: BotHost, value: string): void {
+  for (const [turnId, { redactor }] of host.state.redactions) {
+    redactor.add([value])
+    const reasoning = host.state.reasoning.get(turnId)
+
+    if (reasoning) reasoning.delta = redactor.text(reasoning.delta)
+  }
+}
+
+async function verifySecret(
+  host: BotHost,
+  row: SecretRow,
+  botId: number,
+  keys: [CryptoKey, ...CryptoKey[]],
+) {
   const context = sealContext(botId, row.name)
-  const keys = await openingKeys(host, userId)
+  const { plaintext, keyIndex } = await openWithAny(keys, row, context)
 
-  const { plaintext, keyIndex } = await openWithAny(
-    keys,
-    { ciphertext: row.ciphertext, iv: row.iv },
-    context,
-  )
-
-  const current = keys[0]
-
-  if (keyIndex > 0 && current) {
-    const sealed = await seal(current, plaintext, context)
-
-    host.storage.sql.exec(
-      "UPDATE secrets SET ciphertext = ?, iv = ? WHERE name = ?",
+  if (keyIndex > 0) {
+    const sealed = await seal(keys[0], plaintext, context)
+    const updated = host.storage.sql.exec(
+      `UPDATE secrets SET ciphertext = ?, iv = ?
+       WHERE name = ? AND ciphertext = ? AND iv = ?`,
       sealed.ciphertext,
       sealed.iv,
       row.name,
+      row.ciphertext,
+      row.iv,
     )
+
+    return updated.rowsWritten === 1 ? ({ plaintext, sealed, outcome: "resealed" } as const) : null
   }
 
-  return plaintext
+  return secretStillMatches(host.storage, row.name, row)
+    ? ({ plaintext, sealed: row, outcome: "current" } as const)
+    : null
+}
+
+/** Opens a stored secret for one call, rejecting snapshots changed during the read. */
+async function openSecret(host: BotHost, row: SecretRow) {
+  const { userId, botId } = ownerOf(host)
+  const keys = await openingKeys(host, userId)
+  const verified = await verifySecret(host, row, botId, keys)
+
+  if (!verified) throw new Error("The secret changed. Try the request again.")
+
+  return verified
+}
+
+/** Verifies this bot's own stored secrets without returning names, bindings, or values. */
+export async function verifyBotCredentialRotation(host: BotHost) {
+  const { userId, botId } = ownerOf(host)
+  const keys = await openingKeys(host, userId)
+  const secrets = { current: 0, resealed: 0, unverified: 0 }
+  const names = host.sql<{ name: string }>`SELECT name FROM secrets`
+
+  for (const { name } of names) {
+    try {
+      const row = secretRow(host, name)
+
+      if (!row) continue
+
+      toSummary(row)
+      const verified = await verifySecret(host, row, botId, keys)
+
+      secrets[verified?.outcome ?? "unverified"]++
+    } catch {
+      secrets.unverified++
+    }
+  }
+
+  return { scope: "bot", previousKeyConfigured: keys.length > 1, secrets } as const
 }
 
 /**
@@ -158,7 +178,13 @@ export async function secretValues(host: BotHost): Promise<string[]> {
 
   if (rows.length === 0) return []
 
-  const values = await Promise.all(rows.map((row) => openSecret(host, row).catch(() => null)))
+  const values = await Promise.all(
+    rows.map((row) =>
+      openSecret(host, row)
+        .then((opened) => opened.plaintext)
+        .catch(() => null),
+    ),
+  )
 
   return values.filter((value) => isNonEmptyString(value))
 }
@@ -195,11 +221,29 @@ export async function provideSecret(
     throw socketError("conflict", "This request is closed. Ask the bot to request it again.")
   }
 
-  const summary = await storeSecret(host, requestOfCard(host, cardId), value)
+  const active = () => {
+    const turn = host.state.running.get(card.turn_id)
 
-  settleCard(host, cardId, "allow")
+    return (
+      turn?.threadId === card.thread_id &&
+      !turn.stop.signal.aborted &&
+      !host.state.pendingClosures.has(card.thread_id)
+    )
+  }
+  const request = requestOfCard(host, cardId)
+  const expected = secretRow(host, request.name)
+  const sealed = await sealSecret(host, request.name, value)
 
-  return summary
+  checkSecretCard(host.storage, card, active)
+  checkSecretSlot(host.storage, request.name, expected)
+  maskNewSecret(host, value)
+  flushText(host, card.turn_id)
+  flushReasoning(host, card.turn_id)
+  const { row, record } = commitSecretCard(host.storage, card, request, expected, sealed, active)
+
+  publishCommittedCardAnswer(host, record)
+
+  return toSummary(row)
 }
 
 /** A new value for a stored secret (bot settings → Replace); origin and placement stay. */
@@ -212,9 +256,12 @@ export async function replaceSecret(
 
   if (!row) throw socketError("not_found", "No such secret")
 
-  const { origin, placement, purpose } = toSummary(row)
+  const sealed = await sealSecret(host, name, value)
+  const saved = replaceSealedSecret(host.storage, row, sealed, Date.now())
 
-  return storeSecret(host, { name, origin, placement, purpose }, value)
+  maskNewSecret(host, value)
+
+  return toSummary(saved)
 }
 
 /** Forgets a stored secret; the bot can ask for it again. */
@@ -246,8 +293,10 @@ async function deskRequest(
   call: ToolCallRequest,
   request: SecretRequest,
 ): Promise<ToolCallOutcome> {
+  turn.stop.signal.throwIfAborted()
   const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
 
+  turn.stop.signal.throwIfAborted()
   const posted = await hub.botDeskPost({
     botId: turn.botId,
     threadId: turn.threadId,
@@ -284,6 +333,7 @@ async function askOnCard(
   request: SecretRequest,
   replacing: boolean,
 ): Promise<CardDecision> {
+  turn.stop.signal.throwIfAborted()
   const cardId = publicCallId(host, turn.turnId, call.callId)
 
   const record = append(host, turn.threadId, turn.turnId, {
@@ -294,25 +344,10 @@ async function askOnCard(
     input: request,
   })
 
-  // Redaction may downgrade the card to a text event; nobody could answer it, so it ends now.
-  if (record.event.type !== "approval") return "expired"
+  if (record.event.type !== "approval")
+    throw new Error("The secret request could not be shown safely.")
 
-  // A failed schedule expires the card and drops its waiter instead of leaving the turn hanging.
-  return waitForCard<CardDecision>({
-    register: (resolve) => {
-      host.state.waiting.set(cardId, resolve)
-    },
-    schedule: async () => {
-      await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
-      await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })
-
-      host.waitUntil(pushCard(host, cardId, false))
-    },
-    expire: () => settleCard(host, cardId, "expired"),
-    remove: () => {
-      host.state.waiting.delete(cardId)
-    },
-  })
+  return waitOnBotCard(host, cardId, turn.stop.signal, (decision) => decision)
 }
 
 const REQUEST_ANSWERS: Record<Exclude<CardDecision, "allow" | "always" | "turn">, string> = {
@@ -371,6 +406,7 @@ export async function requestSecret(
 /** `secret_fetch`: opens the named secret and sends the request only to its own origin. */
 export async function runSecretFetch(
   host: BotHost,
+  turn: TurnTools,
   call: ToolCallRequest,
 ): Promise<ToolCallOutcome> {
   const parsed = parseSecretFetch(call.input)
@@ -386,14 +422,31 @@ export async function runSecretFetch(
     }
   }
 
-  const value = await openSecret(host, row)
+  const signal = turn.stop.signal
+  const opened = await openSecret(host, row).catch((cause: unknown) => {
+    if (signal.aborted) return null
 
-  return secretFetch(parsed, {
-    name: row.name,
-    origin: row.origin,
-    placement: SecretPlacement.parse(JSON.parse(row.placement)),
-    value,
+    throw cause
   })
+
+  if (!opened || signal.aborted)
+    return { ok: false, output: "This turn stopped before the request was sent." }
+
+  // Do not attach an old value if Settings changed it after the asynchronous open completed.
+  if (!secretStillMatches(host.storage, row.name, opened.sealed)) {
+    return { ok: false, output: "The secret changed before the request was sent." }
+  }
+
+  return secretFetch(
+    parsed,
+    {
+      name: row.name,
+      origin: row.origin,
+      placement: SecretPlacement.parse(JSON.parse(row.placement)),
+      value: opened.plaintext,
+    },
+    { signal },
+  )
 }
 
 /** `list_secrets`: names, origins and placements; never values. */

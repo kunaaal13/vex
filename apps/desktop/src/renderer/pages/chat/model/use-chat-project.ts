@@ -39,7 +39,7 @@ export function useChatProject(botId: number, thread: ThreadSummary, chats: BotT
 
   const update = useActionMutation({
     mutationFn: (pick: ProjectPick) => chats.setProject(pick),
-    scope: { id: `chat-project-${botId}-${thread.id}` },
+    scope: { id: `chat-placement:${userId}:${botId}:${thread.id}` },
     optimistic: {
       queryKey: botLiveKeys.threads(userId, botId),
       update: (threads: ThreadSummary[] | undefined, pick: ProjectPick) =>

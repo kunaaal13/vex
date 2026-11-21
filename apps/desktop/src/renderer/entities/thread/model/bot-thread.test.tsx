@@ -56,6 +56,64 @@ const window = { fromTurn: 1, hasEarlier: false }
 /** A window the server says has older turns before it, which only the outline lists. */
 const earlierWindow = { fromTurn: 1, hasEarlier: true }
 
+test("Stop identifies the live turn or the particular approval card's turn", async () => {
+  const { result, socket } = harness(false)
+
+  await act(async () => {
+    socket.reply("subscribe", {
+      events: [{ ...text(1, "Working"), turnId: 9 }],
+      cursor: 1,
+      window,
+    })
+    socket.reply("listQueue", { items: [], paused: false })
+    socket.reply("limitState", null)
+  })
+  expect(result.current.busy).toBe(true)
+
+  await act(async () => {
+    const stopped = result.current.stop()
+
+    expect(socket.calls.find((call) => call.method === "stopDisplayedTurn")?.args).toEqual([
+      { threadId: 1, turnId: 9 },
+    ])
+    socket.reply("stopDisplayedTurn", true)
+    await stopped
+  })
+  expect(result.current.busy).toBe(true)
+
+  await act(async () => {
+    const stopped = result.current.stop(7)
+
+    expect(socket.calls.find((call) => call.method === "stopDisplayedTurn")?.args).toEqual([
+      { threadId: 1, turnId: 7 },
+    ])
+    socket.reply("stopDisplayedTurn", false)
+    await stopped
+  })
+  expect(socket.calls.some((call) => call.method === "stop")).toBe(false)
+  expect(result.current.error).toContain("did not stop another turn")
+  expect(result.current.busy).toBe(true)
+
+  for (const [failure, expected] of [
+    ["Method stopDisplayedTurn does not exist", "The server must be updated"],
+    ["Connection dropped after sending", "could not confirm the stop request"],
+  ] as const) {
+    await act(async () => {
+      const stopped = result.current.stop()
+      const index = socket.calls.findIndex((call) => call.method === "stopDisplayedTurn")
+      const [call] = socket.calls.splice(index, 1)
+
+      if (index < 0 || !call) throw new Error("Expected a scoped Stop call")
+
+      call.reject(new Error(failure))
+      await stopped
+    })
+    expect(socket.calls.some((call) => call.method === "stop")).toBe(false)
+    expect(result.current.error).toContain(expected)
+    expect(result.current.busy).toBe(true)
+  }
+})
+
 test("a background subscription does not mark a completed reply seen", async () => {
   const before = document.visibilityState
 

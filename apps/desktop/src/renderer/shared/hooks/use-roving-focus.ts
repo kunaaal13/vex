@@ -1,40 +1,42 @@
-import { type RefObject, useCallback } from "react"
+import type { RefObject } from "react"
 
-import { useHotkey } from "./use-hotkey"
+import { isTyping, matchesHotkey } from "@/shared/lib/hotkeys"
+
+import { useEventListener } from "./use-event-listener"
 
 /** The attribute that marks an element `useRovingFocus` moves between. */
 export const ROVING_ITEM = "data-roving-item"
 
 /**
- * j / k move focus between the `[data-roving-item]` elements inside `container`, in
- * document order, like a mail client. The first press lands on the first item. Ignored while typing
- * or while another control outside the list has focus; arrow keys keep scrolling the page.
+ * j / k move focus between inbox items in document order, starting at the first item.
+ * Only active inside the list or with neutral body focus. Arrow keys keep scrolling the page.
  */
 export function useRovingFocus(container: RefObject<HTMLElement | null>): void {
-  const move = useCallback(
-    (step: 1 | -1) => {
-      const root = container.current
+  useEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.isComposing || isTyping(event.target)) return
 
-      if (!root) return
+    const forward = matchesHotkey(event, "j")
 
-      // Single-key shortcuts act only from the list or from nowhere, never from another control
-      // (WCAG 2.1.4), so a stray j or k while a button elsewhere has focus does nothing.
-      const active = document.activeElement
-      const fromElsewhere = active && active !== document.body && !root.contains(active)
+    if (!forward && !matchesHotkey(event, "k")) return
 
-      if (fromElsewhere) return
+    const root = container.current
+    const active = document.activeElement
 
-      const items = [...root.querySelectorAll<HTMLElement>(`[${ROVING_ITEM}]`)]
-      const current = items.findIndex((item) => item.contains(document.activeElement))
-      const next = current === -1 ? 0 : Math.min(items.length - 1, Math.max(0, current + step))
-      const target = items[next]
+    if (!root || (active !== document.body && !root.contains(active))) return
 
-      target?.focus()
-      target?.scrollIntoView({ block: "nearest" })
-    },
-    [container],
-  )
+    const items = [...root.querySelectorAll<HTMLElement>(`[${ROVING_ITEM}]:not(:disabled)`)]
+    const current = items.findIndex((item) => item.contains(active))
+    const step = forward ? 1 : -1
+    const next = current === -1 ? 0 : Math.min(items.length - 1, Math.max(0, current + step))
+    const target = items[next]
 
-  useHotkey("j", () => move(1))
-  useHotkey("k", () => move(-1))
+    if (!target) return
+
+    target.focus()
+
+    if (document.activeElement !== target) return
+
+    event.preventDefault()
+    target.scrollIntoView({ block: "nearest" })
+  })
 }

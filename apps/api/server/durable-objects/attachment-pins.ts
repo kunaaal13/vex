@@ -1,7 +1,7 @@
 import type { AttachmentRef } from "@vex/core/attachments/schema"
 import { socketError } from "@vex/core/protocol/socket-error"
 import { headAttachment } from "@vex/server/attachments/store"
-import { getAgentByName } from "agents"
+import { getAgentByName } from "agents/routing"
 
 /** Protects files until the caller has durably recorded their next reference. */
 export async function withAttachmentPins<T>(

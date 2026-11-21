@@ -25,10 +25,8 @@ export function LiveTurn({
   /** The room's bots, skills and servers, so their tags in the reply show as pills. */
   tags: readonly Tag[]
 }) {
-  const { messages, cards, toolCalls, reasoning, answer, busy, stop, toolDetail } = useBotThread(
-    bot.id,
-    threadId,
-  )
+  const { messages, cards, toolCalls, reasoning, answer, busy, error, stop, toolDetail } =
+    useBotThread(bot.id, threadId)
 
   const liveView = useLiveView(bot.id)
   const secrets = useBotSecretActions(bot.id)
@@ -139,6 +137,11 @@ export function LiveTurn({
         </p>
       </div>
       {items.map((item) => item.node)}
+      {error ? (
+        <p className="ml-10 text-xs text-destructive" role="alert">
+          {error}
+        </p>
+      ) : null}
       <output className="sr-only">{thinking ? "Working" : ""}</output>
       {thinking ? <ThinkingBubble reasoning={reasoning} /> : null}
       {!busy ? <ThinkingBubble reasoning="" /> : null}

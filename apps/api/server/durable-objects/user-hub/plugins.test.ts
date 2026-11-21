@@ -1,13 +1,22 @@
 import { expect, test } from "bun:test"
 
 import { errorMessage } from "@vex/core/utils/errors"
-import { ComposioClient, type ComposioTransport } from "@vex/server/plugins/composio"
+import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
+import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
+import {
+  ComposioClient,
+  ComposioRefused,
+  type ComposioTransport,
+} from "@vex/server/plugins/composio"
+import { sqliteStorage } from "@vex/test-support/sqlite-storage"
+import { z } from "zod"
 
 import { COMPOSIO_SERVER_NAME, type HubMcpServer, type HubPluginsSql, HubPlugins } from "./plugins"
 
 const ORIGIN = "https://app.tryvex.cc"
 const SESSION_ID = "trs_1a2b3c4d5e6f"
 const MCP_URL = `https://backend.composio.dev/api/v3.1/tool_router/mcp/${SESSION_ID}`
+const FIXTURE_USER = "user_fixture"
 
 /** Rows the fake stored, read back as the query's row type. */
 function asRows<Row>(rows: Record<string, unknown>[]): Row[] {
@@ -125,6 +134,184 @@ function hub(deps: {
     }),
   }
 }
+
+function sqlitePlugins(transport: ComposioTransport, seedSession: boolean) {
+  const { storage, close } = sqliteStorage()
+
+  applyMigrations(storage, USER_HUB_MIGRATIONS)
+
+  if (seedSession) {
+    storage.sql.exec(
+      "INSERT INTO composio_sessions (user_id, session_id, mcp_url, server_id, created_at) VALUES (?, ?, ?, 'composio', 0)",
+      FIXTURE_USER,
+      SESSION_ID,
+      MCP_URL,
+    )
+  }
+
+  const sql: HubPluginsSql = (parts, ...values) => {
+    const bindings = values.map((value) => {
+      if (value === true) return 1
+
+      if (value === false) return 0
+
+      return value
+    })
+
+    return storage.sql.exec(parts.join("?"), ...bindings).toArray()
+  }
+  const servers = fakeSdk()
+  const plugins = new HubPlugins({
+    userId: FIXTURE_USER,
+    origin: ORIGIN,
+    sql,
+    composio: new ComposioClient({ apiKey: "fixture-key", transport }),
+    connectMcpServer: servers.connectMcpServer,
+    getMcpServers: servers.getMcpServers,
+  })
+
+  return { plugins, close, storage }
+}
+
+const LinkRequest = z.object({ toolkit: z.string(), callback_url: z.string() })
+
+function fixtureLink(id: string): Response {
+  return Response.json({
+    link_token: `lk_${id}`,
+    redirect_url: `https://connect.composio.dev/link/lk_${id}`,
+    connected_account_id: `ca_${id}`,
+  })
+}
+
+test("late Connect answers cannot replace a newer pending account or its return surface", async () => {
+  const olderStarted = Promise.withResolvers<void>()
+  const olderAnswer = Promise.withResolvers<Response>()
+  const otherStarted = Promise.withResolvers<void>()
+  const otherAnswer = Promise.withResolvers<Response>()
+  const { plugins, close, storage } = sqlitePlugins(async (request) => {
+    if (request.method === "GET") {
+      return Response.json({ items: [{ name: "Gmail", slug: "gmail" }], next_cursor: null })
+    }
+
+    const link = LinkRequest.parse(await request.json())
+    const surface = new URL(link.callback_url).searchParams.get("surface")
+
+    if (link.toolkit === "linear") {
+      otherStarted.resolve()
+
+      return otherAnswer.promise
+    }
+
+    if (surface === "web") {
+      olderStarted.resolve()
+
+      return olderAnswer.promise
+    }
+
+    if (surface === "desktop") {
+      expect(link.callback_url).toBe(`${ORIGIN}/server-connected?plugin=gmail&surface=desktop`)
+
+      return fixtureLink("newer")
+    }
+
+    return Response.json({}, { status: 500 })
+  }, true)
+
+  try {
+    const older = plugins
+      .connectLink({ toolkit: "gmail", surface: "web" })
+      .catch((cause: unknown) => cause)
+
+    await olderStarted.promise
+
+    const other = plugins
+      .connectLink({ toolkit: "linear", surface: "web" })
+      .catch((cause: unknown) => cause)
+
+    await otherStarted.promise
+
+    const newer = await plugins.connectLink({ toolkit: "gmail", surface: "desktop" })
+
+    expect(newer).toEqual({
+      redirectUrl: "https://connect.composio.dev/link/lk_newer",
+      connectedAccountId: "ca_newer",
+    })
+    otherAnswer.resolve(fixtureLink("other"))
+    expect(await other).toMatchObject({ connectedAccountId: "ca_other" })
+
+    const cached = await plugins.rows()
+
+    olderAnswer.resolve(fixtureLink("older"))
+
+    const refusal = await older
+
+    expect(refusal).toBeInstanceOf(ComposioRefused)
+    expect(errorMessage(refusal, "Unexpected result")).toBe(
+      "A newer sign-in request replaced this one.",
+    )
+    expect(await plugins.rows()).toBe(cached)
+
+    const failed = await plugins
+      .connectLink({ toolkit: "gmail" })
+      .catch((cause: unknown) => errorMessage(cause, "Unexpected result"))
+
+    expect(failed).toBe("Composio answered 500.")
+    expect(
+      storage.sql
+        .exec("SELECT toolkit, connected_account_id, surface FROM composio_links ORDER BY toolkit")
+        .toArray(),
+    ).toEqual([
+      { toolkit: "gmail", connected_account_id: "ca_newer", surface: "desktop" },
+      { toolkit: "linear", connected_account_id: "ca_other", surface: "web" },
+    ])
+    expect(plugins.completeLink("gmail", "ca_older")).toBe("web")
+    expect(plugins.completeLink("gmail", newer.connectedAccountId)).toBe("desktop")
+    expect(plugins.completeLink("linear", "ca_other")).toBe("web")
+    expect(storage.sql.exec("SELECT toolkit FROM composio_links").toArray()).toEqual([])
+  } finally {
+    olderAnswer.resolve(fixtureLink("older"))
+    otherAnswer.resolve(fixtureLink("other"))
+    close()
+  }
+})
+
+test("an overtaken Connect waiting for the shared session does not request a vendor link", async () => {
+  const starting = Promise.withResolvers<void>()
+  const session = Promise.withResolvers<Response>()
+  const requests: string[] = []
+  const { plugins, close } = sqlitePlugins(async (request) => {
+    if (new URL(request.url).pathname.endsWith("/session")) {
+      requests.push("session")
+      starting.resolve()
+
+      return session.promise
+    }
+
+    const link = LinkRequest.parse(await request.json())
+
+    requests.push(link.callback_url)
+
+    return fixtureLink("winner")
+  }, false)
+
+  try {
+    const earlier = plugins
+      .connectLink({ toolkit: "gmail", surface: "web" })
+      .catch((cause: unknown) => cause)
+
+    await starting.promise
+
+    const later = plugins.connectLink({ toolkit: "gmail", surface: "desktop" })
+
+    session.resolve(Response.json({ session_id: SESSION_ID, mcp: { type: "http", url: MCP_URL } }))
+
+    expect(await earlier).toBeInstanceOf(ComposioRefused)
+    expect(await later).toMatchObject({ connectedAccountId: "ca_winner" })
+    expect(requests).toEqual(["session", `${ORIGIN}/server-connected?plugin=gmail&surface=desktop`])
+  } finally {
+    close()
+  }
+})
 
 test("without a key there are no plugins, and nothing reaches Composio", async () => {
   const { db, plugins, requests, sdk } = hub({ answers: [], configured: false })

@@ -128,6 +128,12 @@ export function ComposerDock({
   async function removeQueued(id: number) {
     const item = queue.items.find((queued) => queued.id === id)
 
+    if (item?.heldBySteer) {
+      if (await live.discardHeldSteer(id)) toast("Held message removed")
+
+      return
+    }
+
     const removed = await live.unqueue(id)
 
     if (!removed || !item) return

@@ -22,61 +22,99 @@ export interface AnswerDelivery {
   answer: StoredAnswer
 }
 
-/** How long after a request arrived its answer stops being retried: the asker's own deadline. */
-const DELIVERY_GIVE_UP_MS = DELEGATION_DEADLINE_MS
+// Waits after each attempt; the last wake also cleans up an unconfirmed final attempt.
+const ANSWER_RETRY_DELAY_MS = [5_000, 30_000, 120_000]
 
-/** How long a failed delivery waits before it is tried again (seconds). */
-export const DELIVERY_RETRY_SECONDS = 60
-
-/** Marks a request done with its answer, waiting to be delivered. */
+/** Marks only the callback's own request done and stores its answer in that same write. */
 export function storeAnswer(
   host: Pick<BotHost, "sql">,
-  requestId: string,
+  request: { id: string; status: string; client_id: string | null },
   answer: StoredAnswer,
-): void {
-  host.sql`UPDATE bot_requests SET status = 'done', answer = ${JSON.stringify(answer)},
-    delivered_at = NULL WHERE id = ${requestId}`
+): boolean {
+  const [settled] = host.sql`UPDATE bot_requests SET status = 'done',
+    answer = ${JSON.stringify(answer)}, delivered_at = NULL, answer_due_at = ${Date.now()}
+    WHERE id = ${request.id} AND status = ${request.status} AND client_id IS ${request.client_id}
+    RETURNING id`
+
+  return settled !== undefined
 }
 
-/**
- * Hands a stored answer over with `handOver`, marking it delivered once that resolves. A failure
- * schedules another try (`deliverAnswer`), until the asking bot's own deadline has passed.
- */
+/** Retry the same answer, never the turn, with a durable attempt limit and deadline. */
 export async function deliverStoredAnswer(
   host: Pick<BotHost, "sql" | "schedule">,
   payload: { id: string },
-  handOver: (delivery: AnswerDelivery) => Promise<void>,
+  handOver: (delivery: AnswerDelivery, deadline: number) => Promise<void>,
 ): Promise<void> {
   const [row] = host.sql<{
     from_bot_id: number
     task_id: string
-    answer: string | null
+    answer: string
     created_at: number
-  }>`SELECT from_bot_id, task_id, answer, created_at FROM bot_requests
-    WHERE id = ${payload.id} AND status = 'done' AND delivered_at IS NULL`
+    answer_attempts: number
+    answer_due_at: number | null
+  }>`SELECT from_bot_id, task_id, answer, created_at, answer_attempts, answer_due_at
+    FROM bot_requests WHERE id = ${payload.id} AND status = 'done'
+      AND delivered_at IS NULL AND answer IS NOT NULL`
 
-  const answer = row?.answer ? storedAnswer(row.answer) : null
+  if (!row) return
 
-  if (!row || !answer) return
+  const answer = storedAnswer(row.answer)
+  const now = Date.now()
+  const deadline = row.created_at + DELEGATION_DEADLINE_MS
+  const delay = ANSWER_RETRY_DELAY_MS[row.answer_attempts]
 
-  const delivered = await handOver({ fromBotId: row.from_bot_id, taskId: row.task_id, answer })
-    .then(() => true)
-    .catch(() => false)
-
-  if (delivered) {
-    host.sql`UPDATE bot_requests SET delivered_at = ${Date.now()} WHERE id = ${payload.id}`
-
-    return
-  }
-
-  if (Date.now() - row.created_at >= DELIVERY_GIVE_UP_MS) {
-    console.warn("Gave up delivering a bot request's answer.")
-    host.sql`UPDATE bot_requests SET delivered_at = ${Date.now()} WHERE id = ${payload.id}`
+  if (!answer || deadline <= now || delay === undefined) {
+    clearAnswer(host, payload.id)
 
     return
   }
 
-  await host.schedule(DELIVERY_RETRY_SECONDS, "deliverAnswer", payload)
+  if (row.answer_due_at !== null && row.answer_due_at > now) {
+    await scheduleAnswer(host, payload, row.answer_due_at)
+
+    return
+  }
+
+  const next = Math.min(deadline, now + delay)
+  const [claimed] = host.sql`UPDATE bot_requests SET answer_attempts = answer_attempts + 1,
+    answer_due_at = ${next} WHERE id = ${payload.id} AND status = 'done'
+      AND delivered_at IS NULL AND answer IS NOT NULL AND answer_attempts = ${row.answer_attempts}
+      AND answer_due_at IS ${row.answer_due_at} RETURNING id`
+
+  if (!claimed) return
+
+  const armed = await scheduleAnswer(host, payload, next)
+
+  try {
+    if (Date.now() < deadline)
+      await handOver({ fromBotId: row.from_bot_id, taskId: row.task_id, answer }, deadline)
+
+    clearAnswer(host, payload.id)
+  } catch {
+    // A missing acknowledgement can mean it arrived; the requester's task ID deduplicates.
+    if (!armed) await scheduleAnswer(host, payload, next)
+  }
+}
+
+function clearAnswer(host: Pick<BotHost, "sql">, id: string): void {
+  host.sql`UPDATE bot_requests SET answer = NULL, delivered_at = ${Date.now()},
+    answer_due_at = NULL WHERE id = ${id} AND delivered_at IS NULL`
+}
+
+async function scheduleAnswer(
+  host: Pick<BotHost, "schedule">,
+  payload: { id: string },
+  when: number,
+): Promise<boolean> {
+  try {
+    await host.schedule(new Date(when), "deliverAnswer", payload)
+
+    return true
+  } catch {
+    console.warn("Could not schedule a delegation answer receipt check")
+
+    return false
+  }
 }
 
 /** Requests whose answer is stored but not yet delivered, for start-up to try again. */

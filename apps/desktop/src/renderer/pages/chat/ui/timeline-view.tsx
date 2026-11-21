@@ -329,7 +329,7 @@ export interface SettledRowsInput {
   pinned: ReadonlySet<number>
   toolDetail: ToolDetailLoader
   answer: (input: AnswerInput) => Promise<void>
-  stop: () => Promise<void>
+  stop: (turnId: number) => Promise<void>
   onSend: (text: string) => void
   onSaveSkill: (skill: SkillSuggestion) => void
   onRetry: (failed: ChatMessage) => void
@@ -665,7 +665,7 @@ export const Timeline = memo(function Timeline({
   cards: readonly ApprovalCard[]
   toolDetail: ToolDetailLoader
   answer: (input: AnswerInput) => Promise<void>
-  stop: () => Promise<void>
+  stop: (turnId: number) => Promise<void>
   /** Sends text as the user's message: a quick reply or a `show` button. */
   onSend: (text: string) => void
   /** Asks the bot to write up the run it suggested keeping as a skill. */

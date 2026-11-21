@@ -26,6 +26,7 @@ function setup(
   resumable = true,
   leased = false,
   event: AcpBridge["event"] = () => {},
+  beforeSend: (message: ToRunner) => void = () => {},
   permission: AcpBridge["permission"] = () => Promise.resolve(true),
 ) {
   const sent: ToRunner[] = []
@@ -35,7 +36,10 @@ function setup(
   const turns = new RunnerTurns(
     { rows: () => [], outdated: () => false, capable: () => resumable },
     () => true,
-    (_runnerId, message) => sent.push(message),
+    (_runnerId, message) => {
+      beforeSend(message)
+      sent.push(message)
+    },
   )
 
   const bridge: AcpBridge = {
@@ -268,6 +272,59 @@ test("a turn stopped before the runner held it releases its claim with the rejec
   expect(run.deliveries.at(-1)).toBe(true)
 })
 
+test("a disconnected steer reports failure promptly and a later steer can succeed", async () => {
+  let disconnected = true
+  const run = setup(
+    true,
+    false,
+    () => {},
+    (message) => {
+      if (message.type === "turn.steer" && disconnected) {
+        throw new Error("The runner disconnected")
+      }
+    },
+  )
+  const outcome = await run.turns.steerTurn("stop", "first").catch(() => "rejected")
+
+  expect(outcome).toBe("failed")
+  disconnected = false
+
+  const retry = run.turns.steerTurn("stop", "again")
+  const request = run.sent.at(-1)
+
+  if (request?.type !== "turn.steer") throw new Error("Expected a steer")
+
+  run.turns.handle("runner", {
+    type: "turn.steered",
+    steerId: request.steerId,
+    outcome: "injected",
+  })
+  expect(await retry).toBe("injected")
+  run.done(1)
+  await run.result
+})
+
+test("an undelivered stop is not lost when the runner reconnects", async () => {
+  let disconnected = true
+  const run = setup(
+    true,
+    false,
+    () => {},
+    (message) => {
+      if (message.type === "turn.cancel" && disconnected) {
+        throw new Error("The runner disconnected")
+      }
+    },
+  )
+
+  expect(() => run.turns.stopTurn("stop")).not.toThrow()
+  disconnected = false
+  run.hello(true)
+  expect(run.sent.at(-1)).toEqual({ type: "turn.cancel", turnId: run.turnId })
+  run.hello(false)
+  expect(await run.result.catch((cause: Error) => cause.message)).toContain("was stopped")
+})
+
 function askMessage(turnId: string, seq: number) {
   return FromRunner.parse({
     type: "permission.ask",
@@ -287,6 +344,7 @@ test("an open approval card stops the silence clock until it is answered", async
       true,
       false,
       () => {},
+      undefined,
       () => answer.promise,
     )
     let failure = ""

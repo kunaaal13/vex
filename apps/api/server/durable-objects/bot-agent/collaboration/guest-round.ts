@@ -46,6 +46,8 @@ export async function answerGuestRound(host: BotHost, round: GuestRound): Promis
     return askedBefore(host, threadId, clientId) ?? { text: "", running: true }
   }
 
+  if (run.status === "stop_unconfirmed") throw new Error(run.reply)
+
   return guestAnswer(host, threadId, run.turnId, run.reply)
 }
 

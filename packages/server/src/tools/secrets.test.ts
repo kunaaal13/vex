@@ -188,15 +188,92 @@ describe("secret_fetch", () => {
     const outcome = await secretFetch(
       { secret: "weather", url: "https://evil.example/", method: "GET", headers: {}, body: null },
       secret,
-      async () => {
-        sent = true
+      {
+        fetcher: async () => {
+          sent = true
 
-        return new Response("")
+          return new Response("")
+        },
       },
     )
 
     expect(sent).toBe(false)
     expect(outcome.ok).toBe(false)
+  })
+
+  test("Stop before dispatch sends no credentialed request", async () => {
+    const stop = new AbortController()
+    let sends = 0
+
+    stop.abort()
+
+    const outcome = await secretFetch(
+      {
+        secret: "weather",
+        url: "https://api.example.com/",
+        method: "GET",
+        headers: {},
+        body: null,
+      },
+      secret,
+      {
+        signal: stop.signal,
+        fetcher: async () => {
+          sends++
+
+          return new Response("")
+        },
+      },
+    )
+
+    expect(sends).toBe(0)
+    expect(outcome).toEqual({ ok: false, output: "This turn stopped before the request was sent." })
+  })
+
+  test("Stop after dispatch aborts the response and never repeats the request", async () => {
+    const stop = new AbortController()
+    const reading = Promise.withResolvers<void>()
+    let sends = 0
+
+    const request = secretFetch(
+      {
+        secret: "weather",
+        url: "https://api.example.com/",
+        method: "GET",
+        headers: {},
+        body: null,
+      },
+      secret,
+      {
+        signal: stop.signal,
+        fetcher: async (_, init) => {
+          sends++
+
+          return new Response(
+            new ReadableStream(
+              {
+                start(controller) {
+                  init.signal?.addEventListener("abort", () => controller.error(new Error(VALUE)))
+                },
+                pull() {
+                  reading.resolve()
+                },
+              },
+              { highWaterMark: 0 },
+            ),
+          )
+        },
+      },
+    )
+
+    await reading.promise
+    stop.abort()
+    const result = await request
+
+    expect(sends).toBe(1)
+    expect(result.ok).toBe(false)
+    expect(result.output).toContain("outcome could not be confirmed")
+    expect(result.output).not.toContain(VALUE)
   })
 
   test("adds the secret, does not follow redirects, and hides it in the answer", async () => {
@@ -223,18 +300,16 @@ describe("secret_fetch", () => {
       body: null,
     } as const
 
-    const answer = await secretFetch(call, secret, fetcher)
+    const answer = await secretFetch(call, secret, { fetcher })
 
     expect(new URL(urls[0] ?? "").searchParams.get("appid")).toBe(VALUE)
     expect(answer.ok).toBe(true)
     expect(answer.output).not.toContain(VALUE)
     expect(answer.output).toContain(REDACTED)
 
-    const moved = await secretFetch(
-      { ...call, url: "https://api.example.com/moved" },
-      secret,
+    const moved = await secretFetch({ ...call, url: "https://api.example.com/moved" }, secret, {
       fetcher,
-    )
+    })
 
     expect(urls).toHaveLength(2)
     expect(moved.ok).toBe(false)
@@ -261,7 +336,9 @@ describe("secret_fetch", () => {
         body: null,
       },
       secret,
-      async () => new Response(endless, { headers: { "content-type": "text/plain" } }),
+      {
+        fetcher: async () => new Response(endless, { headers: { "content-type": "text/plain" } }),
+      },
     )
 
     expect(answer.output).toContain("larger than 2 MB")

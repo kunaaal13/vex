@@ -12,7 +12,7 @@ export interface TurnCardsInput {
   cards: readonly ApprovalCard[]
   toolCalls: readonly ToolCallView[]
   answer: (input: AnswerInput) => Promise<void>
-  stop: () => Promise<void>
+  stop: (turnId: number) => Promise<void>
   /** Opens a Live View link for a handoff card. */
   openBrowser: CardViewProps["openBrowser"]
   /** Stores a secret a card asked for. */
@@ -48,7 +48,7 @@ export function turnCards(input: TurnCardsInput): TurnCards {
         key={`c${card.id}`}
         card={card}
         onAnswer={(value) => void answer(value)}
-        onStop={() => void stop()}
+        onStop={() => void stop(card.turnId)}
         shortcuts={card.id === firstOpenCard?.id}
         openBrowser={openBrowser}
         provideSecret={provideSecret}

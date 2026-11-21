@@ -3,6 +3,7 @@ import type { DeliveryLog } from "@vex/core/engines/delivery"
 import { CheckpointRef, type RestoreResult } from "@vex/core/engines/events"
 import { isSafeSkillPath } from "@vex/core/skills/skill-bundle"
 import { errorMessage } from "@vex/core/utils/errors"
+import { sha256Text } from "@vex/core/utils/hash"
 import {
   type AcpBridge,
   type AcpModel,
@@ -54,7 +55,7 @@ function checkpointPlace(cwd: string): CheckpointPlace {
 }
 
 /** Persists a login a CLI rewrote (its rotated refresh token) back to the user's vault. */
-type ResealLogin = (engineId: string, login: string) => Promise<void>
+type ResealLogin = (engineId: string, login: string, previousHash: string) => Promise<boolean>
 
 /** A file a CLI launch writes; `login` marks one the CLI may rewrite when it refreshes. */
 type LaunchFile = AcpLaunch["files"][number]
@@ -62,7 +63,19 @@ type LaunchFile = AcpLaunch["files"][number]
 /** The newest login an engine's CLI wrote here, and the logins it replaced. */
 interface LoginRefresh {
   fresh: string
+  freshHash: string
   stale: Set<string>
+}
+
+interface EngineLogin {
+  /** Only fingerprints are retained once an in-flight rotation or its lineage is rejected. */
+  replacement?: LoginRefresh
+  invalidated: Set<string>
+}
+
+interface LoginTransition {
+  previous: string
+  fresh: string
 }
 
 interface ExecutionContainer extends Pick<
@@ -83,8 +96,9 @@ export class SandboxExecution {
    * rotating login, so they run one at a time (an interim guard until each turn gets its own).
    */
   private readonly engineQueues = new Map<string, Promise<void>>()
-  /** Logins CLIs refreshed here, by engine, so a turn opened with an older copy gets the newest. */
-  private readonly logins = new Map<string, LoginRefresh>()
+  /** Refresh receipts and rejected source fingerprints, scoped to an engine's launch queue. */
+  private readonly logins = new Map<string, EngineLogin>()
+  private readonly pendingLoginRefreshes = new Map<string, LoginTransition>()
 
   constructor(
     private readonly container: ExecutionContainer,
@@ -103,9 +117,11 @@ export class SandboxExecution {
     const release = await this.queue(engineId)
 
     try {
+      const files = await this.resolveLaunchFiles(engineId, launch)
       const container = await this.container.container()
       const cwd = "/workspace"
-      const files = await this.writeLaunchFiles(engineId, launch)
+
+      await this.writeLaunchFiles(files)
 
       const process = await container.exec(launch.cmd, {
         cwd,
@@ -115,9 +131,9 @@ export class SandboxExecution {
         stderr: "ignore",
       })
 
-      if (!process.stdin || !process.stdout) throw new Error("The engine process has no stdio")
-
       try {
+        if (!process.stdin || !process.stdout) throw new Error("The engine process has no stdio")
+
         return await listAcpModels({ stdin: process.stdin, stdout: process.stdout }, cwd)
       } finally {
         process.kill()
@@ -167,11 +183,11 @@ export class SandboxExecution {
 
       release = await this.queue(turn.engineId, stop.signal)
 
+      const files = await this.resolveLaunchFiles(turn.engineId, launch)
       const container = await this.container.container()
 
       await this.container.run(["mkdir", "-p", turn.cwd])
-
-      const files = await this.writeLaunchFiles(turn.engineId, launch)
+      await this.writeLaunchFiles(files)
 
       // This bot's skills only: another bot's (or a removed skill) must not linger from an earlier turn.
       await this.container.run(["rm", "-rf", launch.skillsDir])
@@ -206,24 +222,27 @@ export class SandboxExecution {
         stderr: "pipe",
       })
 
-      if (!process.stdin || !process.stdout) throw new Error("The engine process has no stdio")
-
-      // Keep the CLI's last stderr lines: they explain failures that reach us as bare JSON-RPC errors.
-      let stderrTail = ""
-
-      void process.stderr?.pipeThrough(new TextDecoderStream()).pipeTo(
-        new WritableStream({
-          write(chunk) {
-            stderrTail = (stderrTail + chunk).slice(-2000)
-          },
-        }),
-      )
-
-      // The bot's folder before the turn, so the turn's changes can be diffed after it.
-      const place = checkpointPlace(turn.cwd)
-      const exec = (argv: string[]) => this.container.run(argv)
-
       try {
+        if (!process.stdin || !process.stdout) throw new Error("The engine process has no stdio")
+
+        // Keep the CLI's last stderr lines: they explain failures that reach us as bare JSON-RPC errors.
+        let stderrTail = ""
+
+        void process.stderr
+          ?.pipeThrough(new TextDecoderStream())
+          .pipeTo(
+            new WritableStream({
+              write(chunk) {
+                stderrTail = (stderrTail + chunk).slice(-2000)
+              },
+            }),
+          )
+          .catch(() => undefined)
+
+        // The bot's folder before the turn, so the turn's changes can be diffed after it.
+        const place = checkpointPlace(turn.cwd)
+        const exec = (argv: string[]) => this.container.run(argv)
+
         const checkpoint = turn.chat
           ? await beginCheckpoint(exec, place, turn.chat, turn.chatTurn)
           : null
@@ -304,16 +323,34 @@ export class SandboxExecution {
     if (this.engineQueues.get(engineId) === tail) this.engineQueues.delete(engineId)
   }
 
-  /** Writes a launch's files, swapping a login another CLI here already replaced for the newest. */
-  private async writeLaunchFiles(engineId: string, launch: AcpLaunch): Promise<LaunchFile[]> {
-    const refresh = this.logins.get(engineId)
-    const files = launch.files.map((file) =>
-      file.login && refresh?.stale.has(file.content) ? { ...file, content: refresh.fresh } : file,
+  /** Resolves login receipts before any launch can write a superseded credential. */
+  private async resolveLaunchFiles(engineId: string, launch: AcpLaunch): Promise<LaunchFile[]> {
+    if (!launch.files.some((file) => file.login)) return launch.files
+
+    await this.persistLoginRefresh(engineId)
+
+    const state = this.logins.get(engineId)
+
+    if (!state) return launch.files
+
+    const { replacement, invalidated } = state
+
+    return Promise.all(
+      launch.files.map(async (file) => {
+        if (!file.login) return file
+
+        const hash = await sha256Text(file.content.trim())
+
+        if (invalidated.has(hash))
+          throw new Error("The saved CLI sign-in has changed. Try again with the current sign-in.")
+
+        return replacement?.stale.has(hash) ? { ...file, content: replacement.fresh } : file
+      }),
     )
+  }
 
+  private async writeLaunchFiles(files: readonly LaunchFile[]): Promise<void> {
     for (const file of files) await this.container.writeFile(file.path, file.content)
-
-    return files
   }
 
   /**
@@ -340,12 +377,47 @@ export class SandboxExecution {
 
       if (!content?.trim() || content.trim() === file.content.trim()) continue
 
-      const refresh = this.logins.get(engineId) ?? { fresh: content, stale: new Set<string>() }
-
-      refresh.stale.add(file.content)
-      refresh.fresh = content
-      this.logins.set(engineId, refresh)
-      await this.resealLogin(engineId, content)
+      this.pendingLoginRefreshes.set(engineId, { previous: file.content, fresh: content })
+      // A lost receipt must not replace the CLI's result. The next login-backed launch retries.
+      await this.persistLoginRefresh(engineId).catch(() => undefined)
     }
+  }
+
+  private async persistLoginRefresh(engineId: string): Promise<void> {
+    const pending = this.pendingLoginRefreshes.get(engineId)
+
+    if (!pending) return
+
+    const previousHash = await sha256Text(pending.previous.trim())
+    const freshHash = await sha256Text(pending.fresh.trim())
+    const accepted = await this.resealLogin(engineId, pending.fresh, previousHash).catch(() => {
+      throw new Error("Could not confirm the saved CLI sign-in. Try again.")
+    })
+    const state: EngineLogin = this.logins.get(engineId) ?? { invalidated: new Set<string>() }
+
+    this.pendingLoginRefreshes.delete(engineId)
+    this.logins.set(engineId, state)
+
+    if (!accepted) {
+      state.invalidated.add(previousHash)
+      state.invalidated.add(freshHash)
+    }
+
+    const replacement = state.replacement
+
+    if (replacement && (!accepted || replacement.freshHash !== previousHash)) {
+      // A changed sign-in supersedes the whole old chain, not only the last source.
+      for (const hash of replacement.stale) state.invalidated.add(hash)
+
+      state.invalidated.add(replacement.freshHash)
+      delete state.replacement
+    }
+
+    if (!accepted) return
+
+    const stale = state.replacement?.stale ?? new Set<string>()
+
+    stale.add(previousHash)
+    state.replacement = { fresh: pending.fresh, freshHash, stale }
   }
 }

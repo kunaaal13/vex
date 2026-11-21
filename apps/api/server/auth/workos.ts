@@ -230,11 +230,29 @@ async function disableAccount(env: Env, userId: string) {
   }
 
   const hub = env.USER_HUB.getByName(userId)
+  let failed = false
 
-  await hub.disconnectSessions()
-  await hub.disconnectAccount()
-  // Nobody can sign in to this account again, so its paid cloud computer is deleted now.
-  await env.RUNNER_HUB.getByName(userId).retireManagedComputer()
+  try {
+    await hub.disconnectSessions()
+  } catch {
+    failed = true
+  }
+
+  try {
+    await hub.disconnectAccount()
+  } catch {
+    failed = true
+  }
+
+  // The identity cannot sign in again. Attempt to retire its paid computer even if a socket
+  // could not be closed; a failed step must not prevent the remaining cleanup.
+  try {
+    await env.RUNNER_HUB.getByName(userId).retireManagedComputer()
+  } catch {
+    failed = true
+  }
+
+  if (failed) throw new Error("Could not complete account disconnection")
 }
 
 /**

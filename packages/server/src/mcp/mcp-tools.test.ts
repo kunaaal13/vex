@@ -6,10 +6,10 @@ import { z } from "zod"
 
 import { ACT_SCOPE, buildMcpServer, READ_SCOPE, type VexMcpApi } from "./mcp-tools"
 
-/** An API that knows one bot and records every card answer. */
 const none = async () => []
 
-function fakeApi(answers: { cardId: string; allow: boolean }[]): VexMcpApi {
+/** An API that knows one bot. Card decisions do not have an MCP API. */
+function fakeApi(): VexMcpApi {
   return {
     listBots: async () => [{ id: 1, name: "Scout", role: "", engine: "codex" }],
     listRooms: none,
@@ -19,9 +19,6 @@ function fakeApi(answers: { cardId: string; allow: boolean }[]): VexMcpApi {
     listRoutines: none,
     readRoom: none,
     messageBot: async () => ({ chatId: 1, reply: null, status: "queued" }),
-    answerCard: async (_botId, cardId, allow) => {
-      answers.push({ cardId, allow })
-    },
     runRoutine: async () => ({ chatId: 1 }),
     messageRoom: async () => {},
   }
@@ -67,24 +64,22 @@ function toolNames(message: JSONRPCMessage): string[] {
   return ToolList.parse(message).result.tools.map((tool) => tool.name)
 }
 
-test("an act-scoped client can deny a card but has no way to allow one", async () => {
-  const answers: { cardId: string; allow: boolean }[] = []
-  const request = await connect(fakeApi(answers), [READ_SCOPE, ACT_SCOPE])
+test("an act-scoped client can message bots and rooms but cannot settle a card", async () => {
+  const request = await connect(fakeApi(), [READ_SCOPE, ACT_SCOPE])
   const names = toolNames(await request("tools/list", {}))
 
-  expect(names).toContain("deny_card")
+  expect(names).toContain("inbox")
+  expect(names).toContain("message_bot")
+  expect(names).toContain("message_room")
+  expect(names).not.toContain("deny_card")
   expect(names).not.toContain("answer_card")
-
-  await request("tools/call", {
-    name: "deny_card",
-    arguments: { bot: "Scout", card: "card_1", allow: true },
-  })
-
-  expect(answers).toEqual([{ cardId: "card_1", allow: false }])
 })
 
 test("a read-only client gets no card tool", async () => {
-  const request = await connect(fakeApi([]), [READ_SCOPE])
+  const request = await connect(fakeApi(), [READ_SCOPE])
+  const names = toolNames(await request("tools/list", {}))
 
-  expect(toolNames(await request("tools/list", {}))).not.toContain("deny_card")
+  expect(names).toContain("inbox")
+  expect(names).not.toContain("deny_card")
+  expect(names).not.toContain("answer_card")
 })

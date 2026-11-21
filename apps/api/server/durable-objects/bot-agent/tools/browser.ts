@@ -12,6 +12,7 @@ import { hasKey, isArrayBuffer, isInteger, isString } from "@vex/core/utils/guar
 import type { JsonValue } from "@vex/core/utils/json"
 import {
   BrowserTabs,
+  type BrowserHandoff,
   type HandoffResult,
   type ProfileStore,
   type ScreenFrame,
@@ -23,6 +24,12 @@ import { HANDOFF_SECONDS, SCREEN_FRAME_MS } from "../constants"
 import { append, publicCallId } from "../conversation/events"
 import type { BotHost } from "../host"
 import type { TurnTools } from "../types"
+import {
+  confirmBrowserHandoff,
+  type HandoffChoice,
+  launchPreparedHandoff,
+  runBrowserHandoff,
+} from "./browser-handoff-flow"
 import { pushCard, settleCard } from "./cards"
 
 /** The bot's browser: tabs per chat, sign-in handoffs and teaching, the live screen and screenshots. */
@@ -72,16 +79,32 @@ export async function saveSignIns(
   turn: TurnTools,
   key: string,
   from: number,
+  isCurrent: () => boolean,
 ): Promise<string | null> {
   const tabs = tabsOf(host)
+  const signal = turn.stop.signal
 
   try {
+    signal.throwIfAborted()
+
+    if (!isCurrent()) return null
+
     const sites = await tabs.sitesSince(key, from)
 
     if (sites.length === 0) return null
 
+    signal.throwIfAborted()
+
+    if (!isCurrent()) return null
+
     const profile = await tabs.capture(key)
+
+    signal.throwIfAborted()
     const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+
+    signal.throwIfAborted()
+
+    if (!isCurrent()) return null
 
     const saved = await hub.saveBrowserSites({
       botId: turn.botId,
@@ -91,7 +114,7 @@ export async function saveSignIns(
 
     if (saved.length === 0) return null
 
-    tabs.trackSaved(key, saved)
+    if (isCurrent()) tabs.trackSaved(key, saved)
 
     return `Saved the sign-in for ${saved.join(", ")}: your new browser tabs start signed in there.`
   } catch {
@@ -146,48 +169,79 @@ export async function runHandoff(
 
   const tabs = tabsOf(host)
   const key = String(turn.threadId)
+  const signal = turn.stop.signal
+  const lease: { browser?: BrowserHandoff } = {}
+
+  if (host.state.browserHandoffs.has(turn.threadId)) {
+    return { ok: false, output: "The previous browser handoff is still open or closing." }
+  }
+
+  host.state.browserHandoffs.add(turn.threadId)
 
   try {
-    if (url) await tabs.open(key, url)
-    else await tabs.snapshot(key)
+    const { from, choice, recording } = await runBrowserHandoff(signal, {
+      prepare: () => (url ? tabs.open(key, url) : tabs.snapshot(key)),
+      ...(teach ? { startRecording: () => tabs.startRecording(key, signal) } : {}),
+      historyIndex: () => tabs.historyIndex(key),
+      handOver: () =>
+        handOver(
+          host,
+          turn,
+          publicCallId(host, turn.turnId, call.callId),
+          def.name,
+          instructions,
+          key,
+          lease,
+        ),
+    })
 
-    if (teach) await tabs.startRecording(key)
-  } catch (cause) {
-    return { ok: false, output: errorMessage(cause, "The browser failed") }
-  }
+    if (choice.decision === "expired") {
+      return { ok: false, output: "The user did not take over the browser in time." }
+    }
 
-  const from = await tabs.historyIndex(key).catch(() => 0)
-  const handoff = await handOver(
-    host,
-    turn,
-    publicCallId(host, turn.turnId, call.callId),
-    def.name,
-    instructions,
-    key,
-  )
-  const recording = teach ? await tabs.stopRecording(key).catch(() => null) : null
+    if (choice.decision === "deny") {
+      return {
+        ok: false,
+        output: `The user could not finish${choice.reason ? ` (${choice.reason})` : ""}. Ask them what went wrong before trying again.`,
+      }
+    }
 
-  if (handoff.decision === "expired") {
-    return { ok: false, output: "The user did not take over the browser in time." }
-  }
+    const isCurrent = () => lease.browser?.isCurrent() === true
 
-  if (handoff.decision === "deny") {
+    if (!isCurrent()) throw new Error("The browser tab changed")
+
+    const signIns = await saveSignIns(host, turn, key, from, isCurrent)
+    const saved = signIns ? `\n\n${signIns}` : ""
+
+    signal.throwIfAborted()
+
+    if (!isCurrent()) throw new Error("The browser tab changed")
+
+    if (recording) return { ok: true, output: `${formatRecording(task, recording)}${saved}` }
+
+    const page = await tabs.snapshot(key).catch(() => "The tab is gone; open the page again.")
+
+    signal.throwIfAborted()
+
+    if (!isCurrent()) throw new Error("The browser tab changed")
+
+    return {
+      ok: true,
+      output: `The user says they are done.${saved} Check the page before you carry on:\n\n${page}`,
+    }
+  } catch {
     return {
       ok: false,
-      output: `The user could not finish${handoff.reason ? ` (${handoff.reason})` : ""}. Ask them what went wrong before trying again.`,
+      output: signal.aborted
+        ? "This turn was stopped and can no longer use the browser."
+        : "The browser handoff could not be completed.",
     }
-  }
+  } finally {
+    const release = () => host.state.browserHandoffs.delete(turn.threadId)
 
-  const signIns = await saveSignIns(host, turn, key, from)
-  const saved = signIns ? `\n\n${signIns}` : ""
-
-  if (recording) return { ok: true, output: `${formatRecording(task, recording)}${saved}` }
-
-  const page = await tabs.snapshot(key).catch(() => "The tab is gone; open the page again.")
-
-  return {
-    ok: true,
-    output: `The user says they are done.${saved} Check the page before you carry on:\n\n${page}`,
+    // The completion command alone does not settle the native handoff or its listeners.
+    if (lease.browser) void lease.browser.result.then(release, release)
+    else release()
   }
 }
 
@@ -195,14 +249,15 @@ export async function runHandoff(
  * The handoff card: the user finishes on it (I'm done / I couldn't) or in Live View (Done /
  * Failed, Browser Run's handoff event); whichever comes first settles both.
  */
-export async function handOver(
+async function handOver(
   host: BotHost,
   turn: TurnTools,
   cardId: string,
   action: string,
   instructions: string,
   key: string,
-): Promise<{ decision: CardDecision; reason: string | null }> {
+  lease: { browser?: BrowserHandoff },
+): Promise<HandoffChoice> {
   const redactor = host.state.redactions.get(turn.turnId)?.redactor
 
   if (redactor && redactor.text(instructions) !== instructions) {
@@ -210,48 +265,83 @@ export async function handOver(
   }
 
   const tabs = tabsOf(host)
+  const signal = turn.stop.signal
+  let settleDecision: ((answer: CardDecision) => void) | undefined
+  const decision = new Promise<CardDecision>((settle) => {
+    settleDecision = settle
+  })
+  const resolve = (answer: CardDecision) => settleDecision?.(answer)
+  const abort = () => resolve("expired")
 
   let reason: string | null = null
 
-  const record = append(host, turn.threadId, turn.turnId, {
-    type: "approval",
-    cardId,
-    action,
-    detail: instructions,
-  })
+  try {
+    signal.throwIfAborted()
+    const record = append(host, turn.threadId, turn.turnId, {
+      type: "approval",
+      cardId,
+      action,
+      detail: instructions,
+    })
 
-  // Redaction may downgrade the approval to a harmless event. Waiting then leaves a card nobody
-  // can answer, so fail here instead of hanging on an answer that will never be logged.
-  if (record.event.type !== "approval")
-    return { decision: "deny", reason: "The handoff could not be shown safely." }
+    if (record.event.type !== "approval")
+      return { decision: "deny", reason: "The handoff could not be shown safely." }
 
-  const decision = new Promise<CardDecision>((resolve) => host.state.waiting.set(cardId, resolve))
+    host.state.waiting.set(cardId, resolve)
+    signal.addEventListener("abort", abort, { once: true })
 
-  await host.schedule(HANDOFF_SECONDS, "expireCard", { cardId })
+    await launchPreparedHandoff(
+      signal,
+      () => host.schedule(HANDOFF_SECONDS, "expireCard", { cardId }),
+      () => {
+        const state = cardById(host.storage, cardId)?.state
 
-  host.waitUntil(pushCard(host, cardId, false))
+        if (state !== "open") {
+          resolve(state === "allowed" ? "allow" : state === "denied" ? "deny" : "expired")
 
-  // Live View's own Done / Failed closes the card. Without handoff support (local dev) the
-  // card's buttons are the only way to finish.
-  const ended = (result: HandoffResult) => {
-    if (!result.success) reason = result.reason
+          return
+        }
 
-    if (cardById(host.storage, cardId)?.state !== "open") return
+        host.waitUntil(pushCard(host, cardId, false, signal))
 
-    settleCard(host, cardId, result.success ? "allow" : "deny")
+        // Live View Done/Failed can settle the card. Local dev can still use the card alone.
+        const ended = (result: HandoffResult) => {
+          if (signal.aborted || cardById(host.storage, cardId)?.state !== "open") return
+
+          if (!result.success) reason = result.reason
+
+          settleCard(host, cardId, result.success ? "allow" : "deny")
+        }
+
+        lease.browser = tabs.handoff(key, instructions, HANDOFF_SECONDS * 1000)
+        void lease.browser.result
+          .then((result) => (result === "unsupported" ? undefined : ended(result)))
+          .catch(() => resolve("deny"))
+      },
+    )
+
+    const answer = await decision
+
+    signal.throwIfAborted()
+
+    if (answer === "allow" || answer === "always") {
+      return await confirmBrowserHandoff(signal, lease.browser)
+    }
+
+    return { decision: answer, reason }
+  } finally {
+    signal.removeEventListener("abort", abort)
+
+    try {
+      if (cardById(host.storage, cardId)?.state === "open") settleCard(host, cardId, "expired")
+    } catch {
+      console.warn("Could not expire an unfinished browser handoff")
+    } finally {
+      if (host.state.waiting.get(cardId) === resolve) host.state.waiting.delete(cardId)
+    }
+
+    lease.browser?.finish(false)
   }
-
-  void tabs
-    .handoff(key, instructions, HANDOFF_SECONDS * 1000)
-    .then(ended)
-    .catch(() => undefined)
-
-  const answer = await decision
-  const done = answer === "allow" || answer === "always"
-
-  await tabs.finishHandoff(key, done)
-
-  return { decision: done ? "allow" : answer, reason }
 }
 
 /** A Live View link to the chat's tab, for the handoff card. Expires unopened after 5 minutes. */
@@ -299,6 +389,10 @@ export async function runBrowserTool(
   name: string,
   args: BrowserArgs,
 ): Promise<ToolCallOutcome> {
+  if (host.state.browserHandoffs.has(threadId)) {
+    return { ok: false, output: "The user's browser handoff is still open or closing." }
+  }
+
   const tabs = tabsOf(host)
   const key = String(threadId)
 

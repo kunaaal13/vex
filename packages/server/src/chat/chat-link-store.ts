@@ -1,4 +1,4 @@
-import type { LinkHealth, ParsedLink } from "@vex/core/chat/chat-links"
+import { type LinkHealth, linkKeys, type ParsedLink } from "@vex/core/chat/chat-links"
 import type { ChatLink, LinkSource } from "@vex/core/chat/links-schema"
 import { ChatLinkRow } from "@vex/server/database/bot-agent"
 
@@ -45,6 +45,46 @@ export function chatLinkOf(storage: DurableObjectStorage, threadId: number): Cha
   return row ? ChatLinkRow.parse(row) : null
 }
 
+/** Whether the chat still follows the same item and has the same recorded CI head (if any). */
+export function chatLinkIdentityMatches(
+  storage: DurableObjectStorage,
+  threadId: number,
+  expected: Pick<ChatLinkRow, "kind" | "ref" | "ci_sha"> | null,
+): boolean {
+  const current = chatLinkOf(storage, threadId)
+
+  return (
+    current?.kind === expected?.kind &&
+    current?.ref === expected?.ref &&
+    current?.ci_sha === expected?.ci_sha
+  )
+}
+
+/** Syncs one chat's current link keys after its previous index write (if any) has settled. */
+export function syncChatLinkIndex(
+  storage: DurableObjectStorage,
+  pending: Map<number, Promise<void>>,
+  threadId: number,
+  resolveWriter: () => Promise<(keys: string[]) => Promise<void>>,
+): Promise<void> {
+  const previous = pending.get(threadId) ?? Promise.resolve()
+  const current = previous
+    .catch(() => undefined)
+    .then(async () => {
+      const write = await resolveWriter()
+      const row = chatLinkOf(storage, threadId)
+
+      return write(row ? linkKeys(row) : [])
+    })
+    .finally(() => {
+      if (pending.get(threadId) === current) pending.delete(threadId)
+    })
+
+  pending.set(threadId, current)
+
+  return current
+}
+
 /** Every link of the bot's chats that are not archived. */
 export function chatLinkRows(storage: DurableObjectStorage): ChatLinkRow[] {
   return storage.sql
@@ -88,19 +128,21 @@ export function saveChatLink(
     return
   }
 
-  storage.sql.exec("DELETE FROM chat_links WHERE thread_id = ?", threadId)
-  storage.sql.exec(
-    `INSERT INTO chat_links (thread_id, kind, ref, url, branch, source, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    threadId,
-    link.kind,
-    link.ref,
-    link.url,
-    link.branch,
-    link.source,
-    now,
-    now,
-  )
+  storage.transactionSync(() => {
+    storage.sql.exec("DELETE FROM chat_links WHERE thread_id = ?", threadId)
+    storage.sql.exec(
+      `INSERT INTO chat_links (thread_id, kind, ref, url, branch, source, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      threadId,
+      link.kind,
+      link.ref,
+      link.url,
+      link.branch,
+      link.source,
+      now,
+      now,
+    )
+  })
 }
 
 /** Stores a link's health after an update (see `nextHealth`). */

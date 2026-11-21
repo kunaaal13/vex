@@ -23,7 +23,6 @@ import {
   nextEngine,
 } from "@vex/core/chat/engine-fallback"
 import { type LogEvent, MAX_MESSAGE_LENGTH, type SwitchedEngine } from "@vex/core/chat/events"
-import { extractTrustedUserText, isSyntheticTurnClientId } from "@vex/core/chat/provenance"
 import { spokenText } from "@vex/core/chat/second-opinion"
 import { tagHint } from "@vex/core/chat/tags"
 import { withTagHint } from "@vex/core/chat/tags"
@@ -96,6 +95,7 @@ import { interruptOpenTurns } from "@vex/server/chat/event-store"
 import {
   clientIdOfTurn,
   lastSeqOf,
+  ownerTextOfTurn,
   threadMessages,
   threadToolEvents,
   turnOfClientId,
@@ -268,10 +268,19 @@ export async function backgroundTurn(
   if (input.checkId) mode.checkId = input.checkId
 
   const run = () => runTurn(host, threadId, turnId, mode)
-  const stuck = input.watched ? await watchTurn(host, threadId, turnId, run) : (await run(), false)
+  const outcome = input.watched
+    ? await watchTurn(host, threadId, turnId, run)
+    : (await run(), "finished")
 
-  // Quiet for too long: one more try, then give up and say so to whoever was waiting.
-  if (stuck) {
+  if (outcome === "stop_unconfirmed") {
+    return {
+      status: "stop_unconfirmed",
+      reply: "This turn went quiet. I could not confirm it stopped, so I did not run it again.",
+    }
+  }
+
+  // A settled local attempt can retry once, as before.
+  if (outcome === "stalled") {
     if (input.clientId.endsWith(":retry")) return { status: "ran", turnId, reply: GAVE_UP_TEXT }
 
     // The retry note is Vex's own words, so the whole retried message is never the person's.
@@ -1228,18 +1237,13 @@ async function bootstrapPermissions(
   let approvedCalls: ApprovedCall[] = []
 
   const turnClientId = clientIdOfTurn(host.storage, turnId)
-  const isHumanTrigger = !background && !isSyntheticTurnClientId(turnClientId)
-  const latestUser = isHumanTrigger
-    ? threadMessages(host.storage, threadId).findLast((message) => message.role === "user")
-    : undefined
 
-  if (latestUser) {
-    const extracted = extractTrustedUserText(latestUser, background)
-
-    trustedPrompt = extracted.trusted ?? ""
+  if (!background) {
+    trustedPrompt = ownerTextOfTurn(host.storage, turnId) ?? ""
+    const confirmation = readBareConfirmation(trustedPrompt)
 
     // This reply could have been queued before the question reached the browser.
-    if (queued && readBareConfirmation(trustedPrompt) !== "none") trustedPrompt = ""
+    if (queued && confirmation !== "none") trustedPrompt = ""
 
     if (trustedPrompt) {
       const resolved = await resolveConversationalPermissions(host, {
@@ -1264,6 +1268,9 @@ async function bootstrapPermissions(
         policyUnavailable = !refreshed.ok
       }
     }
+
+    // A bare confirmation can settle a recorded proposal, never authorize the next tool.
+    if (confirmation !== "none") trustedPrompt = ""
   }
 
   return {

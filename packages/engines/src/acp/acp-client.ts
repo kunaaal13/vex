@@ -175,8 +175,8 @@ export interface AcpTurn {
   /** MCP servers the CLI gets this turn: Vex's own gateway, with a turn token. */
   mcpServers: McpServer[]
   /**
-   * The Vex tools the gateway in `mcpServers` serves this turn. Only a call naming one of them is
-   * hidden and answered for the gateway; absent, any call with the gateway prefix is.
+   * The Vex tools the gateway in `mcpServers` serves this turn. This suppresses duplicate activity
+   * in the transcript; it does not bypass the permission gate.
    */
   gatewayTools?: readonly string[] | undefined
   /** The chat this turn belongs to, so checkpoints diff the chat as a whole; absent: no checkpoints. */
@@ -244,12 +244,7 @@ export async function runAcpTurn(
         await bridge.event(event)
     })
     .onRequest("session/request_permission", async ({ params }) => {
-      // The CLI's own approval for a Vex tool (Codex in read-only mode asks before MCP calls,
-      // untitled): the gateway applies Vex's rules and card to that call, so this one is allowed.
-      if (updates.hidden.has(params.toolCall.toolCallId)) {
-        return permissionResponse(params.options, true)
-      }
-
+      // A reported gateway tool name is not proof of permission for the underlying CLI action.
       // Stop answers a waiting ask with `cancelled`, as ACP asks of a client cancelling a turn.
       const stopped = abortWait(signal)
       const answer = await Promise.race([

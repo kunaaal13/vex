@@ -34,6 +34,89 @@ function isSealedTokens(value: unknown): value is SealedTokens {
   return isObject(value) && value.sealed === 1
 }
 
+const StoredSeal = z.object({
+  sealed: z.literal(1),
+  ciphertext: z.instanceof(ArrayBuffer),
+  iv: z.instanceof(ArrayBuffer),
+})
+
+async function recheckMcpTokens(
+  storage: Pick<DurableObjectStorage, "transaction">,
+  key: string,
+  context: string,
+  keys: readonly CryptoKey[],
+) {
+  const [current] = keys
+
+  if (!current) throw new Error("No key to seal MCP tokens with")
+
+  return storage.transaction(async (transaction) => {
+    const raw = await transaction.get(key)
+
+    if (!raw) return null
+
+    if (!isSealedTokens(raw)) {
+      const tokens = StoredTokens.parse(raw)
+      const next = await seal(current, JSON.stringify(tokens), context)
+
+      await transaction.put(key, { sealed: 1, ...next })
+
+      return { outcome: "resealed", tokens } as const
+    }
+
+    const { plaintext, keyIndex } = await openWithAny(keys, StoredSeal.parse(raw), context)
+    const tokens = StoredTokens.parse(JSON.parse(plaintext))
+
+    if (keyIndex === 0) return { outcome: "current", tokens } as const
+
+    const next = await seal(current, plaintext, context)
+
+    await transaction.put(key, { sealed: 1, ...next })
+
+    return { outcome: "resealed", tokens } as const
+  })
+}
+
+/** Verifies this hub's SDK tokens, sealing legacy cleartext and rotating old ciphertext in place. */
+export async function verifyMcpTokenRotation(
+  storage: Pick<DurableObjectStorage, "list" | "transaction">,
+  clientName: string,
+  keys: readonly CryptoKey[],
+): Promise<{ current: number; resealed: number; unverified: number }> {
+  const counts = { current: 0, resealed: 0, unverified: 0 }
+  const prefix = `/${clientName}/`
+  const options: DurableObjectListOptions = { prefix, limit: 32 }
+
+  while (true) {
+    const page = await storage.list(options)
+
+    if (page.size === 0) return counts
+
+    for (const key of page.keys()) {
+      options.startAfter = key
+
+      if (!key.endsWith("/token")) continue
+
+      const serverId = /^([^/]+)\/.+\/token$/.exec(key.slice(prefix.length))?.[1]
+
+      if (!serverId) {
+        counts.unverified++
+        continue
+      }
+
+      const context = `mcp_tokens:${serverId}`
+
+      try {
+        const result = await recheckMcpTokens(storage, key, context, keys)
+
+        counts[result?.outcome ?? "unverified"]++
+      } catch {
+        counts.unverified++
+      }
+    }
+  }
+}
+
 /** The MCP OAuth provider for one user's hub: the SDK's flow, tokens sealed under `mcp_tokens:<serverId>`. */
 export class SealedMcpOAuthProvider extends DurableObjectOAuthClientProvider {
   private readonly deps: McpOAuthDeps
@@ -64,16 +147,19 @@ export class SealedMcpOAuthProvider extends DurableObjectOAuthClientProvider {
       return legacy
     }
 
-    const { plaintext, keyIndex } = await openWithAny(
-      await this.deps.keys(),
-      stored,
-      this.tokenContext(),
-    )
-    const tokens = StoredTokens.parse(JSON.parse(plaintext))
+    const storageKey = this.tokenKey(this.clientId)
+    const sealContext = this.tokenContext()
+    const keys = await this.deps.keys()
+    const { plaintext, keyIndex } = await openWithAny(keys, stored, sealContext)
 
-    if (keyIndex > 0) await this.writeTokens(tokens)
+    if (keyIndex > 0) {
+      // A refresh or disconnect may have changed the token since the first read.
+      const rotated = await recheckMcpTokens(this.storage, storageKey, sealContext, keys)
 
-    return tokens
+      return rotated?.tokens
+    }
+
+    return StoredTokens.parse(JSON.parse(plaintext))
   }
 
   override async saveTokens(

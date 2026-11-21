@@ -73,6 +73,15 @@ export type WriteUserMemoryResult =
  * arrive over the hub, bot and room sockets; these fill the query cache.
  */
 export const v1 = new Hono<ApiEnv>()
+  .post("/account/credential-rotation", async (c) => {
+    try {
+      const hub = await userHub(c.env, c.get("user"))
+
+      return c.json(await hub.verifyCredentialRotation())
+    } catch {
+      throw new HTTPException(503, { message: "Could not verify stored credentials. Try again." })
+    }
+  })
   .post("/account/security-token", async (c) => {
     const token = await securityWidgetToken(c.env, c.get("user").id)
 
@@ -322,6 +331,15 @@ export const v1 = new Hono<ApiEnv>()
 
     // Parsing copies the RPC result into plain objects.
     return c.json(SecretSummary.array().parse(await bot.listSecrets()))
+  })
+  .post("/bots/:botId/credential-rotation", validate("param", BotParam), async (c) => {
+    const bot = await userBot(c.env, c.get("user"), c.req.valid("param").botId)
+
+    try {
+      return c.json(await bot.verifyCredentialRotation())
+    } catch {
+      throw new HTTPException(503, { message: "Could not verify this bot's secrets. Try again." })
+    }
   })
   .get("/permissions", async (c) => {
     const rules = await (await userHub(c.env, c.get("user"))).listStandingPermissions()

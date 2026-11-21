@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 
 import { errorMessage } from "@vex/core/utils/errors"
+import { sha256Text } from "@vex/core/utils/hash"
 
 import { SandboxExecution, type SandboxTurn } from "./execution"
 
@@ -34,7 +35,7 @@ test("stop during container setup prevents launching and releases model-list adm
     ...files,
     container: () => ready.promise,
   }
-  const execution = new SandboxExecution(container, deliveries, async () => {})
+  const execution = new SandboxExecution(container, deliveries, async () => true)
   const running = execution.runAcpTurn(turn, bridge)
 
   expect(
@@ -73,7 +74,7 @@ test("failed workspace preparation releases cancellation and model-list state", 
       },
     },
     deliveries,
-    async () => {},
+    async () => true,
   )
 
   expect(
@@ -102,6 +103,50 @@ function exitedCli(): ExecProcess {
     output: async () => ({ stdout: new ArrayBuffer(0), stderr: new ArrayBuffer(0), exitCode: 0 }),
     kill: () => {},
     resize: () => {},
+  }
+}
+
+/** An in-memory ACP CLI that completes a prompt and offers one model. */
+function successfulCli(): ExecProcess {
+  const encoder = new TextEncoder()
+  const decoder = new TextDecoder()
+  let output: ReadableStreamDefaultController<Uint8Array> | undefined
+  const replies = new Map<string, object>([
+    ["initialize", { protocolVersion: 1, agentCapabilities: {} }],
+    [
+      "session/new",
+      {
+        sessionId: "fixture",
+        models: {
+          currentModelId: "fixture-model",
+          availableModels: [{ modelId: "fixture-model", name: "Fixture model" }],
+        },
+      },
+    ],
+    ["session/prompt", { stopReason: "end_turn" }],
+  ])
+
+  return {
+    ...exitedCli(),
+    stdout: new ReadableStream({
+      start(controller) {
+        output = controller
+      },
+    }),
+    stdin: new WritableStream({
+      write(bytes) {
+        for (const line of decoder.decode(bytes).split("\n").filter(Boolean)) {
+          const request: { id?: number; method: string } = JSON.parse(line)
+
+          if (request.id === undefined) continue
+
+          const result = replies.get(request.method) ?? {}
+          const reply = JSON.stringify({ jsonrpc: "2.0", id: request.id, result })
+
+          output?.enqueue(encoder.encode(`${reply}\n`))
+        }
+      },
+    }),
   }
 }
 
@@ -150,7 +195,7 @@ test("a second turn on the same engine waits instead of rewriting the running tu
     return first.promise
   })
 
-  const execution = new SandboxExecution(container, deliveries, async () => {})
+  const execution = new SandboxExecution(container, deliveries, async () => true)
   const running = execution.runAcpTurn({ ...turn, skills: [skill("first")] }, bridge)
 
   await launched.promise
@@ -182,7 +227,7 @@ test("a stopped turn leaves the engine's queue without waiting for the running t
     return first.promise
   })
 
-  const execution = new SandboxExecution(container, deliveries, async () => {})
+  const execution = new SandboxExecution(container, deliveries, async () => true)
   const running = execution.runAcpTurn(turn, bridge)
 
   await launched.promise
@@ -214,6 +259,8 @@ test("a turn queued with a login another turn refreshed starts from the refreshe
 
   const execution = new SandboxExecution(container, deliveries, async (_engineId, content) => {
     sealed.push(content)
+
+    return true
   })
 
   await execution.runAcpTurn(login, bridge).catch(() => undefined)
@@ -224,6 +271,175 @@ test("a turn queued with a login another turn refreshed starts from the refreshe
   expect(launches).toBe(2)
   expect(container.written.get(auth)).toBe("login-2")
   expect(sealed).toEqual(["login-2"])
+})
+
+interface LoginSaveAttempt {
+  content: string
+  previous: string
+}
+
+test("a later launch retries the same login refresh after a temporary save failure", async () => {
+  const auth = "/home/agent/.codex/auth.json"
+  const login = {
+    ...turn,
+    credentials: { codexAuth: "original login" },
+  }
+  const attempts: LoginSaveAttempt[] = []
+  let launches = 0
+  const container = fileContainer(async () => {
+    launches += 1
+
+    if (launches === 1) container.written.set(auth, "refreshed login")
+
+    return successfulCli()
+  })
+  const execution = new SandboxExecution(
+    container,
+    deliveries,
+    async (_engine, content, previous) => {
+      attempts.push({ content, previous })
+
+      if (attempts.length <= 2) throw new Error("Temporary save failure")
+
+      return true
+    },
+  )
+
+  const result = await execution.runAcpTurn(login, bridge)
+
+  expect(result.stopReason).toBe("end_turn")
+  const before = [...container.log]
+  const failure = await execution
+    .runAcpTurn({ ...login, stopKey: "other:turn" }, bridge)
+    .catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))
+
+  expect(failure).toBe("Could not confirm the saved CLI sign-in. Try again.")
+  expect(launches).toBe(1)
+  expect(container.log).toEqual(before)
+
+  await execution.runAcpTurn({ ...login, stopKey: "third:turn" }, bridge)
+
+  const previous = await sha256Text("original login")
+
+  expect(launches).toBe(2)
+  expect(attempts).toEqual([
+    { content: "refreshed login", previous },
+    { content: "refreshed login", previous },
+    { content: "refreshed login", previous },
+  ])
+  expect(container.written.get(auth)).toBe("refreshed login")
+})
+
+test("a completed model list survives a lost refresh receipt", async () => {
+  const credentials = { codexAuth: "original model login" }
+  const auth = "/home/agent/.models-codex/auth.json"
+  const container = fileContainer(async () => {
+    container.written.set(auth, "refreshed model login")
+
+    return successfulCli()
+  })
+  const execution = new SandboxExecution(container, deliveries, async () => {
+    throw new Error("Temporary save failure")
+  })
+
+  const models = await execution.listModels("codex", credentials)
+
+  expect(models).toEqual([{ id: "fixture-model", name: "Fixture model" }])
+})
+
+test("a rejected refresh fences a queued credential lineage without blocking a replaced login", async () => {
+  const auth = "/home/agent/.codex/auth.json"
+  const login = { ...turn, credentials: { codexAuth: "old login" } }
+  const refreshEntered = Promise.withResolvers<void>()
+  const rejection = Promise.withResolvers<boolean>()
+  let launches = 0
+  const container = fileContainer(async () => {
+    launches += 1
+
+    if (launches <= 2) container.written.set(auth, `rotation ${launches}`)
+
+    return successfulCli()
+  })
+  const execution = new SandboxExecution(container, deliveries, async (_engine, content) => {
+    if (content === "rotation 1") return true
+
+    refreshEntered.resolve()
+
+    return rejection.promise
+  })
+
+  await execution.runAcpTurn(login, bridge)
+
+  const refresh = execution.runAcpTurn(
+    { ...login, credentials: { codexAuth: "rotation 1" } },
+    bridge,
+  )
+
+  await refreshEntered.promise
+
+  const mark = container.log.length
+  const queued = execution
+    .runAcpTurn({ ...login, stopKey: "queued:turn" }, bridge)
+    .catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))
+
+  rejection.resolve(false)
+  await refresh
+  const failure = await execution
+    .runAcpTurn({ ...login, credentials: { codexAuth: "rotation 1" } }, bridge)
+    .catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))
+
+  expect(await queued).toBe(
+    "The saved CLI sign-in has changed. Try again with the current sign-in.",
+  )
+  expect(failure).toBe("The saved CLI sign-in has changed. Try again with the current sign-in.")
+  expect(container.log.slice(mark)).toEqual([])
+  expect(launches).toBe(2)
+
+  await execution.runAcpTurn({ ...login, credentials: { codexAuth: "replacement" } }, bridge)
+  expect(launches).toBe(3)
+  expect(container.written.get(auth)).toBe("replacement")
+})
+
+test("a CLI with missing stdio is stopped for both a turn and model listing", async () => {
+  let killed = 0
+  const container = fileContainer(async () => ({
+    ...exitedCli(),
+    stdin: null,
+    kill: () => {
+      killed += 1
+    },
+  }))
+  const execution = new SandboxExecution(container, deliveries, async () => true)
+  const turnError = await execution
+    .runAcpTurn(turn, bridge)
+    .catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))
+  const listError = await execution
+    .listModels("codex", turn.credentials)
+    .catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))
+
+  expect(turnError).toBe("The engine process has no stdio")
+  expect(listError).toBe("The engine process has no stdio")
+  expect(killed).toBe(2)
+})
+
+test("an unavailable diagnostics stream does not leak a rejected promise or the CLI", async () => {
+  let killed = false
+  const container = fileContainer(async () => ({
+    ...exitedCli(),
+    stderr: new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new Error("Diagnostics stream closed"))
+      },
+    }),
+    kill: () => {
+      killed = true
+    },
+  }))
+  const execution = new SandboxExecution(container, deliveries, async () => true)
+
+  await execution.runAcpTurn(turn, bridge).catch(() => undefined)
+
+  expect(killed).toBe(true)
 })
 
 test("a login that cannot be saved never replaces the turn's own outcome", async () => {
@@ -247,7 +463,11 @@ test("a login that cannot be saved never replaces the turn's own outcome", async
 
   expect(failure).not.toContain("vault unavailable")
 
-  // The refreshed login is still handed to the next turn on this engine.
-  await execution.runAcpTurn({ ...login, stopKey: "other:turn" }, bridge).catch(() => undefined)
+  // A later launch must not start with an unconfirmed login update.
+  const later = await execution
+    .runAcpTurn({ ...login, stopKey: "other:turn" }, bridge)
+    .catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))
+
+  expect(later).toBe("Could not confirm the saved CLI sign-in. Try again.")
   expect(container.written.get(auth)).toBe("login-2")
 })

@@ -1,4 +1,4 @@
-import { carriesOutsideText, extractTrustedUserText } from "@vex/core/chat/provenance"
+import { carriesOutsideText } from "@vex/core/chat/provenance"
 import {
   ListPermissionAuditsInput,
   type PendingConsent,
@@ -19,6 +19,7 @@ import {
   type HistoryObservation,
   type PermissionEvalContext,
 } from "@vex/core/rules/context"
+import { readBareConfirmation } from "@vex/core/rules/conversation"
 import {
   evaluatePermission,
   type EvaluatePermissionInput,
@@ -35,7 +36,7 @@ import {
   recordPermissionAudit,
   savePendingConsent,
 } from "@vex/server/chat/consent-store"
-import { threadMessages, threadToolEventsTail } from "@vex/server/chat/history-store"
+import { permissionHistory, threadToolEventsTail } from "@vex/server/chat/history-store"
 
 import type { BotHost } from "./host"
 import type { TurnTools } from "./types"
@@ -135,28 +136,34 @@ export function buildPermissionEvalContext(
 ): PermissionEvalContext {
   const redactor = host.state?.redactions.get(turn.turnId)?.redactor
   const safe = (text: string) => redactor?.text(text) ?? text
-  const messages = threadMessages(host.storage, turn.threadId)
+  const messages = permissionHistory(host.storage, turn.threadId, 14)
   const trustedUserMessages: string[] = []
   const untrustedObservations: string[] = [...turn.untrustedObservations]
   const history: HistoryObservation[] = []
   // Untrusted tool output this turn has already read counts; Vex's own prompts do not.
   let readExternalContent = turn.untrustedObservations.length > 0
 
-  for (const message of messages.slice(-14)) {
-    if (message.role === "user") {
-      const split = extractTrustedUserText(message, turn.background)
+  for (const { message, ownerAuthored } of messages) {
+    const text = message.text.trim()
 
-      if (carriesOutsideText(message)) readExternalContent = true
+    if (!text) continue
 
-      if (split.trusted) {
-        trustedUserMessages.push(split.trusted)
-        history.push({ role: "user", text: split.trusted, untrusted: false })
-      } else if (split.untrusted) {
-        untrustedObservations.push(split.untrusted)
-        history.push({ role: "system", text: split.untrusted, untrusted: true })
-      }
-    } else if (message.text.trim()) {
-      history.push({ role: "assistant", text: message.text.trim(), untrusted: false })
+    if (message.role !== "user") {
+      history.push({ role: "assistant", text, untrusted: true })
+
+      continue
+    }
+
+    if (carriesOutsideText(message) || (!ownerAuthored && message.origin !== "synthetic")) {
+      readExternalContent = true
+    }
+
+    if (ownerAuthored && !turn.background && readBareConfirmation(text) === "none") {
+      trustedUserMessages.push(text)
+      history.push({ role: "user", text, untrusted: false })
+    } else {
+      untrustedObservations.push(text)
+      history.push({ role: "system", text, untrusted: true })
     }
   }
 
@@ -320,6 +327,8 @@ export async function evaluateActionPermission(
     approvedConsent?: PendingConsent | undefined
   },
 ): Promise<PermissionEvaluation> {
+  assertToolTurnActive(turn)
+
   const redactor = host.state?.redactions.get(turn.turnId)?.redactor
   const safe = (text: string) => redactor?.text(text) ?? text
   const safeBasis = (basis: PermissionBasis): PermissionBasis => {
@@ -339,7 +348,10 @@ export async function evaluateActionPermission(
   const proposalHash = await argsHash(opts.def.name, proposalInput(opts.input, opts.binding))
   const cacheKey = `${opts.def.name}:${opts.cli?.scope ?? ""}:${proposalHash}`
 
+  assertToolTurnActive(turn)
   await refreshStandingPermissions(turn)
+  assertToolTurnActive(turn)
+
   const held = policyHoldReason(turn, { def: opts.def, input: opts.input, cli: opts.cli })
 
   if (held) {
@@ -476,9 +488,14 @@ export async function evaluateActionPermission(
 
   const evaluation = await evaluatePermission(evalInput)
 
+  assertToolTurnActive(turn)
+
   let settled = evaluation
 
   if (evaluation.verdict === "allow") await refreshStandingPermissions(turn)
+
+  // Never spend a pending approval, publish a verdict, or cache an allow after Stop.
+  assertToolTurnActive(turn)
 
   if (
     evaluation.verdict === "allow" &&
@@ -560,6 +577,7 @@ export function recordAskConsent(
   evaluation: PermissionEvaluation,
   opts: { toolName: string; actionClass: string; input: JsonValue },
 ): PendingConsent {
+  assertToolTurnActive(turn)
   turn.askedConsent = true
 
   const detail = evaluation.descriptor.targetHint ?? ""
@@ -575,6 +593,11 @@ export function recordAskConsent(
     argsHash: evaluation.argsHash,
     argsJson: canonicalJson(opts.input),
   })
+}
+
+export function assertToolTurnActive(turn: Pick<TurnTools, "stop">): void {
+  if (turn.stop.signal.aborted)
+    throw new Error("This turn was stopped and can no longer use tools.")
 }
 
 /** Recent plain-English permission audits for one bot, callable by UI/API. */

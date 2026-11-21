@@ -81,6 +81,7 @@ import { pinFromTool, reactToUser } from "../conversation/pins"
 import type { BotHost } from "../host"
 import {
   alternativeGuidanceMessage,
+  assertToolTurnActive,
   beginUntrustedRead,
   conversationalAskMessage,
   deskPreApprovalEligible,
@@ -98,7 +99,7 @@ import { obsidianPermissionInput, runObsidianTool } from "./obsidian"
 import { notifyMe } from "./progress"
 import { askUser } from "./questions"
 import { listSecretsOutput, requestSecret, runSecretFetch } from "./secrets"
-import { toolOutcome } from "./tool-outcome"
+import { dispatchAfterPreparation, toolOutcome } from "./tool-outcome"
 
 /** Tool calls: rules and cards, then running each built-in, MCP or gateway call. */
 
@@ -160,18 +161,22 @@ export async function dispatch(
   call: ToolCallRequest,
   def: ToolDef,
 ): Promise<ToolCallOutcome> {
-  // Resolved once per call, by whichever branch needs the user's hub first.
+  const signal = turn.stop.signal
   let hubStub: Promise<DurableObjectStub<UserHub>> | null = null
-  const userHub = () => (hubStub ??= getAgentByName(host.env.USER_HUB, turn.userId))
+  const prepareHub = () => (hubStub ??= getAgentByName(host.env.USER_HUB, turn.userId))
+  const withHub = <Result>(
+    start: (hub: Awaited<ReturnType<typeof prepareHub>>) => Promise<Result>,
+  ) => dispatchAfterPreparation(signal, prepareHub, start)
 
   if (def.origin.kind === "mcp") {
-    const hub = await userHub()
-
-    const result = await hub.callMcpTool(turn.botId, {
-      serverId: def.origin.serverId,
-      toolName: def.origin.toolName,
-      argsJson: JSON.stringify(call.input ?? {}),
-    })
+    const { serverId, toolName } = def.origin
+    const result = await withHub((hub) =>
+      hub.callMcpTool(turn.botId, {
+        serverId,
+        toolName,
+        argsJson: JSON.stringify(call.input ?? {}),
+      }),
+    )
 
     return { ok: !result.isError, output: result.text }
   }
@@ -196,15 +201,15 @@ export async function dispatch(
     if (redactor && redactor.text(cardJson) !== cardJson)
       return { ok: false, output: "Cannot safely show this card." }
 
-    const hub = await userHub()
-
-    return hub.botDeskPost({
-      botId: turn.botId,
-      threadId: turn.threadId,
-      turnId: turn.turnId,
-      callId: publicCallId(host, turn.turnId, call.callId),
-      card,
-    })
+    return withHub((hub) =>
+      hub.botDeskPost({
+        botId: turn.botId,
+        threadId: turn.threadId,
+        turnId: turn.turnId,
+        callId: publicCallId(host, turn.turnId, call.callId),
+        card,
+      }),
+    )
   }
 
   if (def.name === COMMITMENT_REPORT.name) {
@@ -231,17 +236,17 @@ export async function dispatch(
     if (redactor && redactor.text(commandJson) !== commandJson)
       return { ok: false, output: "Cannot safely save this commitment." }
 
-    const hub = await userHub()
-
-    const output = await hub.botCommitment({
-      actor: {
-        botId: turn.botId,
-        threadId: turn.threadId,
-        turnId: turn.turnId,
-        callId: publicCallId(host, turn.turnId, call.callId),
-      },
-      command,
-    })
+    const output = await withHub((hub) =>
+      hub.botCommitment({
+        actor: {
+          botId: turn.botId,
+          threadId: turn.threadId,
+          turnId: turn.turnId,
+          callId: publicCallId(host, turn.turnId, call.callId),
+        },
+        command,
+      }),
+    )
 
     return { ok: true, output }
   }
@@ -279,12 +284,19 @@ export async function dispatch(
       }
     }
 
-    const hub = await userHub()
-    const saved = await hub.saveSkill({ markdown })
+    return withHub(async (hub) => {
+      const saved = await hub.saveSkill({ markdown })
 
-    await hub.giveSkillToBot(turn.botId, saved.id)
+      if (signal.aborted)
+        return {
+          ok: false,
+          output: `Saved the skill ${saved.name}, but stopped before assigning it. Do not save it again.`,
+        }
 
-    return { ok: true, output: `Saved the skill ${saved.name} and gave it to this bot.` }
+      await hub.giveSkillToBot(turn.botId, saved.id)
+
+      return { ok: true, output: `Saved the skill ${saved.name} and gave it to this bot.` }
+    })
   }
 
   if (def.name === "message_bot") return askBot(host, turn, call)
@@ -292,19 +304,21 @@ export async function dispatch(
   if (def.name === NOTIFY_ME.name) return notifyMe(host, turn, call)
 
   if (def.name === ENGINE_STATUS.name) {
-    const hub = await userHub()
-    const bot = await hub.getBot(turn.botId)
+    return withHub(async (hub) => {
+      const bot = await hub.getBot(turn.botId)
 
-    if (!bot) return { ok: false, output: "This bot no longer exists." }
+      if (!bot) return { ok: false, output: "This bot no longer exists." }
 
-    const main = { engineId: bot.engineId, model: bot.model }
-    const output = engineStatusText(
-      await hub.engineStatus(),
-      { main, fallbacks: bot.fallbacks },
-      Date.now(),
-    )
+      signal.throwIfAborted()
+      const main = { engineId: bot.engineId, model: bot.model }
+      const output = engineStatusText(
+        await hub.engineStatus(),
+        { main, fallbacks: bot.fallbacks },
+        Date.now(),
+      )
 
-    return { ok: true, output }
+      return { ok: true, output }
+    })
   }
 
   if (def.name === ROUTINE_REPORT_FAILURE.name) {
@@ -332,11 +346,14 @@ export async function dispatch(
   }
 
   if (isVectorTool(def.name)) {
-    const result = await runVectorTool(vectorDeps(host, turn.userId), def.name, call.input)
+    const result = await runVectorTool(vectorDeps(host, turn.userId, signal), def.name, call.input)
 
     // Open pages show the new or changed bots, rooms and skills without a reload.
     if (def.effect !== "read") {
-      await (await userHub()).announceSetupChange()
+      await withHub((hub) => hub.announceSetupChange()).catch((cause: unknown) => {
+        // Stop can skip the notification without changing an already-settled tool result.
+        if (!signal.aborted || cause !== signal.reason) throw cause
+      })
     }
 
     return result
@@ -434,14 +451,14 @@ export async function dispatch(
     const content =
       hasKey(call.input, "content") && isString(call.input.content) ? call.input.content : ""
 
-    const hub = await userHub()
-
-    await hub.botWriteUserMemory({
-      body: redactSecrets(content).slice(0, MEMORY_FILE_LIMIT),
-      botId: turn.botId,
-      threadId: turn.threadId,
-      turnId: turn.turnId,
-    })
+    await withHub((hub) =>
+      hub.botWriteUserMemory({
+        body: redactSecrets(content).slice(0, MEMORY_FILE_LIMIT),
+        botId: turn.botId,
+        threadId: turn.threadId,
+        turnId: turn.turnId,
+      }),
+    )
 
     return { ok: true, output: "Saved USER.md; every bot of this user sees it from now on." }
   }
@@ -449,7 +466,7 @@ export async function dispatch(
   if (isBrowserTool(def.name))
     return runBrowserTool(host, turn.threadId, def.name, browserArgs(call.input))
 
-  if (def.name === SECRET_FETCH.name) return runSecretFetch(host, call)
+  if (def.name === SECRET_FETCH.name) return runSecretFetch(host, turn, call)
 
   if (def.name === LIST_SECRETS.name) return listSecretsOutput(host)
 
@@ -608,7 +625,10 @@ export async function runTool(
 
     if (preApproved) {
       const blockedReply = await enqueuePermissionCheck(turn, def.effect !== "read", async () => {
+        assertToolTurnActive(turn)
         await refreshStandingPermissions(turn)
+        assertToolTurnActive(turn)
+
         // A Desk tap skips the ask, never the deterministic boundary or the audit trail.
         const held = policyHoldReason(turn, { def, input: permissionInput })
 
@@ -696,6 +716,8 @@ export async function runTool(
           input: permissionInput,
           approvedConsent,
         })
+
+        assertToolTurnActive(turn)
 
         if (evaluation.verdict === "ask") {
           if (approvedConsent) return { ok: false, output: evaluation.reason }
@@ -808,9 +830,15 @@ export async function cliPermission(
       input: inputJson,
       cli: { kind: ask.kind, scope: ask.scope },
       binding,
+    }).catch((cause: unknown) => {
+      if (turn.stop.signal.aborted) return null
+
+      throw cause
     })
 
-    if (evaluation.verdict === "allow") return !turn.stop.signal.aborted
+    if (!evaluation || turn.stop.signal.aborted) return false
+
+    if (evaluation.verdict === "allow") return true
 
     if (evaluation.verdict === "deny_with_alternative") {
       turn.denialsThisTurn += 1
@@ -836,14 +864,18 @@ const DENIAL_STEER_DELAY_MS = 500
 async function steerDenialReason(host: BotHost, turn: TurnTools, text: string): Promise<void> {
   const key = cliTurnKey(turn.botId, turn.turnId)
 
-  if (!turn.cli) return
+  const cli = turn.cli
+
+  if (!cli || turn.stop.signal.aborted) return
 
   // The rejection travels back as this RPC's return; a moment's wait lets it reach the CLI first,
   // so the words arrive as a reply to the denial rather than while it still waits on the ask.
   await new Promise((resolve) => setTimeout(resolve, DENIAL_STEER_DELAY_MS))
 
+  if (turn.stop.signal.aborted || turn.cli !== cli) return
+
   const steered =
-    turn.cli === "runner"
+    cli === "runner"
       ? host.env.RUNNER_HUB.getByName(turn.userId).steerTurn(key, text)
       : host.env.SANDBOX.getByName(turn.userId).steerTurn(key, text)
 

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 
 import { errorMessage } from "@vex/core/utils/errors"
 
-import { waitForCard } from "./card-wait"
+import { scheduleCardWait, waitForCard } from "./card-wait"
 
 test("a failed card schedule expires the card and removes its waiter", async () => {
   let waiting = false
@@ -70,4 +70,54 @@ test("an answer arriving during scheduling is preserved and removes its waiter",
   })
 
   expect({ answer, waiting, expired }).toEqual({ answer: "allow", waiting: false, expired: false })
+})
+
+test("Stop removes the waiter during a stuck alarm and does not launch a reminder or notice", async () => {
+  const stop = new AbortController()
+  const expiry = Promise.withResolvers<void>()
+  const scheduling = Promise.withResolvers<void>()
+  const scheduleDone = Promise.withResolvers<void>()
+  const steps: string[] = []
+  let waiting = false
+  const answer = waitForCard<string>(
+    {
+      register: () => {
+        waiting = true
+      },
+      schedule: () =>
+        scheduleCardWait(stop.signal, {
+          expiryAlarm: () => {
+            steps.push("expiry alarm")
+            scheduling.resolve()
+
+            return expiry.promise
+          },
+          open: () => true,
+          reminderAlarm: async () => {
+            steps.push("reminder")
+          },
+          announce: () => {
+            steps.push("notice")
+          },
+        }).finally(() => scheduleDone.resolve()),
+      expire: () => {
+        steps.push("attempted expiry")
+
+        throw new Error("store unavailable")
+      },
+      remove: () => {
+        waiting = false
+      },
+    },
+    stop.signal,
+  ).catch((cause: unknown) => cause)
+
+  await scheduling.promise
+  stop.abort()
+
+  expect(await answer).toEqual(new Error("This turn stopped while waiting for the card."))
+  expect(waiting).toBe(false)
+  expiry.resolve()
+  await scheduleDone.promise
+  expect(steps).toEqual(["expiry alarm", "attempted expiry"])
 })

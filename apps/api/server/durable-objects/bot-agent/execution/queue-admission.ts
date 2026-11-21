@@ -7,7 +7,7 @@ import { openTurnOf } from "@vex/server/chat/thread-store"
 
 import { append, publishUserTurn } from "../conversation/events"
 import type { BotHost } from "../host"
-import { publishQueue } from "./queue-state"
+import { publishQueue, queueHasHeldSteer } from "./queue-state"
 
 /**
  * How a chat's queued messages leave the queue: drained into a new turn when the chat is free, or
@@ -20,8 +20,6 @@ interface QueuedItem {
   text: string
   client_id: string
   attachments: string | null
-  position: number
-  created_at: number
   origin: string | null
 }
 
@@ -31,42 +29,39 @@ function queuedOrigin(cell: string | null): MessageOrigin | null {
 }
 
 /**
- * Sends a queued message into the chat's running CLI turn. True when the CLI took it: the item
- * leaves the queue and joins the turn's log as the user's message. Files need the next turn. The
- * row is claimed before the CLI is asked, so a second Steer or a drain cannot deliver it again;
- * it goes back where it was when the CLI did not take it.
+ * Sends a queued message into the captured running CLI turn. The queue already holds the row
+ * durably, so only an explicit refusal can send it as a new turn.
  */
-export async function steerIntoTurn(host: BotHost, threadId: number, id: number): Promise<boolean> {
-  const turn = [...host.state.running.values()].find((running) => running.threadId === threadId)
+export async function steerIntoTurn(
+  host: BotHost,
+  threadId: number,
+  id: number,
+  turnId: number,
+): Promise<"injected" | "not_admitted" | "unconfirmed"> {
+  const turn = host.state.running.get(turnId)
 
   const [item] = host.sql<QueuedItem>`
-    SELECT id, text, client_id, attachments, position, created_at, origin
-    FROM queued WHERE id = ${id} AND thread_id = ${threadId}`
+    SELECT id, text, client_id, attachments, origin
+    FROM queued WHERE id = ${id} AND thread_id = ${threadId} AND steer_held = 1`
 
-  if (!turn?.cli || !item || queuedAttachments(item.attachments).length > 0) return false
-
-  host.sql`DELETE FROM queued WHERE id = ${id}`
-  publishQueue(host, threadId)
+  if (
+    host.state.pendingClosures.has(threadId) ||
+    !turn?.cli ||
+    !item ||
+    queuedAttachments(item.attachments).length > 0
+  )
+    return "not_admitted"
 
   const key = cliTurnKey(turn.botId, turn.turnId)
-  const steering =
+  const outcome =
     turn.cli === "sandbox"
-      ? host.env.SANDBOX.getByName(turn.userId).steerTurn(key, item.text)
-      : host.env.RUNNER_HUB.getByName(turn.userId).steerTurn(key, item.text)
-  const outcome = await steering.catch((cause: unknown) => {
-    restoreQueued(host, threadId, item)
+      ? await host.env.SANDBOX.getByName(turn.userId).steerTurn(key, item.text)
+      : await host.env.RUNNER_HUB.getByName(turn.userId).steerTurn(key, item.text)
 
-    throw cause
-  })
+  if (outcome === "idle" || outcome === "unsupported") return "not_admitted"
 
-  if (outcome !== "injected") {
-    restoreQueued(host, threadId, item)
+  if (outcome !== "injected") return "unconfirmed"
 
-    return false
-  }
-
-  // The CLI has the message; the turn it joined may have ended while the answer came back, and
-  // its log still records it there.
   const message: Extract<LogEvent, { type: "user_msg" }> = {
     type: "user_msg",
     text: item.text,
@@ -76,20 +71,13 @@ export async function steerIntoTurn(host: BotHost, threadId: number, id: number)
 
   if (origin) message.origin = origin
 
-  append(host, threadId, turn.turnId, message)
-  turn.lastActivity = Date.now()
+  // Joining the original turn and deleting the hold are one atomic write.
+  append(host, threadId, turn.turnId, message, (storage) => {
+    storage.sql.exec("DELETE FROM queued WHERE id = ? AND thread_id = ?", id, threadId)
+  })
+  host.state.deskAllows.delete(item.client_id)
 
-  return true
-}
-
-/** Puts a claimed queued message back as it was, unless its chat is gone. */
-function restoreQueued(host: BotHost, threadId: number, item: QueuedItem): void {
-  host.sql`INSERT OR IGNORE INTO queued
-    (id, thread_id, text, client_id, position, created_at, attachments, origin)
-    SELECT ${item.id}, ${threadId}, ${item.text}, ${item.client_id}, ${item.position},
-      ${item.created_at}, ${item.attachments}, ${item.origin}
-    WHERE EXISTS (SELECT 1 FROM threads WHERE id = ${threadId})`
-  publishQueue(host, threadId)
+  return "injected"
 }
 
 /**
@@ -101,6 +89,7 @@ export async function drainQueue(host: BotHost, threadId: number): Promise<void>
   if (
     host.state.pendingClosures.has(threadId) ||
     host.state.pausedQueues.has(threadId) ||
+    queueHasHeldSteer(host, threadId) ||
     openTurnOf(host.storage, threadId)
   )
     return

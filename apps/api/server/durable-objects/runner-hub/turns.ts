@@ -62,7 +62,12 @@ interface PendingTurn {
   offline: ReturnType<typeof setTimeout> | null
 }
 
-/** How long a steer waits for the runner's answer before the bot falls back to stop-and-rerun. */
+interface PendingSteer {
+  runnerId: string
+  resolve: (outcome: SteerOutcome) => void
+}
+
+/** How long a steer waits before reporting an unconfirmed receipt. */
 const STEER_ANSWER_MS = 10_000
 
 /**
@@ -78,7 +83,7 @@ interface EndedTurn {
 export class RunnerTurns {
   private readonly turns = new Map<string, PendingTurn>()
   /** Steers sent to a runner, waiting for its `turn.steered`, by steer id. */
-  private readonly steerRequests = new Map<string, (outcome: SteerOutcome) => void>()
+  private readonly steerRequests = new Map<string, PendingSteer>()
   /** The caller's stop key → this hub's turn id, while the turn runs. */
   private readonly stopKeys = new Map<string, string>()
   /** Leased turns ended here but perhaps not on the runner, by turn id. */
@@ -179,8 +184,10 @@ export class RunnerTurns {
       }
 
       case "turn.steered": {
-        this.steerRequests.get(message.steerId)?.(message.outcome)
-        this.steerRequests.delete(message.steerId)
+        const request = this.steerRequests.get(message.steerId)
+
+        if (request?.runnerId === runnerId) request.resolve(message.outcome)
+
         break
       }
     }
@@ -272,10 +279,7 @@ export class RunnerTurns {
 
   /** Prevent queued starts from replaying after the account loses access. */
   cancelAll(): void {
-    for (const [turnId, turn] of this.turns) {
-      turn.cancelled = true
-      this.send(turn.runnerId, { type: "turn.cancel", turnId })
-    }
+    for (const [turnId, turn] of this.turns) this.requestCancel(turnId, turn)
   }
 
   /** Whether this runner has a turn running or waiting, including one reconnecting after a drop. */
@@ -292,14 +296,23 @@ export class RunnerTurns {
 
     if (isUndefined(turnId) || !turn) return
 
+    this.requestCancel(turnId, turn)
+  }
+
+  private requestCancel(turnId: string, turn: PendingTurn): void {
     turn.cancelled = true
-    this.send(turn.runnerId, { type: "turn.cancel", turnId })
+
+    try {
+      this.send(turn.runnerId, { type: "turn.cancel", turnId })
+    } catch {
+      // The cancel stays recorded if the socket closed during delivery. Reconnect resends it.
+    }
   }
 
   /**
    * Sends a message into a turn started with this `stopKey`, on a runner that can steer. A runner
-   * that cannot, or does not answer in time, gets `unsupported` or `failed`: the bot then stops
-   * the turn and runs the message next.
+   * that cannot steer returns `unsupported`. Once send is attempted, a missing receipt returns
+   * `failed` (unconfirmed), never proof that the message was refused.
    */
   steerTurn(stopKey: string, text: string): Promise<SteerOutcome> {
     const turnId = this.stopKeys.get(stopKey)
@@ -312,11 +325,22 @@ export class RunnerTurns {
     const steerId = crypto.randomUUID()
 
     return new Promise<SteerOutcome>((resolve) => {
-      this.steerRequests.set(steerId, resolve)
-      this.send(turn.runnerId, { type: "turn.steer", turnId, steerId, text })
-      setTimeout(() => {
-        if (this.steerRequests.delete(steerId)) resolve("failed")
-      }, STEER_ANSWER_MS)
+      let timeout: ReturnType<typeof setTimeout> | undefined
+
+      const settle = (outcome: SteerOutcome) => {
+        clearTimeout(timeout)
+
+        if (this.steerRequests.delete(steerId)) resolve(outcome)
+      }
+
+      this.steerRequests.set(steerId, { runnerId: turn.runnerId, resolve: settle })
+      timeout = setTimeout(() => settle("failed"), STEER_ANSWER_MS)
+
+      try {
+        this.send(turn.runnerId, { type: "turn.steer", turnId, steerId, text })
+      } catch {
+        settle("failed")
+      }
     })
   }
 
@@ -410,7 +434,7 @@ export class RunnerTurns {
     this.keepAlive(turnId)
 
     if (turn.cancelled) {
-      this.send(turn.runnerId, { type: "turn.cancel", turnId })
+      this.requestCancel(turnId, turn)
 
       return
     }

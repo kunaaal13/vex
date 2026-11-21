@@ -33,6 +33,7 @@ import type {
   RevertFilesInput,
   UndoRevertFilesInput,
   SendInput,
+  StopTurnInput,
   ThreadIdInput,
 } from "@vex/core/chat/schema"
 import { type PinnedMessage, type ThreadSummary } from "@vex/core/chat/schema"
@@ -93,6 +94,7 @@ import { disconnectBlockedAccount } from "@vex/server/auth/workos"
 import { AccountAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import { Agent, type Connection, type ConnectionContext } from "agents"
 
+import { closeSessionSockets } from "../transport/agent-sockets"
 import {
   SocketSessionHash,
   agentSessionLive,
@@ -188,9 +190,14 @@ import {
 } from "./bot-agent/execution/limits"
 import { steer, stop, stopThread, unqueue, updateQueued } from "./bot-agent/execution/queue"
 import { drainQueue } from "./bot-agent/execution/queue-admission"
-import { listQueue, resumeQueue } from "./bot-agent/execution/queue-state"
+import {
+  listQueue,
+  removeQueueItem,
+  resumeQueue,
+  stopDisplayedQueueTurn,
+} from "./bot-agent/execution/queue-state"
 import { backgroundTurn, chatTurn, onStart } from "./bot-agent/execution/turns"
-import { type BotHost, initialState } from "./bot-agent/host"
+import { type BotHost, initialState, type ScheduledPayloads } from "./bot-agent/host"
 import { mcpMessage } from "./bot-agent/mcp"
 import {
   deleteMemoryFile,
@@ -206,7 +213,13 @@ import { listBotPermissionAudits } from "./bot-agent/permissions"
 import { liveView, onRequest, screen } from "./bot-agent/tools/browser"
 import { answer, expireCard, hasOpenCard, remindCard } from "./bot-agent/tools/cards"
 import { gatewayRequest } from "./bot-agent/tools/dispatch"
-import { deleteSecret, listSecrets, provideSecret, replaceSecret } from "./bot-agent/tools/secrets"
+import {
+  deleteSecret,
+  listSecrets,
+  provideSecret,
+  replaceSecret,
+  verifyBotCredentialRotation,
+} from "./bot-agent/tools/secrets"
 import { diagnostics } from "./bot-agent/vector"
 import { revertFiles, undoRevertFiles } from "./bot-agent/workspace/checkpoints"
 import {
@@ -276,9 +289,9 @@ export class BotAgent extends Agent<Env> {
     const owner = parseBotAgentName(this.name)
 
     if (!owner || (await this.access(owner.userId).disabled(Date.now()))) {
-      socket.close(1008, "Account disabled")
-
       if (owner) this.ctx.waitUntil(disconnectBlockedAccount(this.env, owner.userId))
+
+      socket.close(1008, "Account disabled")
 
       return
     }
@@ -303,15 +316,17 @@ export class BotAgent extends Agent<Env> {
 
   /** Closes sockets and stops running turns when the user's account is disabled. */
   async disconnectAccount(): Promise<void> {
-    for (const connection of this.getConnections()) connection.close(1008, "Account disabled")
+    try {
+      closeSessionSockets(this.getConnections(), 1008, "Account disabled")
+    } finally {
+      const threads = new Set([...this.host.state.running.values()].map((turn) => turn.threadId))
 
-    const threads = new Set([...this.host.state.running.values()].map((turn) => turn.threadId))
+      for (const controller of this.host.state.turnStops.values()) controller.abort()
 
-    for (const controller of this.host.state.turnStops.values()) controller.abort()
-
-    await Promise.all(
-      [...threads].map((threadId) => stopThread(this.host, threadId).catch(() => undefined)),
-    )
+      await Promise.all(
+        [...threads].map((threadId) => stopThread(this.host, threadId).catch(() => undefined)),
+      )
+    }
   }
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -386,7 +401,7 @@ export class BotAgent extends Agent<Env> {
   }
 
   /** Scheduled: a routine's run, again, once the usage limit that stopped it has reset. */
-  async runRoutineAfterLimit(payload: { id: number; at: number; token?: string }): Promise<void> {
+  async runRoutineAfterLimit(payload: ScheduledPayloads["runRoutineAfterLimit"]): Promise<void> {
     return runRoutineAfterLimit(this.host, payload)
   }
 
@@ -804,7 +819,7 @@ export class BotAgent extends Agent<Env> {
    */
   @callable()
   async send(input: SendInput): Promise<{ turnId: number | null }> {
-    return send(this.host, input)
+    return send(this.host, input, "composer")
   }
 
   /**
@@ -836,7 +851,7 @@ export class BotAgent extends Agent<Env> {
   }
 
   /**
-   * A message from an MCP client, as the user: into `threadId`, or the client's own chat
+   * A message from an MCP client: into `threadId`, or the client's own chat
    * ("MCP · <client>"). Queued when the chat is busy. Waits up to `MCP_WAIT_MS` for the reply.
    */
   async mcpMessage(input: {
@@ -897,6 +912,12 @@ export class BotAgent extends Agent<Env> {
     return stop(this.host, input)
   }
 
+  /** False if the displayed turn is no longer active. Older desktops use the legacy Stop. */
+  @callable()
+  async stopDisplayedTurn(input: StopTurnInput): Promise<boolean> {
+    return stopDisplayedQueueTurn(this.host, input, (threadId) => stopThread(this.host, threadId))
+  }
+
   /** Sends a queued message now: it moves to the front and the running turn stops for it. */
   @callable()
   async steer(input: QueuedItemInput): Promise<void> {
@@ -906,6 +927,12 @@ export class BotAgent extends Agent<Env> {
   @callable()
   unqueue(input: QueuedItemInput): void {
     return unqueue(this.host, input)
+  }
+
+  /** Discards an unconfirmed steer without enabling the client's Undo/resend action. */
+  @callable()
+  discardHeldSteer(input: QueuedItemInput): void {
+    removeQueueItem(this.host, input, true)
   }
 
   /** Rewrites a queued message that has not started; refused once it has. */
@@ -976,6 +1003,11 @@ export class BotAgent extends Agent<Env> {
   @callable()
   listSecrets(): SecretSummary[] {
     return listSecrets(this.host)
+  }
+
+  /** Checks this bot's secret rotation without returning the record names or values. */
+  verifyCredentialRotation() {
+    return verifyBotCredentialRotation(this.host)
   }
 
   /** A new value for a stored secret (bot settings); its origin and placement stay. */

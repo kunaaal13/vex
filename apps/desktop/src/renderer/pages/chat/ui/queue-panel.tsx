@@ -105,6 +105,8 @@ export function QueuePanel({
   const [edit, setEdit] = useState<QueueEdit | null>(null)
   const [saving, setSaving] = useState(false)
 
+  const held = queue.items.some((item) => item.heldBySteer)
+
   if (queue.items.length === 0) return null
 
   async function save() {
@@ -128,17 +130,23 @@ export function QueuePanel({
           {queue.items.length} queued
           {queue.paused ? null : " · sends when this reply finishes"}
         </p>
-        {queue.paused ? (
+        {queue.paused && !held ? (
           <Button variant="ghost" size="xs" className="h-6 px-2 text-2xs" onClick={onResume}>
             <Play aria-hidden="true" />
             Resume
           </Button>
         ) : null}
       </div>
+      {held ? (
+        <p className="py-1 text-xs text-muted-foreground">
+          The runner may already have the held message. Check the original turn, then remove it to
+          resume the queue. Do not resend it.
+        </p>
+      ) : null}
       <ul className="grid">
         {queue.items.map((item) =>
           // An item that started while being edited leaves the queue, and its editor with it.
-          edit?.id === item.id ? (
+          !item.heldBySteer && edit?.id === item.id ? (
             <QueueItemEditor
               key={item.id}
               item={item}
@@ -157,8 +165,12 @@ export function QueuePanel({
               <span className="min-w-0 flex-1 truncate text-sm" title={item.text}>
                 {item.text || `${item.attachments.length} file(s)`}
               </span>
+              {item.heldBySteer ? (
+                <span className="text-xs text-muted-foreground">Held</span>
+              ) : null}
               <IconButton
                 label="Edit queued message"
+                disabled={item.heldBySteer}
                 size="xs"
                 className="text-muted-foreground hover:text-foreground"
                 onClick={() => setEdit({ id: item.id, text: item.text })}
@@ -166,7 +178,7 @@ export function QueuePanel({
                 <Pencil />
               </IconButton>
               <IconButton
-                label="Remove from queue"
+                label={item.heldBySteer ? "Remove held message" : "Remove from queue"}
                 size="xs"
                 className="text-muted-foreground hover:text-foreground"
                 onClick={() => onRemove(item.id)}
@@ -178,6 +190,7 @@ export function QueuePanel({
                 size="xs"
                 className="h-6 gap-1 rounded-full px-2.5 text-2xs"
                 title="Send this now: the bot takes it in while it works"
+                disabled={held}
                 onClick={() => onSteer(item.id)}
               >
                 <ArrowUp aria-hidden="true" />

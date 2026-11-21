@@ -30,10 +30,12 @@ import {
   RoomMessageRow,
   toRoomMessage,
 } from "@vex/server/rooms/room-log"
+import { acceptRoomSend } from "@vex/server/rooms/room-send"
 import { AccountAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import { Agent, type Connection, type ConnectionContext, getAgentByName } from "agents"
 import { z } from "zod"
 
+import { closeSessionSockets } from "../transport/agent-sockets"
 import {
   SocketSessionHash,
   agentSessionLive,
@@ -105,9 +107,9 @@ export class RoomAgent extends Agent<Env, RoomState> {
     const owner = parseRoomAgentName(this.name)
 
     if (!owner || (await this.access(owner.userId).disabled(Date.now()))) {
-      socket.close(1008, "Account disabled")
-
       if (owner) this.ctx.waitUntil(disconnectBlockedAccount(this.env, owner.userId))
+
+      socket.close(1008, "Account disabled")
 
       return
     }
@@ -132,7 +134,7 @@ export class RoomAgent extends Agent<Env, RoomState> {
 
   /** Closes the user's existing sockets when their account is disabled. */
   disconnectAccount(): void {
-    for (const connection of this.getConnections()) connection.close(1008, "Account disabled")
+    closeSessionSockets(this.getConnections(), 1008, "Account disabled")
   }
 
   private roundActive = false
@@ -231,30 +233,36 @@ export class RoomAgent extends Agent<Env, RoomState> {
     if (!owner) throw new Error("This room cannot take files")
 
     return withAttachmentPins(this.env, owner.userId, claimed, async (attachments) => {
-      const [seen] = this.sql`SELECT 1 AS seen FROM client_ids WHERE client_id = ${clientId}`
+      acceptRoomSend(
+        this.ctx.storage,
+        { text, clientId, attachments, at: Date.now() },
+        {
+          busy: () => {
+            if (this.state.working) return `${this.state.working.name} is still answering`
 
-      if (seen) return
-
-      if (this.state.working) throw new Error(`${this.state.working.name} is still answering`)
-
-      if (this.roundActive) throw new Error("The room is still answering")
-
-      this.sql`INSERT INTO client_ids (client_id) VALUES (${clientId})`
-      // A resend comes within moments of the first send, so only the newest ids are kept.
-      this.sql`DELETE FROM client_ids
-        WHERE rowid <= (SELECT MAX(rowid) FROM client_ids) - ${CLIENT_IDS_KEPT}`
-      this.add(null, "User", text, false, attachments)
-      this.roundActive = true
-      this.ctx.waitUntil(
-        this.round(text, clientId)
-          .catch((cause: unknown) => {
-            console.error("room round failed", cause)
-            this.add(null, "Room", errorMessage(cause, "The bots stopped answering"), true)
-            this.publish(null)
-          })
-          .finally(() => {
-            this.roundActive = false
-          }),
+            return this.roundActive ? "The room is still answering" : null
+          },
+          startRound: () => {
+            this.roundActive = true
+            this.ctx.waitUntil(
+              this.round(text, clientId)
+                .catch((cause: unknown) => {
+                  console.error("room round failed", cause)
+                  this.add(null, "Room", errorMessage(cause, "The bots stopped answering"), true)
+                  this.publish(null)
+                })
+                .finally(() => {
+                  this.roundActive = false
+                }),
+            )
+          },
+          publish: () => {
+            // A resend comes within moments; retain only the newest accepted ids.
+            this.sql`DELETE FROM client_ids
+              WHERE rowid <= (SELECT MAX(rowid) FROM client_ids) - ${CLIENT_IDS_KEPT}`
+            this.publish(this.state.working)
+          },
+        },
       )
     })
   }
@@ -277,18 +285,32 @@ export class RoomAgent extends Agent<Env, RoomState> {
 
     for (let turns = 0; turns < MAX_BOT_TURNS && queue.length > 0; turns++) {
       const next = queue.shift()
-      const bot = members.find((member) => member.id === next)
+      const current = await hub.getRoom(owner.roomId)
+
+      if (!current) {
+        try {
+          this.publish(null)
+        } catch {
+          // Deletion may already have destroyed the room's local log.
+        }
+
+        return
+      }
+
+      // Keep the original round order and leave any new members for the next round.
+      const eligible = members.filter((member) => current.botIds.includes(member.id))
+      const bot = eligible.find((member) => member.id === next)
 
       if (!bot) continue
 
-      const reply = await this.ask(owner.userId, room, members, bot)
+      const reply = await this.ask(owner.userId, current, eligible, bot)
 
       if (reply === null) continue
 
       replies.push({ name: bot.name, text: reply })
 
-      // A hand-off: members the reply @mentions answer next, once each per round.
-      for (const id of mentionedIn(reply, members)) {
+      // Queue @mentioned members without adding duplicate pending turns.
+      for (const id of mentionedIn(reply, eligible)) {
         if (id !== bot.id && !queue.includes(id)) queue.push(id)
       }
     }

@@ -1,4 +1,4 @@
-import type { AcpCredentials } from "@vex/core/engines/acp-profiles"
+import { type AcpCredentials, CLI_CREDENTIAL_PROVIDERS } from "@vex/core/engines/acp-profiles"
 import {
   CUSTOM_ENGINE_ID,
   ENGINES,
@@ -43,6 +43,29 @@ import {
 } from "@vex/server/chat/engine-fallback-store"
 import type { Agent } from "agents"
 
+import type { DeviceLoginAttempt } from "../sandbox/login"
+import type { DeviceLoginAcceptance } from "./credentials"
+
+type PlanProvider = "claude-auth" | "codex-auth"
+
+interface VersionedPlanUsage {
+  revision: string | null
+  usage: PlanUsage
+}
+
+interface PreparedPlanUsage {
+  provider: PlanProvider
+  engineId: PlanUsage["engineId"]
+  revision: string | null
+  checkedAt: number
+  usage: PlanUsage | null
+}
+
+interface VersionedModelList {
+  version: string | null
+  models: ModelInfo[]
+}
+
 interface EngineCapabilities {
   env: Pick<Env, "SANDBOX" | "RUNNER_HUB" | "AI">
   name(): string
@@ -51,19 +74,40 @@ interface EngineCapabilities {
   waitUntil(task: Promise<void>): void
   getApiKey(provider: ApiKeyProvider): Promise<string | null>
   setApiKey(input: SetApiKeyInput): Promise<ApiKeySummary>
+  codexLoginRevision(): number
+  acceptCodexLogin(attempt: DeviceLoginAttempt, file: string | null): Promise<DeviceLoginAcceptance>
   /** The user's own endpoint, when one is stored. */
   customProvider(): CustomProviderSummary | null
   customCredential(): Promise<{ baseUrl: string; model: string; apiKey: string } | null>
+  readVendorPlanUsage?(
+    provider: PlanProvider,
+    login: string,
+    now: number,
+  ): ReturnType<typeof readCodexUsage>
+  loadModelFacts?: typeof loadModelsDev
 }
 
 const MODEL_LIST_TTL_MS = 6 * 60 * 60_000
 const PLAN_USAGE_TTL_MS = 2 * 60_000
 const BOT_PLAN_USAGE_TTL_MS = 10 * 60_000
 
+const PLAN_ENGINES = [
+  { engineId: "claude-code", provider: "claude-auth", read: readClaudeUsage },
+  { engineId: "codex", provider: "codex-auth", read: readCodexUsage },
+] as const
+
+function emptyPlanUsage(
+  engineId: PlanUsage["engineId"],
+  status: "signed-out" | "error",
+  checkedAt: number,
+): PlanUsage {
+  return { engineId, status, plan: null, windows: [], lines: [], checkedAt }
+}
+
 /** Owns hosted sign-in, model discovery and account-wide engine health. */
 export class HubEngines {
   private readonly refreshing = new Set<string>()
-  private planUsageCache: { at: number; usage: PlanUsage[] } | null = null
+  private readonly planUsageCache = new Map<PlanProvider, VersionedPlanUsage>()
 
   constructor(private readonly deps: EngineCapabilities) {}
 
@@ -80,7 +124,9 @@ export class HubEngines {
 
     if (engineId === "claude-code") throw new Error(CLAUDE_HOSTED_LOGIN_PAUSED)
 
-    return this.deps.env.SANDBOX.getByName(this.deps.name()).startLogin(engineId)
+    const revision = this.deps.codexLoginRevision()
+
+    return this.deps.env.SANDBOX.getByName(this.deps.name()).startDeviceLogin(revision)
   }
 
   /** A paste-back sign-in (Claude): types the user's code into the waiting CLI and seals the result. */
@@ -100,60 +146,83 @@ export class HubEngines {
     return status
   }
 
-  /** Polled while signing in. When the CLI has written its login, seals it like a pasted key. */
+  /** Acknowledges sandbox cleanup after the hub has durably accepted or refused this attempt. */
   async engineLoginStatus(input: EngineLoginInput): Promise<EngineLoginStatus> {
     const { engineId } = input
 
     if (engineId === "claude-code") return { state: "failed", error: CLAUDE_HOSTED_LOGIN_PAUSED }
 
-    const { status, loginFile } = await this.deps.env.SANDBOX.getByName(
-      this.deps.name(),
-    ).collectLogin()
+    const sandbox = this.deps.env.SANDBOX.getByName(this.deps.name())
+    const { status, attempt, loginFile } = await sandbox.collectDeviceLogin()
 
-    if (status.state === "done" && loginFile) {
-      await this.deps.setApiKey({ provider: "codex-auth", key: loginFile })
-    }
+    if (!attempt) return status
 
-    return status
+    const decision = await this.deps.acceptCodexLogin(attempt, loginFile)
+
+    if (decision === "pending") return status
+
+    // Cleanup is not part of the receipt. Another credential change can land while the
+    // sandbox is closing; do not delay the reply behind that separate RPC.
+    const clean = async () => sandbox.finishLogin(attempt.id)
+
+    this.deps.waitUntil(
+      clean()
+        .catch(() => clean())
+        .catch(() => undefined),
+    )
+
+    if (decision === "done") return { state: "done" }
+
+    return { state: "failed", error: "The sign-in expired or was replaced. Start again." }
   }
+
   /**
    * How much of each subscription CLI's plan is used (Claude Code, Codex), read with the user's
    * sealed sign-in in Vex. Kept for {@link PLAN_USAGE_TTL_MS}; engines without a sign-in are
    * `signed-out`. Vendor errors never throw: they come back as `error`.
    */
   async planUsage(): Promise<PlanUsage[]> {
-    return this.readPlanUsage(PLAN_USAGE_TTL_MS)
+    const readings = await this.readPlanUsage(PLAN_USAGE_TTL_MS)
+
+    return this.currentPlanUsage(readings)
   }
 
-  /** Plan usage, reusing a reading younger than `maxAgeMs`. */
-  private async readPlanUsage(maxAgeMs: number): Promise<PlanUsage[]> {
+  /** Plan usage, reusing a recent reading only for the same persisted login revision. */
+  private readPlanUsage(maxAgeMs: number): Promise<PreparedPlanUsage[]> {
     const now = Date.now()
-    const cached = this.planUsageCache
 
-    if (cached && now - cached.at < maxAgeMs) return cached.usage
+    return Promise.all(
+      PLAN_ENGINES.map(async ({ engineId, provider, read }): Promise<PreparedPlanUsage> => {
+        const revision = this.planCredentialVersion(provider)
+        const cached = this.planUsageCache.get(provider)
+        const attempted: PreparedPlanUsage = {
+          engineId,
+          provider,
+          revision,
+          checkedAt: now,
+          usage: null,
+        }
 
-    const engines = [
-      { engineId: "claude-code" as const, provider: "claude-auth" as const, read: readClaudeUsage },
-      { engineId: "codex" as const, provider: "codex-auth" as const, read: readCodexUsage },
-    ]
+        if (cached?.revision === revision && now - cached.usage.checkedAt < maxAgeMs) {
+          attempted.usage = cached.usage
 
-    const usage = await Promise.all(
-      engines.map(async ({ engineId, provider, read }): Promise<PlanUsage> => {
+          return attempted
+        }
+
         const login = await this.deps.getApiKey(provider).catch(() => null)
 
-        if (!login)
-          return {
-            engineId,
-            status: "signed-out",
-            plan: null,
-            windows: [],
-            lines: [],
-            checkedAt: now,
-          }
+        if (this.planCredentialVersion(provider) !== revision) return attempted
 
-        const reading = await read(login, now)
+        if (!login || revision === null) {
+          attempted.usage = emptyPlanUsage(engineId, "signed-out", now)
 
-        return {
+          return attempted
+        }
+
+        const vendor = this.deps.readVendorPlanUsage?.(provider, login, now) ?? read(login, now)
+        const reading = await vendor.catch(() => emptyPlanUsage(engineId, "error", now))
+
+        attempted.usage = {
           engineId,
           status: reading.status,
           plan: reading.plan,
@@ -161,12 +230,38 @@ export class HubEngines {
           lines: reading.lines,
           checkedAt: now,
         }
+
+        return attempted
       }),
     )
+  }
 
-    this.planUsageCache = { at: now, usage }
+  private planCredentialVersion(provider: PlanProvider): string | null {
+    const [row] = this.deps.sql<{
+      revision: string
+    }>`SELECT hex(iv) AS revision FROM api_keys WHERE provider = ${provider}`
 
-    return usage
+    return row?.revision ?? null
+  }
+
+  /** A faster provider may change while the other still reads; validate both at the reply edge. */
+  private currentPlanUsage(readings: readonly PreparedPlanUsage[]): PlanUsage[] {
+    return readings.map(({ provider, engineId, revision, checkedAt, usage }) => {
+      const current = this.planCredentialVersion(provider)
+      const cached = this.planUsageCache.get(provider)
+
+      if (!usage || current !== revision) {
+        if (cached && cached.revision !== current) this.planUsageCache.delete(provider)
+
+        return emptyPlanUsage(engineId, current === null ? "signed-out" : "error", checkedAt)
+      }
+
+      if (cached?.revision !== revision || cached.usage.checkedAt < usage.checkedAt) {
+        this.planUsageCache.set(provider, { revision, usage })
+      }
+
+      return usage
+    })
   }
 
   // ── Engine status and fallback ────────────────────────────────────────
@@ -178,7 +273,8 @@ export class HubEngines {
    */
   async engineStatus(): Promise<EngineStatus[]> {
     const now = Date.now()
-    const usage = await this.readPlanUsage(BOT_PLAN_USAGE_TTL_MS)
+    const readings = await this.readPlanUsage(BOT_PLAN_USAGE_TTL_MS)
+    const usage = this.currentPlanUsage(readings)
     const failures = engineFailures(this.deps.storage, now)
 
     const keys = new Set(
@@ -231,27 +327,43 @@ export class HubEngines {
   }
 
   /** Asks the provider (or the CLI, in the sandbox) for an engine's models right now. Slow. */
-  private async fetchModels(engine: EngineProfile): Promise<ModelInfo[] | null> {
+  private async fetchModels(
+    engine: EngineProfile,
+    version: string | null,
+  ): Promise<ModelInfo[] | null> {
     if (engine.kind === "cli") {
+      const cli = RunnerEngine.safeParse(engine.id)
+
+      if (!cli.success) throw new Error(`No sandbox login for engine ${engine.id}`)
+
       // A cloud sign-in lists through the sandbox; without one, ask an online runner's CLI.
-      const credentials = await this.credentialsFor(engine.id).catch(() => null)
+      // Discovery already checks the revision and owns its own bounded retry.
+      const credentials = await this.openCliCredentials(cli.data).catch(() => null)
+
+      if (this.modelCredentialVersion(engine) !== version) return null
 
       const hasLogin =
         credentials !== null && Object.values(credentials).some((value) => Boolean(value))
 
-      const runnerEngine = RunnerEngine.safeParse(engine.id)
       const runners = this.deps.env.RUNNER_HUB.getByName(this.deps.name())
+      const runnerId = hasLogin ? null : await runners.onlineRunnerFor(cli.data)
 
-      const runnerId =
-        !hasLogin && runnerEngine.success ? await runners.onlineRunnerFor(runnerEngine.data) : null
+      if (runnerId) {
+        if (this.modelCredentialVersion(engine) !== version) return null
 
-      const listed =
-        runnerId && runnerEngine.success
-          ? await runners.listModels(runnerId, runnerEngine.data)
-          : await this.deps.env.SANDBOX.getByName(this.deps.name()).listModels(
-              engine.id,
-              await this.credentialsFor(engine.id),
-            )
+        const listed = await runners.listModels(runnerId, cli.data)
+
+        return HubEngines.cliModelInfo(listed)
+      }
+
+      const currentCredentials = await this.openCliCredentials(cli.data)
+
+      if (this.modelCredentialVersion(engine) !== version) return null
+
+      const listed = await this.deps.env.SANDBOX.getByName(this.deps.name()).listModels(
+        engine.id,
+        currentCredentials,
+      )
 
       return HubEngines.cliModelInfo(listed)
     }
@@ -291,8 +403,24 @@ export class HubEngines {
     return listModels(engine, { ai: this.deps.env.AI }, apiKey)
   }
 
+  private cliCredentialVersion(engineId: RunnerEngine): string {
+    const { hosted, fallback } = CLI_CREDENTIAL_PROVIDERS[engineId]
+    const [row] = this.deps.sql<{ hosted: string | null; fallback: string | null }>`
+      SELECT (SELECT hex(iv) FROM api_keys WHERE provider = ${hosted}) AS hosted,
+             (SELECT hex(iv) FROM api_keys WHERE provider = ${fallback}) AS fallback`
+
+    // Each hex revision has no colon, and an absent key occupies its own slot.
+    return `${row?.hosted ?? "-"}:${row?.fallback ?? "-"}`
+  }
+
   /** A sealed row's random IV changes when its credential or settings are replaced. */
   private modelCredentialVersion(engine: EngineProfile): string | null {
+    if (engine.kind === "cli") {
+      const cli = RunnerEngine.safeParse(engine.id)
+
+      return cli.success ? this.cliCredentialVersion(cli.data) : null
+    }
+
     if (engine.keyProvider === CUSTOM_ENGINE_ID) {
       const [row] = this.deps.sql<{
         revision: string
@@ -310,15 +438,15 @@ export class HubEngines {
     return row?.revision ?? null
   }
 
-  private async fetchAndStoreModels(engine: EngineProfile): Promise<ModelInfo[] | null> {
+  private async fetchAndStoreModels(engine: EngineProfile): Promise<VersionedModelList | null> {
     const version = this.modelCredentialVersion(engine)
-    const models = await this.fetchModels(engine)
+    const models = await this.fetchModels(engine, version)
 
     if (this.modelCredentialVersion(engine) !== version) return null
 
     if (models && models.length > 0) this.saveModels(engine.id, models)
 
-    return models ?? []
+    return { version, models: models ?? [] }
   }
 
   private saveModels(engineId: string, models: readonly ModelInfo[]): void {
@@ -350,30 +478,37 @@ export class HubEngines {
 
   /** A CLI engine's login, opened for one sandbox call. DO RPC for this user's BotAgents only. */
   async credentialsFor(engineId: string): Promise<AcpCredentials> {
-    if (engineId === "codex") {
-      const codexAuth = await this.deps.getApiKey("codex-auth")
+    const cli = RunnerEngine.safeParse(engineId)
 
-      return { codexAuth, openaiKey: codexAuth ? null : await this.deps.getApiKey("openai") }
+    if (!cli.success) throw new Error(`No sandbox login for engine ${engineId}`)
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const version = this.cliCredentialVersion(cli.data)
+      const credentials = await this.openCliCredentials(cli.data).catch((cause: unknown) => {
+        if (this.cliCredentialVersion(cli.data) === version) throw cause
+
+        return null
+      })
+
+      if (credentials && this.cliCredentialVersion(cli.data) === version) return credentials
     }
 
-    if (engineId === "claude-code") {
-      const claudeAuth = await this.deps.getApiKey("claude-auth")
+    throw new Error("The sandbox login changed while it was opening. Try again.")
+  }
 
-      return {
-        claudeAuth,
-        anthropicKey: claudeAuth ? null : await this.deps.getApiKey("anthropic"),
-      }
-    }
+  private async openCliCredentials(engineId: RunnerEngine): Promise<AcpCredentials> {
+    const { hosted, fallback } = CLI_CREDENTIAL_PROVIDERS[engineId]
+    const login = await this.deps.getApiKey(hosted)
+    const apiKey = login ? null : await this.deps.getApiKey(fallback)
 
-    throw new Error(`No sandbox login for engine ${engineId}`)
+    return engineId === "codex"
+      ? { codexAuth: login, openaiKey: apiKey }
+      : { claudeAuth: login, anthropicKey: apiKey }
   }
 
   /** `models` with models.dev facts for `engineId` attached; unchanged when models.dev is out of reach. */
-  private static async attachFacts(
-    engineId: string,
-    models: readonly ModelInfo[],
-  ): Promise<ModelInfo[]> {
-    const table = await loadModelsDev()
+  private async attachFacts(engineId: string, models: readonly ModelInfo[]): Promise<ModelInfo[]> {
+    const table = await (this.deps.loadModelFacts ?? loadModelsDev)()
 
     return table ? withFacts(table, engineId, models) : [...models]
   }
@@ -396,14 +531,18 @@ export class HubEngines {
 
     if (!engine) throw new Error(`Unknown engine: ${engineId}`)
 
-    const models = await this.storedModels(engine)
+    const list = await this.storedModels(engine)
+
+    if (!list) return []
 
     // The picker offers what a bot can run a turn on; the stored row keeps every model and its
     // flag, so the turn gate can still answer for one the picker no longer shows.
-    return HubEngines.attachFacts(
+    const models = await this.attachFacts(
       engineId,
-      engine.keyProvider === null ? toolCallingModels(models) : models,
+      engine.keyProvider === null ? toolCallingModels(list.models) : list.models,
     )
+
+    return this.modelCredentialVersion(engine) === list.version ? models : []
   }
 
   /**
@@ -438,12 +577,13 @@ export class HubEngines {
   }
 
   /** An engine's list: the stored copy at once, a stale one refreshed behind the reply. */
-  private async storedModels(engine: EngineProfile): Promise<ModelInfo[]> {
+  private async storedModels(engine: EngineProfile): Promise<VersionedModelList | null> {
     const [row] = this.deps.sql<{ models: string; fetched_at: number }>`
       SELECT models, fetched_at FROM model_lists WHERE engine_id = ${engine.id}`
 
     // Stale-while-revalidate: a saved list comes back at once; an old one is refreshed behind it.
     if (row) {
+      const version = this.modelCredentialVersion(engine)
       const models = ModelInfo.array().parse(JSON.parse(row.models))
       const age = Date.now() - row.fetched_at
 
@@ -452,14 +592,14 @@ export class HubEngines {
 
       if (age > MODEL_LIST_TTL_MS || thin) this.refreshModels(engine)
 
-      return models
+      return { version, models }
     }
 
-    const models = await this.fetchAndStoreModels(engine)
+    const list = await this.fetchAndStoreModels(engine)
 
-    if (models !== null || !engine.keyProvider) return models ?? []
+    if (list !== null || !engine.keyProvider) return list
 
     // A replacement may have won while discovery was in flight. Read the current connection once.
-    return (await this.fetchAndStoreModels(engine)) ?? []
+    return this.fetchAndStoreModels(engine)
   }
 }

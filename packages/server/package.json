@@ -66,6 +66,7 @@
     "./projects/chat-project-store": "./src/projects/chat-project-store.ts",
     "./projects/project-store": "./src/projects/project-store.ts",
     "./rooms/room-log": "./src/rooms/room-log.ts",
+    "./rooms/room-send": "./src/rooms/room-send.ts",
     "./routines/routine-store": "./src/routines/routine-store.ts",
     "./skills/skill-fetch": "./src/skills/skill-fetch.ts",
     "./templates/template-store": "./src/templates/template-store.ts",
@@ -91,7 +92,7 @@
   },
   "dependencies": {
     "@block65/webcrypto-web-push": "2.0.0",
-    "@cloudflare/puppeteer": "1.4.0",
+    "@cloudflare/puppeteer": "2.0.1",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/server": "2.4.0",
     "@vex/core": "workspace:*",

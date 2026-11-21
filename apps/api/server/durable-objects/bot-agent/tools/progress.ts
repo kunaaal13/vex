@@ -5,6 +5,7 @@ import { getAgentByName } from "agents"
 
 import type { BotHost } from "../host"
 import type { TurnTools } from "../types"
+import { requestProgressPush } from "./progress-dispatch"
 
 /**
  * `notify_me`: the call itself is the chat's progress line (the timeline draws it as one). In the
@@ -22,25 +23,26 @@ export async function notifyMe(
     return { ok: false, output: `Invalid update: ${parsed.error.issues[0]?.message ?? ""}` }
   }
 
-  const now = Date.now()
-  const watched = [...host.getConnections()].length > 0
-  const allowed = notifyPushAllowed(host.state.progressPushes.get(turn.threadId), now)
-
-  // Background turns tell the user once, when they end; their progress stays in the chat.
-  if (turn.background || watched || !allowed) return { ok: true, output: notifyMeOutput(false) }
-
-  host.state.progressPushes.set(turn.threadId, now)
-
-  const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
-  const bot = await hub.getBot(turn.botId)
-
-  if (!bot) return { ok: true, output: notifyMeOutput(false) }
-
+  const signal = turn.stop.signal
   const source = { threadId: turn.threadId, callId: call.callId }
-  const sent = await hub
-    .notify(progressNotice(bot, source, parsed.data.message))
-    .then(() => true)
-    .catch(() => false)
+  const requested = await requestProgressPush(signal, {
+    // Background turns tell the user once when they end; progress stays in the chat.
+    allowed: (now) =>
+      !turn.background &&
+      [...host.getConnections()].length === 0 &&
+      notifyPushAllowed(host.state.progressPushes.get(turn.threadId), now),
+    prepare: async () => {
+      const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
 
-  return { ok: true, output: notifyMeOutput(sent) }
+      if (signal.aborted) return null
+
+      const bot = await hub.getBot(turn.botId)
+
+      return bot ? { hub, bot } : null
+    },
+    claim: (now) => host.state.progressPushes.set(turn.threadId, now),
+    send: ({ hub, bot }) => hub.notify(progressNotice(bot, source, parsed.data.message)),
+  })
+
+  return { ok: true, output: notifyMeOutput(requested) }
 }

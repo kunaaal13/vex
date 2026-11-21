@@ -28,7 +28,11 @@ function setup(createdAt = Date.now()) {
   fixture.host.sql`INSERT INTO bot_requests
     (id, from_bot_id, from_name, task_id, text, hops, status, created_at)
     VALUES ('2:task', 2, 'Sam', 'task', 'Find it', 1, 'running', ${createdAt})`
-  storeAnswer(fixture.host, "2:task", { outcome: "answered", text: "Found it", files: [] })
+  storeAnswer(
+    fixture.host,
+    { id: "2:task", status: "running", client_id: null },
+    { outcome: "answered", text: "Found it", files: [] },
+  )
 
   const delivered = () =>
     fixture.host.sql<{ status: string; delivered: number }>`
@@ -68,7 +72,7 @@ test("a delivered answer is marked once and never handed over again", async () =
     },
   ])
   expect(delivered()).toEqual({ status: "done", delivered: 1 })
-  expect(scheduled).toEqual([])
+  expect(scheduled.map((call) => call.callback)).toEqual(["deliverAnswer"])
 })
 
 test("an answer past the asker's deadline stops being retried", async () => {

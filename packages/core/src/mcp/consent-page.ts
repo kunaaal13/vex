@@ -15,7 +15,7 @@ export interface ConsentFacts {
 /** What each scope lets the app do, in the user's words. */
 export const SCOPE_TEXT = {
   "kriyabot:read": "See your bots, rooms, chats and inbox",
-  "kriyabot:act": "Message your bots and rooms, deny approval cards and run routines, as you",
+  "kriyabot:act": "Message your bots and rooms and run routines",
 } satisfies Record<string, string>
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)

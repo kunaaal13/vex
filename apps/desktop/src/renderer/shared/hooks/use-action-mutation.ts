@@ -11,7 +11,7 @@ import { isString, isUndefined } from "@vex/core/utils/guards"
 import { returnTo, signInRoute } from "@/shared/lib/return-to"
 import { LASTING_TOAST, toast } from "@/shared/ui/toast"
 
-/** A cache entry a write changes before it lands; restored if the write fails. */
+/** A cache entry a write changes before it lands; restored on failure only if still current. */
 export interface OptimisticUpdate<TVariables, TCache> {
   queryKey: QueryKey
   update: (current: TCache | undefined, variables: TVariables) => TCache | undefined
@@ -23,10 +23,21 @@ export interface SuccessAction {
   onClick: () => void
 }
 
-/** What `onMutate` hands to the error handler: the way back from an optimistic update. */
+/** What `onMutate` hands to the success and error handlers. */
 interface OptimisticResult {
-  rollback: () => void
+  settle: (failed: boolean) => void
 }
+
+interface OptimisticBatch {
+  pending: number
+  failed: boolean
+  saved: boolean
+  revision: number
+  restore(): void
+}
+
+// Share a confirmed baseline across overlapping edits to this exact cache entry.
+const optimisticBatches = new WeakMap<object, OptimisticBatch>()
 
 type Message<TData, TVariables> = string | ((data: TData, variables: TVariables) => string)
 
@@ -86,7 +97,7 @@ export type ActionMutationOptions<TData, TVariables, TCache = unknown> = Omit<
   successAction?: (data: TData, variables: TVariables) => SuccessAction
   successDuration?: number
   errorMessage: string
-  /** Applies the change to a cached read at once, and rolls it back if the write fails. */
+  /** Applies the change at once and rolls it back on failure only if nothing newer wrote it. */
   optimistic?: OptimisticUpdate<TVariables, TCache>
 }
 
@@ -118,6 +129,7 @@ export function useActionMutation<TData = unknown, TVariables = void, TCache = u
     mutationFn,
     optimistic,
     onError,
+    onSuccess,
     ...mutation
   } = options
 
@@ -162,18 +174,79 @@ export function useActionMutation<TData = unknown, TVariables = void, TCache = u
     ...(optimistic && {
       onMutate: async (variables: TVariables): Promise<OptimisticResult> => {
         const { queryKey, update } = optimistic
+        const target = { queryKey, exact: true }
 
-        await queryClient.cancelQueries({ queryKey, exact: true })
+        await queryClient.cancelQueries(target)
 
         const previous = queryClient.getQueryData<TCache>(queryKey)
+        const next = update(previous, variables)
 
-        queryClient.setQueryData<TCache>(queryKey, (current) => update(current, variables))
+        if (isUndefined(next)) return { settle: () => undefined }
 
-        return { rollback: () => queryClient.setQueryData(queryKey, previous) }
+        const cache = queryClient.getQueryCache()
+        const query = cache.build(queryClient, queryClient.defaultQueryOptions({ queryKey }))
+        const active = optimisticBatches.get(query)
+        const batch: OptimisticBatch =
+          active?.revision === query.state.dataUpdateCount
+            ? active
+            : {
+                pending: 0,
+                failed: false,
+                saved: false,
+                revision: query.state.dataUpdateCount,
+                restore: () => {
+                  // setQueryData(undefined) cannot clear a query without detaching observers.
+                  if (isUndefined(previous)) void queryClient.resetQueries(target)
+                  else queryClient.setQueryData<TCache>(queryKey, () => previous)
+                },
+              }
+
+        batch.pending += 1
+        batch.revision = query.state.dataUpdateCount + 1
+        optimisticBatches.set(query, batch)
+        queryClient.setQueryData<TCache>(queryKey, () => next)
+
+        let settled = false
+
+        return {
+          settle: (failed) => {
+            if (settled) return
+
+            settled = true
+            batch.failed ||= failed
+            batch.saved ||= !failed
+            batch.pending -= 1
+
+            if (batch.pending > 0) return
+
+            if (optimisticBatches.get(query) === batch) optimisticBatches.delete(query)
+
+            if (!batch.failed) return
+
+            const current = cache.get(query.queryHash)
+
+            if (!current) return
+
+            if (current !== query || current.state.dataUpdateCount !== batch.revision) {
+              // Reconcile on the next normal refresh without interrupting a newer write.
+              void queryClient.invalidateQueries({ ...target, refetchType: "none" })
+            } else if (!batch.saved) {
+              batch.restore()
+            } else {
+              // Some edits committed. A fresh read resolves their combined effect.
+              void queryClient.invalidateQueries(target)
+            }
+          },
+        }
       },
     }),
+    onSuccess: (data, variables, result, context) => {
+      result?.settle(false)
+
+      return onSuccess?.(data, variables, result, context)
+    },
     onError: (error, variables, result, context) => {
-      result?.rollback()
+      result?.settle(true)
 
       return onError?.(error, variables, result, context)
     },

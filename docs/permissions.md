@@ -11,9 +11,9 @@ Every non-intrinsic tool call and every CLI permission ask passes `runTool` /
 `bot-agent/permissions.ts`; the evaluation lives in `packages/core/src/rules/evaluate.ts`.
 Standing rules persist in the UserHub through `packages/server/src/chat/standing-permission-store.ts`;
 consents, rule proposals and audits persist in each BotAgent through
-`packages/server/src/chat/consent-store.ts`. Who wrote each user-slot message is recorded on its
-`user_msg` event (`origin`), and `packages/core/src/chat/provenance.ts` decides from it which
-messages are the person's trusted intent.
+`packages/server/src/chat/consent-store.ts`. Only an opening `user_msg` event with the
+server-recorded `origin: "user"` can supply trusted intent. Permission context uses
+`packages/core/src/chat/provenance.ts` to recognize outside content, not to infer owner intent.
 
 Intrinsic flows bypass the gate on purpose: `ask_user`, `request_secret` and browser handoff. A
 Desk tap still runs the deterministic checks (invariants, Never rules, audit) and skips only the
@@ -180,8 +180,9 @@ nothing it guarded is left; naming a tool or a category turns off the rules it c
 ## When a reply counts as approval
 
 Vex displays its own question for one pending request or proposed standing rule. The latest assistant
-message must contain that question and match the sequence saved on the request. A bare "yes" approves
-the request or saves the rule. A bare "no" closes it. A rule proposal expires after 30 minutes.
+message must contain that question and match the sequence saved on the request. When the signed-in
+owner types a reply in chat, a bare "yes" approves that request or saves the rule. A bare "no" closes
+it. A rule proposal expires after 30 minutes.
 Revocations and Never rules apply immediately.
 
 A bare answer that ties to nothing approves nothing. While a request is still waiting, the chat
@@ -245,8 +246,10 @@ Audits and settled consents are append-only today. There is no retention job.
   (`beginUntrustedRead` holds a slot inside the evaluation lock).
 - A Desk draft skips review only for benign, flag-free, non-critical calls.
 - A CLI ask that looks like a gateway call must be non-mutating and name a tool this turn offers.
-- Synthetic wakes (`continue:`, `routine:`, `room:`, `mcp:` and friends) never count as a human
-  granting consent.
+- The server records `origin: "user"` for the signed-in owner's chat text and carries that origin
+  through the queue. Messages without that origin, including legacy messages and Room blocks,
+  are context only. MCP clients send messages and read cards.
+  The owner answers cards from the app or an authenticated notification.
 - Every verdict is audited with a plain-English reason.
 
 ## Known gaps
@@ -266,15 +269,8 @@ The two independent reviews of the first cut named these open, and they are the 
   can share one hash. An ACP path carried outside `rawInput` (`engines/cli-scope.ts`) and a browser
   reference that resolves against the live tab are not in that envelope, and nothing re-verifies it
   at the boundary. Until then an approval names the action it was granted for, not the bytes.
-- `acp-client.ts` approves display-hidden call IDs before the gate runs. A call is hidden only
-  when its ACP kind is `other`, its title carries the gateway prefix and it names a tool in the
-  turn's `gatewayTools` (`isOfferedGatewayCall` in `engines/acp-events.ts`). A turn from an older
-  hub carries no `gatewayTools`, and then the prefix alone decides.
 - A CLI that offers no one-time allow is answered with a one-time reject, never with
   `allow_always`, which would save a standing allow inside the CLI (`permissionResponse`).
-- Messages logged before origins were recorded are still classified by their text shape
-  (`extractTrustedUserText` in `packages/core/src/chat/provenance.ts`). MCP text posted into a Room
-  appears there as a `User:` line, because the RoomAgent keeps no origin per message.
 - A connector's read hint still sets a tool's `effect` (`connectors/mcp/catalog.ts`), and the CLI
   read-only guard and the list of tools a guest is offered read that field alone. The tool-side
   read-only guard in `runTool` and the unreadable-rule hold share one test,

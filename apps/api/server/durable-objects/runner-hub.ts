@@ -32,12 +32,17 @@ import { AccountAccess, hasPaidComputerAccess, isDisabled } from "@vex/server/us
 import { DurableObject } from "cloudflare:workers"
 import { z } from "zod"
 
+import { closeSessionSockets } from "../transport/agent-sockets"
 import { InstaBoxPilot, type PilotMachine } from "./runner-hub/instabox"
 import { ManagedComputer, type ManagedComputerRemoval } from "./runner-hub/managed-computer"
 import { ManagedInstaBox } from "./runner-hub/managed-instabox"
 import { MANAGED_ACCESS_CHECK_MS, ManagedReaper } from "./runner-hub/managed-reaper"
 import { PilotTurns, type PilotTurnResult } from "./runner-hub/pilot"
-import { RunnerRegistry } from "./runner-hub/registry"
+import {
+  readRunnerSocketBinding,
+  replaceRunnerSockets,
+  RunnerRegistry,
+} from "./runner-hub/registry"
 import { isUninstallUnresolved, RunnerRequests } from "./runner-hub/requests"
 import { RunnerTurns } from "./runner-hub/turns"
 
@@ -78,11 +83,10 @@ export class RunnerHub extends DurableObject<Env> {
     // One definition of "online" for Settings and for turn/request routing: a socket that is still
     // open and not latched out by an in-flight uninstall.
     const online = (runnerId: string) =>
-      !this.unavailable.has(runnerId) &&
-      ctx.getWebSockets(runnerId).some((socket) => socket.readyState === WebSocket.OPEN)
+      !this.unavailable.has(runnerId) && this.currentSockets(runnerId).length > 0
     const send = (runnerId: string, message: ToRunner) => this.send(runnerId, message)
 
-    this.registry = new RunnerRegistry(ctx.storage.sql, ctx, online)
+    this.registry = new RunnerRegistry(ctx.storage, ctx, online)
 
     // A runner executing a turn never scores actions: the turn under review may be the one it runs.
     this.requests = new RunnerRequests(this.registry, online, send, (runnerId) =>
@@ -120,6 +124,15 @@ export class RunnerHub extends DurableObject<Env> {
     void ctx.blockConcurrencyWhile(async () => {
       await this.managed.load()
       this.configureManagedTurns()
+
+      const unbound = ctx.getWebSockets().filter((socket) => {
+        const [runnerId] = ctx.getTags(socket)
+        const generation = runnerId ? this.registry.pairingGeneration(runnerId) : null
+
+        return !readRunnerSocketBinding(socket, generation)
+      })
+
+      this.closeForReconnect(unbound)
 
       if (this.managed.present()) await this.armReaper(Date.now() + MANAGED_ACCESS_CHECK_MS)
     })
@@ -346,11 +359,16 @@ export class RunnerHub extends DurableObject<Env> {
 
     this.turns.cancelAll()
 
-    for (const socket of this.ctx.getWebSockets())
-      socket.close(RUNNER_ACCOUNT_DISABLED_CLOSE, "Account disabled")
-
-    // Access may have lapsed: the cloud computer's grace period starts at the next check.
-    this.ctx.waitUntil(this.armReaper(Date.now()).catch(() => undefined))
+    try {
+      closeSessionSockets(
+        this.ctx.getWebSockets(),
+        RUNNER_ACCOUNT_DISABLED_CLOSE,
+        "Account disabled",
+      )
+    } finally {
+      // Access may have lapsed: the cloud computer's grace period starts at the next check.
+      this.ctx.waitUntil(this.armReaper(Date.now()).catch(() => undefined))
+    }
   }
 
   /** `/runner/connect`: a runner's WebSocket, after its secret checks out. */
@@ -358,9 +376,9 @@ export class RunnerHub extends DurableObject<Env> {
     return this.ctx.blockConcurrencyWhile(async () => {
       const runnerId = request.headers.get("x-runner-id") ?? ""
       const secret = request.headers.get("x-runner-secret") ?? ""
-      const verified = await this.registry.verifyRunner(runnerId, secret)
+      const generation = await this.registry.verifyPairingGeneration(runnerId, secret)
 
-      if (!verified) {
+      if (!generation) {
         return new Response("Unknown runner; pair it again", { status: 401 })
       }
 
@@ -368,7 +386,7 @@ export class RunnerHub extends DurableObject<Env> {
 
       const disabled = !userId || (await isDisabled(this.env, userId))
 
-      if (disabled) {
+      if (disabled || this.registry.pairingGeneration(runnerId) !== generation) {
         return new Response("Unauthorized", { status: 401 })
       }
 
@@ -377,11 +395,16 @@ export class RunnerHub extends DurableObject<Env> {
       }
 
       // One live connection per runner: a reconnect replaces the old one.
-      for (const socket of this.ctx.getWebSockets(runnerId)) socket.close(4000, "Replaced")
+      if (!replaceRunnerSockets(this.ctx.getWebSockets(runnerId), generation)) {
+        return new Response("The previous runner connection could not close. Try again.", {
+          status: 503,
+        })
+      }
 
       const pair = new WebSocketPair()
 
       this.ctx.acceptWebSocket(pair[1], [runnerId])
+      pair[1].serializeAttachment({ generation, helloAt: null })
       this.registry.touch(runnerId)
 
       return new Response(null, { status: 101, webSocket: pair[0] })
@@ -404,18 +427,34 @@ export class RunnerHub extends DurableObject<Env> {
     const disabled = await this.access.disabled(Date.now())
 
     if (disabled) {
-      this.disconnectAccount()
-
       if (userId) this.ctx.waitUntil(disconnectBlockedAccount(this.env, userId))
+
+      this.disconnectAccount()
 
       return
     }
 
-    await this.handleMessage(socket, data)
+    const [runnerId] = this.ctx.getTags(socket)
+
+    if (!runnerId || socket.readyState !== WebSocket.OPEN) return
+
+    const binding = readRunnerSocketBinding(socket, this.registry.pairingGeneration(runnerId))
+
+    if (!binding) {
+      this.closeForReconnect([socket])
+
+      return
+    }
+
+    await this.handleMessage(socket, runnerId, binding.generation, data)
   }
 
-  private async handleMessage(socket: WebSocket, data: string | ArrayBuffer): Promise<void> {
-    const [runnerId = ""] = this.ctx.getTags(socket)
+  private async handleMessage(
+    socket: WebSocket,
+    runnerId: string,
+    generation: string,
+    data: string | ArrayBuffer,
+  ): Promise<void> {
     const text = isString(data) ? data : new TextDecoder().decode(data)
     let raw: unknown
 
@@ -446,7 +485,7 @@ export class RunnerHub extends DurableObject<Env> {
       const wakes = this.pilotTurns?.runnerId === runnerId || this.managed.owns(runnerId)
 
       if (wakes && message.protocol >= MIN_RUNNER_PROTOCOL) {
-        socket.serializeAttachment(Date.now())
+        socket.serializeAttachment({ generation, helloAt: Date.now() })
 
         // Nothing held there and nothing relayed here: a claim an evicted hub left is stale.
         const pilot = this.wakingTurns(runnerId)
@@ -473,13 +512,16 @@ export class RunnerHub extends DurableObject<Env> {
         if (
           !receipt.success ||
           receipt.data.runnerId !== runnerId ||
-          receipt.data.outcome !== "pending"
+          receipt.data.outcome !== "pending" ||
+          !readRunnerSocketBinding(socket, this.registry.pairingGeneration(runnerId))
         )
           return
 
         await txn.put(key, { runnerId, outcome: message.error ? "refused" : "removed" })
         await txn.setAlarm(Date.now() + 1000)
       })
+
+      if (!readRunnerSocketBinding(socket, this.registry.pairingGeneration(runnerId))) return
     }
 
     this.turns.handle(runnerId, message)
@@ -618,13 +660,10 @@ export class RunnerHub extends DurableObject<Env> {
   }
 
   private pilotRunnerReady(runnerId: string, since: number): boolean {
-    return this.ctx.getWebSockets(runnerId).some((socket) => {
-      const hello = socket.deserializeAttachment()
+    return this.currentSockets(runnerId).some(({ socket, helloAt }) => {
       const ping = this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? 0
 
-      return (
-        socket.readyState === WebSocket.OPEN && isNumber(hello) && Math.max(hello, ping) >= since
-      )
+      return helloAt !== null && Math.max(helloAt, ping) >= since
     })
   }
 
@@ -730,8 +769,28 @@ export class RunnerHub extends DurableObject<Env> {
   }
 
   private send(runnerId: string, message: ToRunner): void {
-    for (const socket of this.ctx.getWebSockets(runnerId)) {
-      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
+    for (const { socket } of this.currentSockets(runnerId)) {
+      socket.send(JSON.stringify(message))
+    }
+  }
+
+  private currentSockets(runnerId: string): { socket: WebSocket; helloAt: number | null }[] {
+    const generation = this.registry.pairingGeneration(runnerId)
+
+    return this.ctx.getWebSockets(runnerId).flatMap((socket) => {
+      if (socket.readyState !== WebSocket.OPEN) return []
+
+      const binding = readRunnerSocketBinding(socket, generation)
+
+      return binding ? [{ socket, helloAt: binding.helloAt }] : []
+    })
+  }
+
+  private closeForReconnect(sockets: WebSocket[]): void {
+    try {
+      closeSessionSockets(sockets, 4000, "Replaced")
+    } catch {
+      console.warn("Could not close all replaced runner sockets")
     }
   }
 
@@ -740,7 +799,7 @@ export class RunnerHub extends DurableObject<Env> {
     const [runnerId = ""] = this.ctx.getTags(socket)
 
     // A reconnect closes the old socket after the new one is in: nothing was lost then.
-    const replaced = this.ctx.getWebSockets(runnerId).some((other) => other !== socket)
+    const replaced = this.currentSockets(runnerId).some(({ socket: peer }) => peer !== socket)
 
     if (replaced) return
 

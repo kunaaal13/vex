@@ -16,6 +16,9 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
+      bundle_sha256: ${{ steps.bundle.outputs.sha256 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -27,18 +30,32 @@ jobs:
       - run: bun run check
       - run: bun run build
       - run: bun run --filter @vex/api test:runtime
-      # The deploy job ships exactly these verified bytes instead of building again.
-      - name: Keep the verified release build
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - run: bun --no-env-file .github/scripts/check-production-release-smoke.ts
+      - run: bun --no-env-file .github/scripts/check-site-access-smoke.ts
+      - name: Package the verified release
+        id: bundle
+        shell: bash
+        env:
+          WRANGLER_SEND_METRICS: "false"
+          VEX_EXPECTED_SITE_MODE: waitlist
+        run: |
+          (cd apps/site && bunx --no-install wrangler deploy --dry-run --outdir .wrangler/release)
+          test -s apps/site/.wrangler/release/index.js
+          bash .github/scripts/deploy-site-release.sh --dry-run --outdir "$RUNNER_TEMP/site-release-shape"
+          bundle="$RUNNER_TEMP/vex-release.tar.gz"
+          tar --exclude='*/.dev.vars*' --exclude='*/.env*' -czf "$bundle" \
+            apps/api/dist/ssr apps/api/web apps/site/dist apps/site/.wrangler/release
+          digest="$(sha256sum "$bundle")"
+          printf 'sha256=%s\n' "${digest%% *}" >> "$GITHUB_OUTPUT"
+      - name: Upload the verified release
+        if: github.repository == 'kunaaal13/vex' && github.ref == 'refs/heads/main' && steps.bundle.outputs.sha256 != ''
+        id: artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-build
-          path: |
-            apps/api/dist
-            apps/api/web
-            apps/site/dist
-          include-hidden-files: true
+          name: vex-release-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/vex-release.tar.gz
           if-no-files-found: error
+          compression-level: 0
           retention-days: 7
 
   release-preflight:
@@ -59,11 +76,12 @@ jobs:
         id: production
         env:
           GH_TOKEN: ${{ github.token }}
+          VEX_RELEASE_POLICY_TOKEN: ${{ secrets.VEX_RELEASE_POLICY_TOKEN }}
         run: bash .github/scripts/check-production-release.sh
 
   deploy:
     if: needs.release-preflight.outputs.environment_id != ''
-    needs: release-preflight
+    needs: [verify, release-preflight]
     permissions:
       actions: read
       contents: read
@@ -77,22 +95,55 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      - name: Require the intended public site access mode
+        id: site_mode
+        env:
+          VEX_EXPECTED_SITE_MODE: ${{ vars.VEX_EXPECTED_SITE_MODE }}
+        run: |
+          bash .github/scripts/check-site-access.sh --config-only
+          printf 'mode=%s\n' "$VEX_EXPECTED_SITE_MODE" >> "$GITHUB_OUTPUT"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
-      - name: Use the build the verify job checked
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-build
-          path: .
+      - run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Confirm production protection before using deploy credentials
         id: production
         env:
           GH_TOKEN: ${{ github.token }}
+          VEX_RELEASE_POLICY_TOKEN: ${{ secrets.VEX_RELEASE_POLICY_TOKEN }}
           EXPECTED_ENVIRONMENT_ID: ${{ needs.release-preflight.outputs.environment_id }}
         run: bash .github/scripts/check-production-release.sh
+
+      - name: Download the verified release
+        if: steps.production.outputs.environment_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.verify.outputs.artifact_id }}
+          path: ${{ runner.temp }}/vex-release
+          merge-multiple: true
+      - name: Verify the artifact and runner signature
+        if: steps.production.outputs.environment_id != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VEX_BUNDLE_SHA256: ${{ needs.verify.outputs.bundle_sha256 }}
+          VEX_RUNNER_RELEASE_TRUST: ${{ vars.VEX_RUNNER_RELEASE_TRUST }}
+        run: |
+          : "${VEX_BUNDLE_SHA256:?the verify job must supply an artifact digest}"
+          : "${VEX_RUNNER_RELEASE_TRUST:?configure the independently pinned runner release key}"
+          bundle="$RUNNER_TEMP/vex-release/vex-release.tar.gz"
+          printf '%s  %s\n' "$VEX_BUNDLE_SHA256" "$bundle" | sha256sum --check --status
+          tar -xzf "$bundle"
+
+          assets="apps/api/web/runner"
+          trust_dir="$RUNNER_TEMP/vex-runner-release-trust"
+          mkdir -p "$trust_dir"
+          printf '%s\n' "$VEX_RUNNER_RELEASE_TRUST" > "$trust_dir/release-trust.json"
+          gh release download "runner-$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" \
+            --pattern release.json --pattern release.sig --dir "$assets"
+          bun --no-env-file apps/runner/scripts/release-auth.ts check "$trust_dir" \
+            "$assets/release.json" "$assets/release.sig" "$assets/vex-runner.tar.gz"
 
       - name: Check database migrations
         if: steps.production.outputs.environment_id != ''
@@ -117,6 +168,7 @@ jobs:
         id: current
         env:
           GH_TOKEN: ${{ github.token }}
+          VEX_RELEASE_POLICY_TOKEN: ${{ secrets.VEX_RELEASE_POLICY_TOKEN }}
           EXPECTED_ENVIRONMENT_ID: ${{ needs.release-preflight.outputs.environment_id }}
         run: bash .github/scripts/check-production-release.sh
 
@@ -137,7 +189,7 @@ jobs:
           app=https://app.tryvex.cc
           status="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$app/api/v1/session")"
           test "$status" = 401
-          for file in install.sh install.ps1 release.sha256; do
+          for file in install.sh install.ps1 release.sha256 release.json release.sig; do
             curl -fsS --retry 3 --max-time 15 "$app/runner/$file" | cmp "apps/api/web/runner/$file" -
           done
           checksum="$(curl -fsS --retry 3 --max-time 60 "$app/runner/vex-runner.tar.gz" | sha256sum)"
@@ -156,17 +208,27 @@ jobs:
           echo "::error::The API smoke test failed, so the API Worker was rolled back and the site was not deployed."
           exit 1
 
-      - name: Deploy public site
+      - name: Recheck the release before deploying the public site
         if: steps.current.outputs.environment_id != ''
-        working-directory: apps/site
+        id: site_current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VEX_RELEASE_POLICY_TOKEN: ${{ secrets.VEX_RELEASE_POLICY_TOKEN }}
+          EXPECTED_ENVIRONMENT_ID: ${{ needs.release-preflight.outputs.environment_id }}
+        run: bash .github/scripts/check-production-release.sh
+
+      - name: Deploy public site
+        if: steps.site_current.outputs.environment_id != ''
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
-        run: bunx --no-install wrangler deploy --keep-vars
+          VEX_EXPECTED_SITE_MODE: ${{ steps.site_mode.outputs.mode }}
+        run: bash .github/scripts/deploy-site-release.sh
 
-      - name: Smoke test waitlist
-        if: steps.current.outputs.environment_id != ''
+      - name: Smoke test the configured public site access
+        if: steps.site_current.outputs.environment_id != ''
+        env:
+          VEX_EXPECTED_SITE_MODE: ${{ steps.site_mode.outputs.mode }}
         run: |
-          curl -fsS --retry 3 --max-time 15 https://tryvex.cc/ -o /dev/null
-          location="$(curl -fsS -o /dev/null --max-time 15 -w '%{redirect_url}' https://tryvex.cc/welcome)"
-          test "$location" = 'https://tryvex.cc/#waitlist'
+          curl --disable -fsS --retry 3 --max-time 15 https://tryvex.cc/ -o /dev/null
+          bash .github/scripts/check-site-access.sh

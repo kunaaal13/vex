@@ -36,6 +36,7 @@ import { useAdvancedMode } from "@/shared/hooks/use-advanced-mode"
 import { useDesktopWindowing } from "@/shared/hooks/use-desktop-windowing"
 import { useDraftStash } from "@/shared/hooks/use-draft-stash"
 import { useKeepScrollOnPrepend } from "@/shared/hooks/use-keep-scroll-on-prepend"
+import type { SendMessage } from "@/shared/hooks/use-message-draft"
 import { useNextPromptSetting } from "@/shared/hooks/use-next-prompt-setting"
 import { useShowingChat } from "@/shared/hooks/use-showing-chat"
 import { useStickToBottom } from "@/shared/hooks/use-stick-to-bottom"
@@ -198,15 +199,45 @@ export function Conversation({
     runnerId !== null && runners.isSuccess && !runners.data.some((runner) => runner.id === runnerId)
   const runnerMissing = cliBot && ((!cloud && runnerId === null) || runnerRemoved)
   const cold = useColdResume(send)
+  const { sendDraft: sendMainDraft } = cold
+  const { openSide } = chats
+  const sideScope = JSON.stringify([user.id, botId, thread.id])
+  const openedSide = useRef<{ scope: string; thread: ThreadSummary } | null>(null)
 
-  const composer = useComposer({
+  const sendDraft = useCallback<SendMessage>(
+    async (text, attachments, clientId) => {
+      openedSide.current = null
+
+      const question = attachments.length === 0 ? sideQuestion(text) : null
+
+      if (question) {
+        const opened = await openSide(thread.id, question, clientId)
+
+        openedSide.current = { scope: sideScope, thread: opened }
+      } else {
+        await sendMainDraft(text, attachments, clientId)
+      }
+    },
+    [openSide, sendMainDraft, sideScope, thread.id],
+  )
+  const draftComposer = useComposer({
     userId: user.id,
     key: `bot:${botId}:${thread.id}`,
-    send: cold.sendDraft,
+    send: sendDraft,
     accept: support.accept,
   })
+  const { files, draft, setDraft } = draftComposer
+  const submitDraft = useCallback(async () => {
+    const accepted = await draftComposer.submit()
 
-  const { files, draft, setDraft } = composer
+    if (accepted && openedSide.current?.scope === sideScope) {
+      setSide({ kind: "open", thread: openedSide.current.thread })
+      openedSide.current = null
+    }
+
+    return accepted
+  }, [draftComposer, sideScope])
+  const composer = { ...draftComposer, submit: submitDraft }
   const stash = useDraftStash(user.id, `bot:${botId}:${thread.id}`, draft, setDraft)
   // `settled` holds every sent prompt and keeps its identity while a reply streams.
   const history = useMemo(() => recallHistory(settled), [settled])
@@ -234,12 +265,6 @@ export function Conversation({
     loadingMessage: "Bringing back what the side chat found…",
     successMessage: "Added a note to the chat it came from",
     errorMessage: "Could not bring this side chat back",
-  })
-
-  const openSideChat = useActionMutation({
-    mutationFn: (text: string) => chats.openSide(thread.id, text),
-    onSuccess: (opened) => setSide({ kind: "open", thread: opened }),
-    errorMessage: "Could not open a side chat",
   })
 
   // Stable for the memoized rows: reads the newest messages through a ref, not a closure.
@@ -462,23 +487,21 @@ export function Conversation({
   }
 
   function submit() {
-    if (runnerMissing) return
+    if (runnerMissing || composer.pending) return
 
     if (viewingHistory) jumpToLatest()
 
     const question = files.items.length === 0 ? sideQuestion(draft) : null
 
-    // `/btw <question>` asks it in a side chat; a bare `/btw` opens an empty one.
-    if (question !== null) {
+    // A bare command opens the panel locally. A question uses the composer's normal draft retry.
+    if (question === "") {
       setDraft("")
-
-      if (question) openSideChat.mutate(question)
-      else setSide({ kind: "new" })
+      setSide({ kind: "new" })
 
       return
     }
 
-    if (composer.canSend && cold.asks(context, liveTurnTimes, busy)) return
+    if (question === null && composer.canSend && cold.asks(context, liveTurnTimes, busy)) return
 
     void composer.submit()
   }
@@ -725,7 +748,7 @@ export function Conversation({
               botId={botId}
               parent={thread}
               side={sideThread}
-              openSide={(text) => chats.openSide(thread.id, text)}
+              openSide={(text, requestId) => chats.openSide(thread.id, text, requestId)}
               bringBack={chats.bringBack}
               onOpened={(opened) => setSide({ kind: "open", thread: opened })}
               onClose={() => setSide((current) => current && { ...current, closing: true })}

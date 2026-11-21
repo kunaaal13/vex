@@ -12,26 +12,59 @@ import type { SandboxContainer } from "./container"
 interface PendingLogin {
   engineId: string
   prompt: LoginPrompt
+  attempt?: DeviceLoginAttempt
+  closed?: boolean
+}
+
+/** Identity and credential fence for one hosted device sign-in. */
+export interface DeviceLoginAttempt {
+  id: string
+  revision: number
+  expiresAt: number
+}
+
+/** Internal result; the login contents are never returned from the user hub to the renderer. */
+export interface DeviceLoginCollection {
+  status: EngineLoginStatus
+  attempt: DeviceLoginAttempt | null
+  loginFile: string | null
 }
 
 const LOGIN_KEY = "pending-login"
+const MAX_PROMPT_CHARS = 32_768
+const PROMPT_TIMEOUT_MS = 30_000
 
 /** Where a device-code sign-in writes its login, apart from the turns' state dir. */
 const LOGIN_HOME = "/home/agent/.cli-login"
 
 const encoder = new TextEncoder()
 
+interface LoginContainer extends Pick<SandboxContainer, "run"> {
+  container(): Promise<Pick<Container, "exec" | "setInactivityTimeout">>
+}
+
+interface LoginStorage {
+  get(key: string): Promise<PendingLogin | undefined>
+  put(key: string, value: PendingLogin): Promise<void>
+  delete(key: string): Promise<boolean>
+}
+
 /** Owns a vendor sign-in process and its persisted recovery state through collection or expiry. */
 export class SandboxLogin {
   /** The sign-in CLI, while this object has stayed in memory since starting it. */
   private loginProcess: ExecProcess | null = null
+  private processAttemptId: string | null = null
   private loginFailure: string | null = null
-  /** Everything the sign-in CLI has printed, in memory only. */
-  private loginOutput = ""
+  private startingLogin: {
+    engineId: string
+    revision: number
+    prompt: Promise<LoginPrompt>
+  } | null = null
 
   constructor(
-    private readonly container: Pick<SandboxContainer, "container" | "run">,
-    private readonly storage: Pick<DurableObjectStorage, "get" | "put" | "delete">,
+    private readonly container: LoginContainer,
+    private readonly storage: LoginStorage,
+    private readonly promptTimeoutMs = PROMPT_TIMEOUT_MS,
   ) {}
 
   /**
@@ -40,68 +73,96 @@ export class SandboxLogin {
    * keeps waiting in the container. The pending sign-in is kept in storage, so a device-code
    * sign-in survives this object being evicted.
    */
-  async startLogin(engineId: string): Promise<LoginPrompt> {
-    const pending = await this.pendingLogin()
-    const live = pending?.prompt.kind === "device" || this.loginProcess !== null
+  async startLogin(engineId: string, revision = 0): Promise<LoginPrompt> {
+    const starting = this.startingLogin
 
-    if (pending?.engineId === engineId && pending.prompt.expiresAt > Date.now() && live) {
+    if (starting) {
+      if (starting.engineId === engineId && starting.revision === revision) return starting.prompt
+
+      throw new Error("Another sign-in is already starting.")
+    }
+
+    const prompt = this.launchLogin(engineId, revision)
+
+    this.startingLogin = { engineId, revision, prompt }
+
+    try {
+      return await prompt
+    } finally {
+      this.startingLogin = null
+    }
+  }
+
+  private async launchLogin(engineId: string, revision: number): Promise<LoginPrompt> {
+    const pending = await this.pendingLogin()
+    const savedAttempt = pending?.attempt
+    const live =
+      pending?.prompt.kind === "device"
+        ? savedAttempt?.revision === revision
+        : this.loginProcess !== null
+
+    if (
+      pending?.engineId === engineId &&
+      !pending.closed &&
+      !this.loginFailure &&
+      pending.prompt.expiresAt > Date.now() &&
+      live
+    ) {
       return pending.prompt
     }
 
     this.loginProcess?.kill()
-    await this.endLogin()
 
     const flow = loginFlow(engineId)
+    const attemptId = flow.kind === "device" ? crypto.randomUUID() : null
+    const home = attemptId ? this.attemptHome(attemptId) : LOGIN_HOME
     const container = await this.container.container()
 
+    const oldHome = savedAttempt ? this.attemptHome(savedAttempt.id) : LOGIN_HOME
+
+    await this.container.run(["rm", "-rf", oldHome])
+    await this.endLogin()
+    await this.container.run(["mkdir", "-p", home])
     // Stay up while the user signs in; the normal idle timeout comes back with the next call.
     await container.setInactivityTimeout(LOGIN_TTL_MS + 60_000)
-    await this.container.run(["sh", "-c", `rm -rf ${LOGIN_HOME} && mkdir -p ${LOGIN_HOME}`])
 
     const process = await container.exec(flow.cmd, {
       cwd: "/workspace",
-      env: { HOME: "/home/agent", PATH: "/usr/local/bin:/usr/bin:/bin", ...flow.env(LOGIN_HOME) },
+      env: { HOME: "/home/agent", PATH: "/usr/local/bin:/usr/bin:/bin", ...flow.env(home) },
       stdin: "pipe",
       stdout: "pipe",
       stderr: "combined",
     })
 
-    if (!process.stdout) throw new Error("The sign-in process has no stdout")
+    if (!process.stdout) {
+      process.kill()
 
-    const reader = process.stdout.pipeThrough(new TextDecoderStream()).getReader()
-    let prompt: LoginPrompt | null = null
-
-    this.loginOutput = ""
-
-    while (!prompt) {
-      const { done, value } = await reader.read()
-
-      if (done) throw new Error(`Sign-in did not start: ${this.loginOutput.trim().slice(-300)}`)
-
-      this.loginOutput += value
-      prompt = parseLoginPrompt(flow.kind, this.loginOutput, Date.now())
+      throw new Error("The sign-in process has no stdout")
     }
 
-    await this.storage.put(LOGIN_KEY, { engineId, prompt } satisfies PendingLogin)
+    const reader = process.stdout.pipeThrough(new TextDecoderStream()).getReader()
+    let prompt: LoginPrompt
+
+    try {
+      prompt = await this.waitForPrompt(flow.kind, reader)
+      const saved: PendingLogin = { engineId, prompt }
+
+      if (attemptId) saved.attempt = { id: attemptId, revision, expiresAt: prompt.expiresAt }
+
+      await this.storage.put(LOGIN_KEY, saved)
+    } catch {
+      process.kill()
+      reader.releaseLock()
+      await this.container.run(["rm", "-rf", home]).catch(() => undefined)
+
+      throw new Error("Sign-in did not start. Try again.")
+    }
+
     this.loginProcess = process
+    this.processAttemptId = attemptId
 
-    // Keep reading: a paste-back sign-in prints its token here. A failed exit is reported while
-    // this object stays in memory; a device sign-in's success is read from its login file.
-    void (async () => {
-      for (;;) {
-        const { done, value } = await reader.read()
-
-        if (done) break
-
-        this.loginOutput += value
-      }
-
-      const exitCode = await process.exitCode
-
-      if (this.loginProcess === process && exitCode !== 0) {
-        this.loginFailure = "Sign-in was cancelled or the code expired"
-      }
-    })()
+    // Drain output so the CLI can finish, without retaining or exposing its diagnostics.
+    void this.watchLogin(process, reader)
 
     return prompt
   }
@@ -155,56 +216,143 @@ export class SandboxLogin {
     }
   }
 
-  /**
-   * Where the sign-in stands. Once a device sign-in's CLI has written its login, hands the file over
-   * exactly once for the hub to seal, and deletes it from the container.
-   */
-  async collectLogin(): Promise<{ status: EngineLoginStatus; loginFile: string | null }> {
+  /** Reads a hosted device sign-in without clearing its temporary result. */
+  async collectLogin(): Promise<DeviceLoginCollection> {
     const pending = await this.pendingLogin()
 
-    if (!pending) return { status: { state: "none" }, loginFile: null }
+    if (!pending) return { status: { state: "none" }, attempt: null, loginFile: null }
 
-    if (pending.prompt.kind === "device") {
-      const file = loginFlow(pending.engineId).loginFile
-      const loginFile = await this.container.run(["cat", `${LOGIN_HOME}/${file}`]).catch(() => null)
+    const attempt = pending.attempt
 
-      if (loginFile) {
-        await this.container.run(["rm", "-rf", LOGIN_HOME])
-        await this.endLogin()
-
-        return { status: { state: "done" }, loginFile }
-      }
-    } else if (!this.loginProcess) {
-      // A paste-back sign-in needs its CLI process, which went with an eviction.
-      await this.endLogin()
-
+    if (pending.prompt.kind !== "device" || !attempt) {
       return {
-        status: { state: "failed", error: "The sign-in was interrupted; start again" },
+        status: { state: "failed", error: "Start a new sign-in to continue." },
+        attempt: null,
         loginFile: null,
       }
     }
 
-    const failure =
-      this.loginFailure ??
-      (pending.prompt.expiresAt < Date.now() ? "The sign-in expired; start again" : null)
-
-    if (failure) {
-      this.loginProcess?.kill()
-      await this.endLogin()
-
-      return { status: { state: "failed", error: failure }, loginFile: null }
+    if (pending.closed) {
+      return {
+        status: { state: "failed", error: "The sign-in ended. Start again." },
+        attempt,
+        loginFile: null,
+      }
     }
 
-    return { status: { state: "pending" }, loginFile: null }
+    if (attempt.expiresAt <= Date.now()) {
+      await this.finishLogin(attempt.id).catch(() => undefined)
+
+      return {
+        status: { state: "failed", error: "The sign-in expired; start again" },
+        attempt,
+        loginFile: null,
+      }
+    }
+
+    const file = loginFlow(pending.engineId).loginFile
+    const loginFile = await this.container
+      .run(["cat", `${this.attemptHome(attempt.id)}/${file}`])
+      .catch(() => null)
+    const current = await this.pendingLogin()
+
+    if (current?.attempt?.id !== attempt.id) {
+      return {
+        status: { state: "failed", error: "The sign-in was replaced. Start again." },
+        attempt: null,
+        loginFile: null,
+      }
+    }
+
+    const failure = this.loginFailure
+
+    if (!loginFile && failure) {
+      await this.finishLogin(attempt.id).catch(() => undefined)
+
+      return { status: { state: "failed", error: failure }, attempt, loginFile: null }
+    }
+
+    return { status: { state: "pending" }, attempt, loginFile }
+  }
+
+  /** Drops just the completed attempt’s temporary directory; retrying is harmless. */
+  async finishLogin(attemptId: string): Promise<void> {
+    const pending = await this.pendingLogin()
+
+    if (this.processAttemptId === attemptId) {
+      this.loginProcess?.kill()
+      this.loginProcess = null
+      this.processAttemptId = null
+    }
+
+    if (pending?.attempt?.id === attemptId && !pending.closed) {
+      await this.storage.put(LOGIN_KEY, { ...pending, closed: true })
+    }
+
+    await this.container.run(["rm", "-rf", this.attemptHome(attemptId)])
+  }
+
+  private attemptHome(attemptId: string): string {
+    return `${LOGIN_HOME}/${attemptId}`
+  }
+
+  private async waitForPrompt(
+    kind: LoginPrompt["kind"],
+    reader: ReadableStreamDefaultReader<string>,
+  ): Promise<LoginPrompt> {
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timeout = setTimeout(
+        () => reject(new Error("The sign-in prompt timed out")),
+        this.promptTimeoutMs,
+      )
+    })
+    let output = ""
+
+    try {
+      for (;;) {
+        const { done, value } = await Promise.race([reader.read(), deadline])
+
+        if (done || output.length + value.length > MAX_PROMPT_CHARS) {
+          throw new Error("The sign-in prompt was not available")
+        }
+
+        output += value
+
+        const prompt = parseLoginPrompt(kind, output, Date.now())
+
+        if (prompt) return prompt
+      }
+    } finally {
+      clearTimeout(timeout)
+    }
+  }
+
+  private async watchLogin(process: ExecProcess, reader: ReadableStreamDefaultReader<string>) {
+    try {
+      while (!(await reader.read()).done) {
+        // The login result is read from its file, not stdout.
+      }
+
+      const exitCode = await process.exitCode
+
+      if (this.loginProcess === process && exitCode !== 0) {
+        this.loginFailure = "Sign-in was cancelled or the code expired"
+      }
+    } catch {
+      if (this.loginProcess === process) this.loginFailure = "Sign-in was interrupted. Try again."
+    } finally {
+      reader.releaseLock()
+    }
   }
 
   private async pendingLogin(): Promise<PendingLogin | null> {
-    return (await this.storage.get<PendingLogin>(LOGIN_KEY)) ?? null
+    return (await this.storage.get(LOGIN_KEY)) ?? null
   }
 
   private async endLogin(): Promise<void> {
     this.loginProcess = null
-    this.loginOutput = ""
+    this.processAttemptId = null
     this.loginFailure = null
     await this.storage.delete(LOGIN_KEY)
   }

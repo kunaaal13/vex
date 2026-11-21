@@ -14,6 +14,7 @@ import type { ToolDef } from "@vex/core/tools/schema"
  */
 export type BackgroundTurn =
   | { status: "ran"; turnId: number; reply: string }
+  | { status: "stop_unconfirmed"; reply: string }
   | { status: "busy" }
   | { status: "duplicate" }
 

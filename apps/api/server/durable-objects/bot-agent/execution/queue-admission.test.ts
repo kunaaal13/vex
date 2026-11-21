@@ -1,12 +1,14 @@
 import { afterEach, expect, test } from "bun:test"
 
+import { errorMessage } from "@vex/core/utils/errors"
 import { eventsAfter } from "@vex/server/chat/history-store"
-import { createThread, startTurn } from "@vex/server/chat/thread-store"
+import { createThread, endTurn, startTurn } from "@vex/server/chat/thread-store"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import { testBotHost } from "../test-host"
 import type { TurnTools } from "../types"
 import { drainQueue, steerIntoTurn } from "./queue-admission"
+import { steerQueue } from "./queue-state"
 
 const cleanup: (() => void)[] = []
 
@@ -32,6 +34,9 @@ function setup() {
   const fixture = testBotHost(storage(), { env: { SANDBOX: { getByName: () => sandbox } } })
 
   const { host } = fixture
+
+  host.drainQueue = (threadId) => drainQueue(host, threadId)
+
   const threadId = createThread(host.storage, 100)
   const turnId = startTurn(host.storage, threadId, 100)
 
@@ -53,52 +58,64 @@ function setup() {
 
   if (!item) throw new Error("No queued message")
 
-  const queued = () => host.sql<{ id: number; position: number }>`SELECT id, position FROM queued`
+  const queued = () =>
+    host.sql<{ id: number; steer_held: number }>`SELECT id, steer_held FROM queued`
   const steered = () =>
     eventsAfter(host.storage, threadId, 0).filter((record) => record.event.type === "user_msg")
+  const steer = () =>
+    steerQueue(
+      host,
+      { threadId, id: item.id },
+      {
+        inject: (thread, id, original) => steerIntoTurn(host, thread, id, original),
+        stop: async () => {},
+      },
+    )
 
-  return { host, threadId, id: item.id, steers, queued, steered }
+  return { host, threadId, turnId, id: item.id, steers, queued, steered, steer }
 }
 
-test("a steer claims its message first, so a second steer cannot deliver it again", async () => {
-  const { host, threadId, id, steers, queued, steered } = setup()
+test("a steer durably holds its message first and records confirmed injection once", async () => {
+  const { id, steers, queued, steered, steer } = setup()
+  const first = steer()
 
-  const first = steerIntoTurn(host, threadId, id)
-
-  expect(queued()).toEqual([])
-
-  expect(await steerIntoTurn(host, threadId, id)).toBe(false)
+  expect(queued()).toEqual([{ id, steer_held: 1 }])
+  expect(await steer().catch((cause: unknown) => errorMessage(cause, ""))).toContain("waiting")
 
   steers[0]?.("injected")
+  await first
 
-  expect(await first).toBe(true)
+  expect(queued()).toEqual([])
   expect(steers.length).toBe(1)
   expect(steered().map((record) => record.event)).toEqual([
     { type: "user_msg", text: "also check the logs", clientId: "c-2", origin: "user" },
   ])
 })
 
-test("a message the CLI did not take goes back where it was", async () => {
-  const { host, threadId, id, steers, queued, steered } = setup()
-
-  const steering = steerIntoTurn(host, threadId, id)
+test("the CLI's explicit refusal releases the message for normal drain", async () => {
+  const { id, steers, queued, steered, steer } = setup()
+  const steering = steer()
 
   steers[0]?.("unsupported")
+  await steering
 
-  expect(await steering).toBe(false)
-  expect(queued()).toEqual([{ id, position: 1 }])
+  expect(queued()).toEqual([{ id, steer_held: 0 }])
   expect(steered()).toEqual([])
 })
 
-test("a failed steer call puts the message back and reports the failure", async () => {
-  const { host, threadId, id, queued } = setup()
-  const failing = { steerTurn: async () => Promise.reject(new Error("sandbox restarted")) }
+test("a lost steer receipt cannot pass the durable drain guard", async () => {
+  const { host, threadId, turnId, id, steers, queued, steered, steer } = setup()
+  const steering = steer()
 
-  // The sandbox restarts between the claim and the steer.
-  Object.assign(host.env, { SANDBOX: { getByName: () => failing } })
+  endTurn(host.storage, turnId, "done", 150)
+  steers[0]?.("failed")
 
-  expect(await steerIntoTurn(host, threadId, id).catch(() => "failed")).toBe("failed")
-  expect(queued()).toEqual([{ id, position: 1 }])
+  expect(await steering.catch((cause: unknown) => errorMessage(cause, ""))).toContain(
+    "may already have this message",
+  )
+  await drainQueue(host, threadId)
+  expect(queued()).toEqual([{ id, steer_held: 1 }])
+  expect(steered()).toEqual([])
 })
 
 test("draining admits the next message and returns without waiting for its turn", async () => {

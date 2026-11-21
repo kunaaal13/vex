@@ -14,7 +14,7 @@ import {
 import { type ChatMessage, reduce } from "@vex/core/chat/messages"
 import { type PlanView, reducePlans } from "@vex/core/chat/plans"
 import { type ThreadQueue } from "@vex/core/chat/queue-schema"
-import { type SendInput } from "@vex/core/chat/schema"
+import { type SendInput, type StopTurnInput } from "@vex/core/chat/schema"
 import { type ChatNote, reduceNotes } from "@vex/core/chat/side-chats"
 import { reduceToolCalls, type ToolCallView } from "@vex/core/chat/tool-calls"
 import { reduceTurnTimes, type TurnTime } from "@vex/core/chat/turn-times"
@@ -587,14 +587,14 @@ export function useBotThread(
   )
 
   /**
-   * Runs one queue or stop action on the bot, reporting a failure like a send. Resolves true once
+   * Runs one queue action on the bot, reporting a failure like a send. Resolves true once
    * the bot applied it, so a caller can confirm (or offer Undo) only after it really happened.
    */
   const act = useCallback(
     async (
-      method: "stop" | "steer" | "unqueue" | "resumeQueue" | "dismissLimit",
+      method: "steer" | "unqueue" | "discardHeldSteer" | "resumeQueue" | "dismissLimit",
       id?: number,
-    ): Promise<boolean> => {
+    ) => {
       try {
         await bot.call(method, [isUndefined(id) ? { threadId } : { threadId, id }])
 
@@ -930,9 +930,37 @@ export function useBotThread(
   useEffect(markRead, [markRead])
   useEventListener("visibilitychange", markRead, { enabled: markSeen })
 
-  const stop = useCallback(async () => {
-    await act("stop")
-  }, [act])
+  const latest = view.turnTimes.at(-1)
+  const liveTurnId = latest?.endedAt === null ? latest.turnId : undefined
+
+  const stop = useCallback(
+    async (cardTurnId?: number) => {
+      if (prevThread.current !== threadId) return
+
+      const turnId = cardTurnId ?? liveTurnId
+
+      if (turnId === undefined) return
+
+      const epoch = pageEpoch.current
+      const input: StopTurnInput = { threadId, turnId }
+
+      try {
+        const accepted = await bot.call<boolean>("stopDisplayedTurn", [input])
+
+        if (!accepted && pageEpoch.current === epoch)
+          setError("That turn is no longer active. Vex did not stop another turn.")
+      } catch (cause) {
+        // Do not retry or fall back to the legacy unscoped Stop.
+        if (pageEpoch.current === epoch)
+          setError(
+            cause instanceof Error && cause.message === "Method stopDisplayedTurn does not exist"
+              ? "The server must be updated before Vex can stop this turn safely."
+              : "Vex could not confirm the stop request. Check the chat before trying again.",
+          )
+      }
+    },
+    [bot, threadId, liveTurnId],
+  )
 
   return {
     ...(historyView?.view ?? view),
@@ -978,6 +1006,7 @@ export function useBotThread(
     steer: (id: number) => act("steer", id),
     /** Removes a queued message; false (with `error` set) when the bot could not. */
     unqueue: (id: number) => act("unqueue", id),
+    discardHeldSteer: (id: number) => act("discardHeldSteer", id),
     /** Rewrites a queued message that has not started; false (with `error` set) when it had. */
     updateQueued: async (id: number, text: string) => {
       try {

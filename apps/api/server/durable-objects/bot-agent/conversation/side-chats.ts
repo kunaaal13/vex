@@ -22,7 +22,6 @@ import {
   sideChatBrief,
   sideChatExpiry,
   sideChatTitle,
-  sideMessagesAfter,
 } from "@vex/core/chat/side-chats"
 import { engineById } from "@vex/core/engines/catalog"
 import { socketError } from "@vex/core/protocol/socket-error"
@@ -31,18 +30,19 @@ import { sha256Text } from "@vex/core/utils/hash"
 import { SecretRedactor } from "@vex/core/vault/redact"
 import { generateNextPrompt } from "@vex/engines/next-prompt-gen"
 import { workersAiText } from "@vex/engines/summary-gen"
-import { lastSeqOf, threadMessages } from "@vex/server/chat/history-store"
+import { threadMessages } from "@vex/server/chat/history-store"
 import {
+  bringBackSource,
+  bringBackSourceCurrent,
   createSideChat,
   lastTurnOf,
   markBroughtBack,
   notesOf,
-  sideChatByRequest,
+  sideChatForRequest,
   sideChatOf,
   turnBefore,
 } from "@vex/server/chat/side-chat-store"
 import { archiveThread, listThreads, openTurnOf, threadExists } from "@vex/server/chat/thread-store"
-import { copyChatProject } from "@vex/server/projects/chat-project-store"
 import { getAgentByName } from "agents"
 
 import type { BotHost } from "../host"
@@ -59,7 +59,7 @@ const summaryOf = (host: BotHost, threadId: number): ThreadSummary | undefined =
 
 /**
  * Forks `threadId` through its newest finished turn into a side chat and asks `text` there. The
- * chat itself keeps running whatever it was doing. A repeated request returns the same side chat.
+ * chat itself keeps running whatever it was doing. A repeat from the same parent reuses its fork.
  */
 export async function openSideChat(
   host: BotHost,
@@ -67,47 +67,89 @@ export async function openSideChat(
 ): Promise<ThreadSummary> {
   const { threadId, text, requestId, timezone } = OpenSideChatInput.parse(input)
 
-  const done = sideChatByRequest(host.storage, requestId)
+  const questionHash = await sha256Text(text)
+  const receipt = sideChatForRequest(host.storage, requestId, threadId, questionHash)
 
-  if (done) {
-    const existing = summaryOf(host, done.thread_id)
-
-    if (!existing) throw socketError("not_found", "That side chat was archived")
-
-    return existing
-  }
-
-  const parent = summaryOf(host, threadId)
-
-  if (!parent) throw socketError("not_found", "No such chat")
-
-  const now = Date.now()
-
-  const sideId = createSideChat(host.storage, {
-    threadId,
-    requestId,
-    title: sideChatTitle(text),
-    now,
-  })
-
-  if (sideId === null) {
+  if (receipt === "conflict") {
     throw socketError(
-      "invalid_input",
-      "Side chats fork a chat's context. Wait for its first reply.",
+      "conflict",
+      "This side-chat request was already used for a different chat or question.",
     )
   }
 
-  // The aside works where its chat does: the same project folder or worktree.
-  copyChatProject(host.storage, threadId, sideId)
+  let sideId = receipt?.threadId ?? null
 
-  publishThreads(host)
-  await host.schedule(new Date(now + SIDE_CHAT_IDLE_MS), "expireSideChat", { threadId: sideId })
+  if (sideId === null) {
+    if (!summaryOf(host, threadId)) throw socketError("not_found", "No such chat")
 
-  const sendInput: SendInput = { threadId: sideId, text, clientId: `side:${sideId}` }
+    const now = Date.now()
 
-  if (timezone) sendInput.timezone = timezone
+    sideId = createSideChat(host.storage, {
+      threadId,
+      requestId,
+      questionHash,
+      title: sideChatTitle(text),
+      now,
+    })
 
-  await send(host, sendInput, "side")
+    if (sideId === null) {
+      throw socketError(
+        "invalid_input",
+        "Side chats fork a chat's context. Wait for its first reply.",
+      )
+    }
+
+    const openedId = sideId
+
+    // Idle cleanup and broadcasting must not block admission of the side chat's first question.
+    host.waitUntil(
+      Promise.resolve()
+        .then(() =>
+          host.schedule(new Date(now + SIDE_CHAT_IDLE_MS), "expireSideChat", {
+            threadId: openedId,
+          }),
+        )
+        .catch(() => {
+          console.warn("Could not schedule side chat expiry.")
+        }),
+    )
+
+    try {
+      publishThreads(host)
+    } catch {
+      console.warn("Could not publish new side chat.")
+    }
+  } else if (!summaryOf(host, sideId)) {
+    throw socketError("not_found", "That side chat was archived")
+  }
+
+  const clientId = `side:${sideId}`
+  // The fork can survive a failed send. Resume only its first question, not a turn already admitted.
+  const admitted = host.storage.sql
+    .exec(
+      `SELECT 1 FROM events WHERE thread_id = ? AND client_id = ?
+       UNION ALL SELECT 1 FROM queued WHERE thread_id = ? AND client_id = ? LIMIT 1`,
+      sideId,
+      clientId,
+      sideId,
+      clientId,
+    )
+    .toArray()
+
+  if (admitted.length === 0) {
+    if (receipt?.legacy) {
+      throw socketError(
+        "conflict",
+        "This side chat opened, but its first question was not saved. Open the side chat and send it there.",
+      )
+    }
+
+    const sendInput: SendInput = { threadId: sideId, text, clientId }
+
+    if (timezone) sendInput.timezone = timezone
+
+    await send(host, sendInput, "side")
+  }
 
   const created = summaryOf(host, sideId)
 
@@ -135,8 +177,7 @@ export async function bringBack(host: BotHost, input: ThreadIdInput): Promise<vo
 
   if (!parent) throw socketError("not_found", "The chat this side chat came from is gone")
 
-  const after = Math.max(side.forked_seq, side.brought_back_seq ?? 0)
-  const fresh = sideMessagesAfter(threadMessages(host.storage, threadId), after)
+  const { messages: fresh, through } = bringBackSource(host.storage, side)
 
   if (!fresh.some((message) => message.role === "assistant")) {
     throw socketError("invalid_input", "Nothing new to bring back yet")
@@ -161,12 +202,19 @@ export async function bringBack(host: BotHost, input: ThreadIdInput): Promise<vo
 
   const title = summaryOf(host, threadId)?.title ?? "Side chat"
 
-  append(host, side.parent_thread_id, turnId, {
-    type: "note",
-    text,
-    from: { threadId, title: title.slice(0, 200) },
-  })
-  markBroughtBack(host.storage, threadId, lastSeqOf(host.storage, threadId))
+  if (!bringBackSourceCurrent(host.storage, side)) {
+    throw socketError("invalid_input", "The side chat changed before its note was ready")
+  }
+
+  append(
+    host,
+    side.parent_thread_id,
+    turnId,
+    { type: "note", text, from: { threadId, title: title.slice(0, 200) } },
+    (storage) => {
+      markBroughtBack(storage, threadId, through)
+    },
+  )
 }
 
 /** Scheduled: archives a side chat idle for a day, or looks again when it would next be. */

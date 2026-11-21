@@ -984,17 +984,34 @@ export interface InvitationClient {
 }
 
 /** One invitation per address: asking twice must not mail twice or stack up codes. */
-async function inviteOnce(client: InvitationClient, address: string): Promise<void> {
+async function inviteOnce(
+  client: InvitationClient,
+  address: string,
+  signal?: AbortSignal,
+  canSend?: () => Promise<boolean>,
+): Promise<boolean> {
   // Any pending invitation suppresses a resend, so the question is about the set, not the newest.
   const open = await client.listInvitations({ email: address, limit: 100 }).catch(() => {
     throw new WorkosUnavailable()
   })
 
-  if (open.data.some((invite) => invite.state === "pending" && !invite.organizationId)) return
+  signal?.throwIfAborted()
+
+  if (open.data.some((invite) => invite.state === "pending" && !invite.organizationId)) return true
+
+  if (canSend) {
+    const allowed = await canSend()
+
+    signal?.throwIfAborted()
+
+    if (!allowed) return false
+  }
 
   await client.sendInvitation({ email: address }).catch(() => {
     throw new WorkosUnavailable()
   })
+
+  return true
 }
 
 /** The WorkOS User Management client an invitation runs against, or the one a test passed in. */
@@ -1002,19 +1019,32 @@ function invitationClient(env: WorkosEnv, client?: InvitationClient): Invitation
   return client ?? workosClient(env).userManagement
 }
 
+interface WorkosInviteOptions {
+  signal?: AbortSignal
+  client?: InvitationClient
+}
+
 /** Owners and admins invite people by email, through WorkOS. */
 export async function sendWorkosInvite(
   env: WorkosEnv,
   userId: string,
   email: string,
+  { signal, client }: WorkosInviteOptions = {},
 ): Promise<boolean> {
-  const role = await roleOf(env.DB, userId)
+  const canSend = async () => {
+    const role = await roleOf(env.DB, userId)
 
-  if (role !== "owner" && role !== "admin") return false
+    return role === "owner" || role === "admin"
+  }
 
-  await inviteOnce(invitationClient(env), email.trim().toLowerCase())
+  signal?.throwIfAborted()
+  const allowed = await canSend()
 
-  return true
+  signal?.throwIfAborted()
+
+  if (!allowed) return false
+
+  return inviteOnce(invitationClient(env, client), email.trim().toLowerCase(), signal, canSend)
 }
 
 /** What a purchase invitation did: mailed a way in, or found a linked Vex account. */

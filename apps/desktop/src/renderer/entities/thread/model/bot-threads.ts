@@ -46,12 +46,12 @@ export function useBotThreads(botId: number) {
    * The chat itself keeps working.
    */
   const openSide = useCallback(
-    (threadId: number, text: string) =>
+    (threadId: number, text: string, requestId: string = crypto.randomUUID()) =>
       bot.call<ThreadSummary>("openSideChat", [
         {
           threadId,
           text,
-          requestId: crypto.randomUUID(),
+          requestId,
           timezone: browserTimezone(),
         },
       ]),

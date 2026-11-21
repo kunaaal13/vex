@@ -2,6 +2,7 @@ import type { CardDecision } from "@vex/core/chat/events"
 import type { SecretRedactor } from "@vex/core/vault/redact"
 import type { BrowserTabs } from "@vex/server/browser/browser-tabs"
 import { type ScreenFrame } from "@vex/server/browser/browser-tabs"
+import type { RoutineLimitRetryPayload } from "@vex/server/routines/routine-store"
 import type { Agent } from "agents"
 
 import type { EdgeRetryPayload } from "./execution/edge-retry"
@@ -28,14 +29,24 @@ export interface BotState {
   turnStops: Map<number, AbortController>
   /** This bot's browser tabs, one per chat; opened by the first browser tool call. */
   browserTabs: BrowserTabs | undefined
+  /** Chat handoffs that still own a recording or a native Live View session. */
+  browserHandoffs: Set<number>
   /** A memory review is running; another waits for the next threshold. */
   reviewing: boolean
+  /** The automatic weekly check-in attempt shared by concurrent sends to this bot. */
+  vectorCheckInPending: Promise<void> | undefined
   /** A pending inbox push to the UserHub. */
   inboxTimer: ReturnType<typeof setTimeout> | null
   /** Threads whose queue waits for the user (after Stop or a failed turn). In memory only. */
   pausedQueues: Set<number>
+  /** In-flight steer dispatches, by thread. Their replay holds survive a restart in SQLite. */
+  pendingSteers: Set<number>
   /** Linked deliveries currently routing from this bot. */
   routingDeliveries: Set<string>
+  /** Latest pending UserHub link-index write for each chat. */
+  linkIndexWrites: Map<number, Promise<void>>
+  /** Latest pending project or runner settings write for each chat. */
+  placementWrites: Map<number, Promise<void>>
   /** Failed durable finalizations. Only explicit queue resume retries these exact closures. */
   pendingClosures: Map<number, PendingClosure>
   /** Per chat: when its last screen frame went out, and the newest one waiting for the next slot. */
@@ -64,7 +75,7 @@ export interface TurnRedaction {
 /** The BotAgent methods its modules schedule by name, each with the payload it takes. */
 export interface ScheduledPayloads {
   runRoutine: { id: number; at: number }
-  runRoutineAfterLimit: { id: number; at: number; token?: string }
+  runRoutineAfterLimit: RoutineLimitRetryPayload
   expireCard: { cardId: string }
   remindCard: { cardId: string }
   resumeAfterLimit: { threadId: number; resetsAt: number }
@@ -116,11 +127,16 @@ export function initialState(): BotState {
     running: new Map<number, TurnTools>(),
     turnStops: new Map<number, AbortController>(),
     browserTabs: undefined,
+    browserHandoffs: new Set<number>(),
     reviewing: false,
+    vectorCheckInPending: undefined,
     inboxTimer: null,
     pausedQueues: new Set<number>(),
+    pendingSteers: new Set<number>(),
     pendingClosures: new Map<number, PendingClosure>(),
     routingDeliveries: new Set<string>(),
+    linkIndexWrites: new Map<number, Promise<void>>(),
+    placementWrites: new Map<number, Promise<void>>(),
     screens: new Map<
       number,
       { sentAt: number; pending: ScreenFrame; timer: ReturnType<typeof setTimeout> | null }

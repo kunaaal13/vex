@@ -5,6 +5,7 @@ import { type MessageChange, messageChangeFor } from "@vex/core/chat/messages"
 import type { MessageOrigin } from "@vex/core/chat/provenance"
 import { isUndefined } from "@vex/core/utils/guards"
 import { EventRow, MessageRow, TurnRow } from "@vex/server/database/bot-agent"
+import { copyChatProject } from "@vex/server/projects/chat-project-store"
 
 import { toChatMessage, toEventRecord } from "./rows"
 import { createThread, endTurn, startTurn, titleFromFirstMessage } from "./thread-store"
@@ -92,10 +93,11 @@ function applyCardChange(storage: DurableObjectStorage, change: CardChange): voi
   }
 }
 
-/** Appends one event and folds it into `messages` and `cards`, atomically. Returns the stored record. */
+/** Appends an event, its projections and an optional synchronous SQL write in one transaction. */
 export function appendEvent(
   storage: DurableObjectStorage,
   entry: { threadId: number; turnId: number; event: LogEvent; at: number },
+  writeWithEvent?: (storage: DurableObjectStorage) => undefined,
 ): EventRecord {
   return storage.transactionSync(() => {
     const clientId = entry.event.type === "user_msg" ? entry.event.clientId : null
@@ -130,6 +132,7 @@ export function appendEvent(
       messageChangeFor(record, open ? toChatMessage(MessageRow.parse(open)) : undefined),
     )
     applyCardChange(storage, cardChangeFor(record))
+    writeWithEvent?.(storage)
 
     return record
   })
@@ -152,7 +155,7 @@ export function admitUserTurn(
   text: string,
   clientId: string,
   attachments: readonly AttachmentRef[],
-  origin: MessageOrigin | null,
+  origin: MessageOrigin | null = null,
   queuedId?: number,
 ): AdmittedTurn {
   const message: Extract<LogEvent, { type: "user_msg" }> = { type: "user_msg", text, clientId }
@@ -206,16 +209,20 @@ export function interruptOpenTurns(storage: DurableObjectStorage, now: number): 
 /** Card events stay with the chat they were answered in; a branch carries the conversation only. */
 const UNBRANCHED_EVENTS = new Set(["approval", "answer", "question"])
 
+interface BranchCut {
+  threadId: number
+  throughTurnId: number
+  title: string
+  now: number
+}
+
 /**
  * Copies a chat's turns up to and including `throughTurnId` into a new chat titled `title`: each
  * turn again (same times and outcome) with its events, minus cards. User messages get fresh client
  * ids, since those are unique. Returns the new chat's id and the records it appended, oldest first.
  * The caller refuses a chat with a running turn.
  */
-export function branchThread(
-  storage: DurableObjectStorage,
-  input: { threadId: number; throughTurnId: number; title: string; now: number },
-) {
+export function branchThread(storage: DurableObjectStorage, input: BranchCut) {
   const threadId = createThread(storage, input.now, input.title)
   const records: EventRecord[] = []
 
@@ -241,7 +248,11 @@ export function branchThread(
 
       const event =
         record.event.type === "user_msg"
-          ? { ...record.event, clientId: `branch:${threadId}:${record.seq}` }
+          ? {
+              ...record.event,
+              clientId: `branch:${threadId}:${record.seq}`,
+              origin: record.event.origin === "user" ? undefined : record.event.origin,
+            }
           : record.event
 
       records.push(appendEvent(storage, { threadId, turnId, event, at: record.at }))
@@ -251,4 +262,57 @@ export function branchThread(
   }
 
   return { threadId, records }
+}
+
+/** A branch request can be replayed only with the same source chat and turn. */
+export function branchForRequest(
+  storage: DurableObjectStorage,
+  input: Pick<BranchCut, "threadId" | "throughTurnId"> & { requestId: string },
+): number | "conflict" | null {
+  const [receipt] = storage.sql
+    .exec<{ thread_id: number; source_thread_id: number; through_turn_id: number }>(
+      "SELECT thread_id, source_thread_id, through_turn_id FROM branches WHERE request_id = ?",
+      input.requestId,
+    )
+    .toArray()
+
+  if (!receipt) return null
+
+  return receipt.source_thread_id === input.threadId &&
+    receipt.through_turn_id === input.throughTurnId
+    ? receipt.thread_id
+    : "conflict"
+}
+
+/** Commits a regular branch, workspace and receipt together; null without a finished source cut. */
+export function createChatBranch(
+  storage: DurableObjectStorage,
+  input: BranchCut & { requestId: string },
+): number | null {
+  return storage.transactionSync(() => {
+    const [cut] = storage.sql
+      .exec(
+        "SELECT 1 FROM turns WHERE id = ? AND thread_id = ? AND ended_at IS NOT NULL",
+        input.throughTurnId,
+        input.threadId,
+      )
+      .toArray()
+
+    if (!cut) return null
+
+    const branch = branchThread(storage, input)
+
+    copyChatProject(storage, input.threadId, branch.threadId)
+    storage.sql.exec(
+      `INSERT INTO branches (request_id, thread_id, source_thread_id, through_turn_id, created_at)
+        VALUES (?, ?, ?, ?, ?)`,
+      input.requestId,
+      branch.threadId,
+      input.threadId,
+      input.throughTurnId,
+      input.now,
+    )
+
+    return branch.threadId
+  })
 }

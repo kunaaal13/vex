@@ -113,34 +113,53 @@ export interface HubConnectorsDependencies {
   /** The agents SDK id of the plugin session's server, or null when the person has no session. */
   pluginServerId(): string | null
   pluginsConfigured?(): boolean
+  /** A local test seam for native dispatch; production uses the provider-backed implementation. */
+  runNativeTool?: typeof runNativeTool
 }
+
+interface PreparedNativeGrant {
+  accessToken: string
+  ciphertext: ArrayBuffer
+  iv: ArrayBuffer
+}
+
+type NativeGrantPreparation = PreparedNativeGrant | { stale: true } | undefined
 
 /** Owns this user's connectors workflows and their local state. */
 export class HubConnectors {
   private readonly skillsChecked = new Set<string>()
+  private readonly connectingNames = new Set<string>()
 
   constructor(private readonly deps: HubConnectorsDependencies) {}
 
   /** Connects a remote MCP server for this user. OAuth servers come back with an `authUrl` to visit. */
   async connectMcpServer(input: ConnectMcpServerInput): Promise<McpServerSummary> {
-    const parsed = input
-    const { name, url } = parsed
+    const { name, url } = input
+    const native = nativeConnectorOf(url)
 
-    if (Object.values(this.connectorState().servers).some((server) => server.name === name)) {
+    if (
+      (!native && this.connectingNames.has(name)) ||
+      Object.values(this.connectorState().servers).some((server) => server.name === name)
+    ) {
       throw new Error(`A server named ${name} is already connected`)
     }
 
-    if (nativeConnectorOf(url)) {
+    if (native) {
       throw new Error("Connect Gmail or Google Calendar from Apps in Settings → Plugins.")
     }
 
-    const id = await this.addRemote(parsed)
+    this.connectingNames.add(name)
 
-    const summary = this.listMcpServers().find((server) => server.id === id)
+    try {
+      const id = await this.addRemote(input)
+      const summary = this.listMcpServers().find((server) => server.id === id)
 
-    if (!summary) throw new Error("The server did not register")
+      if (!summary) throw new Error("The server did not register")
 
-    return summary
+      return summary
+    } finally {
+      this.connectingNames.delete(name)
+    }
   }
 
   /** Adds a remote MCP server through the agents SDK; returns its id. */
@@ -325,13 +344,21 @@ export class HubConnectors {
     }
 
     if (this.nativeConnectors().has(serverId)) {
-      this.deps.sql`DELETE FROM native_connectors WHERE id = ${serverId}`
-      this.deps.sql`DELETE FROM mcp_grants WHERE server_id = ${serverId}`
+      this.deps.storage.transactionSync(() => {
+        this.deps.sql`DELETE FROM native_connectors WHERE id = ${serverId}`
+        this.deps.sql`DELETE FROM mcp_grants WHERE server_id = ${serverId}`
+        this.clearBotServerSettings(serverId)
+      })
       await this.deps.env.OAUTH_KV.delete(callbackOwnerKey(serverId))
-    } else {
-      await this.deps.removeMcpServer(serverId)
+
+      return
     }
 
+    await this.deps.removeMcpServer(serverId)
+    this.clearBotServerSettings(serverId)
+  }
+
+  private clearBotServerSettings(serverId: string): void {
     this.deps.sql`DELETE FROM bot_mcp_servers WHERE server_id = ${serverId}`
     this.deps.sql`DELETE FROM bot_mcp_tools_off WHERE server_id = ${serverId}`
   }
@@ -368,7 +395,7 @@ export class HubConnectors {
     this.deps.storage.transactionSync(() => {
       this.deps.sql`DELETE FROM bot_mcp_servers WHERE bot_id = ${botId}`
 
-      for (const serverId of serverIds) {
+      for (const serverId of new Set(serverIds)) {
         if (known.has(serverId))
           this.deps
             .sql`INSERT INTO bot_mcp_servers (bot_id, server_id) VALUES (${botId}, ${serverId})`
@@ -434,6 +461,54 @@ export class HubConnectors {
     botId: number,
     call: { serverId: string; toolName: string; argsJson: string },
   ): Promise<ToolResultText> {
+    this.assertMcpToolAllowed(botId, call)
+
+    const originalNative = this.nativeConnectors().get(call.serverId)
+
+    await this.deps.mcp.waitForConnections({ timeout: 10_000 })
+
+    this.assertMcpToolAllowed(botId, call)
+
+    const native = this.nativeConnectors().get(call.serverId)
+
+    if (native?.connector !== originalNative?.connector)
+      throw new Error("That connection changed before the tool could start")
+
+    if (native) {
+      const grant = await this.grantAccessToken(call.serverId)
+
+      // Read live settings again after grant preparation, before starting the native action.
+      this.assertMcpToolAllowed(botId, call)
+
+      if (this.nativeConnectors().get(call.serverId)?.connector !== native.connector)
+        throw new Error("That connection changed before the tool could start")
+
+      if (!grant) throw new Error(`Sign in to ${native.name} again in Settings → Plugins`)
+
+      if ("stale" in grant) throw new Error("That sign-in changed before the tool could start")
+
+      if (!this.isGrantCurrent(call.serverId, grant))
+        throw new Error("That sign-in changed before the tool could start")
+
+      const run = this.deps.runNativeTool ?? runNativeTool
+
+      return run(native.connector, call.toolName, JSON.parse(call.argsJson), grant.accessToken)
+    }
+
+    if (!this.deps.getMcpServers().servers[call.serverId])
+      throw new Error("That server is no longer connected")
+
+    const args = JsonValue.parse(JSON.parse(call.argsJson))
+    const result = await this.deps.mcp.callTool({
+      serverId: call.serverId,
+      name: call.toolName,
+      arguments: isObject(args) ? args : {},
+    })
+
+    return mcpResultText(result)
+  }
+
+  private assertMcpToolAllowed(botId: number, call: { serverId: string; toolName: string }): void {
     if (!this.serverIdsOf(botId).includes(call.serverId)) {
       throw new Error("This bot is not allowed to use that server")
     }
@@ -454,28 +529,6 @@ export class HubConnectors {
     if (server && isTregCatalog(server.server_url) && !TREG_CATALOG_TOOLS.has(call.toolName)) {
       throw new Error("Vex supports catalog lookups and data reads on this Treg connection.")
     }
-
-    await this.deps.mcp.waitForConnections({ timeout: 10_000 })
-
-    const native = this.nativeConnectors().get(call.serverId)
-
-    if (native) {
-      const token = await this.grantAccessToken(call.serverId)
-
-      if (!token) throw new Error(`Sign in to ${native.name} again in Settings → Plugins`)
-
-      return runNativeTool(native.connector, call.toolName, JSON.parse(call.argsJson), token)
-    }
-
-    const args = JsonValue.parse(JSON.parse(call.argsJson))
-
-    const result = await this.deps.mcp.callTool({
-      serverId: call.serverId,
-      name: call.toolName,
-      arguments: isObject(args) ? args : {},
-    })
-
-    return mcpResultText(result)
   }
 
   /**
@@ -610,13 +663,13 @@ export class HubConnectors {
   }
 
   /** Grants being refreshed now, so concurrent calls share one refresh. */
-  private grantRefreshes = new Map<string, Promise<string | undefined>>()
+  private grantRefreshes = new Map<string, Promise<NativeGrantPreparation>>()
 
   /**
    * A fixed-client server's access token, refreshed when it is about to expire. Undefined before
    * sign-in, or when the issuer refused the refresh (the card then asks to sign in again).
    */
-  private async grantAccessToken(serverId: string): Promise<string | undefined> {
+  private async grantAccessToken(serverId: string): Promise<NativeGrantPreparation> {
     const [row] = this.deps.sql<{
       issuer: string
       ciphertext: ArrayBuffer | null
@@ -646,12 +699,13 @@ export class HubConnectors {
         row.iv,
       )
 
-      if (updated.rowsWritten === 0) return this.grantAccessToken(serverId)
+      if (updated.rowsWritten === 0) return { stale: true }
 
       expected = sealed
     }
 
-    if (tokens.expiresAt - REFRESH_MARGIN_MS > Date.now()) return tokens.accessToken
+    if (tokens.expiresAt - REFRESH_MARGIN_MS > Date.now())
+      return { accessToken: tokens.accessToken, ...expected }
 
     const running = this.grantRefreshes.get(serverId)
 
@@ -678,7 +732,7 @@ export class HubConnectors {
     issuer: OAuthClientIssuer,
     tokens: GrantTokens,
     expected: Pick<BrowserSiteRow, "ciphertext" | "iv">,
-  ): Promise<string | undefined> {
+  ): Promise<NativeGrantPreparation> {
     const credentials = this.oauthClients()[issuer]
 
     if (!credentials) return undefined
@@ -702,9 +756,9 @@ export class HubConnectors {
         expected.iv,
       )
 
-      if (updated.rowsWritten === 0) return undefined
+      if (updated.rowsWritten === 0) return { stale: true }
 
-      return fresh.accessToken
+      return { accessToken: fresh.accessToken, ...sealed }
     } catch (cause) {
       if (!(cause instanceof GrantRefusedError)) throw cause
 
@@ -727,6 +781,20 @@ export class HubConnectors {
 
       return undefined
     }
+  }
+
+  /** Checks the exact sealed row version immediately before native dispatch. */
+  private isGrantCurrent(serverId: string, grant: PreparedNativeGrant): boolean {
+    const rows = this.deps.storage.sql
+      .exec(
+        "SELECT 1 FROM mcp_grants WHERE server_id = ? AND ciphertext = ? AND iv = ?",
+        serverId,
+        grant.ciphertext,
+        grant.iv,
+      )
+      .toArray()
+
+    return rows.length > 0
   }
 
   /** Fixed OAuth clients from the Worker's optional secrets (so not in `Env`). */

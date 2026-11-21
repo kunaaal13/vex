@@ -66,6 +66,25 @@ export function webhookRow(storage: DurableObjectStorage, id: number): WebhookRo
   return row ? WebhookRow.parse(row) : null
 }
 
+/** Whether the stored URL and signature settings still match the delivery's authorization. */
+export function webhookAuthCurrent(
+  storage: DurableObjectStorage,
+  row: Pick<WebhookRow, "id" | "secret_hash" | "signing_secret" | "preset">,
+): boolean {
+  const current = storage.sql
+    .exec(
+      `SELECT 1 FROM webhooks
+       WHERE id = ? AND secret_hash = ? AND signing_secret IS ? AND preset = ?`,
+      row.id,
+      row.secret_hash,
+      row.signing_secret,
+      row.preset,
+    )
+    .toArray()
+
+  return current.length > 0
+}
+
 /** Adds a webhook; `signingSecret` null means deliveries need no signature. Returns its id. */
 export function insertWebhook(
   storage: DurableObjectStorage,

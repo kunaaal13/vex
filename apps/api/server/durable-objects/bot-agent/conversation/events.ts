@@ -23,6 +23,7 @@ export function append(
   threadId: number,
   turnId: number,
   event: LogEvent,
+  writeWithEvent?: (storage: DurableObjectStorage) => undefined,
 ): EventRecord {
   // Held reply text is written first, so the log keeps the order its deltas arrived in.
   flushText(host, turnId)
@@ -41,12 +42,16 @@ export function append(
 
   flushReasoning(host, turnId, reasoningBoundary)
 
-  const record = appendEvent(host.storage, {
-    threadId,
-    turnId,
-    event: safeLogEvent(host.state.redactions.get(turnId), turnId, event),
-    at: Date.now(),
-  })
+  const record = appendEvent(
+    host.storage,
+    {
+      threadId,
+      turnId,
+      event: safeLogEvent(host.state.redactions.get(turnId), turnId, event),
+      at: Date.now(),
+    },
+    writeWithEvent,
+  )
   const running = host.state.running.get(turnId)
 
   // The Inbox shows what a turn is doing (`turnActivity`): push when it starts or ends a tool,

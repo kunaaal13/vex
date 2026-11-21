@@ -40,7 +40,7 @@ export interface SideTimelineView {
   followingEnd: RefObject<boolean>
   toolDetail: ToolDetailLoader
   answer: (input: AnswerInput) => Promise<void>
-  stop: () => Promise<void>
+  stop: (turnId: number) => Promise<void>
   /** Sends text as the user's message in the side chat (a quick reply, a `show` button). */
   onSend: (text: string) => void
 }
@@ -145,15 +145,19 @@ function NewSideChat({
   userId: string
   botId: number
   parent: ThreadSummary
-  openSide: (text: string) => Promise<ThreadSummary>
+  openSide: (text: string, requestId: string) => Promise<ThreadSummary>
   onOpened: (side: ThreadSummary) => void
   onClose: () => void
 }) {
   const created = useRef<ThreadSummary | null>(null)
 
-  const draft = useMessageDraft(userId, `bot:${botId}:side-of:${parent.id}`, async (text) => {
-    created.current = await openSide(text)
-  })
+  const draft = useMessageDraft(
+    userId,
+    `bot:${botId}:side-of:${parent.id}`,
+    async (text, _files, clientId) => {
+      created.current = await openSide(text, clientId)
+    },
+  )
 
   // The draft clears before the panel switches to the new side chat, so it does not linger.
   const submit = async () => {
@@ -338,7 +342,7 @@ export function SideChatPanel({
   botId: number
   parent: ThreadSummary
   side: ThreadSummary | null
-  openSide: (text: string) => Promise<ThreadSummary>
+  openSide: (text: string, requestId: string) => Promise<ThreadSummary>
   bringBack: (threadId: number) => Promise<void>
   onOpened: (side: ThreadSummary) => void
   /** Asks the page to close the panel; it plays its exit, then calls `onExited`. */

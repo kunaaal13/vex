@@ -161,6 +161,7 @@ import {
   standingPermissionsOf,
   updateStandingPermission,
 } from "@vex/server/chat/standing-permission-store"
+import { verifyMcpTokenRotation } from "@vex/server/connectors/mcp/oauth-provider"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { GitHubCiStore } from "@vex/server/github-automation/ci-store"
 import { GitHubAutomationStore } from "@vex/server/github-automation/store"
@@ -267,6 +268,7 @@ export class UserHub extends Agent<Env> {
       sql: this.sql.bind(this),
       getBot: (id) => this.bots.getBot(id),
       hasBot: (id) => this.bots.hasBot(id),
+      hasRoom: (id) => this.rooms.hasRoom(id),
       hasConnections: () => [...this.getConnections()].length > 0,
       hasOpenCard: async (botId, cardId) => {
         const bot = await getAgentByName(this.env.BOT_AGENT, botAgentName(this.name, botId))
@@ -359,7 +361,9 @@ export class UserHub extends Agent<Env> {
       },
       now: () => Date.now(),
       defer: (callback, ms) => {
-        setTimeout(callback, ms)
+        const timer = setTimeout(callback, ms)
+
+        return () => clearTimeout(timer)
       },
     }))
   }
@@ -371,7 +375,7 @@ export class UserHub extends Agent<Env> {
       env: this.env,
       storage: this.ctx.storage,
       sql: this.sql.bind(this),
-      openSite: (site) => this.browser.openSite(site),
+      verifyMcpTokens: (keys) => verifyMcpTokenRotation(this.ctx.storage, this.name, keys),
       refreshModels: (engine) => this.engines.refreshModels(engine),
       checkKey: (provider, key) => checkKey(provider, key),
     }))
@@ -471,6 +475,8 @@ export class UserHub extends Agent<Env> {
       waitUntil: (task) => this.ctx.waitUntil(task),
       getApiKey: (provider) => this.credentials.getApiKey(provider),
       setApiKey: (input) => this.credentials.setApiKey(input),
+      codexLoginRevision: () => this.credentials.codexLoginRevision(),
+      acceptCodexLogin: (attempt, file) => this.credentials.acceptCodexLogin(attempt, file),
       customProvider: () => this.credentials.customProvider(),
       customCredential: () => this.credentials.customCredential(),
     }))
@@ -610,9 +616,8 @@ export class UserHub extends Agent<Env> {
     await this.lifecycle.start()
 
     if (await this.access.disabled(Date.now())) {
-      socket.close(1008, "Account disabled")
-
       this.ctx.waitUntil(this.account.disconnectAccount())
+      socket.close(1008, "Account disabled")
 
       return
     }
@@ -1355,15 +1360,25 @@ export class UserHub extends Agent<Env> {
   }
 
   /**
-   * A CLI rewrote its own login (it rotates its refresh token): store the new one in place of the
-   * old, nothing else. DO RPC from the Sandbox after every CLI process.
+   * Older callers cannot prove which sign-in they refreshed. Refuse without changing the vault.
+   * Drain legacy hosted CLI turns and model probes before moving traffic to the checked RPC.
    */
-  async resealLogin(input: SetApiKeyInput): Promise<void> {
+  resealLogin(_input: SetApiKeyInput): void {
+    throw new Error("The hosted CLI needs an update before it can save this sign-in. Try again.")
+  }
+
+  /** Saves the CLI refresh only if the currently stored key matches the source used at launch. */
+  async resealLoginIfCurrent(input: SetApiKeyInput, previousHash: string): Promise<boolean> {
     const parsed = SetApiKeyInput.parse(input)
 
-    if (parsed.provider === "codex-auth" || parsed.provider === "claude-auth") {
-      await this.credentials.resealLogin(parsed)
-    }
+    if (parsed.provider !== "codex-auth" && parsed.provider !== "claude-auth") return false
+
+    const hash = z
+      .string()
+      .regex(/^[a-f0-9]{64}$/u)
+      .safeParse(previousHash)
+
+    return hash.success ? this.credentials.resealLogin(parsed, hash.data) : false
   }
 
   @callable()
@@ -1518,6 +1533,11 @@ export class UserHub extends Agent<Env> {
   /** The plaintext key, for this user's own BotAgents over DO RPC only; never a browser callable. */
   async getApiKey(provider: ApiKeyProvider): Promise<string | null> {
     return this.credentials.getApiKey(provider)
+  }
+
+  /** Checks and re-seals this account's credentials without exposing them. */
+  verifyCredentialRotation() {
+    return this.credentials.verifyRotation()
   }
 
   @callable()

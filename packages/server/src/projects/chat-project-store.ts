@@ -12,6 +12,47 @@ const ChatProjectRow = z.object({
   branch: z.string().nullable(),
 })
 
+const ChatPlacementRow = ChatProjectRow.extend({ runs_on: z.string().nullable() })
+
+/** The chat's stored workspace columns, including the branch needed to resolve a worktree. */
+export type ChatPlacement = z.infer<typeof ChatPlacementRow>
+
+/** Reads project and runner together; an existing chat may have no project or runner override. */
+export function chatPlacementOf(
+  storage: DurableObjectStorage,
+  threadId: number,
+): ChatPlacement | null {
+  const [row] = storage.sql
+    .exec(
+      "SELECT project_id, environment, worktree_path, branch, runs_on FROM threads WHERE id = ?",
+      threadId,
+    )
+    .toArray()
+
+  return row ? ChatPlacementRow.parse(row) : null
+}
+
+/** Compares the stored workspace, not the reported branch, which can change in the same folder. */
+export function chatPlacementMatches(
+  storage: DurableObjectStorage,
+  threadId: number,
+  placement: ChatPlacement,
+): boolean {
+  const [row] = storage.sql
+    .exec(
+      `SELECT 1 FROM threads WHERE id = ? AND project_id IS ? AND environment IS ?
+        AND worktree_path IS ? AND runs_on IS ?`,
+      threadId,
+      placement.project_id,
+      placement.environment,
+      placement.worktree_path,
+      placement.runs_on,
+    )
+    .toArray()
+
+  return !!row
+}
+
 /** A `threads` row's project columns as the chat's project; null when it has none. */
 export function toChatProject(row: Record<string, SqlStorageValue>): ChatProject | null {
   const parsed = ChatProjectRow.safeParse({
@@ -58,12 +99,24 @@ export function chatRunnerOf(storage: DurableObjectStorage, threadId: number): C
 /** Why a chat's project cannot change now: it does not exist, or a message was already sent. */
 export type BindRefusal = "missing" | "started"
 
-/** Why a chat's project or runner cannot change now, or null when it can. */
-function bindRefusal(storage: DurableObjectStorage, threadId: number): BindRefusal | null {
-  const exists = storage.sql.exec("SELECT id FROM threads WHERE id = ?", threadId).toArray()
+/** Runs one chat's placement settings in call order, including their async checks. */
+export function queueChatPlacement(
+  pending: Map<number, Promise<void>>,
+  threadId: number,
+  apply: () => Promise<void>,
+): Promise<void> {
+  const previous = pending.get(threadId) ?? Promise.resolve()
+  const current = previous.then(apply, apply).finally(() => {
+    if (pending.get(threadId) === current) pending.delete(threadId)
+  })
 
-  if (exists.length === 0) return "missing"
+  pending.set(threadId, current)
 
+  return current
+}
+
+/** A chat's placement stops being editable once it records a turn or event. */
+export function chatHasTurnOrEvent(storage: DurableObjectStorage, threadId: number): boolean {
   const started = storage.sql
     .exec(
       `SELECT 1 FROM turns WHERE thread_id = ?
@@ -73,7 +126,16 @@ function bindRefusal(storage: DurableObjectStorage, threadId: number): BindRefus
     )
     .toArray()
 
-  return started.length > 0 ? "started" : null
+  return started.length > 0
+}
+
+/** Why a chat's project or runner cannot change now, or null when it can. */
+function bindRefusal(storage: DurableObjectStorage, threadId: number): BindRefusal | null {
+  const exists = storage.sql.exec("SELECT id FROM threads WHERE id = ?", threadId).toArray()
+
+  if (exists.length === 0) return "missing"
+
+  return chatHasTurnOrEvent(storage, threadId) ? "started" : null
 }
 
 /**

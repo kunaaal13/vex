@@ -39,6 +39,7 @@ export const PushNotice = z.object({
         answerable: z.boolean().optional(),
       }),
       PermissionNoticeSubject,
+      z.object({ kind: z.literal("desk"), cardId: z.string().min(1) }),
       z.object({
         kind: z.literal("commitment"),
         id: z.string().uuid(),
@@ -159,12 +160,22 @@ export function deskNotice(
 ): PushNotice {
   return {
     eventId: `desk:${card.id}`,
+    subject: { kind: "desk", cardId: card.id },
     kind: "needs-you",
     title: clip(`${bot.name} · ${card.title}`, 300),
     body: clip(card.why, 160),
     url: "/inbox?filter=needs",
     tag: `desk-${card.id}`,
   }
+}
+
+/** Reads the exact Desk card id, including notices queued before they had a subject. */
+export function deskNoticeCardId(notice: PushNotice): string | null {
+  if (notice.subject) return notice.subject.kind === "desk" ? notice.subject.cardId : null
+
+  return notice.kind === "needs-you" && notice.eventId.startsWith("desk:desk:")
+    ? notice.eventId.slice("desk:".length)
+    : null
 }
 
 /** Why a commitment notice was sent; the pre-send recheck asks whether that is still true. */

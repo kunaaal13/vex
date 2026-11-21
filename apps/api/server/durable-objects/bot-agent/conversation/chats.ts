@@ -39,7 +39,7 @@ import {
   lastContextTokens,
   saveCompaction,
 } from "@vex/server/chat/compaction-store"
-import { branchThread } from "@vex/server/chat/event-store"
+import { branchForRequest, createChatBranch } from "@vex/server/chat/event-store"
 import {
   changesAt,
   eventsAfter,
@@ -62,7 +62,7 @@ import {
   threadExists,
 } from "@vex/server/chat/thread-store"
 import { setResumeCursor } from "@vex/server/engines/session-store"
-import { copyChatProject } from "@vex/server/projects/chat-project-store"
+import { chatHasTurnOrEvent } from "@vex/server/projects/chat-project-store"
 import { routineRows } from "@vex/server/routines/routine-store"
 
 import { withAttachmentPins } from "../../attachment-pins"
@@ -101,20 +101,28 @@ export function renameChat(host: BotHost, input: RenameThreadInput): void {
 
 /**
  * "Branch from here": a new chat holding this one's turns up to and including `turnId`, to try
- * another direction. Refused while a reply is being written; a repeated request returns the same
- * branch. A CLI bot starts the branch in a new session, from the handoff summary.
+ * another direction. Refused while a reply is being written; an identical request reuses its
+ * existing branch if still visible. A CLI bot starts the branch in a new session, from the handoff
+ * summary.
  */
 export function branchChat(host: BotHost, input: BranchThreadInput): ThreadSummary {
   const { threadId, turnId, requestId } = BranchThreadInput.parse(input)
+  const receipt = branchForRequest(host.storage, { threadId, throughTurnId: turnId, requestId })
 
-  const [done] = host.sql<{ thread_id: number }>`
-    SELECT thread_id FROM branches WHERE request_id = ${requestId}`
+  if (receipt === "conflict") {
+    throw socketError(
+      "conflict",
+      "This branch request was already used for a different chat or turn.",
+    )
+  }
 
-  const existing = done
-    ? listThreads(host.storage).find((thread) => thread.id === done.thread_id)
-    : undefined
+  if (receipt !== null) {
+    const existing = listThreads(host.storage).find((thread) => thread.id === receipt)
 
-  if (existing) return existing
+    if (!existing) throw socketError("not_found", "That branch is no longer available")
+
+    return existing
+  }
 
   if (openTurnOf(host.storage, threadId)) {
     throw socketError("busy", "A reply is still being written in this chat")
@@ -126,15 +134,19 @@ export function branchChat(host: BotHost, input: BranchThreadInput): ThreadSumma
 
   const now = Date.now()
   const title = `${source.title ?? "Chat"} (branch)`.slice(0, 80)
-  const branch = branchThread(host.storage, { threadId, throughTurnId: turnId, title, now })
+  const branchId = createChatBranch(host.storage, {
+    threadId,
+    throughTurnId: turnId,
+    title,
+    now,
+    requestId,
+  })
 
-  // The branch works where its chat did: the same project folder or worktree.
-  copyChatProject(host.storage, threadId, branch.threadId)
-  host.sql`INSERT INTO branches (request_id, thread_id, source_thread_id, through_turn_id, created_at)
-    VALUES (${requestId}, ${branch.threadId}, ${threadId}, ${turnId}, ${now})`
+  if (branchId === null) throw socketError("not_found", "No such finished turn in this chat")
+
   publishThreads(host)
 
-  const created = listThreads(host.storage).find((thread) => thread.id === branch.threadId)
+  const created = listThreads(host.storage).find((thread) => thread.id === branchId)
 
   if (!created) throw socketError("not_found", "The branch was not created")
 
@@ -445,6 +457,10 @@ export async function send(
         if (answered !== null) return { turnId: answered }
       }
 
+      if (host.state.placementWrites.has(threadId) && !chatHasTurnOrEvent(host.storage, threadId)) {
+        throw socketError("busy", "This chat's workspace is still updating. Wait, then send again.")
+      }
+
       if (
         queue?.waiting ||
         host.state.pendingClosures.has(threadId) ||
@@ -505,6 +521,8 @@ export function attachmentIds(host: BotHost): string[] {
     UNION ALL SELECT attachments FROM queued WHERE attachments IS NOT NULL
     UNION ALL SELECT attachments FROM bot_requests
       WHERE attachments IS NOT NULL AND status != 'done'
+    UNION ALL SELECT json_extract(answer, '$.files') AS attachments FROM bot_requests
+      WHERE answer IS NOT NULL AND delivered_at IS NULL
     UNION ALL SELECT files AS attachments FROM delegations
       WHERE files IS NOT NULL AND relayed_at IS NULL`
 

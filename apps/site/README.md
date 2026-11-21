@@ -19,7 +19,7 @@ bun run --filter @vex/site build
 
 Waitlist is the default. It saves signups to the existing `vex-waitlist` D1 database and keeps previous entries. The public form uses a rate limit and stores each email once.
 
-In Cloudflare, open **Workers & Pages → vex-site → Settings → Runtime variables and secrets**. Set the production text variable `VEX_SITE_MODE` to `checkout` and deploy the variable change to show the Whop button and buyer welcome redirect. Set it to `waitlist` to reopen the form. Wrangler preserves the dashboard setting.
+Set `VEX_EXPECTED_SITE_MODE` in the GitHub `production` environment. Use `checkout` to show the Whop button and buyer welcome redirect, or `waitlist` to reopen the form. The protected workflow rejects an absent or invalid value before deployment. It sets the Worker's `VEX_SITE_MODE` to this value, preserves other dashboard variables, and checks the exact redirect for that mode without following it.
 
 Before turning on checkout, complete the [paid onboarding checks](../../docs/workos.md#buying-in) with an approved test buyer.
 
@@ -58,18 +58,15 @@ instead of `dist/`.
 
 ## Deploy
 
-The [release workflow](../../.github/workflows/release.yml) checks PRs and pushes to `main`. To
-enable production deploys, restrict the GitHub `production` environment to `main`, set its
-`CLOUDFLARE_ACCOUNT_ID` variable, and add its `CLOUDFLARE_DEPLOY_TOKEN` secret. Scope the token to
-the Vex account and zone with Workers Scripts Edit, Workers Routes Edit, and D1 Read. Then set the
-repository variable `VEX_AUTO_DEPLOY` to `true`.
+The [release workflow](../../.github/workflows/release.yml) checks PRs and pushes to `main`.
+Follow [Protect production releases](../../docs/github-automation.md#protect-production-releases)
+for the staging check, required approvals, and activation steps. The protected workflow deploys
+the app and runner downloads first, then the public site. It checks that `/welcome` redirects to
+the configured waitlist or buyer welcome page. Desktop binaries use a separate release process.
 
-The workflow stops when either production database has pending migrations. Apply them through the
-normal database release process, then dispatch **Verify and release** on `main`. The workflow deploys
-the app and runner downloads first, then the public site. It verifies that `/welcome` redirects
-to the waitlist. Desktop binaries use a separate release process.
-
-From this directory, run `bun run build` and `bunx wrangler deploy`. Verify the homepage and `/welcome` in the selected mode. For a fresh local database, run `bunx wrangler d1 migrations apply vex-waitlist --local` before serving the site.
+For local testing, run `bun run build` in this directory and verify the homepage and `/welcome`.
+For a fresh local database, run `bunx wrangler d1 migrations apply vex-waitlist --local` before
+serving the site.
 
 ## Rollback
 

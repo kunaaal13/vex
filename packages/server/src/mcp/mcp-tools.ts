@@ -10,7 +10,7 @@ import { z } from "zod"
 /** See bots, rooms, chats and the inbox. The wire name is part of existing OAuth grants. */
 export const READ_SCOPE = "kriyabot:read"
 
-/** Message bots and rooms, deny approval cards, run routines, as the user. */
+/** Message bots and rooms and run routines. Card decisions stay inside Vex. */
 export const ACT_SCOPE = "kriyabot:act"
 
 export const MCP_SCOPES = [READ_SCOPE, ACT_SCOPE] as const
@@ -29,8 +29,6 @@ export interface VexMcpApi {
     text: string,
     chatId: number | null,
   ): Promise<{ chatId: number; reply: string | null; status: "replied" | "working" | "queued" }>
-  /** MCP tools only ever pass `allow: false`; allowing a card stays inside Vex. */
-  answerCard(botId: number, cardId: string, allow: boolean): Promise<void>
   runRoutine(botId: number, routineId: number): Promise<{ chatId: number }>
   messageRoom(roomId: number, text: string): Promise<void>
   readRoom(roomId: number, limit: number): Promise<{ name: string; text: string }[]>
@@ -215,26 +213,6 @@ export function buildMcpServer(api: VexMcpApi, scopes: readonly string[]): McpSe
       await api.messageRoom(found.id, message)
 
       return text(`Posted to ${found.name}. Read the replies with read_room.`)
-    },
-  )
-
-  // An outside client may deny a card but never allow one: approving a tool call stays with the
-  // user in Vex, so a prompt-injected client cannot approve its own bot's request.
-  server.registerTool(
-    "deny_card",
-    {
-      description:
-        "Deny a bot's pending approval card, as the user. Find cards with inbox (kind card). Allowing a card is done in Vex itself.",
-      inputSchema: z.object({ bot: BotArg, card: z.string().describe("The card id") }),
-    },
-    async ({ bot, card }) => {
-      const found = await findBot(api, bot)
-
-      if (!found) return unknownBot(bot)
-
-      await api.answerCard(found.id, card, false)
-
-      return text("Denied.")
     },
   )
 

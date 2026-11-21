@@ -22,23 +22,66 @@ import type { z } from "zod"
 
 import { type RunnerRegistry, tooOld } from "./registry"
 
-interface PendingModels {
-  resolve: (models: AcpModel[]) => void
+interface PendingReply<T> {
+  runnerId: string
+  expectedReply?: RunnerAnswer["type"]
+  resolve: (value: T) => void
   reject: (error: Error) => void
 }
 
-interface PendingRestore {
-  resolve: (result: RestoreResult) => void
-  reject: (error: Error) => void
+interface RunnerReplySetup {
+  requestId: string
+  runnerId: string
+  timeoutMs: number
+  timeoutError: string
+  sendError: string
+  expectedReply?: RunnerAnswer["type"]
+}
+
+/** Owns reply, timeout, and synchronous send failure for one request. Never resends it. */
+function runnerReply<T>(
+  pending: Map<string, PendingReply<T>>,
+  request: RunnerReplySetup,
+  send: () => void,
+): Promise<T> {
+  const { requestId, runnerId, timeoutMs, timeoutError, sendError } = request
+
+  return new Promise<T>((resolve, reject) => {
+    let timeout: ReturnType<typeof setTimeout> | undefined
+
+    function retire() {
+      clearTimeout(timeout)
+
+      return pending.delete(requestId)
+    }
+
+    const reply: PendingReply<T> = {
+      runnerId,
+      resolve: (value) => {
+        if (retire()) resolve(value)
+      },
+      reject: (error) => {
+        if (retire()) reject(error)
+      },
+    }
+
+    if (request.expectedReply) reply.expectedReply = request.expectedReply
+
+    pending.set(requestId, reply)
+    timeout = setTimeout(() => reply.reject(new Error(timeoutError)), timeoutMs)
+
+    try {
+      send()
+    } catch {
+      reply.reject(new Error(sendError))
+    }
+  })
 }
 
 /** How long a restore waits for the runner's answer. */
 const RESTORE_ANSWER_MS = 60_000
-
-interface PendingPreview {
-  resolve: (preview: ViewPreview) => void
-  reject: (error: Error) => void
-}
+const RESTORE_UNCONFIRMED =
+  "The runner could not confirm the restore. Check the files before retrying."
 
 /** How long a desktop app has to load and measure a view. */
 const PREVIEW_ANSWER_MS = 30_000
@@ -66,18 +109,27 @@ export function isUninstallUnresolved(cause: unknown): cause is UninstallUnresol
   return cause instanceof UninstallUnresolved
 }
 
+interface GuardReviewResult {
+  ok: boolean
+  pDeny?: number
+  error?: string
+}
+
 interface PendingGuard {
   /** Only the runner the review was sent to may score it. */
   runnerId: string
-  resolve: (result: { ok: boolean; pDeny?: number; error?: string }) => void
+  resolve: (result: GuardReviewResult) => void
 }
 
 /** A runner's answer to one of the hub's requests (folder listings, git actions). */
 type RunnerAnswer = Extract<FromRunner, { type: "dirs.listed" | "worktree.removed" | "git.result" }>
 
-interface PendingRequest {
-  resolve: (answer: RunnerAnswer) => void
-  reject: (error: Error) => void
+interface RunnerOperation {
+  capability: RunnerCapability
+  doing: string
+  expectedReply: RunnerAnswer["type"]
+  timeoutMs?: number
+  unconfirmed?: string
 }
 
 interface PendingUninstall {
@@ -98,15 +150,15 @@ interface PendingObsidian {
 
 /** Correlates non-turn requests with runner replies and enforces capability and timeout policy. */
 export class RunnerRequests {
-  private readonly modelRequests = new Map<string, PendingModels>()
+  private readonly modelRequests = new Map<string, PendingReply<AcpModel[]>>()
   /** Restores sent to a runner, waiting for its `files.restored`, by request id. */
-  private readonly restoreRequests = new Map<string, PendingRestore>()
+  private readonly restoreRequests = new Map<string, PendingReply<RestoreResult>>()
   /** Views sent to a desktop app to check, waiting for its `view.previewed`, by request id. */
-  private readonly previewRequests = new Map<string, PendingPreview>()
+  private readonly previewRequests = new Map<string, PendingReply<ViewPreview>>()
   /** Local auto-200m-2 permission reviews waiting for `guard.reviewed`, by request id. */
   private readonly guardRequests = new Map<string, PendingGuard>()
   /** Other requests sent to a runner (folder listings), waiting for its answer, by request id. */
-  private readonly requests = new Map<string, PendingRequest>()
+  private readonly requests = new Map<string, PendingReply<RunnerAnswer>>()
   /** Uninstalls waiting for `service.uninstalled`, by request id. */
   private readonly uninstalls = new Map<string, PendingUninstall>()
   /** Vault actions waiting for `obsidian.result`, by request id. */
@@ -126,10 +178,10 @@ export class RunnerRequests {
       case "models.result": {
         const request = this.modelRequests.get(message.requestId)
 
-        this.modelRequests.delete(message.requestId)
+        if (!request || request.runnerId !== runnerId) break
 
-        if (message.error) request?.reject(new Error(message.error))
-        else request?.resolve(message.models)
+        if (message.error) request.reject(new Error(message.error))
+        else request.resolve(message.models)
 
         break
       }
@@ -137,10 +189,10 @@ export class RunnerRequests {
       case "files.restored": {
         const request = this.restoreRequests.get(message.requestId)
 
-        this.restoreRequests.delete(message.requestId)
+        if (!request || request.runnerId !== runnerId) break
 
-        if (message.result) request?.resolve(message.result)
-        else request?.reject(new Error(message.error ?? "The runner could not restore the files"))
+        if (message.result) request.resolve(message.result)
+        else request.reject(new Error(message.error ?? "The runner could not restore the files"))
 
         break
       }
@@ -148,10 +200,10 @@ export class RunnerRequests {
       case "view.previewed": {
         const request = this.previewRequests.get(message.requestId)
 
-        this.previewRequests.delete(message.requestId)
+        if (!request || request.runnerId !== runnerId) break
 
-        if (message.preview) request?.resolve(message.preview)
-        else request?.reject(new Error(message.error ?? "The desktop app could not check the view"))
+        if (message.preview) request.resolve(message.preview)
+        else request.reject(new Error(message.error ?? "The desktop app could not check the view"))
 
         break
       }
@@ -159,15 +211,12 @@ export class RunnerRequests {
       case "guard.reviewed": {
         const request = this.guardRequests.get(message.requestId)
 
-        // Another runner's socket cannot score this review, even with the same request id.
-        if (request?.runnerId !== runnerId) break
-
-        this.guardRequests.delete(message.requestId)
+        if (!request || request.runnerId !== runnerId) break
 
         if (message.pDeny !== undefined) {
-          request?.resolve({ ok: true, pDeny: message.pDeny })
+          request.resolve({ ok: true, pDeny: message.pDeny })
         } else {
-          request?.resolve({ ok: false, error: message.error ?? "Runner guard returned no score" })
+          request.resolve({ ok: false, error: message.error ?? "Runner guard returned no score" })
         }
 
         break
@@ -176,8 +225,12 @@ export class RunnerRequests {
       case "dirs.listed":
       case "worktree.removed":
       case "git.result": {
-        this.requests.get(message.requestId)?.resolve(message)
-        this.requests.delete(message.requestId)
+        const request = this.requests.get(message.requestId)
+
+        if (request?.runnerId === runnerId && request?.expectedReply === message.type) {
+          request.resolve(message)
+        }
+
         break
       }
 
@@ -217,13 +270,17 @@ export class RunnerRequests {
   listModels(runnerId: string, engineId: RunnerEngine): Promise<AcpModel[]> {
     const requestId = crypto.randomUUID()
 
-    return new Promise<AcpModel[]>((resolve, reject) => {
-      this.modelRequests.set(requestId, { resolve, reject })
-      this.send(runnerId, { type: "models.list", requestId, engineId })
-      setTimeout(() => {
-        if (this.modelRequests.delete(requestId)) reject(new Error("The runner did not answer"))
-      }, 30_000)
-    })
+    return runnerReply(
+      this.modelRequests,
+      {
+        requestId,
+        runnerId,
+        timeoutMs: 30_000,
+        timeoutError: "The runner did not answer",
+        sendError: "Could not reach the runner to list models",
+      },
+      () => this.send(runnerId, { type: "models.list", requestId, engineId }),
+    )
   }
 
   /**
@@ -258,13 +315,17 @@ export class RunnerRequests {
 
     if (project) message.project = project
 
-    return new Promise<RestoreResult>((resolve, reject) => {
-      this.restoreRequests.set(requestId, { resolve, reject })
-      this.send(runnerId, message)
-      setTimeout(() => {
-        if (this.restoreRequests.delete(requestId)) reject(new Error("The runner did not answer"))
-      }, RESTORE_ANSWER_MS)
-    })
+    return runnerReply(
+      this.restoreRequests,
+      {
+        requestId,
+        runnerId,
+        timeoutMs: RESTORE_ANSWER_MS,
+        timeoutError: RESTORE_UNCONFIRMED,
+        sendError: RESTORE_UNCONFIRMED,
+      },
+      () => this.send(runnerId, message),
+    )
   }
 
   /**
@@ -346,7 +407,7 @@ export class RunnerRequests {
    * Scores one formatted prompt on the runner that can, failing closed: an offline or slow runner
    * reads as no signal, never as an approval.
    */
-  reviewWithGuard(prompt: string): Promise<{ ok: boolean; pDeny?: number; error?: string }> {
+  reviewWithGuard(prompt: string): Promise<GuardReviewResult> {
     const runnerId = this.guardRunner()
 
     if (isNull(runnerId)) {
@@ -355,17 +416,26 @@ export class RunnerRequests {
 
     const requestId = crypto.randomUUID()
 
-    return new Promise<{ ok: boolean; pDeny?: number; error?: string }>((resolve) => {
-      this.guardRequests.set(requestId, { runnerId, resolve })
-      this.send(runnerId, { type: "guard.review", requestId, prompt })
-      setTimeout(() => {
-        const pending = this.guardRequests.get(requestId)
+    return new Promise<GuardReviewResult>((resolve) => {
+      let timeout: ReturnType<typeof setTimeout> | undefined
 
-        if (pending) {
-          this.guardRequests.delete(requestId)
-          pending.resolve({ ok: false, error: "The runner did not answer in time" })
-        }
-      }, GUARD_ANSWER_MS)
+      const settle = (result: GuardReviewResult) => {
+        clearTimeout(timeout)
+
+        if (this.guardRequests.delete(requestId)) resolve(result)
+      }
+
+      this.guardRequests.set(requestId, { runnerId, resolve: settle })
+      timeout = setTimeout(
+        () => settle({ ok: false, error: "The runner did not answer in time" }),
+        GUARD_ANSWER_MS,
+      )
+
+      try {
+        this.send(runnerId, { type: "guard.review", requestId, prompt })
+      } catch {
+        settle({ ok: false, error: "Could not reach the runner for review" })
+      }
     })
   }
 
@@ -381,15 +451,17 @@ export class RunnerRequests {
 
     const requestId = crypto.randomUUID()
 
-    return new Promise<ViewPreview>((resolve, reject) => {
-      this.previewRequests.set(requestId, { resolve, reject })
-      this.send(runnerId, { type: "view.preview", requestId, html, appearance })
-      setTimeout(() => {
-        if (this.previewRequests.delete(requestId)) {
-          reject(new Error("The desktop app did not finish checking the view in time"))
-        }
-      }, PREVIEW_ANSWER_MS)
-    })
+    return runnerReply(
+      this.previewRequests,
+      {
+        requestId,
+        runnerId,
+        timeoutMs: PREVIEW_ANSWER_MS,
+        timeoutError: "The desktop app did not finish checking the view in time",
+        sendError: "Could not reach the desktop app to check the view",
+      },
+      () => this.send(runnerId, { type: "view.preview", requestId, html, appearance }),
+    )
   }
 
   /**
@@ -399,11 +471,11 @@ export class RunnerRequests {
   async listDirs(input: z.output<typeof ListDirsInput>): Promise<DirListing> {
     const { runnerId, path } = input
 
-    const answer = await this.request(runnerId, "projects", "browse its folders", (requestId) => ({
-      type: "dirs.list",
-      requestId,
-      path,
-    }))
+    const answer = await this.request(
+      runnerId,
+      { capability: "projects", doing: "browse its folders", expectedReply: "dirs.listed" },
+      (requestId) => ({ type: "dirs.list", requestId, path }),
+    )
 
     if (answer.type !== "dirs.listed" || !answer.listing) {
       throw new Error(answer.error ?? "The runner could not list that folder")
@@ -421,10 +493,14 @@ export class RunnerRequests {
 
     const answer = await this.request(
       runnerId,
-      "worktrees",
-      "remove worktrees",
+      {
+        capability: "worktrees",
+        doing: "remove worktrees",
+        expectedReply: "worktree.removed",
+        timeoutMs: RESTORE_ANSWER_MS,
+        unconfirmed: "The runner could not confirm removal. Check the worktree before retrying.",
+      },
       (requestId) => ({ type: "worktree.remove", requestId, project, deleteBranch }),
-      RESTORE_ANSWER_MS,
     )
 
     if (answer.type !== "worktree.removed" || !answer.removed) {
@@ -440,14 +516,24 @@ export class RunnerRequests {
    */
   async runGit(input: RunnerGitInput): Promise<GitResult> {
     const { runnerId, project, action } = input
+    const operation: RunnerOperation = {
+      capability: "git",
+      doing: "run git actions",
+      expectedReply: "git.result",
+      timeoutMs: GIT_ANSWER_MS,
+    }
 
-    const answer = await this.request(
-      runnerId,
-      "git",
-      "run git actions",
-      (requestId) => ({ type: "git.run", requestId, project, action }),
-      GIT_ANSWER_MS,
-    )
+    if (action.kind !== "status") {
+      operation.unconfirmed =
+        "The runner could not confirm the git action. Check the repository before retrying."
+    }
+
+    const answer = await this.request(runnerId, operation, (requestId) => ({
+      type: "git.run",
+      requestId,
+      project,
+      action,
+    }))
 
     if (answer.type !== "git.result" || !answer.result) {
       throw new Error(answer.error ?? "The runner could not run that git action")
@@ -504,15 +590,14 @@ export class RunnerRequests {
 
   /**
    * Sends a runner one request and waits for its answer. Rejects when the runner is offline, lacks
-   * `capability` (named in `doing` for the update hint), or does not answer in `ms`.
+   * the capability, or does not answer before the deadline. An unconfirmed write is not retried.
    */
   private request(
     runnerId: string,
-    capability: RunnerCapability,
-    doing: string,
+    operation: RunnerOperation,
     message: (requestId: string) => ToRunner,
-    ms = LIST_ANSWER_MS,
   ): Promise<RunnerAnswer> {
+    const { capability, doing, expectedReply, timeoutMs = LIST_ANSWER_MS, unconfirmed } = operation
     const row = this.registry.rows().find((candidate) => candidate.id === runnerId)
     const name = row?.name ?? "This runner"
 
@@ -527,12 +612,17 @@ export class RunnerRequests {
 
     const requestId = crypto.randomUUID()
 
-    return new Promise<RunnerAnswer>((resolve, reject) => {
-      this.requests.set(requestId, { resolve, reject })
-      this.send(runnerId, message(requestId))
-      setTimeout(() => {
-        if (this.requests.delete(requestId)) reject(new Error(`${name} did not answer`))
-      }, ms)
-    })
+    return runnerReply(
+      this.requests,
+      {
+        requestId,
+        runnerId,
+        expectedReply,
+        timeoutMs,
+        timeoutError: unconfirmed ?? `${name} did not answer`,
+        sendError: unconfirmed ?? `Could not reach the runner to ${doing}`,
+      },
+      () => this.send(runnerId, message(requestId)),
+    )
   }
 }

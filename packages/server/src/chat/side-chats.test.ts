@@ -22,9 +22,25 @@ import { threadMessages } from "@vex/server/chat/history-store"
 import { createThread, endTurn, listThreads, startTurn } from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
+import {
+  bindChatProject,
+  bindChatRunner,
+  chatProjectOf,
+  chatRunnerOf,
+} from "@vex/server/projects/chat-project-store"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
-import { createSideChat, notesOf, sideChatOf, turnBefore } from "./side-chat-store"
+import {
+  bringBackSource,
+  bringBackSourceCurrent,
+  createSideChat,
+  lastTurnOf,
+  markBroughtBack,
+  notesOf,
+  sideChatForRequest,
+  sideChatOf,
+  turnBefore,
+} from "./side-chat-store"
 
 const cleanup: (() => void)[] = []
 
@@ -163,14 +179,28 @@ test("a note does not move its turn's footer", () => {
   expect(times[0]?.lastSeq).toBe(1)
 })
 
+const PROJECT = {
+  projectId: 4,
+  environment: "worktree",
+  worktreePath: "/fixture/project/.vex/worktrees/chat",
+  branch: "vex/chat",
+} as const
+const RUNNER = { kind: "runner", runnerId: "fixture-runner" } as const
+
 /** A chat with one finished turn: a question and its reply. */
-function setupChat() {
+function setupChat(withWorkspace = false) {
   const { storage, close } = sqliteStorage()
 
   cleanup.push(close)
   applyMigrations(storage, BOT_AGENT_MIGRATIONS)
 
   const threadId = createThread(storage, 0, "Trip")
+
+  if (withWorkspace) {
+    bindChatProject(storage, threadId, PROJECT)
+    bindChatRunner(storage, threadId, RUNNER, false)
+  }
+
   const first = startTurn(storage, threadId, 1)
 
   appendEvent(storage, {
@@ -184,6 +214,41 @@ function setupChat() {
   endTurn(storage, first, "done", 3)
 
   return { storage, threadId, first }
+}
+
+function setupSideChat() {
+  const { storage, threadId } = setupChat()
+  const sideId = createSideChat(storage, {
+    threadId,
+    requestId: "fixture-side-request",
+    questionHash: "fixture-question-hash",
+    title: "Fixture side chat",
+    now: 20,
+  })
+  const side = sideId === null ? null : sideChatOf(storage, sideId)
+
+  if (!side) throw new Error("Expected a fixture side chat")
+
+  return { storage, side }
+}
+
+function appendSideReply(
+  storage: DurableObjectStorage,
+  threadId: number,
+  at: number,
+  text: string,
+) {
+  const turnId = startTurn(storage, threadId, at)
+
+  appendEvent(storage, {
+    threadId,
+    turnId,
+    at,
+    event: { type: "user_msg", text: `Fixture question ${at}`, clientId: `fixture-${at}` },
+  })
+  appendEvent(storage, { threadId, turnId, at, event: { type: "text", delta: text } })
+  appendEvent(storage, { threadId, turnId, at, event: { type: "done" } })
+  endTurn(storage, turnId, "done", at)
 }
 
 describe("side chat store", () => {
@@ -201,6 +266,7 @@ describe("side chat store", () => {
     const sideId = createSideChat(storage, {
       threadId,
       requestId: "req-12345",
+      questionHash: "fixture-question-hash",
       title: "Visa?",
       now: 20,
     })
@@ -222,8 +288,78 @@ describe("side chat store", () => {
     const empty = createThread(storage, 0, "Empty")
 
     expect(
-      createSideChat(storage, { threadId: empty, requestId: "req-abcdef", title: "x", now: 1 }),
+      createSideChat(storage, {
+        threadId: empty,
+        requestId: "req-abcdef",
+        questionHash: "fixture-question-hash",
+        title: "x",
+        now: 1,
+      }),
     ).toBeNull()
+  })
+
+  test("a side-chat receipt replays only from the original parent", () => {
+    const { storage, side } = setupSideChat()
+    const otherParent = createThread(storage, 25, "Other chat")
+    const before = listThreads(storage)
+
+    expect(
+      sideChatForRequest(storage, side.request_id, side.parent_thread_id, "fixture-question-hash"),
+    ).toEqual({
+      threadId: side.thread_id,
+      legacy: false,
+    })
+    expect(sideChatForRequest(storage, side.request_id, side.parent_thread_id, "different")).toBe(
+      "conflict",
+    )
+    expect(sideChatForRequest(storage, side.request_id, otherParent, "fixture-question-hash")).toBe(
+      "conflict",
+    )
+    expect(
+      sideChatForRequest(storage, "unused-request", otherParent, "fixture-question-hash"),
+    ).toBeNull()
+    expect(listThreads(storage)).toEqual(before)
+  })
+
+  test.each([
+    { step: "receipt", trigger: "BEFORE INSERT ON side_chats" },
+    { step: "workspace binding", trigger: "BEFORE UPDATE OF runs_on ON threads" },
+  ])("a failed $step rolls back the fork and allows the same request to retry", ({ trigger }) => {
+    const { storage, threadId } = setupChat(true)
+    const input = {
+      threadId,
+      requestId: "fixture-retry",
+      questionHash: "fixture-question-hash",
+      title: "Fixture side chat",
+      now: 20,
+    }
+    const counts = () =>
+      storage.sql
+        .exec(`SELECT (SELECT COUNT(*) FROM threads) AS threads,
+          (SELECT COUNT(*) FROM turns) AS turns, (SELECT COUNT(*) FROM events) AS events,
+          (SELECT COUNT(*) FROM messages) AS messages`)
+        .one()
+    const before = counts()
+
+    storage.sql.exec(`CREATE TRIGGER fail_side_chat ${trigger}
+      BEGIN SELECT RAISE(ABORT, 'Fixture side chat write failed'); END`)
+
+    expect(() => createSideChat(storage, input)).toThrow("Fixture side chat write failed")
+    expect(sideChatForRequest(storage, input.requestId, threadId, input.questionHash)).toBeNull()
+    expect(counts()).toEqual(before)
+
+    storage.sql.exec("DROP TRIGGER fail_side_chat")
+    const sideId = createSideChat(storage, input)
+
+    if (sideId === null) throw new Error("The retry did not create a side chat")
+
+    expect(sideChatForRequest(storage, input.requestId, threadId, input.questionHash)).toEqual({
+      threadId: sideId,
+      legacy: false,
+    })
+    expect(threadMessages(storage, sideId).map(({ text }) => text)).toEqual(["Plan Goa", "Ok"])
+    expect(chatProjectOf(storage, sideId)).toEqual(PROJECT)
+    expect(chatRunnerOf(storage, sideId)).toEqual(RUNNER)
   })
 
   test("reads notes back with their turn, and the turn before", () => {
@@ -243,5 +379,93 @@ describe("side chat store", () => {
     ])
     expect(turnBefore(storage, threadId, next)).toBe(first)
     expect(threadMessages(storage, threadId)).toHaveLength(2)
+  })
+
+  test("Bring back consumes the captured range and leaves a later reply eligible", () => {
+    const { storage, side } = setupSideChat()
+
+    appendSideReply(storage, side.thread_id, 30, "First fixture reply")
+
+    const captured = bringBackSource(storage, side)
+
+    expect(captured.messages.map((entry) => entry.text)).toEqual([
+      "Fixture question 30",
+      "First fixture reply",
+    ])
+
+    appendSideReply(storage, side.thread_id, 40, "Later fixture reply")
+
+    expect(bringBackSourceCurrent(storage, side)).toBe(true)
+    markBroughtBack(storage, side.thread_id, captured.through)
+    expect(bringBackSourceCurrent(storage, side)).toBe(false)
+
+    const current = sideChatOf(storage, side.thread_id)
+
+    if (!current) throw new Error("Expected the updated fixture side chat")
+
+    expect(current.brought_back_seq).toBe(captured.through)
+    expect(bringBackSource(storage, current).messages.map((entry) => entry.text)).toEqual([
+      "Fixture question 40",
+      "Later fixture reply",
+    ])
+  })
+
+  test("a failed Bring back cursor write leaves no note and the same work can retry", () => {
+    const { storage, side } = setupSideChat()
+
+    appendSideReply(storage, side.thread_id, 30, "Fixture side answer")
+
+    const { through } = bringBackSource(storage, side)
+    const turnId = lastTurnOf(storage, side.parent_thread_id)
+
+    if (turnId === null) throw new Error("Expected a parent turn")
+
+    const text = "Fixture note"
+    const persist = () =>
+      appendEvent(
+        storage,
+        {
+          threadId: side.parent_thread_id,
+          turnId,
+          at: 35,
+          event: { type: "note", text, from: { threadId: side.thread_id, title: "Fixture" } },
+        },
+        (sameStorage) => {
+          markBroughtBack(sameStorage, side.thread_id, through)
+        },
+      )
+
+    storage.sql.exec(`CREATE TRIGGER fail_bring_back BEFORE UPDATE OF brought_back_seq ON side_chats
+      BEGIN SELECT RAISE(ABORT, 'Fixture cursor write failed'); END`)
+
+    expect(persist).toThrow("Fixture cursor write failed")
+    expect(notesOf(storage, side.parent_thread_id)).toEqual([])
+    expect(bringBackSourceCurrent(storage, side)).toBe(true)
+
+    storage.sql.exec("DROP TRIGGER fail_bring_back")
+    persist()
+
+    expect(notesOf(storage, side.parent_thread_id).map((entry) => entry.text)).toEqual([text])
+    expect(sideChatOf(storage, side.thread_id)?.brought_back_seq).toBe(through)
+    expect(bringBackSourceCurrent(storage, side)).toBe(false)
+  })
+
+  test("an old Bring back snapshot does not match a missing or different side chat", () => {
+    const { storage, side } = setupSideChat()
+
+    expect(bringBackSourceCurrent(storage, side)).toBe(true)
+    expect(bringBackSourceCurrent(storage, { ...side, parent_thread_id: 999 })).toBe(false)
+    expect(bringBackSourceCurrent(storage, { ...side, forked_seq: side.forked_seq + 1 })).toBe(
+      false,
+    )
+
+    storage.sql.exec(
+      "UPDATE side_chats SET request_id = 'replacement' WHERE thread_id = ?",
+      side.thread_id,
+    )
+    expect(bringBackSourceCurrent(storage, side)).toBe(false)
+
+    storage.sql.exec("DELETE FROM side_chats WHERE thread_id = ?", side.thread_id)
+    expect(bringBackSourceCurrent(storage, side)).toBe(false)
   })
 })
