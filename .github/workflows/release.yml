@@ -181,8 +181,17 @@ jobs:
           checksum="$(curl -fsS --retry 3 --max-time 60 "$app/runner/vex-runner.tar.gz" | sha256sum)"
           test "${checksum%% *}" = "$(cat apps/api/web/runner/release.sha256)"
 
-      - name: Deploy public site
+      - name: Recheck the release before deploying the public site
         if: steps.current.outputs.environment_id != ''
+        id: site_current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VEX_RELEASE_POLICY_TOKEN: ${{ secrets.VEX_RELEASE_POLICY_TOKEN }}
+          EXPECTED_ENVIRONMENT_ID: ${{ needs.release-preflight.outputs.environment_id }}
+        run: bash .github/scripts/check-production-release.sh
+
+      - name: Deploy public site
+        if: steps.site_current.outputs.environment_id != ''
         working-directory: apps/site
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -190,7 +199,7 @@ jobs:
         run: bunx --no-install wrangler deploy .wrangler/release/index.js --config wrangler.toml --no-bundle --keep-vars
 
       - name: Smoke test waitlist
-        if: steps.current.outputs.environment_id != ''
+        if: steps.site_current.outputs.environment_id != ''
         run: |
           curl -fsS --retry 3 --max-time 15 https://tryvex.cc/ -o /dev/null
           location="$(curl -fsS -o /dev/null --max-time 15 -w '%{redirect_url}' https://tryvex.cc/welcome)"
