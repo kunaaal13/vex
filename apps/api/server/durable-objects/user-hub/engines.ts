@@ -79,11 +79,17 @@ interface EngineCapabilities {
     login: string,
     now: number,
   ): ReturnType<typeof readCodexUsage>
+  loadModelFacts?: typeof loadModelsDev
 }
 
 const MODEL_LIST_TTL_MS = 6 * 60 * 60_000
 const PLAN_USAGE_TTL_MS = 2 * 60_000
 const BOT_PLAN_USAGE_TTL_MS = 10 * 60_000
+
+const CLI_CREDENTIAL_PROVIDERS = {
+  codex: { hosted: "codex-auth", fallback: "openai" },
+  "claude-code": { hosted: "claude-auth", fallback: "anthropic" },
+} as const
 
 const PLAN_ENGINES = [
   { engineId: "claude-code", provider: "claude-auth", read: readClaudeUsage },
@@ -310,10 +316,15 @@ export class HubEngines {
   }
 
   /** Asks the provider (or the CLI, in the sandbox) for an engine's models right now. Slow. */
-  private async fetchModels(engine: EngineProfile): Promise<ModelInfo[] | null> {
+  private async fetchModels(
+    engine: EngineProfile,
+    version: string | null,
+  ): Promise<ModelInfo[] | null> {
     if (engine.kind === "cli") {
       // A cloud sign-in lists through the sandbox; without one, ask an online runner's CLI.
       const credentials = await this.credentialsFor(engine.id).catch(() => null)
+
+      if (this.modelCredentialVersion(engine) !== version) return null
 
       const hasLogin =
         credentials !== null && Object.values(credentials).some((value) => Boolean(value))
@@ -324,13 +335,22 @@ export class HubEngines {
       const runnerId =
         !hasLogin && runnerEngine.success ? await runners.onlineRunnerFor(runnerEngine.data) : null
 
-      const listed =
-        runnerId && runnerEngine.success
-          ? await runners.listModels(runnerId, runnerEngine.data)
-          : await this.deps.env.SANDBOX.getByName(this.deps.name()).listModels(
-              engine.id,
-              await this.credentialsFor(engine.id),
-            )
+      if (runnerId && runnerEngine.success) {
+        if (this.modelCredentialVersion(engine) !== version) return null
+
+        const listed = await runners.listModels(runnerId, runnerEngine.data)
+
+        return HubEngines.cliModelInfo(listed)
+      }
+
+      const currentCredentials = await this.credentialsFor(engine.id)
+
+      if (this.modelCredentialVersion(engine) !== version) return null
+
+      const listed = await this.deps.env.SANDBOX.getByName(this.deps.name()).listModels(
+        engine.id,
+        currentCredentials,
+      )
 
       return HubEngines.cliModelInfo(listed)
     }
@@ -372,6 +392,20 @@ export class HubEngines {
 
   /** A sealed row's random IV changes when its credential or settings are replaced. */
   private modelCredentialVersion(engine: EngineProfile): string | null {
+    if (engine.kind === "cli") {
+      const cli = RunnerEngine.safeParse(engine.id)
+
+      if (!cli.success) return null
+
+      const { hosted, fallback } = CLI_CREDENTIAL_PROVIDERS[cli.data]
+      const [row] = this.deps.sql<{ hosted: string | null; fallback: string | null }>`
+        SELECT (SELECT hex(iv) FROM api_keys WHERE provider = ${hosted}) AS hosted,
+               (SELECT hex(iv) FROM api_keys WHERE provider = ${fallback}) AS fallback`
+
+      // Each hex revision has no colon, and an absent key occupies its own slot.
+      return `${row?.hosted ?? "-"}:${row?.fallback ?? "-"}`
+    }
+
     if (engine.keyProvider === CUSTOM_ENGINE_ID) {
       const [row] = this.deps.sql<{
         revision: string
@@ -391,7 +425,7 @@ export class HubEngines {
 
   private async fetchAndStoreModels(engine: EngineProfile): Promise<ModelInfo[] | null> {
     const version = this.modelCredentialVersion(engine)
-    const models = await this.fetchModels(engine)
+    const models = await this.fetchModels(engine, version)
 
     if (this.modelCredentialVersion(engine) !== version) return null
 
@@ -430,17 +464,19 @@ export class HubEngines {
   /** A CLI engine's login, opened for one sandbox call. DO RPC for this user's BotAgents only. */
   async credentialsFor(engineId: string): Promise<AcpCredentials> {
     if (engineId === "codex") {
-      const codexAuth = await this.deps.getApiKey("codex-auth")
+      const { hosted, fallback } = CLI_CREDENTIAL_PROVIDERS.codex
+      const codexAuth = await this.deps.getApiKey(hosted)
 
-      return { codexAuth, openaiKey: codexAuth ? null : await this.deps.getApiKey("openai") }
+      return { codexAuth, openaiKey: codexAuth ? null : await this.deps.getApiKey(fallback) }
     }
 
     if (engineId === "claude-code") {
-      const claudeAuth = await this.deps.getApiKey("claude-auth")
+      const { hosted, fallback } = CLI_CREDENTIAL_PROVIDERS["claude-code"]
+      const claudeAuth = await this.deps.getApiKey(hosted)
 
       return {
         claudeAuth,
-        anthropicKey: claudeAuth ? null : await this.deps.getApiKey("anthropic"),
+        anthropicKey: claudeAuth ? null : await this.deps.getApiKey(fallback),
       }
     }
 
@@ -448,11 +484,8 @@ export class HubEngines {
   }
 
   /** `models` with models.dev facts for `engineId` attached; unchanged when models.dev is out of reach. */
-  private static async attachFacts(
-    engineId: string,
-    models: readonly ModelInfo[],
-  ): Promise<ModelInfo[]> {
-    const table = await loadModelsDev()
+  private async attachFacts(engineId: string, models: readonly ModelInfo[]): Promise<ModelInfo[]> {
+    const table = await (this.deps.loadModelFacts ?? loadModelsDev)()
 
     return table ? withFacts(table, engineId, models) : [...models]
   }
@@ -479,7 +512,7 @@ export class HubEngines {
 
     // The picker offers what a bot can run a turn on; the stored row keeps every model and its
     // flag, so the turn gate can still answer for one the picker no longer shows.
-    return HubEngines.attachFacts(
+    return this.attachFacts(
       engineId,
       engine.keyProvider === null ? toolCallingModels(models) : models,
     )

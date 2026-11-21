@@ -1,7 +1,10 @@
 import { test, expect } from "bun:test"
 
+import type { AcpCredentials } from "@vex/core/engines/acp-profiles"
 import type { CustomProviderSummary } from "@vex/core/engines/custom-provider"
+import type { RunnerEngine } from "@vex/core/protocol/runner"
 import type { ApiKeyProvider } from "@vex/core/vault/key-schema"
+import type { AcpModel } from "@vex/engines/acp-client"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import type { Agent } from "agents"
@@ -358,21 +361,54 @@ test("missing subscription login falls back to the matching API key", async () =
   }
 })
 
+interface CliDiscoveryFixture {
+  getApiKey?: (provider: ApiKeyProvider) => Promise<string | null>
+  sandboxModels?: (engineId: string, credentials: AcpCredentials) => Promise<AcpModel[]>
+  onlineRunnerFor?: (engineId: RunnerEngine) => Promise<string | null>
+  runnerModels?: (runnerId: string, engineId: RunnerEngine) => Promise<AcpModel[]>
+}
+
+function unexpectedCliDiscovery(): never {
+  throw new Error("Unexpected CLI discovery request")
+}
+
+function discoveryNamespace<Stub>(methods: Partial<Stub>) {
+  return {
+    // SAFETY: the caller supplies just the stub methods its discovery path may call.
+    getByName: () => methods as Stub,
+    newUniqueId: unexpectedCliDiscovery,
+    idFromName: unexpectedCliDiscovery,
+    idFromString: unexpectedCliDiscovery,
+    get: unexpectedCliDiscovery,
+    jurisdiction: unexpectedCliDiscovery,
+  }
+}
+
+type SandboxStub = ReturnType<Env["SANDBOX"]["getByName"]>
+type RunnerStub = ReturnType<Env["RUNNER_HUB"]["getByName"]>
+
 /** Records the background refreshes a call schedules instead of refusing them. */
-function enginesRecording(db: ReturnType<typeof fixture>) {
+function enginesRecording(db: ReturnType<typeof fixture>, cli?: CliDiscoveryFixture) {
   const tasks: Promise<void>[] = []
+  const sandbox = discoveryNamespace<SandboxStub>({
+    // SAFETY: discovery only awaits the RPC result, without using proxy or disposal features.
+    listModels: (cli?.sandboxModels ?? unexpectedCliDiscovery) as SandboxStub["listModels"],
+  })
+  const runners = discoveryNamespace<RunnerStub>({
+    // SAFETY: these local fixtures resolve to the same values as the awaited RPC promises.
+    onlineRunnerFor: (cli?.onlineRunnerFor ??
+      unexpectedCliDiscovery) as RunnerStub["onlineRunnerFor"],
+    // SAFETY: discovery only awaits the RPC result, without using proxy or disposal features.
+    listModels: (cli?.runnerModels ?? unexpectedCliDiscovery) as RunnerStub["listModels"],
+  })
   const engines = new HubEngines({
     ...db,
     env: {
       get AI(): never {
         throw new Error("Unexpected Workers AI access")
       },
-      get SANDBOX(): never {
-        throw new Error("Unexpected sandbox access")
-      },
-      get RUNNER_HUB(): never {
-        throw new Error("Unexpected runner access")
-      },
+      SANDBOX: sandbox,
+      RUNNER_HUB: runners,
     },
     name: () => "user",
     waitUntil: (task) => {
@@ -385,13 +421,164 @@ function enginesRecording(db: ReturnType<typeof fixture>) {
     acceptCodexLogin: () => {
       throw new Error("Unexpected device sign-in")
     },
-    getApiKey: async () => null,
+    getApiKey: cli?.getApiKey ?? (async (provider) => readUsageLogin(db, provider)),
     customCredential: async () => null,
     customProvider: () => null,
+    loadModelFacts: async () => null,
   })
 
   return { engines, tasks }
 }
+
+test.each(["codex", "claude-code"] as const)(
+  "CLI discovery discards and retries a %s result when its credential pair changes",
+  async (engineId) => {
+    const db = fixture()
+    const started = Promise.withResolvers<void>()
+    const retrying = Promise.withResolvers<void>()
+    const oldModels = Promise.withResolvers<AcpModel[]>()
+    const newModels = Promise.withResolvers<AcpModel[]>()
+    const calls: { engineId: string; credentials: AcpCredentials }[] = []
+    const { engines } = enginesRecording(db, {
+      sandboxModels: async (id, credentials) => {
+        calls.push({ engineId: id, credentials })
+
+        if (calls.length === 1) {
+          started.resolve()
+
+          return oldModels.promise
+        }
+
+        retrying.resolve()
+
+        return newModels.promise
+      },
+    })
+
+    try {
+      const codex = engineId === "codex"
+
+      if (codex) {
+        setUsageLogin(db, "codex-auth", 1)
+        setUsageLogin(db, "openai", 2)
+      } else {
+        setUsageLogin(db, "anthropic", 1)
+      }
+
+      const listing = engines.listModels({ engineId })
+
+      await started.promise
+      setUsageLogin(db, codex ? "codex-auth" : "anthropic", codex ? null : 2)
+      oldModels.resolve([{ id: "old-fixture-model", name: "Old fixture model" }])
+
+      const retried = await Promise.race([
+        retrying.promise.then(() => true),
+        listing.then(() => false),
+      ])
+
+      expect(retried).toBe(true)
+      expect(db.sql`SELECT models FROM model_lists`).toEqual([])
+      newModels.resolve([{ id: "current-fixture-model", name: "Current fixture model" }])
+
+      const listed = await listing
+
+      expect(listed.map(({ id }) => id)).toEqual(["default", "current-fixture-model"])
+      expect(db.sql`SELECT models FROM model_lists WHERE engine_id = ${engineId}`).toEqual([
+        { models: JSON.stringify(listed) },
+      ])
+      expect(calls).toEqual(
+        codex
+          ? [
+              { engineId, credentials: { codexAuth: "fixture-1", openaiKey: null } },
+              { engineId, credentials: { codexAuth: null, openaiKey: "fixture-2" } },
+            ]
+          : [
+              { engineId, credentials: { claudeAuth: null, anthropicKey: "fixture-1" } },
+              { engineId, credentials: { claudeAuth: null, anthropicKey: "fixture-2" } },
+            ],
+      )
+    } finally {
+      oldModels.resolve([])
+      newModels.resolve([])
+      db.close()
+    }
+  },
+)
+
+test("CLI discovery keeps the local runner result when an independent provider changes", async () => {
+  const db = fixture()
+  const started = Promise.withResolvers<void>()
+  const models = Promise.withResolvers<AcpModel[]>()
+  const calls: { runnerId: string; engineId: RunnerEngine }[] = []
+  const { engines } = enginesRecording(db, {
+    onlineRunnerFor: async () => "fixture-runner",
+    runnerModels: async (runnerId, engineId) => {
+      calls.push({ runnerId, engineId })
+      started.resolve()
+
+      return models.promise
+    },
+  })
+
+  try {
+    const listing = engines.listModels({ engineId: "codex" })
+
+    await started.promise
+    setUsageLogin(db, "claude-auth", 3)
+    models.resolve([{ id: "runner-fixture-model", name: "Runner fixture model" }])
+
+    const listed = await listing
+
+    expect(listed.map(({ id }) => id)).toEqual(["default", "runner-fixture-model"])
+    expect(db.sql`SELECT models FROM model_lists WHERE engine_id = 'codex'`).toEqual([
+      { models: JSON.stringify(listed) },
+    ])
+    expect(calls).toEqual([{ runnerId: "fixture-runner", engineId: "codex" }])
+  } finally {
+    models.resolve([])
+    db.close()
+  }
+})
+
+test("CLI discovery does not dispatch an obsolete credential opened during preparation", async () => {
+  const db = fixture()
+  const opening = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  const calls: AcpCredentials[] = []
+  const { engines } = enginesRecording(db, {
+    getApiKey: async (provider) => {
+      const login = readUsageLogin(db, provider)
+
+      if (login === "fixture-1") {
+        opening.resolve()
+        await resume.promise
+      }
+
+      return login
+    },
+    sandboxModels: async (_engineId, credentials) => {
+      calls.push(credentials)
+
+      return [{ id: "prepared-fixture-model", name: "Prepared fixture model" }]
+    },
+  })
+
+  try {
+    setUsageLogin(db, "codex-auth", 1)
+
+    const listing = engines.listModels({ engineId: "codex" })
+
+    await opening.promise
+    setUsageLogin(db, "codex-auth", 2)
+    resume.resolve()
+
+    expect((await listing).map(({ id }) => id)).toEqual(["default", "prepared-fixture-model"])
+    expect(calls).toEqual([{ codexAuth: "fixture-2", openaiKey: null }])
+  } finally {
+    resume.resolve()
+    db.close()
+  }
+})
 
 function saveWorkersModels(db: ReturnType<typeof fixture>, models: unknown, at = Date.now()) {
   db.sql`INSERT INTO model_lists (engine_id, models, fetched_at)
