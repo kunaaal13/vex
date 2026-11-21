@@ -37,6 +37,8 @@ export interface BotState {
   browserHandoffs: Set<number>
   /** A memory review is running; another waits for the next threshold. */
   reviewing: boolean
+  /** The automatic weekly check-in attempt shared by concurrent sends to this bot. */
+  vectorCheckInPending: Promise<void> | undefined
   /** A pending inbox push to the UserHub. */
   inboxTimer: ReturnType<typeof setTimeout> | null
   /** Threads whose queue waits for the user (after Stop or a failed turn). In memory only. */
@@ -127,6 +129,7 @@ export function initialState(): BotState {
     browserTabs: undefined,
     browserHandoffs: new Set<number>(),
     reviewing: false,
+    vectorCheckInPending: undefined,
     inboxTimer: null,
     pausedQueues: new Set<number>(),
     pendingClosures: new Map<number, PendingClosure>(),

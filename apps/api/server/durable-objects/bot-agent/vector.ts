@@ -54,9 +54,15 @@ export function diagnostics(host: BotHost): BotDiagnostics {
 
 /**
  * Vector's weekly check-in, created once on its first message with a timezone (so it runs on the
- * user's clock). Other bots skip it. The flag keeps a deleted check-in from coming back.
+ * user's clock). Concurrent sends share the attempt; the durable flag keeps it from coming back.
  */
-export async function ensureVectorCheckIn(host: BotHost, timezone: string): Promise<void> {
+export function ensureVectorCheckIn(host: BotHost, timezone: string): Promise<void> {
+  return (host.state.vectorCheckInPending ??= createVectorCheckIn(host, timezone).finally(() => {
+    host.state.vectorCheckInPending = undefined
+  }))
+}
+
+async function createVectorCheckIn(host: BotHost, timezone: string): Promise<void> {
   const created = await host.storage.get<boolean>(CHECK_IN_KEY)
 
   if (created) return
