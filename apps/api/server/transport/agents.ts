@@ -16,6 +16,8 @@ import {
 } from "agents"
 import { z } from "zod"
 
+import { broadcastToSessionSockets } from "./agent-broadcast"
+
 const SESSION_HEADER = "x-vex-agent-session"
 const SESSION_TAG_PREFIX = "vex-session:"
 const SESSION_TAG = /^vex-session:([A-Za-z0-9_-]{43}):([1-9]\d{0,14})$/
@@ -126,14 +128,7 @@ export function broadcastToAgentSessions(
   message: string | ArrayBuffer | ArrayBufferView,
   without?: string[],
 ): void {
-  for (const connection of connections) {
-    if (!agentSessionReady(connection)) {
-      connection.close(1008, "Session ended")
-      continue
-    }
-
-    if (!without?.includes(connection.id)) connection.send(message)
-  }
+  broadcastToSessionSockets(connections, message, agentSessionReady, without)
 }
 
 /** End every open socket for the specified credential, or every socket when omitted. */
