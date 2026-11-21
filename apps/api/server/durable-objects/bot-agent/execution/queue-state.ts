@@ -12,6 +12,19 @@ type QueueResumeHost = QueueStateHost &
   Parameters<typeof closeExecutionTurn>[0] &
   Pick<BotHost, "drainQueue">
 
+/** Pauses queued messages before stopping the active turn. */
+export async function pauseAndStopQueue(
+  host: QueueStateHost,
+  input: ThreadIdInput,
+  stop: (threadId: number) => Promise<void>,
+): Promise<void> {
+  const { threadId } = ThreadIdInput.parse(input)
+
+  host.state.pausedQueues.add(threadId)
+  publishQueueBestEffort(host, threadId)
+  await stop(threadId)
+}
+
 /** The thread's queued messages, and whether the queue waits for the user. */
 export function listQueue(host: QueueStateHost, input: ThreadIdInput): ThreadQueue {
   const { threadId } = ThreadIdInput.parse(input)
@@ -32,7 +45,7 @@ export async function resumeQueue(host: QueueResumeHost, input: ThreadIdInput): 
   }
 
   host.state.pausedQueues.delete(threadId)
-  publishQueue(host, threadId)
+  publishQueueBestEffort(host, threadId)
   await host.drainQueue(threadId)
 }
 
@@ -62,13 +75,13 @@ export async function steerQueue(
 
   // Steering may await the runner while finalization fails. Only explicit resume closes it.
   if (host.state.pendingClosures.has(threadId)) {
-    publishQueue(host, threadId)
+    publishQueueBestEffort(host, threadId)
 
     return
   }
 
   host.state.pausedQueues.delete(threadId)
-  publishQueue(host, threadId)
+  publishQueueBestEffort(host, threadId)
 
   if (openTurnOf(host.storage, threadId)) await execution.stop(threadId)
   else await host.drainQueue(threadId)
@@ -97,4 +110,12 @@ export function publishQueue(host: QueueStateHost, threadId: number): void {
   const message: ServerMessage = { type: "queue", threadId, ...queueOf(host, threadId) }
 
   host.broadcast(JSON.stringify(message))
+}
+
+function publishQueueBestEffort(host: QueueStateHost, threadId: number): void {
+  try {
+    publishQueue(host, threadId)
+  } catch {
+    console.warn("Could not publish queue after user action")
+  }
 }

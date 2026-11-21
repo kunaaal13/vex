@@ -1,5 +1,5 @@
 import { QueuedItemInput, UpdateQueuedInput } from "@vex/core/chat/queue-schema"
-import { ThreadIdInput } from "@vex/core/chat/schema"
+import type { ThreadIdInput } from "@vex/core/chat/schema"
 import { cliTurnKey } from "@vex/core/engines/delivery"
 import { socketError } from "@vex/core/protocol/socket-error"
 import { DELEGATION_CHECK_MS, isStuck } from "@vex/core/tools/delegation"
@@ -11,17 +11,13 @@ import { openTurnOf } from "@vex/server/chat/thread-store"
 import { append, publishUserTurn } from "../conversation/events"
 import type { BotHost } from "../host"
 import { settleCard } from "../tools/cards"
-import { publishQueue, steerQueue } from "./queue-state"
+import { pauseAndStopQueue, publishQueue, steerQueue } from "./queue-state"
 
 /** Each chat's queue of waiting messages, Stop and Steer, and the watch on delegated turns. */
 
 /** Stops the running turn; queued messages wait until the user resumes or steers. */
-export async function stop(host: BotHost, input: ThreadIdInput): Promise<void> {
-  const { threadId } = ThreadIdInput.parse(input)
-
-  host.state.pausedQueues.add(threadId)
-  publishQueue(host, threadId)
-  await stopThread(host, threadId)
+export function stop(host: BotHost, input: ThreadIdInput): Promise<void> {
+  return pauseAndStopQueue(host, input, (threadId) => stopThread(host, threadId))
 }
 
 /**

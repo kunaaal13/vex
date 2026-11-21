@@ -6,7 +6,7 @@ import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import { type BotHost, initialState } from "../host"
-import { listQueue, publishQueue, resumeQueue, steerQueue } from "./queue-state"
+import { listQueue, pauseAndStopQueue, publishQueue, resumeQueue, steerQueue } from "./queue-state"
 import { finalizeTurn } from "./turn-finalization"
 
 const cleanup: (() => void)[] = []
@@ -56,6 +56,46 @@ function fixture() {
 
   return { host, threadId, turnId, broadcasts, drained: () => drained }
 }
+
+test("stop pauses the queue and still stops the turn if notification fails", async () => {
+  const { host, threadId } = fixture()
+  const stopped: number[] = []
+
+  host.broadcast = () => {
+    throw new Error("notification unavailable")
+  }
+
+  await pauseAndStopQueue(host, { threadId }, async (id) => {
+    expect(listQueue(host, { threadId }).paused).toBe(true)
+    stopped.push(id)
+  })
+  expect(stopped).toEqual([threadId])
+})
+
+test("resume still drains an idle queue if notification fails", async () => {
+  const { host, threadId, turnId, drained } = fixture()
+
+  endTurn(host.storage, turnId, "done", 3)
+  host.state.pausedQueues.add(threadId)
+  host.broadcast = () => {
+    throw new Error("notification unavailable")
+  }
+
+  await resumeQueue(host, { threadId })
+  expect(listQueue(host, { threadId }).paused).toBe(false)
+  expect(drained()).toBe(true)
+})
+
+test("stop still reports an execution failure and leaves waiting messages paused", async () => {
+  const { host, threadId } = fixture()
+
+  const failure = await pauseAndStopQueue(host, { threadId }, async () => {
+    throw new Error("execution unavailable")
+  }).catch((error: unknown) => error)
+
+  expect(failure).toEqual(new Error("execution unavailable"))
+  expect(listQueue(host, { threadId }).paused).toBe(true)
+})
 
 test("explicit resume retries only failed durable closure, preserving outcome and timestamp", async () => {
   const { host, threadId, turnId, drained, broadcasts } = fixture()
@@ -220,27 +260,36 @@ test("a stale steer leaves the current turn and the rest of the queue alone", as
   expect(broadcasts).toHaveLength(0)
 })
 
-test("a queued item that could not be injected resumes that queue and stops the running turn", async () => {
-  const { host, threadId } = fixture()
-  const stopRequests: number[] = []
+test.each([false, true])(
+  "steer fallback stops the running turn even if notification fails: %s",
+  async (notificationFails) => {
+    const { host, threadId } = fixture()
+    const stopRequests: number[] = []
 
-  host.state.pausedQueues.add(threadId)
+    host.state.pausedQueues.add(threadId)
 
-  const [item] = listQueue(host, { threadId }).items
+    if (notificationFails) {
+      host.broadcast = () => {
+        throw new Error("notification unavailable")
+      }
+    }
 
-  if (!item) throw new Error("Expected a queued item")
+    const [item] = listQueue(host, { threadId }).items
 
-  await steerQueue(
-    host,
-    { threadId, id: item.id },
-    {
-      inject: async () => false,
-      stop: async (id) => {
-        stopRequests.push(id)
+    if (!item) throw new Error("Expected a queued item")
+
+    await steerQueue(
+      host,
+      { threadId, id: item.id },
+      {
+        inject: async () => false,
+        stop: async (id) => {
+          stopRequests.push(id)
+        },
       },
-    },
-  )
+    )
 
-  expect(listQueue(host, { threadId }).paused).toBe(false)
-  expect(stopRequests).toEqual([threadId])
-})
+    expect(listQueue(host, { threadId }).paused).toBe(false)
+    expect(stopRequests).toEqual([threadId])
+  },
+)
