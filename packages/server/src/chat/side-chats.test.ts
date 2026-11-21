@@ -24,7 +24,15 @@ import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
-import { createSideChat, notesOf, sideChatOf, turnBefore } from "./side-chat-store"
+import {
+  bringBackSource,
+  bringBackSourceCurrent,
+  createSideChat,
+  markBroughtBack,
+  notesOf,
+  sideChatOf,
+  turnBefore,
+} from "./side-chat-store"
 
 const cleanup: (() => void)[] = []
 
@@ -186,6 +194,40 @@ function setupChat() {
   return { storage, threadId, first }
 }
 
+function setupSideChat() {
+  const { storage, threadId } = setupChat()
+  const sideId = createSideChat(storage, {
+    threadId,
+    requestId: "fixture-side-request",
+    title: "Fixture side chat",
+    now: 20,
+  })
+  const side = sideId === null ? null : sideChatOf(storage, sideId)
+
+  if (!side) throw new Error("Expected a fixture side chat")
+
+  return { storage, side }
+}
+
+function appendSideReply(
+  storage: DurableObjectStorage,
+  threadId: number,
+  at: number,
+  text: string,
+) {
+  const turnId = startTurn(storage, threadId, at)
+
+  appendEvent(storage, {
+    threadId,
+    turnId,
+    at,
+    event: { type: "user_msg", text: `Fixture question ${at}`, clientId: `fixture-${at}` },
+  })
+  appendEvent(storage, { threadId, turnId, at, event: { type: "text", delta: text } })
+  appendEvent(storage, { threadId, turnId, at, event: { type: "done" } })
+  endTurn(storage, turnId, "done", at)
+}
+
 describe("side chat store", () => {
   test("forks through the newest finished turn, leaving a running one behind", () => {
     const { storage, threadId } = setupChat()
@@ -243,5 +285,53 @@ describe("side chat store", () => {
     ])
     expect(turnBefore(storage, threadId, next)).toBe(first)
     expect(threadMessages(storage, threadId)).toHaveLength(2)
+  })
+
+  test("Bring back consumes the captured range and leaves a later reply eligible", () => {
+    const { storage, side } = setupSideChat()
+
+    appendSideReply(storage, side.thread_id, 30, "First fixture reply")
+
+    const captured = bringBackSource(storage, side)
+
+    expect(captured.messages.map((entry) => entry.text)).toEqual([
+      "Fixture question 30",
+      "First fixture reply",
+    ])
+
+    appendSideReply(storage, side.thread_id, 40, "Later fixture reply")
+
+    expect(bringBackSourceCurrent(storage, side)).toBe(true)
+    markBroughtBack(storage, side.thread_id, captured.through)
+    expect(bringBackSourceCurrent(storage, side)).toBe(false)
+
+    const current = sideChatOf(storage, side.thread_id)
+
+    if (!current) throw new Error("Expected the updated fixture side chat")
+
+    expect(current.brought_back_seq).toBe(captured.through)
+    expect(bringBackSource(storage, current).messages.map((entry) => entry.text)).toEqual([
+      "Fixture question 40",
+      "Later fixture reply",
+    ])
+  })
+
+  test("an old Bring back snapshot does not match a missing or different side chat", () => {
+    const { storage, side } = setupSideChat()
+
+    expect(bringBackSourceCurrent(storage, side)).toBe(true)
+    expect(bringBackSourceCurrent(storage, { ...side, parent_thread_id: 999 })).toBe(false)
+    expect(bringBackSourceCurrent(storage, { ...side, forked_seq: side.forked_seq + 1 })).toBe(
+      false,
+    )
+
+    storage.sql.exec(
+      "UPDATE side_chats SET request_id = 'replacement' WHERE thread_id = ?",
+      side.thread_id,
+    )
+    expect(bringBackSourceCurrent(storage, side)).toBe(false)
+
+    storage.sql.exec("DELETE FROM side_chats WHERE thread_id = ?", side.thread_id)
+    expect(bringBackSourceCurrent(storage, side)).toBe(false)
   })
 })

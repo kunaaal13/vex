@@ -22,7 +22,6 @@ import {
   sideChatBrief,
   sideChatExpiry,
   sideChatTitle,
-  sideMessagesAfter,
 } from "@vex/core/chat/side-chats"
 import { engineById } from "@vex/core/engines/catalog"
 import { socketError } from "@vex/core/protocol/socket-error"
@@ -31,8 +30,10 @@ import { sha256Text } from "@vex/core/utils/hash"
 import { SecretRedactor } from "@vex/core/vault/redact"
 import { generateNextPrompt } from "@vex/engines/next-prompt-gen"
 import { workersAiText } from "@vex/engines/summary-gen"
-import { lastSeqOf, threadMessages } from "@vex/server/chat/history-store"
+import { threadMessages } from "@vex/server/chat/history-store"
 import {
+  bringBackSource,
+  bringBackSourceCurrent,
   createSideChat,
   lastTurnOf,
   markBroughtBack,
@@ -135,8 +136,7 @@ export async function bringBack(host: BotHost, input: ThreadIdInput): Promise<vo
 
   if (!parent) throw socketError("not_found", "The chat this side chat came from is gone")
 
-  const after = Math.max(side.forked_seq, side.brought_back_seq ?? 0)
-  const fresh = sideMessagesAfter(threadMessages(host.storage, threadId), after)
+  const { messages: fresh, through } = bringBackSource(host.storage, side)
 
   if (!fresh.some((message) => message.role === "assistant")) {
     throw socketError("invalid_input", "Nothing new to bring back yet")
@@ -161,12 +161,16 @@ export async function bringBack(host: BotHost, input: ThreadIdInput): Promise<vo
 
   const title = summaryOf(host, threadId)?.title ?? "Side chat"
 
+  if (!bringBackSourceCurrent(host.storage, side)) {
+    throw socketError("invalid_input", "The side chat changed before its note was ready")
+  }
+
   append(host, side.parent_thread_id, turnId, {
     type: "note",
     text,
     from: { threadId, title: title.slice(0, 200) },
   })
-  markBroughtBack(host.storage, threadId, lastSeqOf(host.storage, threadId))
+  markBroughtBack(host.storage, threadId, through)
 }
 
 /** Scheduled: archives a side chat idle for a day, or looks again when it would next be. */

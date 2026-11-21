@@ -1,6 +1,6 @@
-import type { ChatNote } from "@vex/core/chat/side-chats"
+import { type ChatNote, sideMessagesAfter } from "@vex/core/chat/side-chats"
 import { branchThread } from "@vex/server/chat/event-store"
-import { lastSeqOf } from "@vex/server/chat/history-store"
+import { lastSeqOf, threadMessages } from "@vex/server/chat/history-store"
 import { EventRow, SideChatRow } from "@vex/server/database/bot-agent"
 
 import { toEventRecord } from "./rows"
@@ -24,6 +24,32 @@ export function sideChatOf(storage: DurableObjectStorage, threadId: number): Sid
   const [row] = storage.sql.exec("SELECT * FROM side_chats WHERE thread_id = ?", threadId).toArray()
 
   return row ? SideChatRow.parse(row) : null
+}
+
+/** The messages and end cursor seen together before preparing a Bring back note. */
+export function bringBackSource(storage: DurableObjectStorage, side: SideChatRow) {
+  const after = Math.max(side.forked_seq, side.brought_back_seq ?? 0)
+  const messages = sideMessagesAfter(threadMessages(storage, side.thread_id), after)
+  const through = lastSeqOf(storage, side.thread_id)
+
+  return { messages, through }
+}
+
+/** Whether this side chat still has the same fork and Bring back starting cursor. */
+export function bringBackSourceCurrent(storage: DurableObjectStorage, side: SideChatRow): boolean {
+  const rows = storage.sql
+    .exec(
+      `SELECT 1 FROM side_chats WHERE thread_id = ? AND request_id = ? AND parent_thread_id = ?
+       AND forked_seq = ? AND brought_back_seq IS ?`,
+      side.thread_id,
+      side.request_id,
+      side.parent_thread_id,
+      side.forked_seq,
+      side.brought_back_seq,
+    )
+    .toArray()
+
+  return rows.length > 0
 }
 
 /** The newest finished turn of a chat, or null while it has none. */
