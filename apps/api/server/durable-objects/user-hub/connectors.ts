@@ -111,7 +111,17 @@ export interface HubConnectorsDependencies {
   /** The agents SDK id of the plugin session's server, or null when the person has no session. */
   pluginServerId(): string | null
   pluginsConfigured?(): boolean
+  /** A local test seam for native dispatch; production uses the provider-backed implementation. */
+  runNativeTool?: typeof runNativeTool
 }
+
+interface PreparedNativeGrant {
+  accessToken: string
+  ciphertext: ArrayBuffer
+  iv: ArrayBuffer
+}
+
+type NativeGrantPreparation = PreparedNativeGrant | { stale: true } | undefined
 
 /** Owns this user's connectors workflows and their local state. */
 export class HubConnectors {
@@ -446,7 +456,7 @@ export class HubConnectors {
       throw new Error("That connection changed before the tool could start")
 
     if (native) {
-      const token = await this.grantAccessToken(call.serverId)
+      const grant = await this.grantAccessToken(call.serverId)
 
       // Read live settings again after grant preparation, before starting the native action.
       this.assertMcpToolAllowed(botId, call)
@@ -454,9 +464,16 @@ export class HubConnectors {
       if (this.nativeConnectors().get(call.serverId)?.connector !== native.connector)
         throw new Error("That connection changed before the tool could start")
 
-      if (!token) throw new Error(`Sign in to ${native.name} again in Settings → Plugins`)
+      if (!grant) throw new Error(`Sign in to ${native.name} again in Settings → Plugins`)
 
-      return runNativeTool(native.connector, call.toolName, JSON.parse(call.argsJson), token)
+      if ("stale" in grant) throw new Error("That sign-in changed before the tool could start")
+
+      if (!this.isGrantCurrent(call.serverId, grant))
+        throw new Error("That sign-in changed before the tool could start")
+
+      const run = this.deps.runNativeTool ?? runNativeTool
+
+      return run(native.connector, call.toolName, JSON.parse(call.argsJson), grant.accessToken)
     }
 
     if (!this.deps.getMcpServers().servers[call.serverId])
@@ -630,13 +647,13 @@ export class HubConnectors {
   }
 
   /** Grants being refreshed now, so concurrent calls share one refresh. */
-  private grantRefreshes = new Map<string, Promise<string | undefined>>()
+  private grantRefreshes = new Map<string, Promise<NativeGrantPreparation>>()
 
   /**
    * A fixed-client server's access token, refreshed when it is about to expire. Undefined before
    * sign-in, or when the issuer refused the refresh (the card then asks to sign in again).
    */
-  private async grantAccessToken(serverId: string): Promise<string | undefined> {
+  private async grantAccessToken(serverId: string): Promise<NativeGrantPreparation> {
     const [row] = this.deps.sql<{
       issuer: string
       ciphertext: ArrayBuffer | null
@@ -666,12 +683,13 @@ export class HubConnectors {
         row.iv,
       )
 
-      if (updated.rowsWritten === 0) return this.grantAccessToken(serverId)
+      if (updated.rowsWritten === 0) return { stale: true }
 
       expected = sealed
     }
 
-    if (tokens.expiresAt - REFRESH_MARGIN_MS > Date.now()) return tokens.accessToken
+    if (tokens.expiresAt - REFRESH_MARGIN_MS > Date.now())
+      return { accessToken: tokens.accessToken, ...expected }
 
     const running = this.grantRefreshes.get(serverId)
 
@@ -698,7 +716,7 @@ export class HubConnectors {
     issuer: OAuthClientIssuer,
     tokens: GrantTokens,
     expected: Pick<BrowserSiteRow, "ciphertext" | "iv">,
-  ): Promise<string | undefined> {
+  ): Promise<NativeGrantPreparation> {
     const credentials = this.oauthClients()[issuer]
 
     if (!credentials) return undefined
@@ -722,9 +740,9 @@ export class HubConnectors {
         expected.iv,
       )
 
-      if (updated.rowsWritten === 0) return undefined
+      if (updated.rowsWritten === 0) return { stale: true }
 
-      return fresh.accessToken
+      return { accessToken: fresh.accessToken, ...sealed }
     } catch (cause) {
       if (!(cause instanceof GrantRefusedError)) throw cause
 
@@ -747,6 +765,20 @@ export class HubConnectors {
 
       return undefined
     }
+  }
+
+  /** Checks the exact sealed row version immediately before native dispatch. */
+  private isGrantCurrent(serverId: string, grant: PreparedNativeGrant): boolean {
+    const rows = this.deps.storage.sql
+      .exec(
+        "SELECT 1 FROM mcp_grants WHERE server_id = ? AND ciphertext = ? AND iv = ?",
+        serverId,
+        grant.ciphertext,
+        grant.iv,
+      )
+      .toArray()
+
+    return rows.length > 0
   }
 
   /** Fixed OAuth clients from the Worker's optional secrets (so not in `Env`). */

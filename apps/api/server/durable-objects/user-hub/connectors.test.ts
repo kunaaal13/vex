@@ -1,8 +1,12 @@
-import { expect, mock, test } from "bun:test"
+import { afterEach, expect, mock, test } from "bun:test"
 
 import type { McpToolListing } from "@vex/core/connectors/mcp/catalog"
 import type { ToolDef } from "@vex/core/tools/schema"
 import { errorMessage } from "@vex/core/utils/errors"
+import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
+import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
+import { seal } from "@vex/server/vault/sealing"
+import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import type { HubConnectorsDependencies } from "./connectors"
 
@@ -20,6 +24,12 @@ const BOT_ID = 1
 const PLUGIN_SERVER_ID = "agents-composio"
 const OWN_SERVER_ID = "srv_own_composio"
 const MCP_URL = "https://backend.composio.dev/api/v3.1/tool_router/mcp/trs_1a2b3c4d5e6f"
+
+const cleanup: (() => void)[] = []
+
+afterEach(() => {
+  for (const close of cleanup.splice(0)) close()
+})
 
 /** The hub's SQLite for this file: the bot opt-in rows it writes and reads, and nothing else. */
 function fakeSql() {
@@ -147,6 +157,175 @@ function hub(waitForConnections = async () => {}) {
 
   return { calls, connectors: new HubConnectors(deps), removed, tools }
 }
+
+/** A native-only fixture with sealed dummy grant bytes and a dispatch function that never calls out. */
+async function nativeHub(
+  key: CryptoKey,
+  openingKeys: () => Promise<CryptoKey[]>,
+  seedKey: CryptoKey = key,
+) {
+  const serverId = "native-gmail"
+  const { storage, close } = sqliteStorage()
+  const expiresAt = Date.now() + 60 * 60 * 1000
+
+  cleanup.push(close)
+  applyMigrations(storage, USER_HUB_MIGRATIONS)
+  const initial = await seal(
+    seedKey,
+    JSON.stringify({
+      accessToken: "dummy-access-token",
+      refreshToken: "dummy-refresh-token",
+      expiresAt,
+      scope: null,
+    }),
+    `mcp_grants:${serverId}`,
+  )
+
+  storage.sql.exec(
+    `INSERT INTO bots (id, name, role, avatar, engine_id, model, created_at)
+      VALUES (?, 'Bot', '', 'orb', 'openai', '', 0)`,
+    BOT_ID,
+  )
+  storage.sql.exec(
+    "INSERT INTO native_connectors (id, name, connector, created_at) VALUES (?, 'Gmail', 'gmail', 0)",
+    serverId,
+  )
+  storage.sql.exec(
+    "INSERT INTO mcp_grants (server_id, issuer, ciphertext, iv, expires_at) VALUES (?, 'google', ?, ?, ?)",
+    serverId,
+    initial.ciphertext,
+    initial.iv,
+    expiresAt,
+  )
+  const calls: { connector: string; tool: string; token: string }[] = []
+  const runNativeTool: NonNullable<HubConnectorsDependencies["runNativeTool"]> = async (
+    connector,
+    tool,
+    _args,
+    token,
+  ) => {
+    calls.push({ connector, tool, token })
+
+    return { text: "fixture result", isError: false }
+  }
+  const deps = {
+    name: USER,
+    sql: <Row>(
+      strings: TemplateStringsArray,
+      ...values: (string | number | boolean | null)[]
+    ): Row[] => {
+      const bindings = values.map((value) => {
+        if (value === true) return 1
+
+        if (value === false) return 0
+
+        return value
+      })
+
+      return storage.sql
+        .exec<Row & Record<string, SqlStorageValue>>(strings.join("?"), ...bindings)
+        .toArray()
+    },
+    storage,
+    env: { VEX_ORIGIN: "https://app.tryvex.cc", OAUTH_KV: { delete: async () => {} } },
+    mcp: { waitForConnections: async () => {}, callTool: async () => ({ content: [] }) },
+    addMcpServer: async () => ({ id: "unused" }),
+    removeMcpServer: async () => {},
+    getMcpServers: () => ({ servers: {}, tools: [] }),
+    listSkills: () => [],
+    storeInstalledSkill: () => "unused",
+    key: async () => key,
+    openingKeys,
+    pluginServerId: () => null,
+    runNativeTool,
+  } as unknown as HubConnectorsDependencies
+
+  const connectors = new HubConnectors(deps)
+
+  connectors.setBotServers({ botId: BOT_ID, serverIds: [serverId] })
+
+  const replaceGrant = () => {
+    storage.sql.exec(
+      "UPDATE mcp_grants SET ciphertext = ?, iv = ? WHERE server_id = ?",
+      new Uint8Array([1, 2, 3]).buffer,
+      new Uint8Array(12).buffer,
+      serverId,
+    )
+  }
+
+  return { calls, connectors, replaceGrant }
+}
+
+test("native dispatch accepts the exact current sealed grant version", async () => {
+  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+    "encrypt",
+    "decrypt",
+  ])
+  const { calls, connectors } = await nativeHub(key, async () => [key])
+
+  const result = await connectors.callMcpTool(BOT_ID, {
+    serverId: "native-gmail",
+    toolName: "list_messages",
+    argsJson: "{}",
+  })
+
+  expect(result.text).toBe("fixture result")
+  expect(calls).toEqual([
+    { connector: "gmail", tool: "list_messages", token: "dummy-access-token" },
+  ])
+})
+
+test("a successful old-key reseal carries the newly committed grant version", async () => {
+  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+    "encrypt",
+    "decrypt",
+  ])
+  const oldKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+    "encrypt",
+    "decrypt",
+  ])
+  const { calls, connectors } = await nativeHub(key, async () => [key, oldKey], oldKey)
+
+  const result = await connectors.callMcpTool(BOT_ID, {
+    serverId: "native-gmail",
+    toolName: "list_messages",
+    argsJson: "{}",
+  })
+
+  expect(result.text).toBe("fixture result")
+  expect(calls).toEqual([
+    { connector: "gmail", tool: "list_messages", token: "dummy-access-token" },
+  ])
+})
+
+test("a grant replaced while opening fails closed before native dispatch", async () => {
+  const opening = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  const grantKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+    "encrypt",
+    "decrypt",
+  ])
+  const { calls, connectors, replaceGrant } = await nativeHub(grantKey, async () => {
+    opening.resolve()
+    await resume.promise
+
+    return [grantKey]
+  })
+  const result = connectors
+    .callMcpTool(BOT_ID, {
+      serverId: "native-gmail",
+      toolName: "list_messages",
+      argsJson: "{}",
+    })
+    .catch((cause: unknown) => errorMessage(cause, "no error"))
+
+  await opening.promise
+  replaceGrant()
+  resume.resolve()
+
+  expect(await result).toContain("sign-in changed before the tool could start")
+  expect(calls).toEqual([])
+})
 
 test.each(["server", "tool"])(
   "revoking the %s while MCP connects prevents dispatch",
