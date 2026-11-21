@@ -22,13 +22,13 @@ import type { z } from "zod"
 
 import { type RunnerRegistry, tooOld } from "./registry"
 
-interface PendingRead<T> {
+interface PendingReply<T> {
   runnerId: string
   resolve: (value: T) => void
   reject: (error: Error) => void
 }
 
-interface RunnerRead {
+interface RunnerReplySetup {
   requestId: string
   runnerId: string
   timeoutMs: number
@@ -36,13 +36,13 @@ interface RunnerRead {
   sendError: string
 }
 
-/** Owns reply, timeout, and synchronous send failure for one read-only request. */
-function runnerRead<T>(
-  pending: Map<string, PendingRead<T>>,
-  read: RunnerRead,
+/** Owns reply, timeout, and synchronous send failure for one request. Never resends it. */
+function runnerReply<T>(
+  pending: Map<string, PendingReply<T>>,
+  request: RunnerReplySetup,
   send: () => void,
 ): Promise<T> {
-  const { requestId, runnerId, timeoutMs, timeoutError, sendError } = read
+  const { requestId, runnerId, timeoutMs, timeoutError, sendError } = request
 
   return new Promise<T>((resolve, reject) => {
     let timeout: ReturnType<typeof setTimeout> | undefined
@@ -53,7 +53,7 @@ function runnerRead<T>(
       return pending.delete(requestId)
     }
 
-    const reply: PendingRead<T> = {
+    const reply: PendingReply<T> = {
       runnerId,
       resolve: (value) => {
         if (retire()) resolve(value)
@@ -74,13 +74,10 @@ function runnerRead<T>(
   })
 }
 
-interface PendingRestore {
-  resolve: (result: RestoreResult) => void
-  reject: (error: Error) => void
-}
-
 /** How long a restore waits for the runner's answer. */
 const RESTORE_ANSWER_MS = 60_000
+const RESTORE_UNCONFIRMED =
+  "The runner could not confirm the restore. Check the files before retrying."
 
 /** How long a desktop app has to load and measure a view. */
 const PREVIEW_ANSWER_MS = 30_000
@@ -145,11 +142,11 @@ interface PendingObsidian {
 
 /** Correlates non-turn requests with runner replies and enforces capability and timeout policy. */
 export class RunnerRequests {
-  private readonly modelRequests = new Map<string, PendingRead<AcpModel[]>>()
+  private readonly modelRequests = new Map<string, PendingReply<AcpModel[]>>()
   /** Restores sent to a runner, waiting for its `files.restored`, by request id. */
-  private readonly restoreRequests = new Map<string, PendingRestore>()
+  private readonly restoreRequests = new Map<string, PendingReply<RestoreResult>>()
   /** Views sent to a desktop app to check, waiting for its `view.previewed`, by request id. */
-  private readonly previewRequests = new Map<string, PendingRead<ViewPreview>>()
+  private readonly previewRequests = new Map<string, PendingReply<ViewPreview>>()
   /** Local auto-200m-2 permission reviews waiting for `guard.reviewed`, by request id. */
   private readonly guardRequests = new Map<string, PendingGuard>()
   /** Other requests sent to a runner (folder listings), waiting for its answer, by request id. */
@@ -182,10 +179,10 @@ export class RunnerRequests {
       case "files.restored": {
         const request = this.restoreRequests.get(message.requestId)
 
-        this.restoreRequests.delete(message.requestId)
+        if (!request || request.runnerId !== runnerId) break
 
-        if (message.result) request?.resolve(message.result)
-        else request?.reject(new Error(message.error ?? "The runner could not restore the files"))
+        if (message.result) request.resolve(message.result)
+        else request.reject(new Error(message.error ?? "The runner could not restore the files"))
 
         break
       }
@@ -259,7 +256,7 @@ export class RunnerRequests {
   listModels(runnerId: string, engineId: RunnerEngine): Promise<AcpModel[]> {
     const requestId = crypto.randomUUID()
 
-    return runnerRead(
+    return runnerReply(
       this.modelRequests,
       {
         requestId,
@@ -304,13 +301,17 @@ export class RunnerRequests {
 
     if (project) message.project = project
 
-    return new Promise<RestoreResult>((resolve, reject) => {
-      this.restoreRequests.set(requestId, { resolve, reject })
-      this.send(runnerId, message)
-      setTimeout(() => {
-        if (this.restoreRequests.delete(requestId)) reject(new Error("The runner did not answer"))
-      }, RESTORE_ANSWER_MS)
-    })
+    return runnerReply(
+      this.restoreRequests,
+      {
+        requestId,
+        runnerId,
+        timeoutMs: RESTORE_ANSWER_MS,
+        timeoutError: RESTORE_UNCONFIRMED,
+        sendError: RESTORE_UNCONFIRMED,
+      },
+      () => this.send(runnerId, message),
+    )
   }
 
   /**
@@ -430,7 +431,7 @@ export class RunnerRequests {
 
     const requestId = crypto.randomUUID()
 
-    return runnerRead(
+    return runnerReply(
       this.previewRequests,
       {
         requestId,

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { RunnerSummary, type ToRunner } from "@vex/core/protocol/runner"
+import { RunnerRestoreInput, RunnerSummary, type ToRunner } from "@vex/core/protocol/runner"
 
 import { RunnerRequests } from "./requests"
 
@@ -164,4 +164,39 @@ test("model and preview reads cleanly reject a send failure and can run again", 
   )
   expect(await models).toEqual([])
   expect(await preview).toEqual(report)
+})
+
+test("a disconnected restore reports an uncertain result without retrying", async () => {
+  let offline = true
+  const sent: ToRunner[] = []
+  const requests = new RunnerRequests(
+    { rows: () => [], capable: () => true, listRunners: () => [] },
+    () => true,
+    (_runnerId, message) => {
+      sent.push(message)
+
+      if (offline) throw new Error("Socket send failed")
+    },
+  )
+  const input = RunnerRestoreInput.parse({
+    runnerId: "runner",
+    folder: "bot-1",
+    ref: "refs/vex/undo",
+  })
+  const first = await requests.restoreFiles(input).catch((cause: Error) => cause.message)
+
+  expect(first).toBe("The runner could not confirm the restore. Check the files before retrying.")
+  expect(sent).toHaveLength(1)
+  offline = false
+
+  const again = requests.restoreFiles(input)
+  const message = sent.at(-1)
+
+  if (message?.type !== "files.restore") throw new Error("Expected a restore")
+
+  requests.handle(
+    { type: "files.restored", requestId: message.requestId, result: { restored: 1, removed: 0 } },
+    "runner",
+  )
+  expect(await again).toEqual({ restored: 1, removed: 0 })
 })
