@@ -577,6 +577,8 @@ export class UserHub extends Agent<Env> {
       waitUntil: (task) => this.ctx.waitUntil(task),
       getApiKey: (provider) => this.credentials.getApiKey(provider),
       setApiKey: (input) => this.credentials.setApiKey(input),
+      codexLoginRevision: () => this.credentials.codexLoginRevision(),
+      acceptCodexLogin: (attempt, file) => this.credentials.acceptCodexLogin(attempt, file),
       customProvider: () => this.credentials.customProvider(),
       customCredential: () => this.credentials.customCredential(),
     }))
@@ -1477,16 +1479,23 @@ export class UserHub extends Agent<Env> {
     return this.credentials.setApiKey(parsed)
   }
 
-  /**
-   * A CLI rewrote its own login (it rotates its refresh token): store the new one in place of the
-   * old, nothing else. DO RPC from the Sandbox after every CLI process.
-   */
-  async resealLogin(input: SetApiKeyInput): Promise<void> {
+  /** Older sandbox workers have no source binding. Keep the existing key instead of guessing. */
+  resealLogin(_input: SetApiKeyInput): void {
+    // Read and write worker versions can overlap during a deployment.
+  }
+
+  /** Saves the CLI refresh only if the currently stored key matches the source used at launch. */
+  async resealLoginIfCurrent(input: SetApiKeyInput, previousHash: string): Promise<boolean> {
     const parsed = SetApiKeyInput.parse(input)
 
-    if (parsed.provider === "codex-auth" || parsed.provider === "claude-auth") {
-      await this.credentials.resealLogin(parsed)
-    }
+    if (parsed.provider !== "codex-auth" && parsed.provider !== "claude-auth") return false
+
+    const hash = z
+      .string()
+      .regex(/^[a-f0-9]{64}$/u)
+      .safeParse(previousHash)
+
+    return hash.success ? this.credentials.resealLogin(parsed, hash.data) : false
   }
 
   @callable()

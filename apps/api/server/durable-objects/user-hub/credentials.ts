@@ -3,6 +3,7 @@ import { ENGINES, type EngineProfile } from "@vex/core/engines/catalog"
 import { CUSTOM_ENGINE_ID } from "@vex/core/engines/catalog"
 import type { CustomProviderInput, CustomProviderSummary } from "@vex/core/engines/custom-provider"
 import { hasKey, isNonEmptyString } from "@vex/core/utils/guards"
+import { sha256Text } from "@vex/core/utils/hash"
 import type { RemoveApiKeyInput, SetApiKeyInput } from "@vex/core/vault/key-schema"
 import {
   ApiKeyProvider,
@@ -16,8 +17,19 @@ import { deriveUserKey } from "@vex/server/vault/user-key"
 import type { Agent } from "agents"
 import { z } from "zod"
 
+import type { DeviceLoginAttempt } from "../sandbox/login"
+
 /** Sealed-context prefix for the custom endpoint, so its row opens nowhere else. */
 const CUSTOM_CONTEXT = "custom_provider"
+const CODEX_LOGIN_PROVIDER = "codex-auth"
+
+interface CodexLoginFence {
+  revision: number
+  accepted_attempt: string | null
+}
+
+/** Result of checking or durably accepting one hosted device sign-in. */
+export type DeviceLoginAcceptance = "pending" | "done" | "superseded"
 
 type RowId = string | number
 
@@ -222,25 +234,128 @@ export class HubCredentials {
       key.slice(-4),
     )
 
-    // A new key or login can see other models: drop the old lists, and fetch a CLI's list now so
-    // the bot's model picker is ready by the time the user opens it.
+    this.refreshKeyModels(provider)
+
+    return summary
+  }
+
+  private refreshKeyModels(provider: ApiKeyProvider): void {
+    // A new key or login can see other models: drop the old lists and refresh the CLI's list.
     for (const engine of ENGINES.filter((candidate) => candidate.keyProvider === provider)) {
       this.deps.sql`DELETE FROM model_lists WHERE engine_id = ${engine.id}`
 
       if (engine.kind === "cli") this.deps.refreshModels(engine)
     }
+  }
 
-    return summary
+  /** Fences an in-flight sign-in against credential replacement or removal. */
+  codexLoginRevision(): number {
+    return this.codexLoginFence().revision
+  }
+
+  /** Replays a saved attempt or commits the sealed login and its receipt in one transaction. */
+  async acceptCodexLogin(
+    attempt: DeviceLoginAttempt,
+    loginFile: string | null,
+  ): Promise<DeviceLoginAcceptance> {
+    const before = this.codexLoginStatus(attempt)
+
+    if (before !== "pending" || loginFile === null) return before
+
+    const sealed = await seal(await this.key(), loginFile, `api_keys:${CODEX_LOGIN_PROVIDER}`)
+    const summary: ApiKeySummary = {
+      provider: CODEX_LOGIN_PROVIDER,
+      last4: loginFile.slice(-4),
+      addedAt: Date.now(),
+    }
+    let saved = false
+    const status = this.deps.storage.transactionSync<DeviceLoginAcceptance>(() => {
+      const current = this.codexLoginStatus(attempt)
+
+      if (current !== "pending") return current
+
+      this.writeSealedKey(summary, sealed)
+      this.advanceCodexLoginFence(attempt.id)
+      saved = true
+
+      return "done"
+    })
+
+    if (saved) this.refreshKeyModels(CODEX_LOGIN_PROVIDER)
+
+    return status
+  }
+
+  private codexLoginStatus(attempt: DeviceLoginAttempt): DeviceLoginAcceptance {
+    const fence = this.codexLoginFence()
+
+    if (fence.accepted_attempt === attempt.id) return "done"
+
+    if (fence.revision !== attempt.revision || attempt.expiresAt <= Date.now()) return "superseded"
+
+    return "pending"
+  }
+
+  private codexLoginFence(): CodexLoginFence {
+    const [fence] = this.deps.sql<CodexLoginFence>`
+      SELECT revision, accepted_attempt FROM codex_login_fence WHERE id = 1`
+
+    if (!fence) throw new Error("Could not verify sign-in state")
+
+    return fence
+  }
+
+  private advanceCodexLoginFence(acceptedAttempt: string | null): void {
+    this.deps.sql`
+      UPDATE codex_login_fence
+      SET revision = revision + 1, accepted_attempt = ${acceptedAttempt} WHERE id = 1`
   }
 
   /**
    * A CLI rewrote its own login (it rotates its refresh token): store the new one in place of the
    * old, nothing else. DO RPC from the Sandbox after every CLI process.
    */
-  async resealLogin(input: SetApiKeyInput): Promise<void> {
+  async resealLogin(input: SetApiKeyInput, previousHash: string): Promise<boolean> {
     const { provider, key } = input
+    const context = `api_keys:${provider}`
 
-    await this.storeKey(provider, key)
+    for (let retry = 0; retry < 2; retry += 1) {
+      const [row] = ApiKeyRow.array().parse(
+        this.deps.sql`SELECT * FROM api_keys WHERE provider = ${provider}`,
+      )
+
+      if (!row) return false
+
+      const { plaintext } = await openWithAny(
+        await this.openingKeys(),
+        { ciphertext: row.ciphertext, iv: row.iv },
+        context,
+      )
+
+      if (plaintext.trim() === key.trim()) return true
+
+      const currentHash = await sha256Text(plaintext.trim())
+
+      if (currentHash !== previousHash) return false
+
+      const next = await seal(await this.key(), key, context)
+
+      // Master-key rotation can change the seal without changing the credential.
+      const updated = this.deps.storage.sql.exec(
+        `UPDATE api_keys SET ciphertext = ?, iv = ?, last4 = ?
+         WHERE provider = ? AND ciphertext = ? AND iv = ?`,
+        next.ciphertext,
+        next.iv,
+        key.slice(-4),
+        provider,
+        row.ciphertext,
+        row.iv,
+      )
+
+      if (updated.rowsWritten === 1) return true
+    }
+
+    throw new Error("Could not confirm the saved sign-in. Try again.")
   }
 
   async storeKey(
@@ -251,18 +366,26 @@ export class HubCredentials {
     const sealed = await seal(await this.key(), key, `api_keys:${provider}`)
     const summary: ApiKeySummary = { provider, last4, addedAt: Date.now() }
 
+    this.deps.storage.transactionSync(() => {
+      this.writeSealedKey(summary, sealed)
+
+      if (provider === CODEX_LOGIN_PROVIDER) this.advanceCodexLoginFence(null)
+    })
+
+    return summary
+  }
+
+  private writeSealedKey(summary: ApiKeySummary, sealed: Sealed): void {
     this.deps.storage.sql.exec(
       `INSERT INTO api_keys (provider, ciphertext, iv, last4, added_at) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT (provider) DO UPDATE SET
           ciphertext = excluded.ciphertext, iv = excluded.iv, last4 = excluded.last4, added_at = excluded.added_at`,
-      provider,
+      summary.provider,
       sealed.ciphertext,
       sealed.iv,
       summary.last4,
       summary.addedAt,
     )
-
-    return summary
   }
 
   /** Stores the user's own endpoint: its URL, its model and its key, sealed together. */
@@ -359,6 +482,8 @@ export class HubCredentials {
 
     this.deps.storage.transactionSync(() => {
       this.deps.sql`DELETE FROM api_keys WHERE provider = ${provider}`
+
+      if (provider === CODEX_LOGIN_PROVIDER) this.advanceCodexLoginFence(null)
 
       for (const engine of ENGINES) {
         if (engine.keyProvider === provider) {

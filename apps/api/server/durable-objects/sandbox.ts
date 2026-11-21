@@ -4,6 +4,7 @@ import { isUndefined } from "@vex/core/utils/guards"
 import type { AcpBridge } from "@vex/engines/acp-client"
 import { getAgentByName } from "agents"
 import { DurableObject } from "cloudflare:workers"
+import { z } from "zod"
 
 import { SandboxContainer } from "./sandbox/container"
 import { sandboxDeliveries } from "./sandbox/deliveries"
@@ -30,7 +31,7 @@ export class Sandbox extends DurableObject<Env> {
   private readonly execution = new SandboxExecution(
     this.container,
     sandboxDeliveries(this.ctx.storage),
-    (engineId, login) => this.resealLogin(engineId, login),
+    (engineId, login, previousHash) => this.resealLogin(engineId, login, previousHash),
   )
 
   /** Whether this Worker has a CLI image configured, without starting the container. */
@@ -43,9 +44,16 @@ export class Sandbox extends DurableObject<Env> {
     return this.container.check()
   }
 
-  /** Starts or resumes the vendor's sign-in flow. */
-  startLogin(engineId: string) {
-    return this.login.startLogin(engineId)
+  /** Refuses an older caller that cannot acknowledge a completed handoff. */
+  startLogin(_engineId: string): never {
+    throw new Error("Sign-in is updating. Try again in a moment.")
+  }
+
+  /** Starts or resumes a device sign-in bound to the hub's current credential revision. */
+  startDeviceLogin(revision: number) {
+    const parsed = z.number().int().nonnegative().parse(revision)
+
+    return this.login.startLogin("codex", parsed)
   }
 
   /** Completes a paste-back sign-in without retaining its credentials. */
@@ -53,9 +61,24 @@ export class Sandbox extends DurableObject<Env> {
     return this.login.submitLoginCode(code)
   }
 
-  /** Collects completed credentials once for the hub to seal. */
+  /** Refuses destructive reads from an older hub during a version change. */
   collectLogin() {
+    return {
+      status: { state: "failed", error: "Sign-in is updating. Try again." },
+      loginFile: null,
+    }
+  }
+
+  /** Reads a completed device sign-in for the hub to accept. */
+  collectDeviceLogin() {
     return this.login.collectLogin()
+  }
+
+  /** Clears temporary device sign-in contents only after the hub's decision. */
+  finishLogin(attemptId: string) {
+    const parsed = z.uuid().parse(attemptId)
+
+    return this.login.finishLogin(parsed)
   }
 
   /** Executes a bounded watch command without credentials. */
@@ -96,14 +119,19 @@ export class Sandbox extends DurableObject<Env> {
    * execution calls it after every CLI process that rewrote its login: turns, failed turns and
    * model listings.
    */
-  private async resealLogin(engineId: string, login: string): Promise<void> {
+  private async resealLogin(
+    engineId: string,
+    login: string,
+    previousHash: string,
+  ): Promise<boolean> {
     const userId = this.ctx.id.name
     const provider = engineById(engineId)?.keyProvider
 
-    if (isUndefined(userId) || (provider !== "codex-auth" && provider !== "claude-auth")) return
+    if (isUndefined(userId) || (provider !== "codex-auth" && provider !== "claude-auth"))
+      return false
 
     const hub = await getAgentByName(this.env.USER_HUB, userId)
 
-    await hub.resealLogin({ provider, key: login })
+    return hub.resealLoginIfCurrent({ provider, key: login }, previousHash)
   }
 }

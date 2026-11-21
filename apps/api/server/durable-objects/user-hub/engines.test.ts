@@ -57,6 +57,10 @@ function enginesFor(
     setApiKey: () => {
       throw new Error("Unexpected credential write")
     },
+    codexLoginRevision: () => 0,
+    acceptCodexLogin: () => {
+      throw new Error("Unexpected device sign-in")
+    },
     getApiKey,
     customCredential,
     customProvider,
@@ -146,6 +150,10 @@ function enginesRecording(db: ReturnType<typeof fixture>) {
     },
     setApiKey: () => {
       throw new Error("Unexpected credential write")
+    },
+    codexLoginRevision: () => 0,
+    acceptCodexLogin: () => {
+      throw new Error("Unexpected device sign-in")
     },
     getApiKey: async () => null,
     customCredential: async () => null,

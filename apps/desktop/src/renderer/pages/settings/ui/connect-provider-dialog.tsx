@@ -27,7 +27,7 @@ import { IconTooltip } from "@/shared/ui/tooltip"
 type SignIn =
   | { kind: "idle" }
   | { kind: "starting" }
-  | { kind: "waiting"; prompt: LoginPrompt }
+  | { kind: "waiting"; prompt: LoginPrompt; reconnecting?: boolean }
   | { kind: "submitting"; prompt: LoginPrompt }
   | { kind: "failed"; text: string }
 
@@ -105,9 +105,25 @@ export function ConnectProviderDialog({
       else if (result.state === "failed") setSignIn({ kind: "failed", text: result.error })
       else if (result.state === "none") {
         setSignIn({ kind: "failed", text: "The sign-in stopped. Start again." })
+      } else {
+        setSignIn((current) =>
+          current.kind === "waiting" && current.reconnecting
+            ? { kind: "waiting", prompt: current.prompt }
+            : current,
+        )
       }
-    } catch (cause) {
-      if (!stale()) setSignIn({ kind: "failed", text: errorMessage(cause, "Sign-in failed") })
+    } catch {
+      if (stale()) return
+
+      setSignIn((current) => {
+        if (current.kind !== "waiting") return current
+
+        if (current.prompt.expiresAt <= Date.now()) {
+          return { kind: "failed", text: "The sign-in expired. Start again." }
+        }
+
+        return current.reconnecting ? current : { ...current, reconnecting: true }
+      })
     }
   }
 
@@ -233,6 +249,11 @@ export function ConnectProviderDialog({
                     <Loader2 className="animate-spin" aria-hidden="true" />
                     Opening the sign-in…
                   </p>
+                ) : null}
+                {signIn.kind === "waiting" && signIn.reconnecting ? (
+                  <output className="text-sm text-muted-foreground">
+                    Could not check sign-in yet. Trying again…
+                  </output>
                 ) : null}
                 {signIn.kind === "waiting" && signIn.prompt.kind === "device" ? (
                   <DeviceCodeSteps prompt={signIn.prompt} />

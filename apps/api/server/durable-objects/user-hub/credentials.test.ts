@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test"
 
 import { BrowserProfile } from "@vex/core/browser/browser-profile"
+import { errorMessage } from "@vex/core/shared/errors"
+import { sha256Text } from "@vex/core/utils/hash"
 import { ApiKeyRow, BrowserSiteRow, USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { openWithAny } from "@vex/server/vault/sealing"
@@ -262,6 +264,98 @@ test("a custom endpoint keeps its URL and key together, and only that URL", asyn
 
     credentials.removeCustomProvider()
     expect(await credentials.customCredential()).toBeNull()
+  } finally {
+    close()
+  }
+})
+
+test("a hosted sign-in can retry a failed save and replay durable acceptance without writing again", async () => {
+  const { storage, close } = sqliteStorage()
+
+  try {
+    applyMigrations(storage, USER_HUB_MIGRATIONS)
+
+    let failing = true
+    let refreshed = 0
+    const credentials = new HubCredentials({
+      name: "test-user",
+      sql: hubSql(storage),
+      storage: {
+        sql: storage.sql,
+        transactionSync: (run) => {
+          if (failing) throw new Error("Storage unavailable")
+
+          return storage.transactionSync(run)
+        },
+      },
+      env: { MASTER_KEY: Buffer.alloc(32, 3).toString("base64") },
+      verifyMcpTokens: emptyMcpRotation,
+      refreshModels: () => {
+        refreshed += 1
+      },
+      checkKey: async () => null,
+    })
+    const attempt = {
+      id: "attempt-1",
+      revision: credentials.codexLoginRevision(),
+      expiresAt: Date.now() + 60_000,
+    }
+
+    const failed = await credentials
+      .acceptCodexLogin(attempt, "synthetic login")
+      .catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))
+
+    expect(failed).toBe("Storage unavailable")
+    expect(await credentials.getApiKey("codex-auth")).toBeNull()
+
+    failing = false
+    expect(await credentials.acceptCodexLogin(attempt, "synthetic login")).toBe("done")
+    expect(await credentials.acceptCodexLogin(attempt, null)).toBe("done")
+    expect(await credentials.acceptCodexLogin(attempt, "replayed content")).toBe("done")
+    expect(await credentials.getApiKey("codex-auth")).toBe("synthetic login")
+    const oldHash = await sha256Text("synthetic login")
+
+    await credentials.resealLogin({ provider: "codex-auth", key: "refreshed login" }, oldHash)
+    expect(await credentials.acceptCodexLogin({ ...attempt, expiresAt: 0 }, null)).toBe("done")
+    expect(await credentials.getApiKey("codex-auth")).toBe("refreshed login")
+    expect(refreshed).toBe(1)
+  } finally {
+    close()
+  }
+})
+
+test("a stale hosted sign-in does not replace a newer key or reopen a cleared slot", async () => {
+  const { storage, close } = sqliteStorage()
+
+  try {
+    applyMigrations(storage, USER_HUB_MIGRATIONS)
+
+    const credentials = new HubCredentials({
+      name: "test-user",
+      sql: hubSql(storage),
+      storage,
+      env: { MASTER_KEY: Buffer.alloc(32, 3).toString("base64") },
+      verifyMcpTokens: emptyMcpRotation,
+      refreshModels: () => {},
+      checkKey: async () => null,
+    })
+    const attempt = {
+      id: "attempt-1",
+      revision: credentials.codexLoginRevision(),
+      expiresAt: Date.now() + 60_000,
+    }
+
+    await credentials.setApiKey({ provider: "codex-auth", key: "newer login" })
+
+    expect(await credentials.acceptCodexLogin(attempt, "older login")).toBe("superseded")
+    const oldHash = await sha256Text("older login")
+
+    await credentials.resealLogin({ provider: "codex-auth", key: "old refresh" }, oldHash)
+    expect(await credentials.getApiKey("codex-auth")).toBe("newer login")
+    credentials.removeApiKey({ provider: "codex-auth" })
+    await credentials.resealLogin({ provider: "codex-auth", key: "old refresh" }, oldHash)
+    expect(await credentials.acceptCodexLogin(attempt, "older login")).toBe("superseded")
+    expect(await credentials.getApiKey("codex-auth")).toBeNull()
   } finally {
     close()
   }

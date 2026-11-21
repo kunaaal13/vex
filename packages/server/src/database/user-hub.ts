@@ -419,6 +419,12 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     BEGIN SELECT RAISE(ABORT, 'Project ids are never reused'); END`,
   `CREATE TRIGGER projects_high_water AFTER INSERT ON projects
     BEGIN UPDATE project_id_high_water SET last_id = MAX(last_id, NEW.id); END`,
+  `CREATE TABLE codex_login_fence (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    revision INTEGER NOT NULL,
+    accepted_attempt TEXT
+  )`,
+  `INSERT INTO codex_login_fence (id, revision) VALUES (1, 0)`,
 ]
 
 /** SQL for a new bot's id: one past every bot id ever handed out, so a deleted bot's never returns. */

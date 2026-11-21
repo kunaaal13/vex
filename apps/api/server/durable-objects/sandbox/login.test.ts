@@ -3,12 +3,13 @@ import { expect, test } from "bun:test"
 import type { LoginPrompt } from "@vex/core/engines/cli-login"
 import { errorMessage } from "@vex/core/shared/errors"
 
-import { SandboxLogin } from "./login"
+import { type DeviceLoginAttempt, SandboxLogin } from "./login"
 
 function loginWithOutput(chunks: string[], keepOpen = false) {
   let stopped = false
-  let stored: { engineId: string; prompt: LoginPrompt } | undefined
+  let stored: { engineId: string; prompt: LoginPrompt; attempt?: DeviceLoginAttempt } | undefined
   let launches = 0
+  let readyFile: string | null = null
   const encoder = new TextEncoder()
 
   function inContainer(): ExecProcess {
@@ -39,7 +40,17 @@ function loginWithOutput(chunks: string[], keepOpen = false) {
 
   const login = new SandboxLogin(
     {
-      run: async () => "",
+      run: async (cmd) => {
+        if (cmd[0] === "cat") {
+          if (readyFile === null) throw new Error("Not ready")
+
+          return readyFile
+        }
+
+        if (cmd[0] === "rm") readyFile = null
+
+        return ""
+      },
       container: async () => ({
         exec: async () => {
           launches += 1
@@ -68,6 +79,9 @@ function loginWithOutput(chunks: string[], keepOpen = false) {
     stopped: () => stopped,
     saved: () => stored !== undefined,
     launches: () => launches,
+    completeWith: (file: string) => {
+      readyFile = file
+    },
   }
 }
 
@@ -133,4 +147,35 @@ test("a shared launch failure leaves a fresh sign-in free to start", async () =>
 
   expect(retry).toBe("Sign-in did not start. Try again.")
   expect(launches()).toBe(2)
+})
+
+test("collection keeps a completed sign-in until the hub acknowledges that attempt", async () => {
+  const { login, completeWith } = loginWithOutput([
+    "Open https://example.com/device and enter TEST-CODE\n",
+  ])
+
+  await login.startLogin("codex", 7)
+  completeWith("synthetic provider result")
+
+  const first = await login.collectLogin()
+
+  expect(first.loginFile).toBe("synthetic provider result")
+  expect(first.attempt?.revision).toBe(7)
+  expect(await login.collectLogin()).toEqual(first)
+
+  if (!first.attempt) throw new Error("Expected a sign-in attempt")
+
+  await login.finishLogin(first.attempt.id)
+  await login.finishLogin(first.attempt.id)
+
+  const replay = await login.collectLogin()
+
+  expect(replay.loginFile).toBeNull()
+  expect(replay.attempt).toEqual(first.attempt)
+
+  await login.startLogin("codex", 7)
+
+  const newLogin = await login.collectLogin()
+
+  expect(newLogin.attempt?.id).not.toBe(first.attempt.id)
 })

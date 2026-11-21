@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 
 import { errorMessage } from "@vex/core/utils/errors"
+import { sha256Text } from "@vex/core/utils/hash"
 
 import { SandboxExecution, type SandboxTurn } from "./execution"
 
@@ -34,7 +35,7 @@ test("stop during container setup prevents launching and releases model-list adm
     ...files,
     container: () => ready.promise,
   }
-  const execution = new SandboxExecution(container, deliveries, async () => {})
+  const execution = new SandboxExecution(container, deliveries, async () => true)
   const running = execution.runAcpTurn(turn, bridge)
 
   expect(
@@ -73,7 +74,7 @@ test("failed workspace preparation releases cancellation and model-list state", 
       },
     },
     deliveries,
-    async () => {},
+    async () => true,
   )
 
   expect(
@@ -150,7 +151,7 @@ test("a second turn on the same engine waits instead of rewriting the running tu
     return first.promise
   })
 
-  const execution = new SandboxExecution(container, deliveries, async () => {})
+  const execution = new SandboxExecution(container, deliveries, async () => true)
   const running = execution.runAcpTurn({ ...turn, skills: [skill("first")] }, bridge)
 
   await launched.promise
@@ -182,7 +183,7 @@ test("a stopped turn leaves the engine's queue without waiting for the running t
     return first.promise
   })
 
-  const execution = new SandboxExecution(container, deliveries, async () => {})
+  const execution = new SandboxExecution(container, deliveries, async () => true)
   const running = execution.runAcpTurn(turn, bridge)
 
   await launched.promise
@@ -214,6 +215,8 @@ test("a turn queued with a login another turn refreshed starts from the refreshe
 
   const execution = new SandboxExecution(container, deliveries, async (_engineId, content) => {
     sealed.push(content)
+
+    return true
   })
 
   await execution.runAcpTurn(login, bridge).catch(() => undefined)
@@ -224,4 +227,49 @@ test("a turn queued with a login another turn refreshed starts from the refreshe
   expect(launches).toBe(2)
   expect(container.written.get(auth)).toBe("login-2")
   expect(sealed).toEqual(["login-2"])
+})
+
+interface LoginSaveAttempt {
+  content: string
+  previous: string
+}
+
+test("a later launch retries the same login refresh after a temporary save failure", async () => {
+  const auth = "/home/agent/.codex/auth.json"
+  const login = {
+    ...turn,
+    credentials: { codexAuth: "original login" },
+  }
+  const attempts: LoginSaveAttempt[] = []
+  let launches = 0
+  const container = fileContainer(async () => {
+    launches += 1
+
+    if (launches === 1) container.written.set(auth, "refreshed login")
+
+    return exitedCli()
+  })
+  const execution = new SandboxExecution(
+    container,
+    deliveries,
+    async (_engine, content, previous) => {
+      attempts.push({ content, previous })
+
+      if (attempts.length === 1) throw new Error("Temporary save failure")
+
+      return true
+    },
+  )
+
+  await execution.runAcpTurn(login, bridge).catch(() => undefined)
+  await execution.runAcpTurn({ ...login, stopKey: "other:turn" }, bridge).catch(() => undefined)
+
+  const previous = await sha256Text("original login")
+
+  expect(launches).toBe(2)
+  expect(attempts).toEqual([
+    { content: "refreshed login", previous },
+    { content: "refreshed login", previous },
+  ])
+  expect(container.written.get(auth)).toBe("refreshed login")
 })

@@ -3,6 +3,7 @@ import type { DeliveryLog } from "@vex/core/engines/delivery"
 import { CheckpointRef, type RestoreResult } from "@vex/core/engines/events"
 import { isSafeSkillPath } from "@vex/core/skills/skill-bundle"
 import { errorMessage } from "@vex/core/utils/errors"
+import { sha256Text } from "@vex/core/utils/hash"
 import {
   type AcpBridge,
   type AcpModel,
@@ -54,7 +55,7 @@ function checkpointPlace(cwd: string): CheckpointPlace {
 }
 
 /** Persists a login a CLI rewrote (its rotated refresh token) back to the user's vault. */
-type ResealLogin = (engineId: string, login: string) => Promise<void>
+type ResealLogin = (engineId: string, login: string, previousHash: string) => Promise<boolean>
 
 /** A file a CLI launch writes; `login` marks one the CLI may rewrite when it refreshes. */
 type LaunchFile = AcpLaunch["files"][number]
@@ -63,6 +64,11 @@ type LaunchFile = AcpLaunch["files"][number]
 interface LoginRefresh {
   fresh: string
   stale: Set<string>
+}
+
+interface LoginTransition {
+  previous: string
+  fresh: string
 }
 
 interface ExecutionContainer extends Pick<
@@ -85,6 +91,7 @@ export class SandboxExecution {
   private readonly engineQueues = new Map<string, Promise<void>>()
   /** Logins CLIs refreshed here, by engine, so a turn opened with an older copy gets the newest. */
   private readonly logins = new Map<string, LoginRefresh>()
+  private readonly pendingLoginRefreshes = new Map<string, LoginTransition>()
 
   constructor(
     private readonly container: ExecutionContainer,
@@ -306,6 +313,8 @@ export class SandboxExecution {
 
   /** Writes a launch's files, swapping a login another CLI here already replaced for the newest. */
   private async writeLaunchFiles(engineId: string, launch: AcpLaunch): Promise<LaunchFile[]> {
+    if (launch.files.some((file) => file.login)) await this.persistLoginRefresh(engineId)
+
     const refresh = this.logins.get(engineId)
     const files = launch.files.map((file) =>
       file.login && refresh?.stale.has(file.content) ? { ...file, content: refresh.fresh } : file,
@@ -328,12 +337,31 @@ export class SandboxExecution {
 
       if (!content?.trim() || content.trim() === file.content.trim()) continue
 
-      const refresh = this.logins.get(engineId) ?? { fresh: content, stale: new Set<string>() }
-
-      refresh.stale.add(file.content)
-      refresh.fresh = content
-      this.logins.set(engineId, refresh)
-      await this.resealLogin(engineId, content)
+      this.pendingLoginRefreshes.set(engineId, { previous: file.content, fresh: content })
+      await this.persistLoginRefresh(engineId)
     }
+  }
+
+  private async persistLoginRefresh(engineId: string): Promise<void> {
+    const pending = this.pendingLoginRefreshes.get(engineId)
+
+    if (!pending) return
+
+    const previousHash = await sha256Text(pending.previous.trim())
+    const accepted = await this.resealLogin(engineId, pending.fresh, previousHash)
+
+    this.pendingLoginRefreshes.delete(engineId)
+
+    if (!accepted) {
+      this.logins.delete(engineId)
+
+      return
+    }
+
+    const refresh = this.logins.get(engineId) ?? { fresh: pending.fresh, stale: new Set<string>() }
+
+    refresh.stale.add(pending.previous)
+    refresh.fresh = pending.fresh
+    this.logins.set(engineId, refresh)
   }
 }

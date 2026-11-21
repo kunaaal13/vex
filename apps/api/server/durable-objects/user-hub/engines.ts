@@ -43,6 +43,9 @@ import {
 } from "@vex/server/chat/engine-fallback-store"
 import type { Agent } from "agents"
 
+import type { DeviceLoginAttempt } from "../sandbox/login"
+import type { DeviceLoginAcceptance } from "./credentials"
+
 interface EngineCapabilities {
   env: Pick<Env, "SANDBOX" | "RUNNER_HUB" | "AI">
   name(): string
@@ -51,6 +54,8 @@ interface EngineCapabilities {
   waitUntil(task: Promise<void>): void
   getApiKey(provider: ApiKeyProvider): Promise<string | null>
   setApiKey(input: SetApiKeyInput): Promise<ApiKeySummary>
+  codexLoginRevision(): number
+  acceptCodexLogin(attempt: DeviceLoginAttempt, file: string | null): Promise<DeviceLoginAcceptance>
   /** The user's own endpoint, when one is stored. */
   customProvider(): CustomProviderSummary | null
   customCredential(): Promise<{ baseUrl: string; model: string; apiKey: string } | null>
@@ -80,7 +85,9 @@ export class HubEngines {
 
     if (engineId === "claude-code") throw new Error(CLAUDE_HOSTED_LOGIN_PAUSED)
 
-    return this.deps.env.SANDBOX.getByName(this.deps.name()).startLogin(engineId)
+    const revision = this.deps.codexLoginRevision()
+
+    return this.deps.env.SANDBOX.getByName(this.deps.name()).startDeviceLogin(revision)
   }
 
   /** A paste-back sign-in (Claude): types the user's code into the waiting CLI and seals the result. */
@@ -100,22 +107,32 @@ export class HubEngines {
     return status
   }
 
-  /** Polled while signing in. When the CLI has written its login, seals it like a pasted key. */
+  /** Acknowledges sandbox cleanup after the hub has durably accepted or refused this attempt. */
   async engineLoginStatus(input: EngineLoginInput): Promise<EngineLoginStatus> {
     const { engineId } = input
 
     if (engineId === "claude-code") return { state: "failed", error: CLAUDE_HOSTED_LOGIN_PAUSED }
 
-    const { status, loginFile } = await this.deps.env.SANDBOX.getByName(
-      this.deps.name(),
-    ).collectLogin()
+    const sandbox = this.deps.env.SANDBOX.getByName(this.deps.name())
+    const { status, attempt, loginFile } = await sandbox.collectDeviceLogin()
 
-    if (status.state === "done" && loginFile) {
-      await this.deps.setApiKey({ provider: "codex-auth", key: loginFile })
+    if (!attempt) return status
+
+    const decision = await this.deps.acceptCodexLogin(attempt, loginFile)
+
+    if (decision === "pending") return status
+
+    try {
+      await sandbox.finishLogin(attempt.id)
+    } catch {
+      this.deps.waitUntil(sandbox.finishLogin(attempt.id).catch(() => undefined))
     }
 
-    return status
+    if (decision === "done") return { state: "done" }
+
+    return { state: "failed", error: "The sign-in expired or was replaced. Start again." }
   }
+
   /**
    * How much of each subscription CLI's plan is used (Claude Code, Codex), read with the user's
    * sealed sign-in in Vex. Kept for {@link PLAN_USAGE_TTL_MS}; engines without a sign-in are
