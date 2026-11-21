@@ -67,7 +67,7 @@ function HiddenRange({
 
 /** The thumb's look: a white ring filled with the colour under it. */
 const THUMB =
-  "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-background shadow-control ring-1 ring-foreground/20"
+  "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-background shadow-control ring-1 ring-border-heavy"
 
 /** The square: saturation left to right, brightness bottom to top, for the current hue. */
 function SaturationArea({ hsv, onChange }: { hsv: Hsv; onChange: (next: Hsv) => void }) {

@@ -593,7 +593,9 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
     "--composer-surface": colors.surface,
 
     // The ambient texture draws in the theme's own ink, so a preset tints its own background.
-    "--dot-ink": layer(0.55),
+    // The dot field reads this token's alpha as its strength: ink washes out on a light surface,
+    // so light needs twice the ink for the same presence.
+    "--dot-ink": layer(light ? 1 : 0.5),
     "--dither-ink": layer(0.24),
 
     // Elevation.

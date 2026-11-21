@@ -129,7 +129,9 @@ export function Slider({
                   key={mark}
                   className={cn(
                     "absolute top-1/2 size-(--slider-mark) -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors duration-(--motion-popover) motion-reduce:transition-none",
-                    mark <= percent + Number.EPSILON ? "bg-background/55" : "bg-selection-emphasis",
+                    mark <= percent + Number.EPSILON
+                      ? "bg-primary-foreground/55"
+                      : "bg-selection-emphasis",
                   )}
                   style={{ left: `${mark}%` }}
                 />

@@ -32,7 +32,7 @@ export function EmptyState({
 
   return (
     <div className="relative grid flex-1 place-items-center overflow-hidden p-8">
-      <AmbientBackground dotMask="[mask-image:radial-gradient(ellipse_70%_60%_at_50%_45%,#000_25%,transparent_75%)]" />
+      <AmbientBackground />
       <div className="relative grid w-full max-w-lg justify-items-center gap-3 text-center">
         <BotAvatar avatar={bot.avatar} size={80} />
         <h2

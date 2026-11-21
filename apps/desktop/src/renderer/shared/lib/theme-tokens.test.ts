@@ -390,6 +390,38 @@ describe("theme tokens", () => {
     expect(offenders.join("\n")).toBe("")
   })
 
+  test("a fill, line or mark is a token too, and a surface stays solid", () => {
+    // The text guard above in paint form. A palette shade ignores every look and every contrast
+    // check (the runner's online dot shipped emerald-500, the usage ring red-500). A diluted line or
+    // ink wash is a value the derivation never measured, and a surface at an alpha lets the
+    // ambient texture show through the content it carries. States stay washes over their fill, so
+    // `hover:` and `focus-visible:` alphas, brand tints and full-screen overlays are left alone.
+    const palette =
+      /(?<![\w:-])(?:bg|border|ring|fill|stroke|divide|outline|from|via|to)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/
+    const dilutedLine =
+      /(?<![\w-])(?:border|divide|ring)-(?:border|foreground|muted-foreground)\/\d+/
+    const dilutedInk = /(?<![\w-])bg-muted-foreground\/\d+/
+    const seeThroughSurface =
+      /(?<![\w:-])bg-(?:background|card|control|popover)\/\d+(?![^"]*backdrop-blur)/
+    const offenders: string[] = []
+
+    for (const file of rendererSources()) {
+      const lines = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").split("\n")
+
+      for (const [index, line] of lines.entries()) {
+        const found =
+          line.match(palette) ??
+          line.match(dilutedLine) ??
+          line.match(dilutedInk) ??
+          line.match(seeThroughSurface)
+
+        if (found) offenders.push(`${file}:${index + 1}: ${found[0]}`)
+      }
+    }
+
+    expect(offenders.join("\n")).toBe("")
+  })
+
   test("on-fill ink follows the fill even when a custom theme has an unusual surface", () => {
     const base = presetColors("kriyabot", "dark")
     const pale = deriveVariables(
