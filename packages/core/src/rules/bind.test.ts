@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { standingRuleCovers } from "@vex/core/protocol/permissions"
+import { standingRuleCovers } from "@vex/core/rules/standing-match"
 
 import { bindStandingRule } from "./bind"
 
@@ -53,10 +53,12 @@ describe("bindStandingRule", () => {
       ok: true,
       toolPattern: "secret_fetch",
       targetGlobs: [],
-      category: "system_or_credentials",
+      // A bare secret_fetch is a GET, which reads; the pattern still covers its writes below.
+      category: "read_only",
     })
     expect(
-      bound.ok && standingRuleCovers(bound, "secret_fetch", { key: "K" }, "read_only", "deny"),
+      bound.ok &&
+        standingRuleCovers(bound, "secret_fetch", { key: "K" }, "system_or_credentials", "deny"),
     ).toBe(true)
   })
 

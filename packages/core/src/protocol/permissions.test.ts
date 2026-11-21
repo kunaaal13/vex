@@ -202,6 +202,13 @@ describe("standingRuleCovers", () => {
   })
 })
 
+/** A Never rule on `category` that names one target glob. */
+const denyTargets = (glob: string, category: "external_communication" | "local_work") => ({
+  category,
+  toolPattern: null,
+  targetGlobs: [glob],
+})
+
 describe("globToRegExp", () => {
   test("anchors the whole string, with * and ? wildcards and no regex surprises", () => {
     expect(globToRegExp("gmail__*").test("gmail__send")).toBe(true)
@@ -211,17 +218,12 @@ describe("globToRegExp", () => {
     expect(globMatchesText("example.com", "MAIL TO Example.com now")).toBe(true)
   })
   test("a rule for one recipient, repo, URL or path never matches a different one", () => {
-    const deny = (glob: string, category: "external_communication" | "local_work") => ({
-      category,
-      toolPattern: null,
-      targetGlobs: [glob],
-    })
     const email = { to: "mallory@example.com", body: "Tell alice@example.com the news" }
 
     // The body mentions the rule's target; the recipient is someone else.
     expect(
       standingRuleCovers(
-        deny("alice@example.com", "external_communication"),
+        denyTargets("alice@example.com", "external_communication"),
         "gmail__send",
         email,
         "external_communication",
@@ -230,7 +232,7 @@ describe("globToRegExp", () => {
     ).toBe(false)
     expect(
       standingRuleCovers(
-        deny("alice@example.com", "external_communication"),
+        denyTargets("alice@example.com", "external_communication"),
         "gmail__send",
         { to: "ALICE@example.com", body: "" },
         "external_communication",
@@ -239,7 +241,7 @@ describe("globToRegExp", () => {
     ).toBe(true)
     expect(
       standingRuleCovers(
-        deny("example.com", "external_communication"),
+        denyTargets("example.com", "external_communication"),
         "gmail__send",
         { to: "Alice <alice@example.com>" },
         "external_communication",
@@ -251,7 +253,7 @@ describe("globToRegExp", () => {
 
     expect(
       standingRuleCovers(
-        deny("acme/web", "local_work"),
+        denyTargets("acme/web", "local_work"),
         "git_push",
         repoTool,
         "local_work",
@@ -260,7 +262,7 @@ describe("globToRegExp", () => {
     ).toBe(true)
     expect(
       standingRuleCovers(
-        deny("acme/web", "local_work"),
+        denyTargets("acme/web", "local_work"),
         "git_push",
         { repo: "acme/web-admin" },
         "local_work",
@@ -269,7 +271,7 @@ describe("globToRegExp", () => {
     ).toBe(false)
     expect(
       standingRuleCovers(
-        deny("src/index.ts", "local_work"),
+        denyTargets("src/index.ts", "local_work"),
         "file_write",
         { path: "src/index.ts" },
         "local_work",
@@ -278,7 +280,7 @@ describe("globToRegExp", () => {
     ).toBe(true)
     expect(
       standingRuleCovers(
-        deny("src/index.ts", "local_work"),
+        denyTargets("src/index.ts", "local_work"),
         "file_write",
         { path: "src/index.tsx", note: "src/index.ts" },
         "local_work",
@@ -314,12 +316,14 @@ describe("globToRegExp", () => {
   })
 })
 
+/** An allow rule compiled from `policy`. */
+const boundAllow = (policy: string) => compileStandingRule(policy, "allow")
+
+/** Whether an allow rule from `policy` covers writing the file at `path`. */
+const allowCovers = (policy: string, path: string) =>
+  standingRuleCovers(boundAllow(policy), "file_write", { path }, "local_work", "allow")
+
 describe("standingRuleCovers path roots", () => {
-  const boundAllow = (policy: string) => compileStandingRule(policy, "allow")
-
-  const allowCovers = (policy: string, path: string) =>
-    standingRuleCovers(boundAllow(policy), "file_write", { path }, "local_work", "allow")
-
   test("an allow on a home folder requires an explicit home root", () => {
     const policy = "Always allow saving files in ~/skills"
 
@@ -482,44 +486,40 @@ describe("standingRuleCovers path roots", () => {
   })
 })
 
+/** Whether a deny rule from `policy` covers fetching `url`. */
+const urlBlocks = (policy: string, url: string) =>
+  standingRuleCovers(compileStandingRule(policy, "deny"), "web_fetch", { url }, "read_only", "deny")
+
+/** Whether an allow rule from `policy` covers fetching `url`. */
+const urlAllows = (policy: string, url: string) =>
+  standingRuleCovers(
+    compileStandingRule(policy, "allow"),
+    "web_fetch",
+    { url },
+    "read_only",
+    "allow",
+  )
+
 describe("a URL is read the way a browser resolves it", () => {
-  const blocks = (policy: string, url: string) =>
-    standingRuleCovers(
-      compileStandingRule(policy, "deny"),
-      "web_fetch",
-      { url },
-      "read_only",
-      "deny",
-    )
-
-  const allows = (policy: string, url: string) =>
-    standingRuleCovers(
-      compileStandingRule(policy, "allow"),
-      "web_fetch",
-      { url },
-      "read_only",
-      "allow",
-    )
-
   test("an encoded dot segment cannot walk through a denied URL", () => {
     const policy = "Never open https://example.com/internal"
 
-    expect(blocks(policy, "https://example.com/internal")).toBe(true)
-    expect(blocks(policy, "https://example.com/pub/%2e%2e/internal")).toBe(true)
-    expect(blocks(policy, "https://example.com/pub/%2E%2E/internal")).toBe(true)
-    expect(blocks(policy, "https://example.com/pub/%2e./internal")).toBe(true)
-    expect(blocks(policy, "https://example.com/pub/.%2e/internal")).toBe(true)
-    expect(blocks(policy, "https://example.com/pub/internal")).toBe(false)
+    expect(urlBlocks(policy, "https://example.com/internal")).toBe(true)
+    expect(urlBlocks(policy, "https://example.com/pub/%2e%2e/internal")).toBe(true)
+    expect(urlBlocks(policy, "https://example.com/pub/%2E%2E/internal")).toBe(true)
+    expect(urlBlocks(policy, "https://example.com/pub/%2e./internal")).toBe(true)
+    expect(urlBlocks(policy, "https://example.com/pub/.%2e/internal")).toBe(true)
+    expect(urlBlocks(policy, "https://example.com/pub/internal")).toBe(false)
   })
 
   test("an encoded dot segment cannot walk out of an allowed URL", () => {
     const policy = "Always allow fetching https://example.com/docs"
 
-    expect(allows(policy, "https://example.com/docs/a")).toBe(true)
-    expect(allows(policy, "https://example.com/docs/%2e%2e/admin")).toBe(false)
-    // An escaped slash is not a separator to a browser either, so these stay inside /docs.
-    expect(allows(policy, "https://example.com/docs/%2e%2e%2fadmin")).toBe(true)
-    expect(allows(policy, "https://example.com/docs/..%2fadmin")).toBe(true)
+    expect(urlAllows(policy, "https://example.com/docs/a")).toBe(true)
+    expect(urlAllows(policy, "https://example.com/docs/%2e%2e/admin")).toBe(false)
+    // A server or proxy may decode an escaped slash before resolving, so these leave /docs.
+    expect(urlAllows(policy, "https://example.com/docs/%2e%2e%2fadmin")).toBe(false)
+    expect(urlAllows(policy, "https://example.com/docs/..%2fadmin")).toBe(false)
   })
 })
 

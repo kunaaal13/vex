@@ -1,10 +1,10 @@
-import {
-  inferActionCategory,
-  type ConversationalResolution,
-  type PendingConsent,
-  type StandingPermission,
-  type StandingRuleDraft,
+import type {
+  ConversationalResolution,
+  PendingConsent,
+  StandingPermission,
+  StandingRuleDraft,
 } from "@vex/core/protocol/permissions"
+import { inferActionCategory } from "@vex/core/rules/standing-match"
 
 import { buildConversationalPrompt, parseConversationalResponse } from "./guardian-prompts"
 

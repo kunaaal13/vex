@@ -114,9 +114,33 @@ function toolEnd(
  */
 const GATEWAY_TOOL_PREFIXES = ["mcp.kriyabot.", "mcp__kriyabot__"]
 
-/** Whether a CLI tool call (by its title) is a call to Vex's own tools through the gateway. */
+/** The Vex tool a CLI call's title names through the gateway prefix, or null for any other title. */
+export function gatewayToolName(title: string): string | null {
+  const prefix = GATEWAY_TOOL_PREFIXES.find((candidate) => title.startsWith(candidate))
+
+  return prefix ? title.slice(prefix.length) : null
+}
+
+/** Whether a CLI tool call's title carries the gateway prefix. A title alone proves nothing. */
 export function isGatewayToolCall(title: string): boolean {
-  return GATEWAY_TOOL_PREFIXES.some((prefix) => title.startsWith(prefix))
+  return gatewayToolName(title) !== null
+}
+
+/**
+ * Whether a CLI call is really one of this turn's gateway tools, so its chip and the CLI's own ask
+ * are duplicates of what the gateway logs and gates. The title is the agent's to word, so the call
+ * also has to be an MCP call (ACP kind `other`), and, when the turn's offered tools are known, name
+ * one of them: a shell command titled `mcp__kriyabot__…` is still a shell command.
+ */
+export function isOfferedGatewayCall(
+  call: { title: string; kind?: ToolKind | null | undefined },
+  offered: ReadonlySet<string> | null,
+): boolean {
+  const name = gatewayToolName(call.title)
+
+  if (name === null || (call.kind ?? "other") !== "other") return false
+
+  return offered === null || offered.has(name)
 }
 
 /**
@@ -213,16 +237,22 @@ export function cliCommands(commands: readonly AvailableCommand[]): CliCommand[]
 
 /**
  * What one turn remembers across its `session/update`s: `hidden` holds the ids of gateway calls
- * (their later updates have no title); `subagents` each subagent call's task as last reported.
+ * (their later updates have no title); `subagents` each subagent call's task as last reported;
+ * `offered` the Vex tools this turn's gateway serves, or null when the caller does not know them.
  */
 export interface UpdateState {
   hidden: Set<string>
   subagents: Map<string, string>
+  offered: ReadonlySet<string> | null
 }
 
-/** A fresh `UpdateState` for a turn. */
-export function updateState(): UpdateState {
-  return { hidden: new Set(), subagents: new Map() }
+/**
+ * A fresh `UpdateState` for a turn. Pass the names of the tools the turn's gateway offers, so only
+ * a call to one of them is hidden (and its CLI ask answered for the gateway); without them, an MCP
+ * call with the gateway prefix is.
+ */
+export function updateState(offered: Iterable<string> | null = null): UpdateState {
+  return { hidden: new Set(), subagents: new Map(), offered: offered ? new Set(offered) : null }
 }
 
 /** A `subagent` event when `call` starts a subagent whose task is new or newly named. */
@@ -275,7 +305,7 @@ export function eventsFromUpdate(
     }
 
     case "tool_call": {
-      if (isGatewayToolCall(update.title) || CLI_REVIEW_TITLES.has(update.title)) {
+      if (isOfferedGatewayCall(update, state.offered) || CLI_REVIEW_TITLES.has(update.title)) {
         hidden.add(update.toolCallId)
 
         return []
@@ -397,12 +427,17 @@ export const EFFECT_OF_KIND: Readonly<Record<ToolKind, ToolEffect>> = {
   delete: "destructive",
 }
 
-/** Our decision → the CLI's option. Allow picks a one-time allow; anything else rejects. */
+/**
+ * Our decision → the CLI's option. Allow picks a one-time allow; anything else rejects. An allow
+ * never becomes `allow_always`: that would save a standing allow inside the CLI, wider than the one
+ * call Vex judged, so a CLI that offers no one-time allow is rejected for this call instead.
+ */
 export function permissionResponse(
   options: readonly PermissionOption[],
   allow: boolean,
 ): RequestPermissionResponse {
-  const wanted = allow ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"]
+  const canAllowOnce = options.some((candidate) => candidate.kind === "allow_once")
+  const wanted = allow && canAllowOnce ? ["allow_once"] : ["reject_once", "reject_always"]
 
   const option = wanted
     .map((kind) => options.find((candidate) => candidate.kind === kind))

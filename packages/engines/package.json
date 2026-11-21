@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./acp-client": "./src/acp/acp-client.ts",
+    "./auto-guard-endpoint": "./src/guard/auto-guard-endpoint.ts",
     "./checkpoints": "./src/acp/checkpoints.ts",
     "./greeting-context": "./src/jev/greeting-context.ts",
     "./model-lists": "./src/api/model-lists.ts",
