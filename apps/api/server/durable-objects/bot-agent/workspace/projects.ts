@@ -28,6 +28,7 @@ import { RunnerEngine, type RunnerProject } from "@vex/core/protocol/runner"
 import { socketError } from "@vex/core/protocol/socket-error"
 import { workersAiText } from "@vex/engines/summary-gen"
 import { openCards } from "@vex/server/chat/card-queries"
+import { chatLinkIdentityMatches, chatLinkOf } from "@vex/server/chat/chat-link-store"
 import { archiveThread, listThreads, openTurnOf } from "@vex/server/chat/thread-store"
 import {
   bindChatProject,
@@ -389,6 +390,7 @@ export async function chatGit(host: BotHost, input: ChatGitInput): Promise<GitRe
 
   if (action.kind === "switch") requireIdleChat(host, threadId, "switch branches")
 
+  const link = action.kind === "status" ? chatLinkOf(host.storage, threadId) : null
   const result = await runner.runGit({ runnerId, project, action })
 
   if (!chatPlacementMatches(host.storage, threadId, placement)) return result
@@ -402,6 +404,10 @@ export async function chatGit(host: BotHost, input: ChatGitInput): Promise<GitRe
   if (currentBranch !== result.status.branch) {
     setChatBranch(host.storage, threadId, result.status.branch)
     publishThreads(host)
+  }
+
+  if (action.kind === "status" && !chatLinkIdentityMatches(host.storage, threadId, link)) {
+    return result
   }
 
   // An open pull request for the branch (or one Open PR just made) becomes the chat's tag.

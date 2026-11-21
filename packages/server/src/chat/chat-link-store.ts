@@ -45,6 +45,21 @@ export function chatLinkOf(storage: DurableObjectStorage, threadId: number): Cha
   return row ? ChatLinkRow.parse(row) : null
 }
 
+/** Whether the chat still follows the same item and has the same recorded CI head (if any). */
+export function chatLinkIdentityMatches(
+  storage: DurableObjectStorage,
+  threadId: number,
+  expected: Pick<ChatLinkRow, "kind" | "ref" | "ci_sha"> | null,
+): boolean {
+  const current = chatLinkOf(storage, threadId)
+
+  return (
+    current?.kind === expected?.kind &&
+    current?.ref === expected?.ref &&
+    current?.ci_sha === expected?.ci_sha
+  )
+}
+
 /** Syncs one chat's current link keys after its previous index write (if any) has settled. */
 export function syncChatLinkIndex(
   storage: DurableObjectStorage,

@@ -7,6 +7,7 @@ import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
 import {
+  chatLinkIdentityMatches,
   chatLinkOf,
   deleteChatLink,
   linkHealth,
@@ -107,6 +108,47 @@ describe("chat link store", () => {
     expect(chatLinkOf(storage, threadId)).toMatchObject({ woke_sha: "abc", fix_attempts: 1 })
     expect(linkWakesSince(storage, threadId, 0)).toBe(1)
     expect(listThreads(storage)[0]?.link).toMatchObject({ ref: "Acme/Widgets#12", ci: "failing" })
+  })
+
+  test("the recorded PR and CI head must still match, not their same-head health", () => {
+    const { storage, close } = sqliteStorage()
+
+    cleanup.push(close)
+    applyMigrations(storage, BOT_AGENT_MIGRATIONS)
+
+    const threadId = createThread(storage, 1)
+    const first = parseLinkUrl("https://github.com/fixture/project/pull/1")
+    const next = parseLinkUrl("https://github.com/fixture/project/pull/2")
+
+    if (!first || !next) throw new Error("expected PR links")
+
+    expect(chatLinkIdentityMatches(storage, threadId, null)).toBe(true)
+    saveChatLink(storage, threadId, { ...first, branch: "topic", source: "branch" }, 10)
+
+    const original = chatLinkOf(storage, threadId)
+
+    if (!original) throw new Error("expected a link row")
+
+    expect(chatLinkIdentityMatches(storage, threadId, null)).toBe(false)
+    saveLinkHealth(storage, threadId, { ...linkHealth(original), ciSha: "old-head" }, 11)
+
+    const snapshot = chatLinkOf(storage, threadId)
+
+    if (!snapshot) throw new Error("expected a link row")
+
+    const health = linkHealth(snapshot)
+
+    saveLinkHealth(storage, threadId, { ...health, ci: "failing" }, 12)
+    expect(chatLinkIdentityMatches(storage, threadId, snapshot)).toBe(true)
+    saveLinkHealth(storage, threadId, { ...health, ciSha: "new-head" }, 13)
+    expect(chatLinkIdentityMatches(storage, threadId, snapshot)).toBe(false)
+
+    saveChatLink(storage, threadId, { ...next, branch: "topic", source: "branch" }, 14)
+    saveLinkHealth(storage, threadId, health, 15)
+    expect(chatLinkIdentityMatches(storage, threadId, snapshot)).toBe(false)
+
+    deleteChatLink(storage, threadId)
+    expect(chatLinkIdentityMatches(storage, threadId, snapshot)).toBe(false)
   })
 })
 
