@@ -258,10 +258,19 @@ export async function backgroundTurn(
       background: !input.interactive,
       hops: input.hops ?? 0,
     })
-  const stuck = input.watched ? await watchTurn(host, threadId, turnId, run) : (await run(), false)
+  const outcome = input.watched
+    ? await watchTurn(host, threadId, turnId, run)
+    : (await run(), "finished")
 
-  // Quiet for too long: one more try, then give up and say so to whoever was waiting.
-  if (stuck) {
+  if (outcome === "stop_unconfirmed") {
+    return {
+      status: "stop_unconfirmed",
+      reply: "This turn went quiet. I could not confirm it stopped, so I did not run it again.",
+    }
+  }
+
+  // A settled local attempt can retry once, as before.
+  if (outcome === "stalled") {
     if (input.clientId.endsWith(":retry")) return { status: "ran", turnId, reply: GAVE_UP_TEXT }
 
     return backgroundTurn(host, {

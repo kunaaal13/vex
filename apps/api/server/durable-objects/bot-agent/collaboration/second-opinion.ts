@@ -420,6 +420,8 @@ export async function guestOpinion(host: BotHost, input: GuestOpinionInput): Pro
 
     if (run.status === "duplicate") throw new Error("This round was already asked.")
 
+    if (run.status === "stop_unconfirmed") throw new Error(run.reply)
+
     const failed = threadMessages(host.storage, threadId).find(
       (message) => message.turnId === run.turnId && message.status === "error",
     )

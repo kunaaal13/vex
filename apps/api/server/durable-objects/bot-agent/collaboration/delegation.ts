@@ -336,6 +336,16 @@ async function settleRequest(host: BotHost, requestId: string, run: BackgroundTu
 
   if (!request || request.status !== "running") return
 
+  if (run.status === "stop_unconfirmed") {
+    await sendAnswer(host, request, {
+      outcome: "blocked",
+      text: blockedText(run.reply, "Check the original turn before trying again."),
+      files: [],
+    })
+
+    return
+  }
+
   if (run.status !== "ran") {
     await sendAnswer(host, request, {
       outcome: "blocked",

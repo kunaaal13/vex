@@ -375,9 +375,6 @@ async function runAndLog(
 
   const run = await host.backgroundTurn(turn)
 
-  // A replayed alarm: this run already started a turn and is (or will be) logged once.
-  if (run.status === "duplicate") return
-
   if (run.status === "busy") {
     recordRoutineRun(host.storage, row.id, {
       at: Date.now(),
@@ -387,6 +384,9 @@ async function runAndLog(
 
     return
   }
+
+  // A replayed alarm already started a turn. Routines do not use the delegation watchdog.
+  if (run.status !== "ran") return
 
   const { reply } = run
   const facts = runTurnFacts(host.storage, run.turnId)

@@ -93,6 +93,8 @@ export async function roomMessage(
       quiet: () => true,
     })
 
+    if (run.status === "stop_unconfirmed") throw new Error(run.reply)
+
     if (run.status !== "ran") return null
 
     return { text: run.reply, ...turnShares(host, run.turnId) }

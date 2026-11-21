@@ -2,7 +2,7 @@ import { QueuedItemInput, UpdateQueuedInput } from "@vex/core/chat/queue-schema"
 import type { ThreadIdInput } from "@vex/core/chat/schema"
 import { cliTurnKey } from "@vex/core/engines/delivery"
 import { socketError } from "@vex/core/protocol/socket-error"
-import { DELEGATION_CHECK_MS, isStuck } from "@vex/core/tools/delegation"
+import { DELEGATION_CHECK_MS } from "@vex/core/tools/delegation"
 import { queuedAttachments } from "@vex/server/chat/attachment-cells"
 import { openCards } from "@vex/server/chat/card-queries"
 import { type AdmittedTurn, admitUserTurn } from "@vex/server/chat/event-store"
@@ -13,6 +13,7 @@ import type { BotHost } from "../host"
 import { settleCard } from "../tools/cards"
 import { pauseAndStopQueue, publishQueue, steerQueue } from "./queue-state"
 import { stopRunningTurn } from "./stop-turn"
+import { watchDelegatedTurn } from "./watch-delegated-turn"
 
 /** Each chat's queue of waiting messages, Stop and Steer, and the watch on delegated turns. */
 
@@ -109,8 +110,8 @@ export function updateQueued(host: BotHost, input: UpdateQueuedInput): void {
 }
 
 /**
- * Runs a delegated turn, checking every minute that it still makes progress. A turn quiet for
- * `DELEGATION_SILENCE_MS` with no card waiting on the user is stopped. Resolves true when it was.
+ * Checks delegated progress every minute. A quiet turn with a card waiting on the user is not
+ * interrupted; remote cancellation is never treated as permission to repeat the work.
  */
 export async function watchTurn(
   host: BotHost,
@@ -118,26 +119,39 @@ export async function watchTurn(
   turnId: number,
   run: () => Promise<void>,
 ) {
-  let stuck = false
+  return watchDelegatedTurn(run, {
+    sample: () => {
+      const turn = host.state.running.get(turnId)
 
-  const timer = setInterval(() => {
-    const turn = host.state.running.get(turnId)
-    const waitingOnUser = openCards(host.storage).some((card) => card.turn_id === turnId)
+      if (!turn) return null
 
-    if (turn && isStuck({ lastActivity: turn.lastActivity, waitingOnUser }, Date.now())) {
-      stuck = true
-      clearInterval(timer)
-      void stopThread(host, threadId)
-    }
-  }, DELEGATION_CHECK_MS)
+      try {
+        const waitingOnUser = openCards(host.storage).some((card) => card.turn_id === turnId)
 
-  try {
-    await run()
-  } finally {
-    clearInterval(timer)
-  }
+        return { lastActivity: turn.lastActivity, waitingOnUser, remote: turn.cli !== null }
+      } catch {
+        console.warn("Could not check cards while watching a delegated turn")
 
-  return stuck
+        return null
+      }
+    },
+    stop: async () => {
+      if (
+        host.state.pendingClosures.has(threadId) ||
+        openTurnOf(host.storage, threadId)?.id !== turnId
+      )
+        return false
+
+      await stopThread(host, threadId)
+
+      return true
+    },
+    every: (check) => {
+      const timer = setInterval(check, DELEGATION_CHECK_MS)
+
+      return () => clearInterval(timer)
+    },
+  })
 }
 
 /** Gets the same abort handle whether Stop or execution reaches an admitted turn first. */
