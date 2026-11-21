@@ -105,6 +105,7 @@ export interface HubCredentialsDependencies {
 export class HubCredentials {
   private userKey: Promise<CryptoKey> | undefined
   private rotation: Promise<CredentialRotationReport> | undefined
+  private customProviderIntent = 0
 
   constructor(private readonly deps: HubCredentialsDependencies) {}
 
@@ -395,6 +396,7 @@ export class HubCredentials {
 
   /** Stores the user's own endpoint: its URL, its model and its key, sealed together. */
   async setCustomProvider(input: CustomProviderInput): Promise<CustomProviderSummary> {
+    const intent = ++this.customProviderIntent
     const sealed = await seal(await this.key(), input.key, CUSTOM_CONTEXT)
     const summary: CustomProviderSummary = {
       baseUrl: input.baseUrl,
@@ -404,6 +406,10 @@ export class HubCredentials {
     }
 
     this.deps.storage.transactionSync(() => {
+      if (intent !== this.customProviderIntent) {
+        throw new Error("A newer custom provider change superseded this save.")
+      }
+
       this.deps.storage.sql.exec(
         `INSERT INTO custom_provider (id, base_url, model, ciphertext, iv, last4, added_at)
           VALUES (1, ?, ?, ?, ?, ?, ?)
@@ -434,6 +440,8 @@ export class HubCredentials {
   }
 
   removeCustomProvider(): void {
+    this.customProviderIntent++
+
     this.deps.storage.transactionSync(() => {
       this.deps.storage.sql.exec("DELETE FROM custom_provider WHERE id = 1")
       this.deps.storage.sql.exec("DELETE FROM model_lists WHERE engine_id = ?", CUSTOM_ENGINE_ID)

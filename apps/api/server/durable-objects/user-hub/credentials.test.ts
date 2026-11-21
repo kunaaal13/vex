@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 
 import { BrowserProfile } from "@vex/core/browser/browser-profile"
+import { CUSTOM_ENGINE_ID } from "@vex/core/engines/catalog"
 import { errorMessage } from "@vex/core/shared/errors"
 import { sha256Text } from "@vex/core/utils/hash"
 import { ApiKeyRow, BrowserSiteRow, USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
@@ -294,6 +295,91 @@ test("a custom endpoint keeps its URL and key together, and only that URL", asyn
     close()
   }
 })
+
+test.each(["remove", "replace"])(
+  "a delayed explicit custom provider save cannot undo a later %s",
+  async (change) => {
+    const { storage, close } = sqliteStorage()
+
+    try {
+      applyMigrations(storage, USER_HUB_MIGRATIONS)
+
+      const credentials = new HubCredentials({
+        name: "test-user",
+        sql: hubSql(storage),
+        storage,
+        env: { MASTER_KEY: Buffer.alloc(32, 1).toString("base64") },
+        verifyMcpTokens: emptyMcpRotation,
+        refreshModels: () => {},
+        checkKey: async () => null,
+      })
+      const key = await credentials.key()
+      const sealing = Promise.withResolvers<void>()
+      const resume = Promise.withResolvers<void>()
+      let held = false
+      const next = { baseUrl: "https://next.test/v1", model: "next-model", key: "next-fixture-key" }
+      const seedModels = (model: string) => {
+        storage.sql.exec(
+          "INSERT INTO model_lists (engine_id, models, fetched_at) VALUES (?, ?, 0)",
+          CUSTOM_ENGINE_ID,
+          JSON.stringify([model]),
+        )
+      }
+      const modelRows = () =>
+        storage.sql
+          .exec("SELECT models FROM model_lists WHERE engine_id = ?", CUSTOM_ENGINE_ID)
+          .toArray()
+
+      await credentials.setCustomProvider({
+        baseUrl: "https://initial.test/v1",
+        model: "initial-model",
+        key: "initial-fixture-key",
+      })
+      seedModels("initial-model")
+
+      credentials.key = async () => {
+        if (held) return key
+
+        held = true
+        sealing.resolve()
+        await resume.promise
+
+        return key
+      }
+
+      const delayed = credentials
+        .setCustomProvider({
+          baseUrl: "https://delayed.test/v1",
+          model: "delayed-model",
+          key: "delayed-fixture-key",
+        })
+        .catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))
+
+      try {
+        await sealing.promise
+
+        if (change === "remove") credentials.removeCustomProvider()
+        else await credentials.setCustomProvider(next)
+
+        expect(modelRows()).toEqual([])
+
+        if (change === "replace") seedModels("next-model")
+      } finally {
+        resume.resolve()
+      }
+
+      expect(await delayed).toBe("A newer custom provider change superseded this save.")
+      expect(await credentials.customCredential()).toEqual(
+        change === "remove" ? null : { baseUrl: next.baseUrl, model: next.model, apiKey: next.key },
+      )
+      expect(modelRows()).toEqual(
+        change === "remove" ? [] : [{ models: JSON.stringify(["next-model"]) }],
+      )
+    } finally {
+      close()
+    }
+  },
+)
 
 test("a provider key removed while opening is not returned", async () => {
   const { storage, close } = sqliteStorage()
