@@ -128,6 +128,7 @@ export class HubPlugins {
 
   /** When each Connect Link of the last minute started, so one person cannot loop the link endpoint. */
   private linkStarts: number[] = []
+  private readonly pendingLinkStarts = new Map<PluginSlug, symbol>()
 
   constructor(private readonly deps: HubPluginsDependencies) {}
 
@@ -238,22 +239,44 @@ export class HubPlugins {
     if (!composio) throw new ComposioUnconfigured()
 
     this.reserveLinkStart()
-    const session = await this.sessionOf(composio)
-    const link = await composio.connectLink(
-      session.session_id,
-      toolkit,
-      this.callbackUrl(toolkit, surface),
-    )
+    const intent = Symbol()
+    const assertCurrent = () => {
+      if (this.pendingLinkStarts.get(toolkit) !== intent) {
+        throw new ComposioRefused("A newer sign-in request replaced this one.")
+      }
+    }
 
-    this.deps.sql`INSERT INTO composio_links (toolkit, connected_account_id, created_at, surface)
-      VALUES (${toolkit}, ${link.connected_account_id}, ${Date.now()}, ${surface ?? null})
-      ON CONFLICT (toolkit) DO UPDATE SET connected_account_id = excluded.connected_account_id,
-        created_at = excluded.created_at, surface = excluded.surface`
+    this.pendingLinkStarts.set(toolkit, intent)
 
-    // The attempt is a row now: the next read shows it instead of the cached set.
-    this.forgetRows()
+    try {
+      const session = await this.sessionOf(composio)
 
-    return { redirectUrl: link.redirect_url, connectedAccountId: link.connected_account_id }
+      assertCurrent()
+
+      const link = await composio.connectLink(
+        session.session_id,
+        toolkit,
+        this.callbackUrl(toolkit, surface),
+      )
+
+      assertCurrent()
+
+      this.deps.sql`INSERT INTO composio_links (toolkit, connected_account_id, created_at, surface)
+        VALUES (${toolkit}, ${link.connected_account_id}, ${Date.now()}, ${surface ?? null})
+        ON CONFLICT (toolkit) DO UPDATE SET connected_account_id = excluded.connected_account_id,
+          created_at = excluded.created_at, surface = excluded.surface`
+
+      // The attempt is a row now: the next read shows it instead of the cached set.
+      this.forgetRows()
+
+      return { redirectUrl: link.redirect_url, connectedAccountId: link.connected_account_id }
+    } catch (cause) {
+      assertCurrent()
+
+      throw cause
+    } finally {
+      if (this.pendingLinkStarts.get(toolkit) === intent) this.pendingLinkStarts.delete(toolkit)
+    }
   }
 
   /** Returns to the app that started this verified link and refreshes its connection state. */
