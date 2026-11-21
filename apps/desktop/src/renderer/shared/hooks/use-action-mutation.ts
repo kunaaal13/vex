@@ -11,7 +11,7 @@ import { isString, isUndefined } from "@vex/core/shared/guards"
 import { returnTo, signInRoute } from "@/shared/lib/return-to"
 import { toast } from "@/shared/ui/toast"
 
-/** A cache entry a write changes before it lands; restored if the write fails. */
+/** A cache entry a write changes before it lands; restored on failure only if still current. */
 export interface OptimisticUpdate<TVariables, TCache> {
   queryKey: QueryKey
   update: (current: TCache | undefined, variables: TVariables) => TCache | undefined
@@ -80,7 +80,7 @@ export type ActionMutationOptions<TData, TVariables, TCache = unknown> = Omit<
   successAction?: (data: TData, variables: TVariables) => SuccessAction
   successDuration?: number
   errorMessage: string
-  /** Applies the change to a cached read at once, and rolls it back if the write fails. */
+  /** Applies the change at once and rolls it back on failure only if nothing newer wrote it. */
   optimistic?: OptimisticUpdate<TVariables, TCache>
 }
 
@@ -154,14 +154,44 @@ export function useActionMutation<TData = unknown, TVariables = void, TCache = u
     ...(optimistic && {
       onMutate: async (variables: TVariables): Promise<OptimisticResult> => {
         const { queryKey, update } = optimistic
+        const target = { queryKey, exact: true }
 
-        await queryClient.cancelQueries({ queryKey, exact: true })
+        await queryClient.cancelQueries(target)
 
         const previous = queryClient.getQueryData<TCache>(queryKey)
+        const next = update(previous, variables)
 
-        queryClient.setQueryData<TCache>(queryKey, (current) => update(current, variables))
+        if (isUndefined(next)) return { rollback: () => undefined }
 
-        return { rollback: () => queryClient.setQueryData(queryKey, previous) }
+        const cache = queryClient.getQueryCache()
+        const query = cache.build(queryClient, queryClient.defaultQueryOptions({ queryKey }))
+        const revision = query.state.dataUpdateCount + 1
+
+        queryClient.setQueryData<TCache>(queryKey, () => next)
+
+        return {
+          rollback: () => {
+            const current = cache.get(query.queryHash)
+
+            if (!current) return
+
+            if (current !== query || current.state.dataUpdateCount !== revision) {
+              // Reconcile on the next normal refresh without interrupting a newer write.
+              void queryClient.invalidateQueries({ ...target, refetchType: "none" })
+
+              return
+            }
+
+            if (isUndefined(previous)) {
+              // setQueryData(undefined) does not clear a query, and removal detaches observers.
+              void queryClient.resetQueries(target)
+
+              return
+            }
+
+            queryClient.setQueryData<TCache>(queryKey, () => previous)
+          },
+        }
       },
     }),
     onError: (error, variables, result, context) => {
