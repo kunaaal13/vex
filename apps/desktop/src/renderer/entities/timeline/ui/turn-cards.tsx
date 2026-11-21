@@ -18,7 +18,7 @@ export interface TurnCardsInput {
   /** Stores a secret a card asked for. */
   provideSecret: CardViewProps["provideSecret"]
   /** The bot whose turn this is, so a card can link to its settings. */
-  botId: string
+  botId: CardViewProps["botId"]
 }
 
 /** A turn's tool calls and cards, sorted into the rows a timeline draws. */

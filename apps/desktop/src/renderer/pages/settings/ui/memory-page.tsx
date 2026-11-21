@@ -1,5 +1,4 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { errorMessage } from "@vex/core/utils/errors"
 
 import { MemoryHistory } from "@/features/memory-history"
 import { useHubActions } from "@/shared/api/hub"
@@ -9,7 +8,7 @@ import { type UserMemory, writeUserMemory } from "@/shared/api/user-memory"
 import { PageHeader } from "@/shared/ui/page-header"
 import { ErrorState, LoadingState } from "@/shared/ui/state-view"
 
-import { MemoryEditor, type MemorySave } from "./memory-editor"
+import { MemoryEditor } from "./memory-editor"
 
 /** USER.md: shared server snapshot loads before mounting its draft-owning editor. */
 export function MemoryPage() {

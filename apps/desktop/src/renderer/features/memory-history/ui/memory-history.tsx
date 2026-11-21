@@ -2,7 +2,6 @@ import { type QueryKey, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { MemoryRevision, RestoreMemoryInput } from "@vex/core/memory/history-schema"
 import { lineDiff } from "@vex/core/routines/watch"
-import { errorMessage } from "@vex/core/utils/errors"
 import { cn } from "cn"
 import { type ComponentProps, useState } from "react"
 

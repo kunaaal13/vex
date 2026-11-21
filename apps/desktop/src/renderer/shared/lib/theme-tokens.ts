@@ -826,7 +826,8 @@ function lineOver(own: Rgb, ink: Rgb, reference: Rgb, minimum: number): number {
 
 /** Keep the hue where it reads on every fill; otherwise move it toward the clearer extreme. */
 function readableAgainst(color: Rgb, fills: Rgb[], minimum: number): Rgb {
-  return readableWhere(color, fills[0] as Rgb, () => fills, minimum)
+  // An empty list passes every check, so the colour itself stands in for the missing fill.
+  return readableWhere(color, fills[0] ?? color, () => fills, minimum)
 }
 
 /**

@@ -1,6 +1,6 @@
 import { useSelector } from "@tanstack/react-form"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link, Outlet, useNavigate } from "@tanstack/react-router"
+import { Link, Outlet } from "@tanstack/react-router"
 import type { Bot, UpdateBotInput } from "@vex/core/bots/schema"
 import { CreateBotInput } from "@vex/core/bots/schema"
 import { cn } from "cn"

@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 import type { Person } from "@vex/core/usage/schema"
-import { errorMessage } from "@vex/core/utils/errors"
 import { isUndefined } from "@vex/core/utils/guards"
 
 import { useHubActions } from "@/shared/api/hub"

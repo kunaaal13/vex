@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 import type { Project } from "@vex/core/projects/schema"
-import { errorMessage } from "@vex/core/utils/errors"
 import { useState } from "react"
 
 import { BranchChip } from "@/entities/project"
