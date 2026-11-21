@@ -121,7 +121,7 @@ export class SandboxExecution {
         return await listAcpModels({ stdin: process.stdin, stdout: process.stdout }, cwd)
       } finally {
         process.kill()
-        await this.resealLogins(engineId, files)
+        await this.resealLoginsSafely(engineId, files)
       }
     } finally {
       release()
@@ -254,7 +254,7 @@ export class SandboxExecution {
         // Always kill the CLI, even if checkpoint setup or teardown failed.
         process.kill()
         // Also after a failed turn: the CLI may have rotated its login before it failed.
-        await this.resealLogins(turn.engineId, files)
+        await this.resealLoginsSafely(turn.engineId, files)
       }
     } finally {
       release?.()
@@ -314,6 +314,18 @@ export class SandboxExecution {
     for (const file of files) await this.container.writeFile(file.path, file.content)
 
     return files
+  }
+
+  /**
+   * `resealLogins` after a CLI exits, reported on its own: a login that could not be saved must not
+   * turn a finished turn into a failed one or hide why a failed one failed. The refreshed login is
+   * still remembered here, so the next turn on this engine starts from it.
+   */
+  private async resealLoginsSafely(engineId: string, files: readonly LaunchFile[]): Promise<void> {
+    // The engine only: the error may come from the vault, and a login never reaches a log.
+    await this.resealLogins(engineId, files).catch(() => {
+      console.error("sandbox.login_reseal_failed", engineId)
+    })
   }
 
   /**

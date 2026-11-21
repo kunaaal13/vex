@@ -179,7 +179,7 @@ export function SilverMetal({
   // Runs after MetalFx's own effects, so the shared renderer exists (it is rebuilt when the last
   // ring unmounts, which drops a previous pause).
   useEffect(() => {
-    if (!supported) return
+    if (!supported) return undefined
 
     installFocusSync()
     // metal-fx keeps a ring's host hidden until the clock paints a first frame, so a ring mounted

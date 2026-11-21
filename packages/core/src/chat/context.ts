@@ -206,9 +206,8 @@ export function clockLine(now: Date, timezone: string | null): string {
 /** Whether the runtime knows `zone` as an IANA time zone. */
 function isKnownZone(zone: string): boolean {
   try {
-    new Intl.DateTimeFormat("en-GB", { timeZone: zone })
-
-    return true
+    // The constructor throws a RangeError for a zone it does not know.
+    return new Intl.DateTimeFormat("en-GB", { timeZone: zone }).resolvedOptions().timeZone !== ""
   } catch {
     return false
   }

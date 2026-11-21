@@ -1,4 +1,4 @@
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { RunnerConfig } from "@vex/runner/config"
 import type { RunnerLog } from "@vex/runner/log"
 

@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
-import { dueChecks } from "@vex/server/commitments/check-store"
-import { createCommitment } from "@vex/server/commitments/store"
-import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 import { z } from "zod"
 
+import { dueChecks } from "../commitments/check-store"
+import { createCommitment } from "../commitments/store"
+import { applyMigrations } from "../lib/sqlite/migrations"
 import { NEXT_BOT_ID, NEXT_ROOM_ID, USER_HUB_MIGRATIONS } from "./user-hub"
 
 const cleanup: (() => void)[] = []

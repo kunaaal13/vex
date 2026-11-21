@@ -16,8 +16,12 @@ function typedRequest(
 
 /** The Worker only calls `fetch` on the assets binding; a test never connects a socket. */
 function assets(fetch: (request: Request) => Promise<Response>): SiteEnv["ASSETS"] {
-  // SAFETY: `connect` belongs to the binding's runtime type and no test reaches it.
-  return { fetch } as SiteEnv["ASSETS"]
+  return {
+    fetch: (input, init) => fetch(new Request(input, init)),
+    connect: () => {
+      throw new Error("The assets binding has no sockets in tests.")
+    },
+  }
 }
 
 function makeEnv(): SiteEnv {

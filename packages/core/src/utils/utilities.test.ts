@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test"
 
-import { errorMessage as existingErrorMessage } from "@vex/core/shared/errors"
-import { isDefined as existingIsDefined } from "@vex/core/shared/guards"
+import { errorMessage as existingErrorMessage } from "@vex/core/utils/errors"
 import { errorMessage } from "@vex/core/utils/errors"
+import { isDefined as existingIsDefined } from "@vex/core/utils/guards"
 import { hasKey, hasOwnKey, isDefined, isFiniteNumber, isNumber } from "@vex/core/utils/guards"
 import { sha256Text } from "@vex/core/utils/hash"
 import { JsonValue, toJsonValue } from "@vex/core/utils/json"

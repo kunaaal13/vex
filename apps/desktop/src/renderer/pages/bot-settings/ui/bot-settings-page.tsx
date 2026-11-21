@@ -1,12 +1,13 @@
 import { useSelector } from "@tanstack/react-form"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link, Outlet, useNavigate } from "@tanstack/react-router"
+import { Link, Outlet } from "@tanstack/react-router"
 import type { Bot, UpdateBotInput } from "@vex/core/bots/schema"
 import { CreateBotInput } from "@vex/core/bots/schema"
 import { cn } from "cn"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 
 import { updateCachedBot } from "@/entities/bot"
+import { useDeleteBot } from "@/features/delete-bot"
 import { RoleField } from "@/features/role-draft"
 import { botQueries } from "@/shared/api/bot-queries"
 import { useHubActions } from "@/shared/api/hub"
@@ -576,34 +577,7 @@ function PauseCard({ bot }: { bot: Bot }) {
 }
 
 function DangerZone({ bot }: { bot: Bot }) {
-  const { actions, forgetBot } = useHubActions()
-  const alert = useAlert()
-  const navigate = useNavigate()
-
-  const deletion = useActionMutation({
-    mutationFn: actions.deleteBot,
-    // Leave the bot's pages before its caches go, so they never render "not found".
-    onSuccess: async (_, botId) => {
-      await navigate({ to: "/" })
-      void forgetBot(botId)
-    },
-    loadingMessage: "Deleting bot…",
-    successMessage: "Bot deleted",
-    errorMessage: "Could not delete bot",
-  })
-
-  async function onDelete() {
-    const remove = await alert.confirm({
-      title: `Delete ${bot.name}?`,
-      description: "Its chats, memory, routines and settings go too. This can't be undone.",
-      destructive: true,
-      confirmLabel: "Delete bot",
-    })
-
-    if (!remove) return
-
-    deletion.mutate(bot.id)
-  }
+  const deletion = useDeleteBot()
 
   return (
     <SettingsCard>
@@ -615,7 +589,7 @@ function DangerZone({ bot }: { bot: Bot }) {
             variant="destructive-outline"
             size="sm"
             disabled={deletion.isPending}
-            onClick={() => void onDelete()}
+            onClick={() => void deletion.confirmDelete(bot)}
           >
             <Trash2 aria-hidden="true" />
             Delete bot…

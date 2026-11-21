@@ -20,19 +20,20 @@ export function useDesktopQuitPreference(): { asks: boolean; setAsks: (asks: boo
   useEffect(() => {
     const quit = desktopBridge()?.quit
 
-    if (!quit) return
+    if (!quit) return undefined
 
     const listener = () => setCurrent(asks)
 
     listeners.add(listener)
 
-    void quit.asks().then(
-      (value) => {
-        asks = value
-        listener()
-      },
-      () => {},
-    )
+    void (async () => {
+      const value = await quit.asks().catch(() => null)
+
+      if (value === null) return
+
+      asks = value
+      listener()
+    })()
 
     return () => {
       listeners.delete(listener)

@@ -1,4 +1,5 @@
 import { DESKTOP_API_ARG } from "@vex/core/protocol/desktop"
+import { errorMessage } from "@vex/core/utils/errors"
 import type { RunnerLog } from "@vex/runner/log"
 import {
   app,
@@ -63,7 +64,10 @@ function openExternal(url: string, log: RunnerLog): void {
     return
   }
 
-  void shell.openExternal(url)
+  // The OS can fail to find a handler; that is a line in the log, not an unhandled rejection.
+  shell.openExternal(url).catch((cause: unknown) => {
+    log.error(`Could not open a link in the browser: ${errorMessage(cause, "unknown error")}`)
+  })
 }
 
 /**
@@ -104,14 +108,23 @@ function harden(contents: WebContents, log: RunnerLog): void {
     if (blankChild) owner.close()
   })
 
+  // A page of the app's own that a server redirects elsewhere is held to the same rule as a link.
+  contents.on("will-redirect", (details) => {
+    if (!details.isMainFrame || isPageUrl(details.url)) return
+
+    details.preventDefault()
+    openExternal(details.url, log)
+  })
+
   contents.on("will-attach-webview", (event) => event.preventDefault())
 }
 
+/** Whether `origin` is one of the app's own pages asking for a permission it needs. */
+const allowed = (permission: string, origin: string) =>
+  ALLOWED_PERMISSIONS.has(permission) && isPageUrl(origin)
+
 /** Grants the page's permission asks from the app's own pages only, and only the ones it needs. */
 export function restrictPermissions(): void {
-  const allowed = (permission: string, origin: string) =>
-    ALLOWED_PERMISSIONS.has(permission) && isPageUrl(origin)
-
   session.defaultSession.setPermissionCheckHandler((_contents, permission, origin) =>
     allowed(permission, origin),
   )

@@ -1,16 +1,17 @@
 import { redactSecrets } from "@vex/core/memory/rules"
 import { accountExists } from "@vex/server/auth/accounts"
 import { GitHubCiStore } from "@vex/server/github-automation/ci-store"
-import { GitHubAutomation } from "@vex/server/github-automation/github"
+import { GitHubAutomation, isTransientGitHubFailure } from "@vex/server/github-automation/github"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
 import { z } from "zod"
 
-import { githubApp } from "../github-config"
+import { githubApp } from "../github/config"
+import { projectOnRunner } from "../github/project-live"
 import { readBody } from "./read-body"
+import { parseRunnerBearer } from "./runner-bearer"
 
 const MAX_OUTPUT = 16_384
 const JobPath = /^\/runner\/ci\/jobs\/([0-9a-f-]{36})\/(lease|result)$/
-const JobBearer = /^Bearer (vci_([0-9a-f-]{36})\.[A-Za-z0-9_-]{43})$/i
 const Result = z.discriminatedUnion("kind", [
   z.object({
     leaseId: z.uuid(),
@@ -34,11 +35,12 @@ async function authenticatedRunner(
   store: GitHubCiStore,
   ciPoll = false,
 ) {
-  const raw = request.headers.get("Authorization") ?? ""
-  const scoped = JobBearer.exec(raw)
+  const credential = parseRunnerBearer(request.headers.get("Authorization"))
 
-  if (scoped?.[1] && scoped[2]) {
-    const runner = await store.credentialRunner(scoped[2], scoped[1])
+  if (!credential) return null
+
+  if (credential.kind === "ci-job") {
+    const runner = await store.credentialRunner(credential.jobId, credential.token)
 
     if (!runner?.credential) return null
 
@@ -56,13 +58,7 @@ async function authenticatedRunner(
     return allowed ? runner : null
   }
 
-  const bearer = /^Bearer ([^.\s]{1,128})\.([^.\s]{1,128})\.([^.\s]{1,256})$/i.exec(raw)
-  const userId = bearer?.[1]
-  const runnerId = bearer?.[2]
-  const secret = bearer?.[3]
-
-  if (!userId || !runnerId || !secret) return null
-
+  const { userId, runnerId, secret } = credential
   const exists = await accountExists(env.DB, userId)
 
   if (!exists) return null
@@ -80,11 +76,8 @@ function reply(status: number) {
   return new Response(null, { status, headers: { "Cache-Control": "no-store" } })
 }
 
-async function currentProjectAllows(env: Env, userId: string, projectId: number, runnerId: string) {
-  const projects = await env.USER_HUB.getByName(userId).listProjects()
-  const project = projects.find((candidate) => candidate.id === projectId)
-
-  return project?.runnerId === runnerId && !project.archived
+function currentProjectAllows(env: Env, userId: string, projectId: number, runnerId: string) {
+  return projectOnRunner(env, { userId, projectId, runnerId })
 }
 
 /** The dedicated CI process pulls one bounded source archive using its own runner identity. */
@@ -162,13 +155,20 @@ export async function runnerCi(request: Request, env: Env, url: URL) {
           "X-Vex-Source-Sha256": hash,
         },
       })
-    } catch {
-      await store.finish(job.id, leaseId, runner, {
-        status: "failed",
-        exitCode: null,
-        output: "Vex could not stage the pinned source archive.",
-        truncated: false,
-      })
+    } catch (cause) {
+      // A passing GitHub failure leaves the job for another attempt; only the last one fails it.
+      const requeued = isTransientGitHubFailure(cause)
+        ? await store.requeue(job.id, leaseId, runner)
+        : false
+
+      if (!requeued) {
+        await store.finish(job.id, leaseId, runner, {
+          status: "failed",
+          exitCode: null,
+          output: "Vex could not stage the pinned source archive.",
+          truncated: false,
+        })
+      }
 
       return reply(503)
     }

@@ -2,6 +2,7 @@ import { BOT_PAUSED_NOTE } from "@vex/core/bots/schema"
 import { type Bot } from "@vex/core/bots/schema"
 import { checkRefusal } from "@vex/core/commitments/checks"
 import { commitmentNoticeNeeded } from "@vex/core/commitments/lifecycle"
+import { FinishCommitmentCheckInput } from "@vex/core/commitments/schema"
 import type {
   BotCommitmentInput,
   ChangeCommitmentInput,
@@ -51,7 +52,7 @@ interface HubCommitmentsHost {
   runCommitmentCheck(
     botId: number,
     input: { checkId: string; commitment: Commitment },
-  ): Promise<{ report: CommitmentReport | null; threadId: number | null }>
+  ): Promise<{ report: CommitmentReport | null; threadId: number | null; running: boolean }>
   /** Synchronous persistence: called inside the commitment transaction. */
   queueNotice(notice: PushNotice): void
   kickNotifications(): void
@@ -257,9 +258,18 @@ export class HubCommitments {
       .catch(() => null)
 
     // No answer (the bot restarted, the call broke): the lease runs out and it is tried again.
-    if (!run) return
+    // Still running: the bot hands over its report when the turn ends (`finishCheck`), and the
+    // lease covers a report that never arrives.
+    if (!run || run.running) return
 
     this.applyCheck(check.id, run.report, run.threadId)
+  }
+
+  /** The responsible bot's report once a check's turn ended; a check already settled is left. */
+  finishCheck(input: FinishCommitmentCheckInput): void {
+    const { checkId, report, threadId } = FinishCommitmentCheckInput.parse(input)
+
+    this.applyCheck(checkId, report, threadId)
   }
 
   /** Applies a check's report, notifies when the commitment newly needs the user or resolved. */

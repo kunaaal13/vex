@@ -1,7 +1,7 @@
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
 import type { ChatMessage } from "@vex/core/chat/messages"
 import type { TurnTime } from "@vex/core/chat/turn-times"
-import { isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 import { cn } from "cn"
 import {
   memo,
@@ -424,7 +424,8 @@ export function ChatOutline({
   useEffect(() => {
     const element = rail.current
 
-    if (!element) return undefined
+    // The rail mounts with the first turn, so a chat gaining its first turn measures it here.
+    if (!hasTurns || !element) return undefined
 
     const observer = new ResizeObserver(() => setViewportHeight(element.clientHeight))
 
@@ -549,9 +550,11 @@ export function ChatOutline({
 
       if (reveal?.(seq)) return
 
-      void load(turnId).then((loaded) => {
+      void (async () => {
+        const loaded = await load(turnId)
+
         if (!loaded && pending.current === seq) pending.current = null
-      })
+      })()
     },
     [scroller, jumpState],
   )
@@ -568,12 +571,12 @@ export function ChatOutline({
 
     if (!element || interacting.current || element.contains(document.activeElement)) return
 
-    const y = RAIL_PADDING + readingIndex * spacing
+    const y = RAIL_PADDING + readingIndex * TICK_SPACING
 
     if (y < element.scrollTop + RAIL_PADDING) element.scrollTop = Math.max(0, y - RAIL_PADDING)
     else if (y > element.scrollTop + element.clientHeight - RAIL_PADDING)
       element.scrollTop = y - element.clientHeight + RAIL_PADDING
-  }, [readingIndex, spacing, turns.length])
+  }, [readingIndex, turns.length])
 
   function updateTicks(event: PointerEvent<HTMLElement>) {
     if (event.pointerType === "touch" || prefersReducedMotion()) return

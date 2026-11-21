@@ -43,7 +43,10 @@ const seqOfRow = (index: number) => index * 3 + 1
  * A scroller the reader has settled in at `scrollTop`, 700px tall. The page has no layout here, so
  * the scroller reports the position and the rows' box sits where that position puts it.
  */
-function settledAt(scrollTop: number, { reveal = null as number | null, expanded = false } = {}) {
+function settledAt(
+  scrollTop: number,
+  { reveal = null as number | null, expanded = false, trimmable = true } = {},
+) {
   const element = document.createElement("section")
   const trims: number[] = []
 
@@ -61,7 +64,7 @@ function settledAt(scrollTop: number, { reveal = null as number | null, expanded
       followingEnd={NOT_FOLLOWING}
       expanded={expanded}
       reveal={reveal}
-      onTrim={(seq) => trims.push(seq)}
+      onTrim={trimmable ? (seq) => trims.push(seq) : undefined}
     />,
     { container: element },
   )
@@ -78,6 +81,11 @@ function settledAt(scrollTop: number, { reveal = null as number | null, expanded
   return { trims, element, view }
 }
 
+/** A row that always throws while rendering. */
+const Broken = () => {
+  throw new Error("bad row")
+}
+
 test("a reader settled far below the start asks to drop what is out of reach", () => {
   const { trims } = settledAt(20_000)
 
@@ -92,9 +100,20 @@ test("a reader settled far below the start asks to drop what is out of reach", (
   expect(trims).toEqual([seqOfRow(63)])
 })
 
+test("a full transcript that is not windowed still drops what is out of reach", () => {
+  // Every row mounted (no windowing: a screen reader may be on, or the web app): the trim holds.
+  const { trims } = settledAt(20_000, { expanded: true })
+
+  act(() => {
+    jest.advanceTimersByTime(5_500)
+  })
+  expect(trims).toEqual([seqOfRow(63)])
+})
+
 test("a reader near the start, or reading with find open, keeps every row", () => {
   const near = settledAt(8_000)
-  const finding = settledAt(20_000, { expanded: true })
+  // Find needs every row, so the conversation leaves `onTrim` unset while it is open.
+  const finding = settledAt(20_000, { expanded: true, trimmable: false })
 
   act(() => {
     jest.advanceTimersByTime(10_000)
@@ -111,4 +130,34 @@ test("a `?at=` jump still on its way holds its row against a cut", () => {
     jest.advanceTimersByTime(10_000)
   })
   expect(trims).toEqual([])
+})
+
+test("a row that throws shows a note in its place and the other rows stay", () => {
+  const error = console.error
+
+  console.error = () => undefined
+
+  try {
+    const rows: TranscriptRow[] = [
+      { key: "a", seq: 1, content: <p>First</p>, keep: false, estimate: 30 },
+      { key: "b", seq: 2, content: <Broken />, keep: false, estimate: 30 },
+      { key: "c", seq: 3, content: <p>Third</p>, keep: false, estimate: 30 },
+    ]
+    const scroller = createRef<HTMLElement>()
+    const view = render(
+      <TranscriptRows
+        rows={rows}
+        scroller={scroller}
+        followingEnd={NOT_FOLLOWING}
+        expanded
+        reveal={null}
+      />,
+    )
+
+    expect(view.getByText("First")).toBeDefined()
+    expect(view.getByText("Third")).toBeDefined()
+    expect(view.getByRole("alert").textContent).toContain("could not be shown")
+  } finally {
+    console.error = error
+  }
 })

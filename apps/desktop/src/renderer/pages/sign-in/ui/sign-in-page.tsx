@@ -124,7 +124,8 @@ export function SignInPage({
       return
     }
 
-    if (!valid) {
+    // `valid` holds only with a ticket: a failure without one returned above.
+    if (!valid || !ticket) {
       setFinishing(false)
       setError("That sign-in was not started here. Try again.")
 
@@ -134,7 +135,7 @@ export function SignInPage({
     const to = RedirectPath.parse(sessionStorage.getItem(HANDOFF_REDIRECT_KEY) ?? redirectTo)
 
     void (async () => {
-      const done = await collectHandoff(ticket as string, verifier).catch(() => null)
+      const done = await collectHandoff(ticket, verifier).catch(() => null)
 
       if (!done) {
         setFinishing(false)
@@ -144,7 +145,8 @@ export function SignInPage({
       }
 
       clearHandoffState()
-      await navigate({ to, search: {} })
+      // A whole path with its query and hash, so a chat comes back on its thread and turn.
+      await navigate({ href: to })
     })()
   })
 

@@ -14,9 +14,13 @@ import type { AcpBridge, AcpTurnResult } from "@vex/engines/acp-client"
 
 import { PILOT_CAPABILITIES } from "./instabox"
 import { type RunnerRegistry, tooOld, updateHint } from "./registry"
+import { RESERVATION_GRACE_MS } from "./reservation"
 
-/** A turn with no word from its runner for this long fails (the runner may have hung). */
-const TURN_SILENCE_MS = 10 * 60_000
+/**
+ * A turn with no word from its runner for this long fails (the runner may have hung). The clock
+ * stops while a permission ask waits on the person: the runner is quiet because it is waiting too.
+ */
+export const TURN_SILENCE_MS = 10 * 60_000
 
 /** The hub acknowledges a turn's messages every this many, so the runner can free its buffer. */
 const ACK_EVERY = 32
@@ -47,6 +51,8 @@ interface PendingTurn {
   delivery: Promise<void>
   /** Permission answers given, by ask id: resent when the runner reconnects still waiting. */
   answers: Map<string, boolean>
+  /** Asks the bot has not answered yet; the silence timer is off while any is open. */
+  openAsks: Set<string>
   /** Whether the user stopped it: resent as `turn.cancel` when the runner reconnects. */
   cancelled: boolean
   lease: TurnLease | undefined
@@ -59,6 +65,15 @@ interface PendingTurn {
 /** How long a steer waits for the runner's answer before the bot falls back to stop-and-rerun. */
 const STEER_ANSWER_MS = 10_000
 
+/**
+ * A leased turn the hub ended (expired, gap, lost runner) while the runner may still be working on
+ * it. Its machine stays claimed until the runner shows the turn is gone.
+ */
+interface EndedTurn {
+  runnerId: string
+  lease: TurnLease
+}
+
 /** Owns delivery, replay, cancellation, and settlement for the hub's live turns. */
 export class RunnerTurns {
   private readonly turns = new Map<string, PendingTurn>()
@@ -66,6 +81,8 @@ export class RunnerTurns {
   private readonly steerRequests = new Map<string, (outcome: SteerOutcome) => void>()
   /** The caller's stop key → this hub's turn id, while the turn runs. */
   private readonly stopKeys = new Map<string, string>()
+  /** Leased turns ended here but perhaps not on the runner, by turn id. */
+  private readonly ended = new Map<string, EndedTurn>()
 
   constructor(
     private readonly registry: Pick<RunnerRegistry, "rows" | "outdated" | "capable">,
@@ -112,10 +129,18 @@ export class RunnerTurns {
         // The ask commits once the bridge has it; its answer may take minutes and is resent on
         // reconnect, so later messages do not wait for it.
         this.deliver(message.turnId, turn, message.seq, false, () => {
+          turn.openAsks.add(message.askId)
+          clearTimeout(turn.silence)
+
           void Promise.resolve(turn.bridge.permission(ask))
             .catch(() => false)
             .then((allow) => {
-              if (this.turns.get(message.turnId) !== turn || turn.cancelled) return false
+              if (this.turns.get(message.turnId) !== turn) return false
+
+              turn.openAsks.delete(message.askId)
+              this.keepAlive(message.turnId)
+
+              if (turn.cancelled) return false
 
               if (this.expireIfOverdue(message.turnId, turn)) return false
 
@@ -134,8 +159,7 @@ export class RunnerTurns {
         // Settles behind the turn's earlier messages, so the bot never sees the end first.
         if (turn) {
           this.deliver(message.turnId, turn, message.seq, true, () => {
-            turn.lease?.deliveryChanged(true)
-            this.finish(message.turnId)?.resolve(message.result)
+            this.finish(message.turnId, true)?.resolve(message.result)
           })
         }
 
@@ -147,8 +171,7 @@ export class RunnerTurns {
 
         if (turn) {
           this.deliver(message.turnId, turn, message.seq, true, () => {
-            turn.lease?.deliveryChanged(true)
-            this.finish(message.turnId)?.reject(new Error(message.error))
+            this.finish(message.turnId, true)?.reject(new Error(message.error))
           })
         }
 
@@ -221,6 +244,7 @@ export class RunnerTurns {
         acked: 0,
         delivery: Promise.resolve(),
         answers: new Map(),
+        openAsks: new Set(),
         cancelled: false,
         lease,
         deadline: lease
@@ -239,7 +263,8 @@ export class RunnerTurns {
           ...(lease ? { expiresAt: lease.expiresAt } : {}),
         })
       } catch (cause) {
-        this.finish(turnId)
+        // Nothing reached the runner, so its machine is free again.
+        this.finish(turnId, true)
         reject(isError(cause) ? cause : new Error("Could not send the turn to the runner"))
       }
     })
@@ -327,6 +352,13 @@ export class RunnerTurns {
 
     this.send(runnerId, { type: "welcome", resume, drop })
 
+    // A pilot-capable runner's hello lists every turn it still holds: one it no longer lists is gone.
+    if (pilotCapable) {
+      for (const [turnId, ended] of this.ended) {
+        if (ended.runnerId === runnerId && !held.has(turnId)) this.settleEnded(turnId)
+      }
+    }
+
     for (const [turnId, turn] of this.turns) {
       if (turn.runnerId !== runnerId) continue
 
@@ -347,9 +379,7 @@ export class RunnerTurns {
       }
 
       if (turn.cancelled) {
-        turn.lease?.deliveryChanged(true)
-
-        this.finish(turnId)?.reject(new Error("The turn was stopped."))
+        this.finish(turnId, true)?.reject(new Error("The turn was stopped."))
         continue
       }
 
@@ -366,9 +396,7 @@ export class RunnerTurns {
       }
 
       // The reconnecting runner verified adapter cleanup before it sent hello.
-      turn.lease?.deliveryChanged(true)
-
-      this.finish(turnId)?.reject(
+      this.finish(turnId, true)?.reject(
         new Error("The runner restarted during the turn, so the turn stopped. Send it again."),
       )
     }
@@ -424,9 +452,13 @@ export class RunnerTurns {
     const terminal = message.type === "turn.done" || message.type === "turn.failed"
 
     if (!turn) {
-      // A turn the hub already ended: once the runner's side ends too, let it free the turn.
-      if (terminal)
+      // A turn the hub already ended: once the runner's side ends too, let it free the turn, and
+      // its machine.
+      if (terminal) {
         this.send(runnerId, { type: "turn.ack", turnId: message.turnId, seq: message.seq })
+
+        if (this.ended.get(message.turnId)?.runnerId === runnerId) this.settleEnded(message.turnId)
+      }
 
       return null
     }
@@ -514,7 +546,33 @@ export class RunnerTurns {
     if (!turn) return
 
     clearTimeout(turn.silence)
+
+    if (turn.openAsks.size > 0) return
+
     turn.silence = setTimeout(() => this.expire(turnId), TURN_SILENCE_MS)
+  }
+
+  /**
+   * Fails a turn whose runner sent a message this server could not read. Dropping it would surface
+   * later as a misleading sequence gap.
+   */
+  unreadable(runnerId: string, turnId: string): void {
+    const turn = this.turns.get(turnId)
+
+    if (turn?.runnerId !== runnerId) return
+
+    this.expire(
+      turnId,
+      "The runner sent a message this server does not understand. Update Vex and the runner, then send it again.",
+    )
+  }
+
+  /** The runner showed an ended turn is gone: its machine may take the next turn. */
+  private settleEnded(turnId: string): void {
+    const ended = this.ended.get(turnId)
+
+    this.ended.delete(turnId)
+    ended?.lease.deliveryChanged(true)
   }
 
   private expire(turnId: string, error = "The runner stopped answering"): void {
@@ -536,10 +594,18 @@ export class RunnerTurns {
     return true
   }
 
-  private finish(turnId: string): PendingTurn | null {
+  /**
+   * Forgets a live turn. `settled` says the runner can no longer be working on it; otherwise a
+   * leased turn is remembered until the runner shows it is gone, so its machine can be freed then.
+   */
+  private finish(turnId: string, settled = false): PendingTurn | null {
     const turn = this.turns.get(turnId)
 
     if (!turn) return null
+
+    if (turn.lease && settled) turn.lease.deliveryChanged(true)
+
+    if (turn.lease && !settled) this.rememberEnded(turnId, turn.runnerId, turn.lease)
 
     clearTimeout(turn.silence)
 
@@ -552,5 +618,16 @@ export class RunnerTurns {
     for (const [key, id] of this.stopKeys) if (id === turnId) this.stopKeys.delete(key)
 
     return turn
+  }
+
+  private rememberEnded(turnId: string, runnerId: string, lease: TurnLease): void {
+    const now = Date.now()
+
+    // A claim lapses on its own after its lease and grace, so older entries have nothing to free.
+    for (const [id, ended] of this.ended) {
+      if (ended.lease.expiresAt + RESERVATION_GRACE_MS <= now) this.ended.delete(id)
+    }
+
+    this.ended.set(turnId, { runnerId, lease })
   }
 }

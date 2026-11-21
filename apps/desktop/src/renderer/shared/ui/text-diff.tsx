@@ -3,7 +3,7 @@ import { type ComponentProps, lazy, Suspense } from "react"
 import { Delayed } from "@/shared/ui/delayed"
 
 const TextDiffContent = lazy(() =>
-  import("./code-diff").then(({ TextDiffContent }) => ({ default: TextDiffContent })),
+  import("./code-diff").then((module) => ({ default: module.TextDiffContent })),
 )
 
 /** A diff of two texts, loaded when an expanded chat detail needs it. */

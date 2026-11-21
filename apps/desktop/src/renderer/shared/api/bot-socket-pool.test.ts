@@ -297,3 +297,41 @@ test("screen closure beats an older snapshot, and unobserved frames are not cach
   expect(client.getQueryData(botLiveKeys.screen("alice", 1, 3))).toBeUndefined()
   client.clear()
 })
+
+/** An event record as it arrives over the socket, of any `type` (known or not). */
+const wireRecord = (seq: number, type: string) => ({
+  seq,
+  threadId: 1,
+  turnId: 1,
+  at: 1,
+  event: type === "text" ? { type, delta: "Hi" } : { type },
+})
+
+test("an events frame with one record of an unknown type still delivers the others", () => {
+  const socket = new TestBotSocket()
+  const pool = createBotSocketPool("alice", { connect: () => socket })
+  const seqs: number[] = []
+  const warn = console.warn
+
+  console.warn = () => undefined
+
+  try {
+    const release = pool.subscribe(1, {
+      onMessage: (message) => {
+        if (message.type === "events") seqs.push(...message.events.map((record) => record.seq))
+      },
+    })
+
+    socket.open()
+    socket.emit("message", {
+      type: "events",
+      threadId: 1,
+      events: [wireRecord(1, "text"), wireRecord(2, "from_a_newer_server"), wireRecord(3, "text")],
+    })
+    expect(seqs).toEqual([1, 3])
+    release()
+    pool.close()
+  } finally {
+    console.warn = warn
+  }
+})

@@ -17,8 +17,11 @@ import { cliTurnKey } from "@vex/core/engines/delivery"
 import type { ToolCallOutcome, ToolCallRequest } from "@vex/core/engines/engine"
 import { redactSecrets } from "@vex/core/memory/rules"
 import type { PendingConsent } from "@vex/core/protocol/permissions"
-import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@vex/core/routines/routine-tools"
-import { SaveRoutineInput } from "@vex/core/routines/schema"
+import {
+  ROUTINE_PROPOSE,
+  ROUTINE_REPORT_FAILURE,
+  RoutineProposal,
+} from "@vex/core/routines/routine-tools"
 import { classifyToolCall, isMutatingToolCall } from "@vex/core/rules/classify"
 import { deterministicBlock } from "@vex/core/rules/evaluate"
 import { SKILL_WRITING_GUIDE } from "@vex/core/skills/bundled-skills"
@@ -54,13 +57,13 @@ import { hasKey, isObject, isString } from "@vex/core/utils/guards"
 import { toJsonValue } from "@vex/core/utils/json"
 import { isVectorTool } from "@vex/core/vector/tools"
 import { putAttachment } from "@vex/server/attachments/store"
+import { recordPermissionAudit } from "@vex/server/chat/consent-store"
 import {
   HistoryReadInput,
   HistorySearchInput,
   readHistory,
   searchHistory,
 } from "@vex/server/chat/history-search"
-import { recordPermissionAudit } from "@vex/server/chat/permission-store"
 import { botAuthor } from "@vex/server/memory/history"
 import { MEMORY_FILE_LIMIT } from "@vex/server/memory/store"
 import { runBuiltin } from "@vex/server/tools/builtin-tools"
@@ -70,6 +73,7 @@ import { runVectorTool } from "@vex/server/vector/run"
 import { getAgentByName } from "agents"
 
 import { withAttachmentPins } from "../../attachment-pins"
+import type { UserHub } from "../../user-hub"
 import { saveRoutine } from "../automation/routines"
 import { askBot } from "../collaboration/delegation"
 import { append, publicCallId } from "../conversation/events"
@@ -156,8 +160,12 @@ export async function dispatch(
   call: ToolCallRequest,
   def: ToolDef,
 ): Promise<ToolCallOutcome> {
+  // Resolved once per call, by whichever branch needs the user's hub first.
+  let hubStub: Promise<DurableObjectStub<UserHub>> | null = null
+  const userHub = () => (hubStub ??= getAgentByName(host.env.USER_HUB, turn.userId))
+
   if (def.origin.kind === "mcp") {
-    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+    const hub = await userHub()
 
     const result = await hub.callMcpTool(turn.botId, {
       serverId: def.origin.serverId,
@@ -188,7 +196,7 @@ export async function dispatch(
     if (redactor && redactor.text(cardJson) !== cardJson)
       return { ok: false, output: "Cannot safely show this card." }
 
-    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+    const hub = await userHub()
 
     return hub.botDeskPost({
       botId: turn.botId,
@@ -223,7 +231,7 @@ export async function dispatch(
     if (redactor && redactor.text(commandJson) !== commandJson)
       return { ok: false, output: "Cannot safely save this commitment." }
 
-    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+    const hub = await userHub()
 
     const output = await hub.botCommitment({
       actor: {
@@ -271,7 +279,7 @@ export async function dispatch(
       }
     }
 
-    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+    const hub = await userHub()
     const saved = await hub.saveSkill({ markdown })
 
     await hub.giveSkillToBot(turn.botId, saved.id)
@@ -284,7 +292,7 @@ export async function dispatch(
   if (def.name === NOTIFY_ME.name) return notifyMe(host, turn, call)
 
   if (def.name === ENGINE_STATUS.name) {
-    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+    const hub = await userHub()
     const bot = await hub.getBot(turn.botId)
 
     if (!bot) return { ok: false, output: "This bot no longer exists." }
@@ -305,7 +313,8 @@ export async function dispatch(
   }
 
   if (def.name === ROUTINE_PROPOSE.name) {
-    const proposal = SaveRoutineInput.omit({ id: true }).safeParse(call.input)
+    // Only the advertised fields: a bot cannot slip in a watch command or URL the user never saw.
+    const proposal = RoutineProposal.safeParse(call.input)
 
     if (!proposal.success) {
       return {
@@ -327,7 +336,7 @@ export async function dispatch(
 
     // Open pages show the new or changed bots, rooms and skills without a reload.
     if (def.effect !== "read") {
-      await (await getAgentByName(host.env.USER_HUB, turn.userId)).announceSetupChange()
+      await (await userHub()).announceSetupChange()
     }
 
     return result
@@ -425,7 +434,7 @@ export async function dispatch(
     const content =
       hasKey(call.input, "content") && isString(call.input.content) ? call.input.content : ""
 
-    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
+    const hub = await userHub()
 
     await hub.botWriteUserMemory({
       body: redactSecrets(content).slice(0, MEMORY_FILE_LIMIT),

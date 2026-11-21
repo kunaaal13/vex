@@ -3,10 +3,10 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { cardNeedsUser, DESK_DAILY_CAP, deskRunText, isShowing } from "@vex/core/desk/desk"
 import type { BotDeskPostInput } from "@vex/core/desk/schema"
 import { parseDeskPost } from "@vex/core/desk/tools"
-import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
-import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
+import { USER_HUB_MIGRATIONS } from "../database/user-hub"
+import { applyMigrations } from "../lib/sqlite/migrations"
 import {
   dismissDeskCard,
   listDeskCards,

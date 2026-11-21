@@ -147,9 +147,20 @@ export type CommitmentChatInput = z.infer<typeof CommitmentChatInput>
 export const CommitmentCheckRun = z.object({
   report: CommitmentReport.nullable(),
   threadId: z.int().positive(),
+  /** The check's turn is still running: no report yet, and it comes later. */
+  running: z.boolean(),
 })
 
 export type CommitmentCheckRun = z.infer<typeof CommitmentCheckRun>
+
+/** DO RPC from the responsible bot once a check's turn ended: what it reported, and where. */
+export const FinishCommitmentCheckInput = z.object({
+  checkId: z.string().uuid(),
+  report: CommitmentReport.nullable(),
+  threadId: z.int().positive(),
+})
+
+export type FinishCommitmentCheckInput = z.infer<typeof FinishCommitmentCheckInput>
 
 /** One check in a commitment's check history. */
 export const CommitmentCheck = z.object({

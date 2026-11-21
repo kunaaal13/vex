@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite build && wrangler dev --local",
     "test": "bun test --parallel --isolate --timeout 30000",
-    "typecheck": "bun check && bun check -p worker"
+    "typecheck": "bun check && bun check -p worker && bun check -p scripts"
   },
   "dependencies": {
     "@vex/core": "workspace:*",
@@ -18,6 +18,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261106.1",
+    "@types/bun": "^1.3.13",
     "vite": "^8.0.0",
     "wrangler": "^4.158.0"
   }

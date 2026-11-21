@@ -44,7 +44,7 @@ const MODES: Record<string, PairingMode> = {
 }
 
 /** `POST /runner/device/start`'s answer, as this CLI uses it. */
-interface DeviceStart {
+export interface DeviceStart {
   /** The secret this CLI polls with. Never printed. */
   deviceCode: string
   /** The short code the user types on the approval page. */
@@ -130,7 +130,7 @@ async function startDevice(origin: string, name: string): Promise<DeviceStart> {
  * The start answer, checked field by field. The two links must be this app's `/pair` page, and the
  * complete one is kept only when it carries the human code and not the device code.
  */
-function parseStart(body: unknown, origin: string): DeviceStart {
+export function parseStart(body: unknown, origin: string): DeviceStart {
   if (!isObject(body)) throw new Error("Vex did not answer with a device code.")
 
   const { deviceCode, userCode, verificationUri, verificationUriComplete, expiresIn, interval } =
@@ -174,7 +174,7 @@ function parseStart(body: unknown, origin: string): DeviceStart {
 }
 
 /** A verification link, checked to be this app's `/pair` page and nothing else. */
-function approvalUrl(value: string, origin: string): URL {
+export function approvalUrl(value: string, origin: string): URL {
   const url = toUrl(value, "Vex answered with a verification link that is not a URL.")
 
   if (url.origin !== origin || url.username || url.password) {

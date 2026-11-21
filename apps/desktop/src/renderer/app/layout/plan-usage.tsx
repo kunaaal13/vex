@@ -46,17 +46,14 @@ function ringWindows(reading: PlanReading): Window[] {
   )
 }
 
+/** The most of a ring window a plan has used, or -1 when it shows none. */
+function mostUsed(reading: PlanReading): number {
+  return Math.max(-1, ...ringWindows(reading).map((window) => window.usedPercent))
+}
+
 /** The compact ring shows the plan with the most of its current window used. */
 function primaryReading(readings: readonly PlanReading[]): PlanReading | undefined {
-  return readings.toSorted((a, b) => {
-    const used = (reading: PlanReading) => {
-      const windows = ringWindows(reading)
-
-      return Math.max(-1, ...windows.map((window) => window.usedPercent))
-    }
-
-    return used(b) - used(a)
-  })[0]
+  return readings.toSorted((a, b) => mostUsed(b) - mostUsed(a))[0]
 }
 
 function Rings({ reading }: { reading: PlanReading }) {

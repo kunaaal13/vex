@@ -67,6 +67,8 @@ export function isUninstallUnresolved(cause: unknown): cause is UninstallUnresol
 }
 
 interface PendingGuard {
+  /** Only the runner the review was sent to may score it. */
+  runnerId: string
   resolve: (result: { ok: boolean; pDeny?: number; error?: string }) => void
 }
 
@@ -114,6 +116,8 @@ export class RunnerRequests {
     private readonly registry: Pick<RunnerRegistry, "rows" | "capable" | "listRunners">,
     private readonly online: (runnerId: string) => boolean,
     private readonly send: (runnerId: string, message: ToRunner) => void,
+    /** Whether a runner is executing a turn right now: such a runner never reviews actions. */
+    private readonly busy: (runnerId: string) => boolean = () => false,
   ) {}
 
   /** Settles pending requests from parsed runner replies; `runnerId` is the replying socket's tag. */
@@ -154,6 +158,9 @@ export class RunnerRequests {
 
       case "guard.reviewed": {
         const request = this.guardRequests.get(message.requestId)
+
+        // Another runner's socket cannot score this review, even with the same request id.
+        if (request?.runnerId !== runnerId) break
 
         this.guardRequests.delete(message.requestId)
 
@@ -315,12 +322,18 @@ export class RunnerRequests {
     return !isNull(this.previewer())
   }
 
-  /** An online runner that can score proposed actions locally, if any. */
+  /**
+   * An online runner that can score proposed actions locally, if any. A runner executing a turn is
+   * passed over: the work under review may be running there and could sway its own score.
+   */
   private guardRunner(): string | null {
     return (
       this.registry
         .listRunners()
-        .find((runner) => runner.online && this.registry.capable(runner.id, "guard"))?.id ?? null
+        .find(
+          (runner) =>
+            runner.online && this.registry.capable(runner.id, "guard") && !this.busy(runner.id),
+        )?.id ?? null
     )
   }
 
@@ -343,7 +356,7 @@ export class RunnerRequests {
     const requestId = crypto.randomUUID()
 
     return new Promise<{ ok: boolean; pDeny?: number; error?: string }>((resolve) => {
-      this.guardRequests.set(requestId, { resolve })
+      this.guardRequests.set(requestId, { runnerId, resolve })
       this.send(runnerId, { type: "guard.review", requestId, prompt })
       setTimeout(() => {
         const pending = this.guardRequests.get(requestId)

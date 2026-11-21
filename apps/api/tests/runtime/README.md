@@ -6,7 +6,7 @@ Run from the repository root:
 bun --no-env-file run --filter @vex/api test:runtime
 ```
 
-This opt-in script builds the current `apps/api/server/entry.ts` and all its real Durable Object classes, then runs them in local workerd through Miniflare. It does not use `dist`, a deployed Worker, or fake SDK modules. Its files intentionally do not use `.test.ts`: ordinary `bun test` neither starts workerd nor depends on a stale build. The API development typecheck includes this directory.
+Root `bun run verify` (and so the pre-push gate) and the release workflow's verify job both run it. The script builds the current `apps/api/server/entry.ts` and all its real Durable Object classes, then runs them in local workerd through Miniflare. It does not use `dist`, a deployed Worker, or fake SDK modules. Its files intentionally do not use `.test.ts`: ordinary `bun test` neither starts workerd nor depends on a stale build. The API development typecheck includes this directory.
 
 ## Isolation
 

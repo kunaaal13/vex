@@ -200,7 +200,7 @@ function existingAncestor(path: string): string {
     current = parent
   }
 
-  return realpathSync(current)
+  return realpathSync.native(current)
 }
 
 /** Whether `path` stays inside `root`, after resolving symlinks and a directory not made yet. */
@@ -212,7 +212,7 @@ function contained(path: string, root: string): boolean {
 
 /** Creates a sandbox; call its `close` from `afterAll` so nothing outlives the run. */
 export function gitSandbox(): GitSandbox {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "vex-git-sandbox-")))
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "vex-git-sandbox-")))
   const home = join(root, "home")
 
   mkdirSync(home)
@@ -270,7 +270,7 @@ export function gitSandbox(): GitSandbox {
 
     const expected = existingAncestor(location.workTree)
 
-    if (top && realpathSync(top) === expected) return
+    if (top && realpathSync.native(top) === expected) return
 
     throw new Error(
       `refused: ${location.workTree} resolves to the repository at ${top}, not to one of its own`,
@@ -308,9 +308,9 @@ export function gitSandbox(): GitSandbox {
   return {
     root,
     exec,
-    directory: (prefix) => realpathSync(mkdtempSync(join(root, prefix))),
+    directory: (prefix) => realpathSync.native(mkdtempSync(join(root, prefix))),
     repository: async (prefix) => {
-      const dir = realpathSync(mkdtempSync(join(root, prefix)))
+      const dir = realpathSync.native(mkdtempSync(join(root, prefix)))
 
       writeFileSync(join(dir, "a.txt"), "a\n")
       await exec(["git", "-C", dir, "init", "--quiet"])

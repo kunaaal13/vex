@@ -71,7 +71,7 @@ interface SetupResult {
 function runSetup(command: string, dir: string, signal: AbortSignal): Promise<SetupResult> {
   if (signal.aborted) return Promise.resolve({ ok: false, output: "Setup was cancelled." })
 
-  return new Promise((resolve) => {
+  return new Promise((settle) => {
     let output = ""
     let stopReason: "cancelled" | "timed out" | undefined
     let forceKill: ReturnType<typeof setTimeout> | undefined
@@ -89,20 +89,20 @@ function runSetup(command: string, dir: string, signal: AbortSignal): Promise<Se
     }
 
     /** Sends a signal to the setup command's whole process tree. */
-    const killTree = (signal: "SIGTERM" | "SIGKILL") => {
+    const killTree = (signalName: "SIGTERM" | "SIGKILL") => {
       if (process.platform === "win32" && child.pid) {
         const args = ["/pid", String(child.pid), "/t"]
 
-        if (signal === "SIGKILL") args.push("/f")
+        if (signalName === "SIGKILL") args.push("/f")
 
         const taskkill = spawn("taskkill.exe", args, {
           stdio: "ignore",
           windowsHide: true,
         })
 
-        taskkill.on("error", () => child.kill(signal))
+        taskkill.on("error", () => child.kill(signalName))
         taskkill.on("close", (code) => {
-          if (code !== 0) child.kill(signal)
+          if (code !== 0) child.kill(signalName)
         })
 
         return
@@ -110,7 +110,7 @@ function runSetup(command: string, dir: string, signal: AbortSignal): Promise<Se
 
       if (process.platform !== "win32" && child.pid) {
         try {
-          process.kill(-child.pid, signal)
+          process.kill(-child.pid, signalName)
 
           return
         } catch {
@@ -118,7 +118,7 @@ function runSetup(command: string, dir: string, signal: AbortSignal): Promise<Se
         }
       }
 
-      child.kill(signal)
+      child.kill(signalName)
     }
 
     const stop = (reason: "cancelled" | "timed out") => {
@@ -148,14 +148,14 @@ function runSetup(command: string, dir: string, signal: AbortSignal): Promise<Se
 
     child.on("error", (cause) => {
       cleanup()
-      resolve({ ok: false, output: errorMessage(cause, "The setup command did not start") })
+      settle({ ok: false, output: errorMessage(cause, "The setup command did not start") })
     })
     child.on("close", (code) => {
       if (stopReason) {
         // The parent may have exited on SIGTERM while descendants ignored it. Leave the pending
         // force-kill to end the whole group, and settle now instead of waiting for that escalation.
         cleanup(true)
-        resolve({
+        settle({
           ok: false,
           output: stopReason === "cancelled" ? "Setup was cancelled." : "Setup timed out.",
         })
@@ -164,7 +164,7 @@ function runSetup(command: string, dir: string, signal: AbortSignal): Promise<Se
       }
 
       cleanup()
-      resolve({ ok: code === 0, output: output || `Exited with code ${code ?? "unknown"}` })
+      settle({ ok: code === 0, output: output || `Exited with code ${code ?? "unknown"}` })
     })
   })
 }
@@ -219,8 +219,23 @@ export async function removeWorktree(
   if (branch === "keep") return { branchDeleted: false }
 
   const flag = branch === "force" ? "-D" : "-d"
+  // A name git would not take (one starting with `-` reads as a flag) is never passed on.
+  const valid = await exec(["git", "check-ref-format", "--branch", worktree.branch]).then(
+    () => true,
+    () => false,
+  )
 
-  const branchDeleted = await exec(["git", "-C", projectDir, "branch", flag, worktree.branch]).then(
+  if (!valid) return { branchDeleted: false }
+
+  const branchDeleted = await exec([
+    "git",
+    "-C",
+    projectDir,
+    "branch",
+    flag,
+    "--",
+    worktree.branch,
+  ]).then(
     () => true,
     () => false,
   )

@@ -1,5 +1,5 @@
 import { redactSecrets } from "@vex/core/memory/rules"
-import { isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 import { z } from "zod"
 
 const MAX_FILES = 35

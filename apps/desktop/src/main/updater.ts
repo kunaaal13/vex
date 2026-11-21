@@ -2,7 +2,7 @@ import { existsSync } from "node:fs"
 import { join } from "node:path"
 
 import type { DesktopUpdate } from "@vex/core/protocol/desktop"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import type { RunnerLog } from "@vex/runner/log"
 import { app } from "electron"
 

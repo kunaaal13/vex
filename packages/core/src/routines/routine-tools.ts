@@ -1,13 +1,16 @@
 import type { ToolDef } from "@vex/core/tools/schema"
+import type { z } from "zod"
+
+import { SaveRoutineInput } from "./schema"
 
 /**
- * A bot proposes a routine; it is created only when the user allows the card. Runs in the BotAgent
+ * A bot proposes a routine; it is created once the permission gate allows it. Runs in the BotAgent
  * (rule key `routines`, so it asks by default).
  */
 export const ROUTINE_PROPOSE: ToolDef = {
   name: "routine_propose",
   description:
-    "Propose a recurring routine (a prompt you will run on a schedule in its own chat). The user approves it on a card before it exists. Use it when the user asks for something regular, or when a repeat check would clearly help them.",
+    "Propose a recurring routine (a prompt you will run on a schedule in its own chat). It goes through the user's permission rules like any other change, so it may wait for their approval before it exists. Use it when the user asks for something regular, or when a repeat check would clearly help them.",
   inputSchema: {
     type: "object",
     properties: {
@@ -31,6 +34,20 @@ export const ROUTINE_PROPOSE: ToolDef = {
   actionClass: "routines",
   origin: { kind: "builtin" },
 }
+
+/**
+ * What `routine_propose` accepts: exactly its advertised fields. Watches, check-ins, quiet hours
+ * and missed-run or limit policies are the user's to set in the app, never a bot's to propose.
+ */
+export const RoutineProposal = SaveRoutineInput.pick({
+  name: true,
+  prompt: true,
+  schedule: true,
+  timezone: true,
+  stopWhen: true,
+}).strict()
+
+export type RoutineProposal = z.infer<typeof RoutineProposal>
 
 /**
  * In a routine's own run: the bot says the run failed (a source it needs is down, the task cannot

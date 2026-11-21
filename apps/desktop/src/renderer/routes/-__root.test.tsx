@@ -9,11 +9,10 @@ import {
   RouterProvider,
 } from "@tanstack/react-router"
 import { act, cleanup, render, screen } from "@testing-library/react"
-import { SessionExpiredError } from "@vex/core/shared/failure"
+import { SessionExpiredError } from "@vex/core/utils/failure"
 
+import { RootError, RouteError } from "@/app/layout/route-error"
 import { renderPage } from "@/tests/app-harness"
-
-import { RootError } from "./__root"
 
 afterEach(cleanup)
 
@@ -68,4 +67,47 @@ test("a page that loses its connection can try the read again", async () => {
   ))
 
   expect(screen.getByText("Vex did not answer. Check your connection and try again.")).toBeDefined()
+})
+
+test("a page inside the shell fails in its own place, and trying again loads it", async () => {
+  let failed = false
+  const root = createRootRoute({ component: Outlet, errorComponent: RootError })
+  const shell = createRoute({
+    getParentRoute: () => root,
+    id: "shell",
+    component: () => (
+      <div>
+        <nav>Sidebar</nav>
+        <Outlet />
+      </div>
+    ),
+  })
+  const page = createRoute({
+    getParentRoute: () => shell,
+    path: "/",
+    loader: () => {
+      if (failed) return
+
+      failed = true
+
+      throw new Error("Could not read the bot")
+    },
+    component: () => <p>Page loaded</p>,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([shell.addChildren([page])]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    defaultErrorComponent: RouteError,
+  })
+
+  await router.load()
+  render(<RouterProvider router={router} />)
+
+  expect(await screen.findByText("This page could not load")).toBeDefined()
+  expect(screen.getByText("Sidebar")).toBeDefined()
+
+  await act(async () => screen.getByRole("button", { name: "Try again" }).click())
+
+  expect(await screen.findByText("Page loaded")).toBeDefined()
+  expect(screen.getByText("Sidebar")).toBeDefined()
 })

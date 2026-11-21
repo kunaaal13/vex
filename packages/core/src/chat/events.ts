@@ -4,6 +4,7 @@ import { AttachmentRefs } from "../attachments/schema"
 import { LoggedEngineEvent } from "../engines/events"
 import { EngineSwitchReason } from "../engines/status"
 import { ClientId, Seq, ThreadId, TurnId } from "./ids"
+import { MessageOrigin } from "./provenance"
 import { MessageSpeaker } from "./second-opinion-schema"
 
 export const MAX_MESSAGE_LENGTH = 32_000
@@ -17,6 +18,8 @@ export const UserMessageEvent = z.object({
   attachments: AttachmentRefs.optional(),
   /** Set when someone else said it in the user's place: a second opinion's guest or conclusions. */
   speaker: MessageSpeaker.optional(),
+  /** Who put it in the user's slot, for the permission gate. Absent on events logged before. */
+  origin: MessageOrigin.optional(),
 })
 
 /**

@@ -17,7 +17,6 @@ import {
 import { isNumber, isString, isUndefined } from "@vex/core/utils/guards"
 import { JsonValue } from "@vex/core/utils/json"
 import { createConversationClassifier } from "@vex/engines/permission-review"
-import { threadMessages } from "@vex/server/chat/history-store"
 import {
   discardUndisplayedAsk,
   openPendingConsents,
@@ -28,7 +27,8 @@ import {
   saveRuleProposal,
   settlePendingConsentsWithArgs,
   settleRuleProposal,
-} from "@vex/server/chat/permission-store"
+} from "@vex/server/chat/consent-store"
+import { threadMessages } from "@vex/server/chat/history-store"
 import { getAgentByName } from "agents"
 
 import { append, flushText } from "./conversation/events"

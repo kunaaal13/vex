@@ -14,6 +14,8 @@ const RESULT_RECEIPT_WINDOW = 60_000
 const PUBLISH_LEASE = 2 * 60_000
 const CANCEL_GRACE = 15_000
 const MAX_ATTEMPTS = 2
+/** How long a job whose source could not be staged waits before it may be claimed again. */
+const REQUEUE_DELAY = 30_000
 const finalStatuses = ["completed", "failed", "cancelled"] as const
 
 /** One leased execution of a commit on the selected computer. */
@@ -244,6 +246,28 @@ export class GitHubCiStore {
     const connection = await this.connection(job.connectionId)
 
     return connection ? { job, connection, leaseId } : null
+  }
+
+  /**
+   * Puts a claimed job back in the queue after a passing failure (GitHub unreachable, 5xx, rate
+   * limited) while it has attempts left. A job-token claim gives up its token: the token claims a
+   * job's source once, so a retry needs a new one. False when nothing was requeued.
+   */
+  async requeue(id: string, leaseId: string, runner: Runner, now = Date.now()) {
+    const [job] = await this.db
+      .update(jobs)
+      .set({
+        status: "queued",
+        leaseId: null,
+        leaseUntil: now + REQUEUE_DELAY,
+        credentialHash: null,
+        credentialExpiresAt: null,
+        updatedAt: now,
+      })
+      .where(and(this.liveJob(id, leaseId, runner, now), lt(jobs.attempts, MAX_ATTEMPTS)))
+      .returning({ id: jobs.id })
+
+    return Boolean(job)
   }
 
   async active(id: string, leaseId: string, runner: Runner, now = Date.now()) {

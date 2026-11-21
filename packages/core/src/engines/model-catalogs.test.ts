@@ -24,6 +24,10 @@ const CAPTURE = [
   entry("@cf/example/embeddings", "true", "Text Embeddings"),
 ]
 
+/** What the catalog makes of a model whose function-calling property holds `values`. */
+const toolCallingFlag = (values: unknown[]) =>
+  workersAiModels(values.map((value) => entry("@cf/example/model", value)))[0]?.toolCalling
+
 describe("Workers AI catalog", () => {
   test("every chat model keeps its capability flag, so a stored row can answer for one", () => {
     expect(workersAiModels(CAPTURE).map(({ id, toolCalling }) => [id, toolCalling])).toEqual([
@@ -39,15 +43,12 @@ describe("Workers AI catalog", () => {
   })
 
   test("a recognized flag answers, and an unrecognized one is no evidence either way", () => {
-    const flags = (values: unknown[]) =>
-      workersAiModels(values.map((value) => entry("@cf/example/model", value)))[0]?.toolCalling
-
-    expect(flags([true])).toBe(true)
-    expect(flags(["true"])).toBe(true)
-    expect(flags([false])).toBe(false)
-    expect(flags(["false"])).toBe(false)
-    expect(flags([1])).toBeUndefined()
-    expect(flags([["true"]])).toBeUndefined()
+    expect(toolCallingFlag([true])).toBe(true)
+    expect(toolCallingFlag(["true"])).toBe(true)
+    expect(toolCallingFlag([false])).toBe(false)
+    expect(toolCallingFlag(["false"])).toBe(false)
+    expect(toolCallingFlag([1])).toBeUndefined()
+    expect(toolCallingFlag([["true"]])).toBeUndefined()
   })
 
   test("the model a new bot starts on is one the picker offers", () => {

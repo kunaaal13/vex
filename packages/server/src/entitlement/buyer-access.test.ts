@@ -142,3 +142,66 @@ test("a live grant inside its window makes no Whop request", async () => {
   expect(await buyerGrantLive(env(), grant!, false, whopApi.send)).toBe(true)
   expect(whopApi.asked).toEqual([])
 })
+
+/** Whop refusing every request, and Whop unreachable. */
+const refusing: WhopSend = async () => new Response("{}", { status: 503 })
+const offline: WhopSend = async () => {
+  throw new Error("network down")
+}
+
+test("a Whop outage keeps a buyer whose stored term has not ended", async () => {
+  const now = Date.now()
+
+  await seedGrant({
+    email: "outage@example.test",
+    userId: "vex_outage",
+    paidUntil: now + 86_400_000,
+    checkedAt: now - 60_000,
+  })
+
+  const grant = await buyerInvite(db, "outage@example.test")
+
+  expect(grant).toBeDefined()
+  expect(await buyerGrantLive(env(), grant!, false, refusing)).toBe(true)
+})
+
+test("a Whop outage leaves a lapsed grant unknown rather than paid", async () => {
+  const now = Date.now()
+
+  await seedGrant({
+    email: "outage-lapsed@example.test",
+    userId: "vex_outage_lapsed",
+    paidUntil: now - 60_000,
+    checkedAt: now - 60_000,
+  })
+
+  const grant = await buyerInvite(db, "outage-lapsed@example.test")
+
+  expect(grant).toBeDefined()
+  expect(await buyerGrantLive(env(), grant!, false, offline)).toBeNull()
+})
+
+test("concurrent checks of one membership share a single Whop call", async () => {
+  const now = Date.now()
+
+  await seedGrant({
+    email: "burst@example.test",
+    userId: "vex_burst",
+    paidUntil: 0,
+    checkedAt: now - 60_000,
+  })
+
+  const grant = await buyerInvite(db, "burst@example.test")
+  const whopApi = whop(now - 60_000, now + 86_400_000)
+
+  expect(grant).toBeDefined()
+
+  const answers = await Promise.all([
+    buyerGrantLive(env(), grant!, true, whopApi.send),
+    buyerGrantLive(env(), grant!, true, whopApi.send),
+    buyerGrantLive(env(), grant!, true, whopApi.send),
+  ])
+
+  expect(answers).toEqual([true, true, true])
+  expect(whopApi.asked).toEqual(["/api/v1/memberships", "/api/v1/payments"])
+})

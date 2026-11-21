@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from "node:fs"
+import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 
 import type { ViewAppearance, ViewPreview } from "@vex/core/attachments/html-view-schema"
@@ -8,25 +8,17 @@ import {
   RUNNER_PROTOCOL,
   RunnerCapability,
   RunnerEngine,
-  type RunnerProject,
   type RunnerTurn,
   type ToRunner,
 } from "@vex/core/protocol/runner"
 import { errorMessage } from "@vex/core/utils/errors"
-import {
-  type AcpBridge,
-  listAcpModels,
-  runAcpTurn,
-  turnLaunchEnv,
-  TurnSteer,
-} from "@vex/engines/acp-client"
+import { type AcpBridge, runAcpTurn, turnLaunchEnv, TurnSteer } from "@vex/engines/acp-client"
 import {
   beginCheckpoint,
   type Checkpoint,
   type CheckpointPlace,
   type Exec,
   finishCheckpoint,
-  restoreCheckpoint,
 } from "@vex/engines/checkpoints"
 
 import type { RunnerConfig } from "./config"
@@ -34,7 +26,6 @@ import { RunnerConnection } from "./delivery/connection"
 import { fileDeliveryLog } from "./delivery/deliveries"
 import { TurnLog, type UnnumberedTurnMessage } from "./delivery/turn-log"
 import { consoleLog, type RunnerLog } from "./log"
-import { runObsidianAction } from "./obsidian"
 import {
   type AdapterLauncher,
   type RunningAdapter,
@@ -44,9 +35,10 @@ import {
 } from "./processes/adapter"
 import { runCommand } from "./processes/run-command"
 import { FolderLeases, type FolderLease } from "./projects/folder-lease"
-import { runGitAction } from "./projects/git-actions"
-import { excludeVexFolder, listDirs, projectFolder } from "./projects/project"
-import { ensureWorktree, removeWorktree, worktreeFolder } from "./projects/worktree"
+import { excludeVexFolder, projectFolder } from "./projects/project"
+import { ensureWorktree } from "./projects/worktree"
+import { requestHandlers } from "./requests"
+import { checkpointPlace, workFolder } from "./work-folders"
 import { writeAttachments, writeSkills } from "./workspace"
 
 /** Runs `git …` for checkpoints, projects and worktrees; a patch stops at its byte limit. */
@@ -68,13 +60,21 @@ const UNINSTALL_REVOKE_MS = 5_000
 /** Why new work is refused once the service has been uninstalled. */
 const UNINSTALLING = "This runner is being uninstalled and cannot start new work."
 
+/**
+ * How a turn is ended from outside: `graceful` aborts it and stops its adapter the gentle way
+ * (stdin, SIGTERM, then SIGKILL), so a CLI writing rotated credentials gets to finish; `hard`
+ * kills the adapter's process group at once, kept for an expired lease.
+ */
+type TurnEnd = "graceful" | "hard"
+
 /** A turn this runner is running, or has ended but not yet heard the hub acknowledge. */
 interface LiveTurn {
   /** What the turn is, for the app's quit question: its opening line and when it started. */
   summary: RunnerTurnSummary
   log: TurnLog
   stop: AbortController
-  hardStop: (reason?: Error) => void
+  /** Ends the turn from outside, denying its waiting asks. */
+  end: (how: TurnEnd, reason?: Error) => void
   dropped: boolean
   /** Permission asks waiting for Vex's answer (an approval card), by ask id. */
   asks: Map<string, (allow: boolean) => void>
@@ -229,7 +229,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
           settleIfDone(turnId)
         }
 
-        for (const turnId of message.drop) drop(turnId)
+        for (const turnId of message.drop) drop(turnId, "graceful")
       },
       message: (message) => onMessage(message),
       removed: () => {
@@ -249,6 +249,17 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     log,
   )
 
+  const requests = requestHandlers({
+    root,
+    folders,
+    log,
+    exec: runGit,
+    send: (message) => connection.send(message),
+    startAdapter: (engine, cwd) => startAdapter(engine, cwd),
+    preview: options.preview,
+    guard: options.guard,
+  })
+
   /** Numbers a turn message, keeps it for replay, and sends it now if the hub is listening. */
   function emit(turnId: string, message: UnnumberedTurnMessage): void {
     const turn = turns.get(turnId)
@@ -266,25 +277,27 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
   }
 
   /** Stops and forgets a turn the hub gave up on. */
-  function drop(turnId: string): void {
+  function drop(turnId: string, how: TurnEnd): void {
     const turn = turns.get(turnId)
 
     if (!turn || turn.dropped) return
 
     turn.dropped = true
-    turn.hardStop()
+    turn.end(how)
 
     if (!turn.running) turns.delete(turnId)
 
     report()
   }
 
+  /** Ends the turns of a runner that stayed offline past the hub's grace. */
   function stopOfflineTurns(): void {
-    for (const turn of turns.values()) if (turn.running) turn.hardStop()
+    for (const turn of turns.values()) if (turn.running) turn.end("graceful")
   }
 
+  /** Ends every turn of a disabled account; disablement cancels them, it does not kill. */
   function dropAll(): void {
-    for (const turnId of turns.keys()) drop(turnId)
+    for (const turnId of turns.keys()) drop(turnId, "graceful")
   }
 
   function onMessage(message: Exclude<ToRunner, { type: "welcome" | "pong" }>): void {
@@ -340,42 +353,42 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       }
 
       case "models.list": {
-        trackRequest(listModels(message.requestId, message.engineId))
+        trackRequest(requests["models.list"](message))
         break
       }
 
       case "files.restore": {
-        trackRequest(restoreFiles(message))
+        trackRequest(requests["files.restore"](message))
         break
       }
 
       case "dirs.list": {
-        trackRequest(answerDirs(message.requestId, message.path))
+        trackRequest(requests["dirs.list"](message))
         break
       }
 
       case "view.preview": {
-        trackRequest(previewView(message.requestId, message.html, message.appearance))
+        trackRequest(requests["view.preview"](message))
         break
       }
 
       case "guard.review": {
-        trackRequest(reviewGuard(message.requestId, message.prompt))
+        trackRequest(requests["guard.review"](message))
         break
       }
 
       case "worktree.remove": {
-        trackRequest(answerWorktreeRemove(message))
+        trackRequest(requests["worktree.remove"](message))
         break
       }
 
       case "git.run": {
-        trackRequest(answerGit(message))
+        trackRequest(requests["git.run"](message))
         break
       }
 
       case "obsidian.call": {
-        trackRequest(answerObsidian(message))
+        trackRequest(requests["obsidian.call"](message))
         break
       }
 
@@ -482,52 +495,6 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     return spawnAdapter(command, cwd, log, env, adapterState)
   }
 
-  /** Scores one formatted prompt with the local `auto-200m-2` model, failing closed on error. */
-  async function reviewGuard(requestId: string, prompt: string): Promise<void> {
-    if (!options.guard) {
-      connection.send({
-        type: "guard.reviewed",
-        requestId,
-        error: "This runner cannot run auto-200m-2",
-      })
-
-      return
-    }
-
-    try {
-      const verdict = await options.guard(prompt)
-
-      connection.send({ type: "guard.reviewed", requestId, pDeny: verdict.pDeny })
-    } catch (cause) {
-      const error = errorMessage(cause, "Local auto-200m-2 guard failed").slice(0, 500)
-
-      connection.send({ type: "guard.reviewed", requestId, error })
-    }
-  }
-
-  /** Checks a bot's view with the app's previewer and answers with what it saw, or why it could not. */
-  async function previewView(
-    requestId: string,
-    html: string,
-    appearance: ViewAppearance,
-  ): Promise<void> {
-    if (!options.preview) {
-      connection.send({ type: "view.previewed", requestId, error: "This runner cannot preview" })
-
-      return
-    }
-
-    try {
-      const preview = await options.preview(html, appearance)
-
-      connection.send({ type: "view.previewed", requestId, preview })
-    } catch (cause) {
-      const error = errorMessage(cause, "The preview failed").slice(0, 500)
-
-      connection.send({ type: "view.previewed", requestId, error })
-    }
-  }
-
   /** Steers a running turn and answers with how it went; an unknown or ended turn is `idle`. */
   async function steer(turnId: string, steerId: string, text: string): Promise<void> {
     const outcome = (await turns.get(turnId)?.steering.steer(text)) ?? "idle"
@@ -535,161 +502,22 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     connection.send({ type: "turn.steered", steerId, outcome })
   }
 
-  /**
-   * Where a turn works: a worktree chat's worktree in its checked project folder, the project
-   * folder itself, else the bot's folder under the root.
-   */
-  function workFolder(folder: string, project: RunnerProject | undefined): string {
-    if (!project) return join(root, folder)
-
-    const projectDir = projectFolder(project.path)
-
-    return project.worktree ? worktreeFolder(projectDir, project.worktree.slug) : projectDir
-  }
-
-  /**
-   * Where a folder's checkpoints live: under the root, never inside the folder (a project's
-   * repository is the user's own). A bot folder has one shadow repository; a project has one per
-   * bot (and per worktree), holding each chat's refs, so a branch of a chat still finds the refs it
-   * copied.
-   */
-  function placeOf(folder: string, cwd: string, project: RunnerProject | undefined) {
-    if (!project) return { gitDir: join(root, ".checkpoints", `${folder}.git`), workTree: cwd }
-
-    const name = project.worktree ? `${folder}-${project.worktree.slug}` : folder
-
-    return {
-      gitDir: join(root, ".checkpoints", "projects", String(project.id), `${name}.git`),
-      workTree: cwd,
-    } satisfies CheckpointPlace
-  }
-
-  /**
-   * Runs a git action the user clicked, in the chat's folder only (its worktree, or the project
-   * folder), and answers. Anything but a status waits until no turn works there.
-   */
-  async function answerGit(message: Extract<ToRunner, { type: "git.run" }>): Promise<void> {
-    const { requestId, project, action } = message
-
-    try {
-      const cwd = workFolder("", project)
-
-      if (!existsSync(cwd)) {
-        throw new Error("This chat's worktree is not there yet. Send a message to make it.")
-      }
-
-      const run = () => runGitAction(runGit, cwd, action)
-      // A status only reads, so it runs beside a turn.
-      const result = await (action.kind === "status"
-        ? run()
-        : folders.change(cwd, "Wait for the bot's reply to finish, then try again.", run))
-
-      if (action.kind !== "status") log.info(`git ${action.kind} in ${cwd}`)
-
-      connection.send({ type: "git.result", requestId, result })
-    } catch (cause) {
-      connection.send({
-        type: "git.result",
-        requestId,
-        error: errorMessage(cause, "The git action failed"),
-      })
-    }
-  }
-
-  /** Runs one scoped vault action and answers with its bounded text, or a short refusal. */
-  async function answerObsidian(
-    message: Extract<ToRunner, { type: "obsidian.call" }>,
-  ): Promise<void> {
-    const { requestId, path, action } = message
-
-    try {
-      const output = await runObsidianAction(path, action)
-
-      connection.send({ type: "obsidian.result", requestId, output })
-    } catch (cause) {
-      connection.send({
-        type: "obsidian.result",
-        requestId,
-        error: errorMessage(cause, "The Obsidian action failed").slice(0, 500),
-      })
-    }
-  }
-
-  /** Removes an archived chat's worktree (and its merged branch) and answers. */
-  async function answerWorktreeRemove(
-    message: Extract<ToRunner, { type: "worktree.remove" }>,
-  ): Promise<void> {
-    const { requestId, project, deleteBranch } = message
-
-    try {
-      if (!project.worktree) throw new Error("This chat has no worktree")
-
-      const projectDir = projectFolder(project.path)
-      const dir = worktreeFolder(projectDir, project.worktree.slug)
-      const { worktree } = project
-      const removed = await folders.change(dir, "A turn is still running in this worktree", () =>
-        removeWorktree(runGit, projectDir, worktree, deleteBranch ? "if-merged" : "keep"),
-      )
-
-      log.info(`Removed the worktree ${dir}`)
-      connection.send({ type: "worktree.removed", requestId, removed })
-    } catch (cause) {
-      connection.send({
-        type: "worktree.removed",
-        requestId,
-        error: errorMessage(cause, "Could not remove the worktree"),
-      })
-    }
-  }
-
-  /** Puts a bot's or project's folder back to a checkpoint; refused while a turn works in it. */
-  async function restoreFiles(message: Extract<ToRunner, { type: "files.restore" }>) {
-    const { requestId, folder, ref, project } = message
-
-    try {
-      const cwd = workFolder(folder, project)
-      const result = await folders.change(cwd, "A turn is still running in this folder", () =>
-        restoreCheckpoint(runGit, placeOf(folder, cwd, project), ref),
-      )
-
-      log.info(`Restored ${cwd} to ${ref}`)
-      connection.send({ type: "files.restored", requestId, result })
-    } catch (cause) {
-      connection.send({
-        type: "files.restored",
-        requestId,
-        error: errorMessage(cause, "Could not restore the files"),
-      })
-    }
-  }
-
-  /** Answers `dirs.list` for the add-project dialog. */
-  async function answerDirs(requestId: string, path: string | null): Promise<void> {
-    try {
-      connection.send({ type: "dirs.listed", requestId, listing: await listDirs(runGit, path) })
-    } catch (cause) {
-      connection.send({
-        type: "dirs.listed",
-        requestId,
-        error: errorMessage(cause, "Could not list that folder"),
-      })
-    }
-  }
-
   async function runTurn(turnId: string, turn: RunnerTurn, expiresAt?: number): Promise<void> {
     let adapter: RunningAdapter | null = null
-    const stop = new AbortController()
-    const hardStop = (reason?: Error) => {
-      stop.abort(reason)
-      adapter?.terminate()
+    const controller = new AbortController()
+    const end = (how: TurnEnd, reason?: Error) => {
+      controller.abort(reason)
+
+      if (how === "hard") adapter?.terminate()
+      else void adapter?.stop()
 
       for (const answer of live.asks.values()) answer(false)
     }
     const live: LiveTurn = {
       summary: { turnId, text: summaryText(turn.text), startedAt: Date.now() },
       log: new TurnLog(turnId),
-      stop,
-      hardStop,
+      stop: controller,
+      end,
       dropped: false,
       asks: new Map(),
       running: true,
@@ -699,7 +527,7 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
     turns.set(turnId, live)
     report()
 
-    const expire = () => hardStop(new Error("The InstaBox task lease expired."))
+    const expire = () => end("hard", new Error("The InstaBox task lease expired."))
     const deadline =
       expiresAt === undefined
         ? undefined
@@ -737,12 +565,12 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
         )
       }
 
-      const cwd = workFolder(turn.folder, turn.project)
+      const cwd = workFolder(root, turn.folder, turn.project)
 
       // Held until the turn ends, so no restore or git change runs under it.
       lease = folders.enterTurn(cwd)
       log.info(`Turn ${turnId.slice(0, 8)}: ${turn.engineId} in ${cwd}`)
-      place = placeOf(turn.folder, cwd, turn.project)
+      place = checkpointPlace(root, turn.folder, cwd, turn.project)
 
       // A project is the user's own folder: Vex's files stay in ignored folders, and the
       // bot's skills are not written into it (the CLI still loads the computer's own skills).
@@ -759,7 +587,11 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       if (turn.project) await excludeVexFolder(runGit, cwd)
       else mkdirSync(cwd, { recursive: true })
 
-      checkpoint = turn.chat ? await beginCheckpoint(runGit, place, turn.chat, turn.chatTurn) : null
+      // Bounded, and given up on as soon as the turn is stopped: a hung git never holds the turn.
+      checkpoint = turn.chat
+        ? await beginCheckpoint(runGit, place, turn.chat, turn.chatTurn, live.stop.signal)
+        : null
+      checkTurn()
 
       if (!turn.project) writeSkills(turn.engineId, cwd, turn.skills)
 
@@ -812,27 +644,6 @@ export function startRunner(options: RunnerOptions): RunnerHandle {
       setTimeout(() => {
         if (turns.get(turnId) === live) turns.delete(turnId)
       }, ENDED_TURN_TTL_MS).unref()
-    }
-  }
-
-  async function listModels(requestId: string, engine: RunnerEngine): Promise<void> {
-    let adapter: RunningAdapter | null = null
-
-    try {
-      adapter = startAdapter(engine, root)
-
-      const models = await listAcpModels(adapter.io, root)
-
-      connection.send({ type: "models.result", requestId, models })
-    } catch (cause) {
-      connection.send({
-        type: "models.result",
-        requestId,
-        models: [],
-        error: errorMessage(cause, "Could not list models"),
-      })
-    } finally {
-      void adapter?.stop()
     }
   }
 

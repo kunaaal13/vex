@@ -1,5 +1,5 @@
 import { isRedirect, redirect } from "@tanstack/react-router"
-import { SessionExpiredError } from "@vex/core/shared/failure"
+import { SessionExpiredError } from "@vex/core/utils/failure"
 
 import { signInRoute } from "@/shared/lib/return-to"
 

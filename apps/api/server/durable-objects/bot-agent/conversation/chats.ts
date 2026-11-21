@@ -14,6 +14,7 @@ import {
   ToolCallInput,
 } from "@vex/core/chat/history-schema"
 import type { ChatMessage } from "@vex/core/chat/messages"
+import type { MessageOrigin } from "@vex/core/chat/provenance"
 import { compactRecords, WINDOW_MESSAGES } from "@vex/core/chat/replay"
 import {
   BranchThreadInput,
@@ -374,14 +375,30 @@ export function toolCall(host: BotHost, input: ToolCallInput): ToolCallDetail {
 }
 
 /**
+ * Who a `send` comes from: the person's composer, a Desk tap (an action, or a decision on a
+ * choice card), an MCP client, or a side chat's opening question.
+ */
+export type SendSource = "composer" | "desk" | "desk-decision" | "mcp" | "side"
+
+/** Who each source puts in the user's slot, for the permission gate. */
+const SOURCE_ORIGIN = {
+  composer: "user",
+  // The tap is the person's, but its words come from a card the bot wrote.
+  desk: "synthetic",
+  "desk-decision": "synthetic",
+  mcp: "external",
+  side: "user",
+} satisfies Record<SendSource, MessageOrigin>
+
+/**
  * Starts a turn answering `text` and its files, or queues it while a turn runs (it starts when
- * the thread is free). A composer message can answer an open question card in that chat.
+ * the thread is free). Only a composer message can answer an open question card in that chat.
  * Repeating a `clientId` returns what it already did.
  */
 export async function send(
   host: BotHost,
   input: SendInput,
-  source: "composer" | "desk-decision" = "composer",
+  source: SendSource = "composer",
 ): Promise<{ turnId: number | null }> {
   const parsed = SendInput.safeParse(input)
 
@@ -389,6 +406,7 @@ export async function send(
     throw socketError("invalid_input", parsed.error.issues[0]?.message ?? "Invalid message")
 
   const { threadId, text, clientId, timezone } = parsed.data
+  const origin = SOURCE_ORIGIN[source]
   const owner = parseBotAgentName(host.name)
 
   if (!owner) throw socketError("invalid_input", "This bot cannot take files")
@@ -434,16 +452,17 @@ export async function send(
       ) {
         const files = attachments.length > 0 ? JSON.stringify(attachments) : null
 
-        host.sql`INSERT OR IGNORE INTO queued (thread_id, text, client_id, position, created_at, attachments)
-      SELECT ${threadId}, ${text}, ${clientId},
-        COALESCE((SELECT MAX(position) FROM queued WHERE thread_id = ${threadId}), 0) + 1,
-        ${Date.now()}, ${files}`
+        host.sql`INSERT OR IGNORE INTO queued
+          (thread_id, text, client_id, position, created_at, attachments, origin)
+          SELECT ${threadId}, ${text}, ${clientId},
+            COALESCE((SELECT MAX(position) FROM queued WHERE thread_id = ${threadId}), 0) + 1,
+            ${Date.now()}, ${files}, ${origin}`
         publishQueue(host, threadId)
 
         return { turnId: null }
       }
 
-      const turnId = startUserTurn(host, threadId, text, clientId, attachments)
+      const turnId = startUserTurn(host, threadId, text, clientId, origin, attachments)
 
       // "Compact first": the summary is in place before the turn reads the chat.
       const run = parsed.data.compact

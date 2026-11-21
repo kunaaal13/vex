@@ -1,7 +1,7 @@
 /** ArrowUp / ArrowDown recall of the prompts already sent in a chat, shell style. Pure. */
 
 import type { ChatMessage } from "@vex/core/chat/messages"
-import { isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 
 /** Which sent prompt the composer shows (0 is the newest) and the exact text it put there. */
 export interface RecallState {

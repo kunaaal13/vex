@@ -112,7 +112,7 @@ test("request body has model, state.request and exactly the two question keys", 
 
   expect(body.model).toBe("jev-latest")
   expect(body.state).toEqual({ request: TEXT })
-  expect(Object.keys(body.questions).sort()).toEqual([...GREETING_ANSWER_KEYS].sort())
+  expect(Object.keys(body.questions).toSorted()).toEqual(GREETING_ANSWER_KEYS.toSorted())
 })
 
 test("no log line contains the API key", async () => {

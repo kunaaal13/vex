@@ -1,4 +1,4 @@
-import { isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 
 import { type DraftEntries, parseDrafts, serializeDrafts } from "./draft-entries"
 import { legacyKeyOf, readWithLegacy } from "./legacy-keys"

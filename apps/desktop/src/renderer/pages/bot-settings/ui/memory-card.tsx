@@ -4,7 +4,7 @@ import type { Bot } from "@vex/core/bots/schema"
 import type { MemoryRevision } from "@vex/core/memory/history-schema"
 import { ARCHIVE_FILE, MEMORY_CHAR_BUDGET } from "@vex/core/memory/rules"
 import { WriteMemoryInput } from "@vex/core/memory/schema"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { cn } from "cn"
 import { useState } from "react"
 

@@ -7,7 +7,7 @@ import { cn } from "cn"
 import { lazy, Suspense, useState } from "react"
 
 import { botTakesProjects } from "@/entities/project"
-import type { BotThreads } from "@/shared/api/bot-threads"
+import type { BotThreads } from "@/entities/thread"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Button } from "@/shared/ui/button"

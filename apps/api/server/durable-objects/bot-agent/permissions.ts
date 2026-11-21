@@ -1,3 +1,4 @@
+import { carriesOutsideText, extractTrustedUserText } from "@vex/core/chat/provenance"
 import {
   ListPermissionAuditsInput,
   type PendingConsent,
@@ -26,124 +27,31 @@ import {
 import type { ToolDef } from "@vex/core/tools/schema"
 import { hasKey, isNonEmptyString, isString } from "@vex/core/utils/guards"
 import type { JsonValue } from "@vex/core/utils/json"
+import { createAutoGuardEndpoint } from "@vex/engines/auto-guard-endpoint"
 import { createCloudGuardianReviewers } from "@vex/engines/permission-review"
-import { threadMessages, threadToolEventsTail } from "@vex/server/chat/history-store"
 import {
   consumePendingConsent,
   recentPermissionAudits,
   recordPermissionAudit,
   savePendingConsent,
-} from "@vex/server/chat/permission-store"
+} from "@vex/server/chat/consent-store"
+import { threadMessages, threadToolEventsTail } from "@vex/server/chat/history-store"
 
 import type { BotHost } from "./host"
 import type { TurnTools } from "./types"
 
-/** A promise whose settle functions the caller fills in later. */
+/** The settle function a deferred promise holds until its executor has run. */
+function unsettled(): void {}
+
+/** A promise whose settle function the caller calls later. */
 function deferred(): { promise: Promise<void>; resolve: () => void } {
-  let resolve: () => void = () => undefined
+  let resolve: () => void = unsettled
 
   const promise = new Promise<void>((settle) => {
     resolve = settle
   })
 
   return { promise, resolve }
-}
-
-const UNTRUSTED_MESSAGE_PREFIX =
-  /^\[(?:Email|Webhook|From\s|Request from\s|Answer from\s|Tool|Delivery body\s|Attached file\s|Watching|Diagnosis)/i
-
-const ROOM_HEADER_PREFIX = /^\[Room\s+"[^"]+":/i
-const ROOM_USER_LINE = /^User:\s*(.*)$/
-const ROOM_SPEAKER_LINE = /^[A-Z][\w .-]{0,40}:\s/
-const SYNTHETIC_CLIENT_PREFIXES = [
-  "continue:",
-  "edge:",
-  "relay:",
-  "desk-",
-  "check:",
-  "hook:",
-  "routine:",
-  "limit:",
-  "link:",
-  "opinion:",
-  "side:",
-  "room:",
-  "branch:",
-  "mcp:",
-]
-
-/** Whether a turn's `clientId` represents a synthetic/automated wake rather than direct human chat. */
-export function isSyntheticTurnClientId(clientId: string | null): boolean {
-  if (!clientId) return false
-
-  for (const prefix of SYNTHETIC_CLIENT_PREFIXES) {
-    if (clientId.startsWith(prefix)) return true
-  }
-
-  return false
-}
-
-/** Extracts only the human user's words from a Room turn block, treating bot lines as untrusted. */
-export function extractRoomHumanText(roomTurnText: string): string {
-  const lines = roomTurnText.split("\n")
-  const userLines: string[] = []
-  let capturingUser = false
-
-  for (const line of lines) {
-    const userMatch = ROOM_USER_LINE.exec(line)
-
-    if (userMatch) {
-      capturingUser = true
-      const body = userMatch[1]?.trim()
-
-      if (body) userLines.push(body)
-
-      continue
-    }
-
-    if (line.startsWith("[") || ROOM_SPEAKER_LINE.test(line)) {
-      capturingUser = false
-      continue
-    }
-
-    if (capturingUser && line.trim()) {
-      userLines.push(line.trim())
-    }
-  }
-
-  return userLines.join("\n").trim()
-}
-
-/**
- * Separates trusted human user intent from untrusted external or inter-bot messages embedded in a
- * thread's user-slot event (`background`, `speaker`, `[… · information]`, or `[Room …]` blocks).
- */
-export function extractTrustedUserText(
-  message: { text: string; speaker?: unknown },
-  background: boolean,
-): { trusted: string | null; untrusted: string | null } {
-  const trimmed = message.text.trim()
-
-  if (!trimmed) return { trusted: null, untrusted: null }
-
-  if (background || message.speaker !== undefined) {
-    return { trusted: null, untrusted: trimmed }
-  }
-
-  if (ROOM_HEADER_PREFIX.test(trimmed)) {
-    const humanOnly = extractRoomHumanText(trimmed)
-
-    return {
-      trusted: humanOnly || null,
-      untrusted: trimmed,
-    }
-  }
-
-  if (trimmed.includes("· information]") || UNTRUSTED_MESSAGE_PREFIX.test(trimmed)) {
-    return { trusted: null, untrusted: trimmed }
-  }
-
-  return { trusted: trimmed, untrusted: null }
 }
 
 function formatUntrustedToolSnippet(toolName: string, output: JsonValue): string {
@@ -169,7 +77,7 @@ export async function enqueuePermissionCheck<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   const previous = turn.evalLock
-  const { promise, resolve } = deferred()
+  const { promise, resolve: release } = deferred()
 
   turn.evalLock = promise
 
@@ -193,7 +101,7 @@ export async function enqueuePermissionCheck<T>(
   try {
     return await run()
   } finally {
-    resolve()
+    release()
   }
 }
 
@@ -210,13 +118,13 @@ export function isUntrustedRead(_turn: TurnTools, def: ToolDef): boolean {
 export function beginUntrustedRead(turn: TurnTools, def: ToolDef): (() => void) | null {
   if (!isUntrustedRead(turn, def)) return null
 
-  const { promise, resolve } = deferred()
+  const { promise, resolve: release } = deferred()
 
   turn.pendingReads.add(promise)
 
   return () => {
     turn.pendingReads.delete(promise)
-    resolve()
+    release()
   }
 }
 
@@ -231,10 +139,14 @@ export function buildPermissionEvalContext(
   const trustedUserMessages: string[] = []
   const untrustedObservations: string[] = [...turn.untrustedObservations]
   const history: HistoryObservation[] = []
+  // Untrusted tool output this turn has already read counts; Vex's own prompts do not.
+  let readExternalContent = turn.untrustedObservations.length > 0
 
   for (const message of messages.slice(-14)) {
     if (message.role === "user") {
       const split = extractTrustedUserText(message, turn.background)
+
+      if (carriesOutsideText(message)) readExternalContent = true
 
       if (split.trusted) {
         trustedUserMessages.push(split.trusted)
@@ -263,10 +175,20 @@ export function buildPermissionEvalContext(
       const untrusted = def?.origin.kind === "mcp" || isUntrustedToolName(name)
       const snippet = formatUntrustedToolSnippet(name, record.event.output)
 
-      if (untrusted) untrustedObservations.push(snippet)
+      if (untrusted) {
+        untrustedObservations.push(snippet)
+        readExternalContent = true
+      }
 
       history.push({ role: "tool", text: snippet, untrusted, toolName: name })
     }
+  }
+
+  // The entries were built above for this context alone, so they are redacted in place.
+  for (const entry of history) {
+    entry.text = safe(entry.text)
+
+    if (entry.toolName) entry.toolName = safe(entry.toolName)
   }
 
   return {
@@ -279,11 +201,8 @@ export function buildPermissionEvalContext(
     trustedUserMessages: trustedUserMessages.map(safe),
     currentInstruction: safe(turn.trustedPrompt),
     untrustedObservations: untrustedObservations.map(safe),
-    history: history.map((entry) => ({
-      ...entry,
-      text: safe(entry.text),
-      ...(entry.toolName ? { toolName: safe(entry.toolName) } : {}),
-    })),
+    readExternalContent,
+    history,
     standingPermissions: turn.standingPermissions,
     ownerAllowedClasses: turn.legacyAllowed,
     pendingConsents: [],
@@ -524,9 +443,7 @@ export async function evaluateActionPermission(
       host.env.RUNNER_HUB.getByName(turn.userId).reviewWithGuard(prompt)
   }
 
-  if (autoUrl) autoReviewers.endpointUrl = autoUrl
-
-  if (autoToken) autoReviewers.endpointToken = autoToken
+  if (autoUrl) autoReviewers.endpoint = createAutoGuardEndpoint({ url: autoUrl, token: autoToken })
 
   const evalInput: EvaluatePermissionInput = {
     def: opts.def,

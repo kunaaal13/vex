@@ -12,9 +12,7 @@ const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000
 const RETRY_INTERVAL_MS = 15 * 60 * 1000
 
 /** Packaged releases run from their immutable directory. Source checkouts opt out. */
-export function releaseId(): string | null {
-  const entry = process.argv[1]
-
+export function releaseId(entry: string | undefined = process.argv[1]): string | null {
   if (!entry) return null
 
   const directory = dirname(entry)

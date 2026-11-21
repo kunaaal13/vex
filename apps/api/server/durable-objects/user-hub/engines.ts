@@ -151,7 +151,16 @@ export class HubEngines {
             checkedAt: now,
           }
 
-        return { engineId, ...(await read(login, now)), checkedAt: now }
+        const reading = await read(login, now)
+
+        return {
+          engineId,
+          status: reading.status,
+          plan: reading.plan,
+          windows: reading.windows,
+          lines: reading.lines,
+          checkedAt: now,
+        }
       }),
     )
 

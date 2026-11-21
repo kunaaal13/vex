@@ -99,10 +99,11 @@ test("a connect link keeps the redirect the person is sent to", () => {
   expect(() => parseConnectLink({ link_token: "lk_1" })).toThrow()
 })
 
-test("a connect link to anywhere but Composio's own https hosts is refused", () => {
-  const link = (redirect_url: string) =>
-    parseConnectLink({ link_token: "lk_1", redirect_url, connected_account_id: "ca_1" })
+/** A Connect Link that sends the user back to `redirect_url`. */
+const linkTo = (redirect_url: string) =>
+  parseConnectLink({ link_token: "lk_1", redirect_url, connected_account_id: "ca_1" })
 
+test("a connect link to anywhere but Composio's own https hosts is refused", () => {
   for (const refused of [
     "javascript:alert(document.cookie)",
     "file:///etc/passwd",
@@ -111,10 +112,12 @@ test("a connect link to anywhere but Composio's own https hosts is refused", () 
     "https://composio.dev.evil.example/link/lk_1",
     "https://composio.dev@evil.example/link/lk_1",
   ]) {
-    expect(() => link(refused)).toThrow()
+    expect(() => linkTo(refused)).toThrow()
   }
 
-  expect(link("https://composio.dev/link/lk_1").redirect_url).toBe("https://composio.dev/link/lk_1")
+  expect(linkTo("https://composio.dev/link/lk_1").redirect_url).toBe(
+    "https://composio.dev/link/lk_1",
+  )
 })
 
 test("a session toolkit page keeps the account state the row reads", () => {

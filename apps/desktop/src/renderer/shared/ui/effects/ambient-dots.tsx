@@ -1,4 +1,4 @@
-import { isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 import { cn } from "cn"
 import { type CSSProperties, useEffect, useEffectEvent, useRef } from "react"
 
@@ -52,13 +52,13 @@ export function AmbientDots({
   enabled?: boolean
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
-  const updateRef = useRef<(() => void) | null>(null)
+  const updateRef = useRef<((on: boolean) => void) | null>(null)
   const isEnabled = useEffectEvent(() => enabled)
 
   useEffect(() => {
     const host = hostRef.current
 
-    if (!host) return
+    if (!host) return undefined
 
     // A throwaway canvas for the attempt. It is never the one in the document: React owns `host`
     // and nothing else, so a canvas that fails to get a context can be replaced without leaving
@@ -69,7 +69,7 @@ export function AmbientDots({
 
     const attempt = createField(probe)
 
-    if (!attempt) return
+    if (!attempt) return undefined
 
     const canvas = attempt.canvas
     const renderer = attempt.renderer
@@ -233,8 +233,8 @@ export function AmbientDots({
       if (raf === 0 && awake()) raf = requestAnimationFrame(tick)
     }
 
-    updateRef.current = () => {
-      if (isEnabled()) {
+    updateRef.current = (on) => {
+      if (on) {
         paint()
         wake()
 
@@ -299,7 +299,7 @@ export function AmbientDots({
     }
   }, [])
 
-  useEffect(() => updateRef.current?.(), [enabled])
+  useEffect(() => updateRef.current?.(enabled), [enabled])
 
   return (
     <div

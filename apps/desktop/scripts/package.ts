@@ -6,7 +6,10 @@
  *    runtime folder with the ACP adapters and their native CLIs, installed flat by Bun.
  * 3. Runs electron-builder: the adapters go to `Resources/runtime`, outside the asar, since the
  *    CLIs are executables. Signing and notarizing use electron-builder's usual environment
- *    (`CSC_LINK`/`CSC_NAME`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`).
+ *    (`CSC_LINK`/`CSC_NAME`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`). A local
+ *    macOS build without them is signed ad hoc; publishing (`VEX_PUBLISH=1`) refuses to.
+ *
+ * It refuses to package when `build/windows` does not match its `SHA256SUMS`.
  *
  * `bun run package -- --dir` makes only the unpacked app. Build each platform and CPU on a matching machine: Bun installs only this machine's CLI binaries.
  */
@@ -17,6 +20,7 @@ import { join } from "node:path"
 import { build, type MacConfiguration } from "electron-builder"
 import { z } from "zod"
 
+import { checksumMismatches, macSigning, UNSIGNED_RELEASE } from "./release-checks"
 import { installDesktopRuntime } from "./runtime"
 
 const root = join(import.meta.dir, "..")
@@ -38,6 +42,25 @@ if (publish && URL.parse(appUrl ?? "")?.href !== `${productionUrl}/`) {
 
 if (!appUrl) {
   console.warn("VEX_URL is not set: the app will open http://localhost:3000 by default.")
+}
+
+// The Windows hover helpers are committed executables: ship only the bytes their checksums name.
+// Rebuild them with native/build-windows-dock-hover.sh, which rewrites the checksums too.
+const tampered = checksumMismatches(join(root, "build", "windows"))
+
+if (tampered.length > 0) {
+  console.error(
+    `build/windows does not match its SHA256SUMS (${tampered.join(", ")}). Rebuild with native/build-windows-dock-hover.sh.`,
+  )
+  process.exit(1)
+}
+
+// Checked before the build: a release must never go out signed ad hoc.
+const signing = process.platform === "darwin" ? macSigning(Bun.env, publish) : "ad-hoc"
+
+if (signing === "refused") {
+  console.error(UNSIGNED_RELEASE)
+  process.exit(1)
 }
 
 const buildDesktop = Bun.$`bun ${join(import.meta.dir, "build.ts")}`
@@ -90,10 +113,9 @@ try {
     },
   } satisfies MacConfiguration
 
-  // Without a Developer ID, sign ad hoc: the fuses edit the binary, and macOS kills an
-  // arm64 app whose signature no longer matches.
-  const mac: MacConfiguration =
-    Bun.env.CSC_LINK || Bun.env.CSC_NAME ? signedMac : { ...signedMac, identity: "-" }
+  // Without a Developer ID, a local build signs ad hoc: the fuses edit the binary, and macOS kills
+  // an arm64 app whose signature no longer matches. Publishing refused that case above.
+  const mac: MacConfiguration = signing === "identity" ? signedMac : { ...signedMac, identity: "-" }
 
   await build({
     config: {

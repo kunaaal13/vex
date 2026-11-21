@@ -19,3 +19,10 @@ test("pageCsp uses ws for a local http API and opens up for the dev server's own
   expect(csp).toContain("ws://localhost:5199 http://localhost:5199")
   expect(csp).not.toContain("5173")
 })
+
+test("pageCsp keeps images to the app's own, data and blob, like the Worker's policy", () => {
+  const csp = pageCsp({ apiOrigin: "https://kriya.example", devServer: null })
+
+  expect(csp).toContain("img-src 'self' data: blob:;")
+  expect(csp).not.toMatch(/img-src[^;]*https:/)
+})

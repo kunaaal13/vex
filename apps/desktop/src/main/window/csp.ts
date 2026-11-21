@@ -13,7 +13,10 @@ export function pageCsp(input: { apiOrigin: string; devServer: string | null }):
     "default-src 'self'",
     `script-src 'self' 'wasm-unsafe-eval'${dev?.scripts ?? ""}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: https:",
+    // As the Worker's policy: the app's own images, data and blob. A model-authored image from
+    // another site opens in the browser instead (`ChatImage`), so a reply cannot make the window
+    // fetch from a host on its own.
+    "img-src 'self' data: blob:",
     "media-src 'self' data: blob:",
     "font-src 'self' data:",
     `connect-src 'self' ${sockets} https://us.i.posthog.com https://eu.i.posthog.com https://us-assets.i.posthog.com https://eu-assets.i.posthog.com${dev?.connect ?? ""}`,

@@ -255,14 +255,14 @@ describe("a message's text", () => {
       at: 3,
       event: { type: "text", delta: "lo" },
     })
-    const [streaming] = rows(storage).filter((row) => row.role === "assistant")
+    const streaming = rows(storage).find((row) => row.role === "assistant")
 
     expect(streaming?.text).toBe("Hello")
     expect(streaming?.last_seq).toBe(second.seq)
     expect(threadMessages(storage, threadId)[1]?.text).toBe("Hello")
 
     const done = appendEvent(storage, { threadId, turnId, at: 4, event: { type: "done" } })
-    const [settled] = rows(storage).filter((row) => row.role === "assistant")
+    const settled = rows(storage).find((row) => row.role === "assistant")
 
     expect(settled).toEqual({
       role: "assistant",
@@ -284,7 +284,7 @@ describe("a message's text", () => {
       event: { type: "error", message: "Rate limited" },
     })
 
-    const [failed] = rows(storage).filter((row) => row.role === "assistant")
+    const failed = rows(storage).find((row) => row.role === "assistant")
 
     expect(failed?.text).toBe("Hi\n\nRate limited")
     expect(failed?.status).toBe("error")
@@ -323,6 +323,6 @@ describe("a message's text", () => {
 
     const trail = threadMessageTrail(storage, threadId, 0)
 
-    expect(trail.map((message) => message.text.length)).toEqual([2, 320])
+    expect(trail.map((entry) => entry.text.length)).toEqual([2, 320])
   })
 })

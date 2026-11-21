@@ -241,4 +241,30 @@ describe("secret_fetch", () => {
     expect(moved.output).not.toContain(encodeURIComponent(VALUE))
     expect(moved.output).toContain("Not followed")
   })
+
+  test("an answer larger than the read limit is not buffered", async () => {
+    let cancelled = false
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(64 * 1024))
+      },
+      cancel() {
+        cancelled = true
+      },
+    })
+    const answer = await secretFetch(
+      {
+        secret: "weather",
+        url: "https://api.example.com/big",
+        method: "GET",
+        headers: {},
+        body: null,
+      },
+      secret,
+      async () => new Response(endless, { headers: { "content-type": "text/plain" } }),
+    )
+
+    expect(answer.output).toContain("larger than 2 MB")
+    expect(cancelled).toBe(true)
+  })
 })

@@ -18,9 +18,9 @@ import {
 import { formatDuration, type TurnTime } from "@vex/core/chat/turn-times"
 import { toolLabel } from "@vex/core/connectors/mcp/catalog"
 import type { AnswerInput } from "@vex/core/rules/schema"
-import { errorMessage } from "@vex/core/shared/errors"
 import { ASK_USER } from "@vex/core/tools/ask-user"
 import { REQUEST_SECRET } from "@vex/core/tools/secrets"
+import { errorMessage } from "@vex/core/utils/errors"
 import { cn } from "cn"
 import { memo, type ReactNode, type SyntheticEvent, useId, useState } from "react"
 

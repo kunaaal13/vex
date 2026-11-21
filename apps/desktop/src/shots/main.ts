@@ -746,7 +746,7 @@ async function runCapture(): Promise<void> {
     pageDir: side.pageDir,
     devServer: null,
     devKey: null,
-    token: new SessionToken(),
+    token: new SessionToken(fixture.origin, fixture.origin),
     client: "shots",
     log,
   })

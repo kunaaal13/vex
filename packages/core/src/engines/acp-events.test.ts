@@ -7,6 +7,7 @@ import {
   eventsFromUpdate,
   parentCallOf,
   permissionAsk,
+  permissionResponse,
   subagentTask,
   updateState,
 } from "./acp-events"
@@ -156,4 +157,44 @@ test("a subagent's calls carry their parent; its words stay out of the reply", (
   expect(done).toEqual([
     { type: "tool_end", callId: "toolu_1", ok: true, output: "It was a race." },
   ])
+})
+
+/** A pending `tool_call` update with the given title and ACP kind. */
+function call(toolCallId: string, title: string, kind: "other" | "execute"): SessionUpdate {
+  return { sessionUpdate: "tool_call", toolCallId, title, kind, status: "pending" }
+}
+
+test("only an MCP call to a tool the turn offers is hidden as a gateway call", () => {
+  const state = updateState(["memory_write"])
+
+  expect(eventsFromUpdate(call("a", "mcp__kriyabot__memory_write", "other"), state)).toEqual([])
+  expect(state.hidden.has("a")).toBe(true)
+
+  // A shell command titled like a gateway call, or a tool the turn never offered, is shown and
+  // its ask goes through the gate.
+  expect(eventsFromUpdate(call("b", "mcp__kriyabot__memory_write", "execute"), state)).toHaveLength(
+    1,
+  )
+  expect(eventsFromUpdate(call("c", "mcp.kriyabot.secret_fetch", "other"), state)).toHaveLength(1)
+  expect(state.hidden.has("b") || state.hidden.has("c")).toBe(false)
+
+  // Without the offered list, the kind still has to be an MCP call's.
+  const unknown = updateState()
+
+  expect(eventsFromUpdate(call("d", "mcp__kriyabot__x", "execute"), unknown)).toHaveLength(1)
+  expect(eventsFromUpdate(call("e", "mcp__kriyabot__x", "other"), unknown)).toEqual([])
+})
+
+test("an allow never escalates to the CLI's standing allow", () => {
+  const always = { optionId: "aa", name: "Always", kind: "allow_always" as const }
+  const once = { optionId: "ao", name: "Once", kind: "allow_once" as const }
+  const reject = { optionId: "ro", name: "No", kind: "reject_once" as const }
+
+  expect(permissionResponse([always, once, reject], true)).toEqual({
+    outcome: { outcome: "selected", optionId: "ao" },
+  })
+  expect(permissionResponse([always, reject], true)).toEqual({
+    outcome: { outcome: "selected", optionId: "ro" },
+  })
+  expect(permissionResponse([always], true)).toEqual({ outcome: { outcome: "cancelled" } })
 })

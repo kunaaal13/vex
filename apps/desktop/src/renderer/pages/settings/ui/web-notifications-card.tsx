@@ -1,4 +1,4 @@
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { useEffect, useState } from "react"
 
 import { attentionSoundEnabled, setAttentionSound } from "@/shared/lib/attention-sound"
@@ -25,17 +25,19 @@ export function WebNotificationsRows({ userId }: { userId: string }) {
   const [soundError, setSoundError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!supported) return
+    if (!supported) return undefined
 
     let active = true
 
-    void webNotificationSettings(userId)
-      .then((current) => {
+    void (async () => {
+      try {
+        const current = await webNotificationSettings(userId)
+
         if (active) setSettings(current)
-      })
-      .catch(() => {
+      } catch {
         if (active) setMessage("Could not check web notifications. Reload to try again.")
-      })
+      }
+    })()
 
     return () => {
       active = false

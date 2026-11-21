@@ -1,4 +1,4 @@
-import { platformWebUsageBinding } from "./platform-web-shards"
+import { platformWebUsageBinding, platformWebUsageShards } from "./platform-web-shards"
 
 /** One outbound request paid for by Vex or admitted against a shared free allowance. */
 export type PlatformWebRequest = "tinyfish-search" | "tinyfish-fetch" | "exa-search" | "exa-fetch"
@@ -89,4 +89,46 @@ export async function claimPlatformWebRequest(
     .run()
 
   return result.meta.changes === 1
+}
+
+/** How long quota rows outlive their period: the previous month stays readable for support. */
+const KEPT_MONTHS = 2
+
+/**
+ * Deletes quota rows whose period ended more than `KEPT_MONTHS` months ago, in every quota
+ * database, in short batches. Periods are `YYYY-MM` or `YYYY-MM-DD`, so one string bound covers both.
+ */
+export async function prunePlatformWebUsage(env: PlatformWebUsageEnv, now: number) {
+  const date = new Date(now)
+  const cutoff = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - KEPT_MONTHS + 1, 1))
+    .toISOString()
+    .slice(0, 7)
+  const limit = 500
+  const databases = new Set([env.DB])
+
+  for (const { binding } of platformWebUsageShards(env.PLATFORM_WEB_USAGE_SHARDS)) {
+    const shard = env[binding]
+
+    if (shard) databases.add(shard)
+  }
+
+  let deleted = 0
+
+  for (const db of databases) {
+    const prune = db
+      .prepare(`DELETE FROM platform_web_usage WHERE rowid IN (
+        SELECT rowid FROM platform_web_usage WHERE period < ? LIMIT ?
+      )`)
+      .bind(cutoff, limit)
+
+    for (let batch = 0; batch < 30; batch++) {
+      const { meta } = await prune.run()
+
+      deleted += meta.changes
+
+      if (meta.changes < limit) break
+    }
+  }
+
+  return deleted
 }

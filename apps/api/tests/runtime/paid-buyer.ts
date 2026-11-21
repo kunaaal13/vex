@@ -394,7 +394,8 @@ export async function checkPaidBuyer(directory: string) {
     }
 
     billingUnavailable = true
-    await checkAccess(503)
+    // A stored term that has not ended keeps the buyer signed in while Whop cannot answer.
+    await checkAccess(200)
     const pairing = async (id: string) => {
       const result = await callSocket(hub, id, "createRunnerPairing")
 
@@ -416,6 +417,8 @@ export async function checkPaidBuyer(directory: string) {
       .bind(Date.now() - 1000, USER)
       .run()
     assert.equal((await pair(expiredPair)).status, 401)
+    // A lapsed stored term cannot be confirmed during the outage, so the session is unavailable.
+    await checkAccess(503)
     onBillingOutage = async () => {
       await db
         .prepare("UPDATE whop_buyers SET paid_until = ?, checked_at = 0 WHERE user_id = ?")

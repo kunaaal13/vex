@@ -81,15 +81,16 @@ export async function resumeAfterLimit(
 
   if (turnOfClientId(host.storage, clientId) !== null) return
 
-  await host.runTurn(
+  // Admitted now; the turn runs on after this alarm returns, so it holds up no other schedule.
+  const turnId = startUserTurn(
+    host,
     threadId,
-    startUserTurn(
-      host,
-      threadId,
-      "Your usage limit has reset. Carry on where you stopped.",
-      clientId,
-    ),
+    "Your usage limit has reset. Carry on where you stopped.",
+    clientId,
+    "synthetic",
   )
+
+  host.waitUntil(host.runTurn(threadId, turnId))
 }
 
 export function limitOf(host: BotHost, threadId: number): UsageLimit | null {

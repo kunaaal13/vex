@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { D1_CAPACITY_BYTES } from "@vex/server/database/d1-capacity"
 import {
   QUOTA_ACTIVATION_TABLE,

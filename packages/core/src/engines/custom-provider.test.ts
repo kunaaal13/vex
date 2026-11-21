@@ -42,6 +42,11 @@ describe("a custom endpoint's URL", () => {
       "https://api.internal/v1",
       "https://box.local/v1",
       "https://intranet/v1",
+      // The shared private-host check: compatible-form loopback, the IETF block, trailing dots.
+      "https://[::127.0.0.1]/v1",
+      "https://192.0.0.8/v1",
+      "https://metadata.google.internal./v1",
+      "https://224.0.0.1/v1",
     ]) {
       expect({ url, check: parseCustomBaseUrl(url) }).toEqual({
         url,

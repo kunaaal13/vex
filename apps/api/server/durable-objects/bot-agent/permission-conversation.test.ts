@@ -2,12 +2,12 @@ import { afterEach, describe, expect, mock, test } from "bun:test"
 
 import type { StandingRuleDraft } from "@vex/core/protocol/permissions"
 import { SecretRedactor } from "@vex/core/vault/redact"
-import { threadMessages } from "@vex/server/chat/history-store"
 import {
   openPendingConsents,
   openRuleProposals,
   saveRuleProposal,
-} from "@vex/server/chat/permission-store"
+} from "@vex/server/chat/consent-store"
+import { threadMessages } from "@vex/server/chat/history-store"
 import { createThread, startTurn } from "@vex/server/chat/thread-store"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"

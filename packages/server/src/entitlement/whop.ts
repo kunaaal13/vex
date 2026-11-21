@@ -144,6 +144,12 @@ const Payments = z.object({
   ),
 })
 
+/**
+ * How long before its term a payment can still pay for it. Whop charges a renewal before the period
+ * starts, and records the first order seconds before the checkout term.
+ */
+const EARLY_PAYMENT_MS = 7 * 24 * 60 * 60_000
+
 /** The verified buyer membership identity and the end of its current paid term. */
 export interface WhopPurchase {
   memberId: string
@@ -152,7 +158,8 @@ export interface WhopPurchase {
 
 /**
  * Checks the member's paid terms for the configured variant, regardless of auto-renewal.
- * A refunded term is excluded even while Whop still reports membership access.
+ * A refunded term is excluded even while Whop still reports membership access. A $0 order (a full
+ * coupon) pays for its term, and so does a renewal charged up to a week before the term starts.
  * Null means Whop could not establish the current payment state. Zero means no paid term.
  */
 export async function whopPaidUntil(
@@ -185,11 +192,10 @@ export async function whopPaidUntil(
 
       return start <= now && end > now ? [{ id: membership.id, start, end }] : []
     })
-    .sort((a, b) => b.end - a.end)
+    .toSorted((a, b) => b.end - a.end)
 
   for (const term of current) {
-    // Orders and their current term can be recorded seconds apart during checkout.
-    const earliest = term.start - 5 * 60_000
+    const earliest = term.start - EARLY_PAYMENT_MS
     const payments = await whopRead(
       env,
       Payments,
@@ -219,7 +225,7 @@ export async function whopPaidUntil(
 
     const paid = Date.parse(payment.paid_at)
 
-    if (paid < earliest || paid > now || Number(payment.total.amount) <= 0) continue
+    if (paid < earliest || paid > now || Number(payment.total.amount) < 0) continue
 
     if (payment.refunded_at || Number(payment.refunded_amount?.amount ?? "0") !== 0) continue
 

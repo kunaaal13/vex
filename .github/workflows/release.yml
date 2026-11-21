@@ -27,6 +27,19 @@ jobs:
       - run: bun run check
       - run: bun run build
       - run: bun run --filter @vex/api test:runtime
+      # The deploy job ships exactly these verified bytes instead of building again.
+      - name: Keep the verified release build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-build
+          path: |
+            apps/api/dist
+            apps/api/web
+            apps/site/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
 
   release-preflight:
     if: github.repository == 'kunaaal13/vex' && github.ref == 'refs/heads/main' && vars.VEX_AUTO_DEPLOY == 'true'
@@ -68,7 +81,11 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - run: bun install --frozen-lockfile
-      - run: bun run --filter @vex/api --filter @vex/site build
+      - name: Use the build the verify job checked
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-build
+          path: .
 
       - name: Confirm production protection before using deploy credentials
         id: production
@@ -104,6 +121,7 @@ jobs:
         run: bash .github/scripts/check-production-release.sh
 
       - name: Deploy app and api
+        id: deploy-api
         if: steps.current.outputs.environment_id != ''
         working-directory: apps/api
         env:
@@ -112,6 +130,7 @@ jobs:
         run: bunx --no-install wrangler deploy --config dist/ssr/wrangler.json --keep-vars --containers-rollout none
 
       - name: Smoke test app and runner release
+        id: api-smoke
         if: steps.current.outputs.environment_id != ''
         shell: bash
         run: |
@@ -123,6 +142,19 @@ jobs:
           done
           checksum="$(curl -fsS --retry 3 --max-time 60 "$app/runner/vex-runner.tar.gz" | sha256sum)"
           test "${checksum%% *}" = "$(cat apps/api/web/runner/release.sha256)"
+
+      # Only the API Worker goes back; containers were not rolled out by the deploy above.
+      - name: Roll back the API Worker after a failed smoke test
+        if: failure() && steps.deploy-api.outcome == 'success' && steps.api-smoke.outcome == 'failure'
+        working-directory: apps/api
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+        run: |
+          bunx --no-install wrangler rollback --config dist/ssr/wrangler.json --yes \
+            --message "Smoke test failed for ${GITHUB_SHA}"
+          echo "::error::The API smoke test failed, so the API Worker was rolled back and the site was not deployed."
+          exit 1
 
       - name: Deploy public site
         if: steps.current.outputs.environment_id != ''

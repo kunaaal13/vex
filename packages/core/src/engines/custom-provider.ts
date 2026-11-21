@@ -1,3 +1,4 @@
+import { isPrivateIpv4, isPrivateIpv6 } from "@vex/core/utils/private-host"
 import { z } from "zod"
 
 /**
@@ -23,49 +24,30 @@ const INTERNAL_SUFFIXES = [
   "private",
 ]
 
-/** IPv4 ranges that are never a public provider: this host, private, link-local, reserved. */
-const PRIVATE_V4: readonly (readonly [number, number])[] = [
-  [0, 0], // "this network"
-  [10, 10], // private
-  [127, 127], // this host
-  [224, 239], // multicast
-  [240, 255], // reserved
-]
-
-function isPrivateIpv4(host: string): boolean {
+/** IPv4 ranges that are not private but are never a public provider: test nets, multicast, reserved. */
+function isNonPublicIpv4(host: string): boolean {
   const octets = host.split(".").map(Number)
 
   if (octets.length !== 4 || octets.some((octet) => !Number.isInteger(octet))) return false
 
-  // SAFETY: the check above requires exactly four integer octets.
-  const [a, b, c] = octets as [number, number, number, number]
+  const [a = 0, b = 0, c = 0] = octets
 
-  if (a === 100 && b >= 64 && b <= 127) return true
-
-  if (a === 169 && b === 254) return true
-
-  if (a === 172 && b >= 16 && b <= 31) return true
-
-  if (a === 192 && (b === 168 || (b === 0 && (c === 0 || c === 2)))) return true
+  if (a === 192 && b === 0 && c === 2) return true
 
   if (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) return true
 
   if (a === 203 && b === 0 && c === 113) return true
 
-  return PRIVATE_V4.some(([from, to]) => a >= from && a <= to)
+  return a >= 224
 }
 
 function isInternalIpv6(host: string): boolean {
   const address = host.replace(/^\[|\]$/g, "").toLowerCase()
 
-  // ::1 and :: are this host; fe80::/10 is link-local; fc00::/7 is unique-local; ff00::/8 is
-  // multicast. A mapped or IPv4-embedded form is refused rather than decoded.
+  // Beyond the private ranges, multicast (ff00::/8) is no provider, and a mapped or
+  // IPv4-embedded form is refused rather than decoded.
   return (
-    address === "::" ||
-    address === "::1" ||
-    address.startsWith("fe") ||
-    address.startsWith("fc") ||
-    address.startsWith("fd") ||
+    isPrivateIpv6(address) ||
     address.startsWith("ff") ||
     address.includes("::ffff:") ||
     address.includes(".")
@@ -78,7 +60,7 @@ export function isInternalHost(hostname: string): boolean {
 
   if (host.startsWith("[")) return isInternalIpv6(host)
 
-  if (/^[\d.]+$/.test(host)) return isPrivateIpv4(host)
+  if (/^[\d.]+$/.test(host)) return isPrivateIpv4(host) || isNonPublicIpv4(host)
 
   // A single label names no public host; a known suffix names a private network.
   if (!host.includes(".")) return true

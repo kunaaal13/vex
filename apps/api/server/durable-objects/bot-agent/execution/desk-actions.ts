@@ -10,20 +10,32 @@ export async function deskRun(
 ): Promise<{ turnId: number | null }> {
   const { threadId, text, clientId, tool, decision } = DeskRunInput.parse(input)
 
-  if (tool && !decision) host.state.deskAllows.set(threadId, tool)
+  // Bound to this message's client id: only the turn that answers it may take the allowance.
+  if (tool && !decision) host.state.deskAllows.set(clientId, tool)
 
-  return send(
-    host,
-    { threadId, text, clientId, attachments: [] },
-    decision ? "desk-decision" : "composer",
-  )
+  try {
+    return await send(
+      host,
+      { threadId, text, clientId, attachments: [] },
+      decision ? "desk-decision" : "desk",
+    )
+  } catch (cause) {
+    host.state.deskAllows.delete(clientId)
+
+    throw cause
+  }
 }
 
-/** The Desk allowance waiting for this chat's next foreground turn, taken once. */
-export function takeDeskAllow(host: BotHost, threadId: number): string | null {
-  const tool = host.state.deskAllows.get(threadId) ?? null
+/** The Desk allowance for the turn that `clientId` started, taken once. */
+export function takeDeskAllow(
+  host: Pick<BotHost, "state">,
+  clientId: string | null,
+): string | null {
+  if (!clientId) return null
 
-  host.state.deskAllows.delete(threadId)
+  const tool = host.state.deskAllows.get(clientId) ?? null
+
+  host.state.deskAllows.delete(clientId)
 
   return tool
 }

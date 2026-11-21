@@ -6,11 +6,11 @@ const allQuestions = () => ({ ...orbQuestions(), ...greetingQuestions() })
 
 describe("Jev questions", () => {
   test("orb question keys match the answer keys", () => {
-    expect(Object.keys(orbQuestions()).sort()).toEqual([...ORB_ANSWER_KEYS].sort())
+    expect(Object.keys(orbQuestions()).toSorted()).toEqual(ORB_ANSWER_KEYS.toSorted())
   })
 
   test("greeting question keys match the answer keys", () => {
-    expect(Object.keys(greetingQuestions()).sort()).toEqual([...GREETING_ANSWER_KEYS].sort())
+    expect(Object.keys(greetingQuestions()).toSorted()).toEqual(GREETING_ANSWER_KEYS.toSorted())
   })
 
   test("every criteria record is non-empty with non-empty string values", () => {
@@ -41,7 +41,7 @@ describe("Jev questions", () => {
   test("variant criteria describe absolute situations without relative wording", () => {
     const criteria = orbQuestions().variant?.criteria ?? {}
 
-    expect(Object.keys(criteria).sort()).toEqual(
+    expect(Object.keys(criteria).toSorted()).toEqual(
       [
         "balanced",
         "bold",
@@ -53,7 +53,7 @@ describe("Jev questions", () => {
         "geometry4",
         "bloom",
         "signal",
-      ].sort(),
+      ].toSorted(),
     )
 
     for (const value of Object.values(criteria)) {
@@ -70,7 +70,7 @@ describe("Jev questions", () => {
     const sensitive = greetingQuestions().sensitive
 
     expect(sensitive?.type).toBe("noul")
-    expect(Object.keys(sensitive?.criteria ?? {}).sort()).toEqual(["false", "true"])
+    expect(Object.keys(sensitive?.criteria ?? {}).toSorted()).toEqual(["false", "true"])
     expect(sensitive?.instructions).toContain("`request`")
   })
 
@@ -112,7 +112,7 @@ describe("Jev questions", () => {
     expect(tint?.type).toBe("choice")
     const tints = ["slate", "azure", "teal", "jade", "amber", "rose", "violet", "lime"]
 
-    expect(Object.keys(tint?.criteria ?? {}).sort()).toEqual(tints.sort())
+    expect(Object.keys(tint?.criteria ?? {}).toSorted()).toEqual(tints.toSorted())
   })
 
   test("each call returns an equal but distinct object", () => {

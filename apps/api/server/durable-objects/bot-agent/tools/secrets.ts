@@ -30,6 +30,7 @@ import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "../constants"
 import { append, publicCallId } from "../conversation/events"
 import type { BotHost } from "../host"
 import type { TurnTools } from "../types"
+import { waitForCard } from "./card-wait"
 import { pushCard, settleCard } from "./cards"
 
 /**
@@ -285,7 +286,7 @@ async function askOnCard(
 ): Promise<CardDecision> {
   const cardId = publicCallId(host, turn.turnId, call.callId)
 
-  append(host, turn.threadId, turn.turnId, {
+  const record = append(host, turn.threadId, turn.turnId, {
     type: "approval",
     cardId,
     action: REQUEST_SECRET.name,
@@ -293,14 +294,25 @@ async function askOnCard(
     input: request,
   })
 
-  const decision = new Promise<CardDecision>((resolve) => host.state.waiting.set(cardId, resolve))
+  // Redaction may downgrade the card to a text event; nobody could answer it, so it ends now.
+  if (record.event.type !== "approval") return "expired"
 
-  await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
-  await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })
+  // A failed schedule expires the card and drops its waiter instead of leaving the turn hanging.
+  return waitForCard<CardDecision>({
+    register: (resolve) => {
+      host.state.waiting.set(cardId, resolve)
+    },
+    schedule: async () => {
+      await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
+      await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })
 
-  host.waitUntil(pushCard(host, cardId, false))
-
-  return decision
+      host.waitUntil(pushCard(host, cardId, false))
+    },
+    expire: () => settleCard(host, cardId, "expired"),
+    remove: () => {
+      host.state.waiting.delete(cardId)
+    },
+  })
 }
 
 const REQUEST_ANSWERS: Record<Exclude<CardDecision, "allow" | "always" | "turn">, string> = {

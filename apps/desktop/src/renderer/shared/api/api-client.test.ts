@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { ApiFailure, describeFailure, SessionExpiredError } from "@vex/core/shared/failure"
+import { ApiFailure, describeFailure, SessionExpiredError } from "@vex/core/utils/failure"
 
 import { readJson } from "./api-client"
 

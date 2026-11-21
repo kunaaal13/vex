@@ -35,7 +35,12 @@ export async function postBotCard(
 
   if (!owner) return
 
-  const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+  // Resolving the hub can fail too, and a caller logs its run after this whatever happens here.
+  try {
+    const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
 
-  await hub.botDeskPost({ botId: owner.botId, ...post }).catch(() => undefined)
+    await hub.botDeskPost({ botId: owner.botId, ...post })
+  } catch {
+    console.warn("Could not post a Desk card for this bot.")
+  }
 }

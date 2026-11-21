@@ -4,7 +4,7 @@ import type { CheckpointRef } from "@vex/core/engines/events"
 import { isNumber, isString } from "@vex/core/utils/guards"
 import { EventRow, MessageRow } from "@vex/server/database/bot-agent"
 
-import { toChatMessage, toEventRecord } from "./rows"
+import { eventRecordsOf, toChatMessage, toEventRecord } from "./rows"
 
 /** The turn a client id already started, so a repeated send is a no-op. */
 export function turnOfClientId(storage: DurableObjectStorage, clientId: string): number | null {
@@ -33,10 +33,11 @@ export function eventsAfter(
   threadId: number,
   fromSeq: number,
 ): EventRecord[] {
-  return storage.sql
-    .exec("SELECT * FROM events WHERE thread_id = ? AND seq > ? ORDER BY seq", threadId, fromSeq)
-    .toArray()
-    .map((row) => toEventRecord(EventRow.parse(row)))
+  return eventRecordsOf(
+    storage.sql
+      .exec("SELECT * FROM events WHERE thread_id = ? AND seq > ? ORDER BY seq", threadId, fromSeq)
+      .toArray(),
+  )
 }
 
 /** The newest seq in a thread's log, or 0 while it is empty. */
@@ -91,15 +92,16 @@ export function threadWindow(
 
   const fromTurn = Math.min(edge?.turn_id ?? 0, card?.turn_id ?? Number.MAX_SAFE_INTEGER)
 
-  const records = storage.sql
-    .exec(
-      "SELECT * FROM events WHERE thread_id = ? AND turn_id >= ? AND turn_id < ? ORDER BY seq",
-      threadId,
-      fromTurn,
-      below,
-    )
-    .toArray()
-    .map((row) => toEventRecord(EventRow.parse(row)))
+  const records = eventRecordsOf(
+    storage.sql
+      .exec(
+        "SELECT * FROM events WHERE thread_id = ? AND turn_id >= ? AND turn_id < ? ORDER BY seq",
+        threadId,
+        fromTurn,
+        below,
+      )
+      .toArray(),
+  )
 
   const earlier =
     fromTurn > 0 &&
@@ -126,15 +128,16 @@ export function threadWindowAfter(
       Math.max(0, messages - 1),
     )
     .toArray()
-  const records = storage.sql
-    .exec(
-      "SELECT * FROM events WHERE thread_id = ? AND turn_id > ? AND turn_id <= ? ORDER BY seq",
-      threadId,
-      afterTurn,
-      edge?.turn_id ?? Number.MAX_SAFE_INTEGER,
-    )
-    .toArray()
-    .map((row) => toEventRecord(EventRow.parse(row)))
+  const records = eventRecordsOf(
+    storage.sql
+      .exec(
+        "SELECT * FROM events WHERE thread_id = ? AND turn_id > ? AND turn_id <= ? ORDER BY seq",
+        threadId,
+        afterTurn,
+        edge?.turn_id ?? Number.MAX_SAFE_INTEGER,
+      )
+      .toArray(),
+  )
   const throughTurn = records.reduce(
     (highest, record) => Math.max(highest, record.turnId),
     afterTurn,
@@ -201,15 +204,16 @@ export function toolCallRecords(
   turnId: number,
   callId: string,
 ) {
-  const records = storage.sql
-    .exec(
-      `SELECT * FROM events WHERE thread_id = ? AND turn_id = ?
+  const records = eventRecordsOf(
+    storage.sql
+      .exec(
+        `SELECT * FROM events WHERE thread_id = ? AND turn_id = ?
         AND type IN ('tool_start', 'tool_end') ORDER BY seq`,
-      threadId,
-      turnId,
-    )
-    .toArray()
-    .map((row) => toEventRecord(EventRow.parse(row)))
+        threadId,
+        turnId,
+      )
+      .toArray(),
+  )
 
   const ofCall = records.filter(
     (record) =>
@@ -225,13 +229,14 @@ export function toolCallRecords(
 
 /** A thread's `tool_start` and `tool_end` records, oldest first. */
 export function threadToolEvents(storage: DurableObjectStorage, threadId: number): EventRecord[] {
-  return storage.sql
-    .exec(
-      "SELECT * FROM events WHERE thread_id = ? AND type IN ('tool_start', 'tool_end') ORDER BY seq",
-      threadId,
-    )
-    .toArray()
-    .map((row) => toEventRecord(EventRow.parse(row)))
+  return eventRecordsOf(
+    storage.sql
+      .exec(
+        "SELECT * FROM events WHERE thread_id = ? AND type IN ('tool_start', 'tool_end') ORDER BY seq",
+        threadId,
+      )
+      .toArray(),
+  )
 }
 
 /** The newest `limit` of a thread's `tool_start` and `tool_end` records, oldest first. */
@@ -240,17 +245,18 @@ export function threadToolEventsTail(
   threadId: number,
   limit: number,
 ): EventRecord[] {
-  return storage.sql
-    .exec(
-      `SELECT * FROM (
+  return eventRecordsOf(
+    storage.sql
+      .exec(
+        `SELECT * FROM (
         SELECT * FROM events WHERE thread_id = ? AND type IN ('tool_start', 'tool_end')
           ORDER BY seq DESC LIMIT ?
       ) ORDER BY seq`,
-      threadId,
-      limit,
-    )
-    .toArray()
-    .map((row) => toEventRecord(EventRow.parse(row)))
+        threadId,
+        limit,
+      )
+      .toArray(),
+  )
 }
 
 /** A thread's projected messages, oldest first. */

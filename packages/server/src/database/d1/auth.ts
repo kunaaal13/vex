@@ -2,25 +2,30 @@ import { sql } from "drizzle-orm"
 import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core"
 
 /** A Vex account: the local id roles and data hang from, and the WorkOS identity that signs it in. */
-export const user = sqliteTable("user", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  email: text("email").notNull().unique(),
-  /** The WorkOS user this account signs in as; null until an imported account first signs in. */
-  workosUserId: text("workos_user_id").unique(),
-  emailVerified: integer("email_verified", { mode: "boolean" }).default(false).notNull(),
-  image: text("image"),
-  onboarding: text("onboarding", {
-    enum: ["pending", "later", "later-name", "later-computer", "skipped", "complete"],
-  }),
-  createdAt: integer("created_at", { mode: "timestamp_ms" })
-    .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
-    .notNull(),
-  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
-    .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
-    .$onUpdate(() => /* @__PURE__ */ new Date())
-    .notNull(),
-})
+export const user = sqliteTable(
+  "user",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    email: text("email").notNull().unique(),
+    /** The WorkOS user this account signs in as; null until an imported account first signs in. */
+    workosUserId: text("workos_user_id").unique(),
+    emailVerified: integer("email_verified", { mode: "boolean" }).default(false).notNull(),
+    image: text("image"),
+    onboarding: text("onboarding", {
+      enum: ["pending", "later", "later-name", "later-computer", "skipped", "complete"],
+    }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
+      .notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
+      .$onUpdate(() => /* @__PURE__ */ new Date())
+      .notNull(),
+  },
+  // Sign-in matches an address case-insensitively, as `lower(email)`.
+  (table) => [index("user_email_lower_idx").on(sql`lower(${table.email})`)],
+)
 
 /**
  * A Vex credential backed by a WorkOS session. The token hash identifies a browser cookie or a
@@ -45,6 +50,7 @@ export const workosSessions = sqliteTable(
     index("workos_sessions_provider_idx").on(table.workosSessionId),
     index("workos_sessions_expiry_idx").on(table.expiresAt),
     index("workos_sessions_redeem_idx").on(table.redeemBy),
+    index("workos_sessions_user_idx").on(table.userId),
   ],
 )
 
@@ -53,11 +59,15 @@ export const workosSessions = sqliteTable(
  * WorkOS user. The event may arrive before the callback that was already in flight, so the record
  * is kept here and the issuance insert refuses any row whose session or user id is listed.
  */
-export const workosRevocations = sqliteTable("workos_revocations", {
-  workosId: text("workos_id").primaryKey(),
-  kind: text("kind").notNull(),
-  revokedAt: integer("revoked_at").notNull(),
-})
+export const workosRevocations = sqliteTable(
+  "workos_revocations",
+  {
+    workosId: text("workos_id").primaryKey(),
+    kind: text("kind").notNull(),
+    revokedAt: integer("revoked_at").notNull(),
+  },
+  (table) => [index("workos_revocations_revoked_idx").on(table.revokedAt)],
+)
 
 /**
  * One attempt at the welcome page, kept for one window so the page can be capped per address and

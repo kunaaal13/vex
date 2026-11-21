@@ -29,6 +29,7 @@ import {
   reserveBuyerInvite,
 } from "../entitlement/buyer-access"
 import type { WhopPurchase } from "../entitlement/whop"
+import { singleFlight } from "../lib/single-flight"
 import { roleOf } from "./accounts"
 import {
   HANDOFF_TOKEN_SECONDS,
@@ -690,8 +691,19 @@ async function sessionFor(env: WorkosEnv, tokenHash: string) {
 
 type Current = NonNullable<Awaited<ReturnType<typeof sessionFor>>>
 
+// WorkOS rotates the refresh token, so a second refresh of the same sealed session fails as ended.
+// Requests in one isolate that find it expired together share the first refresh instead of racing
+// it: the loser's delete could land before the winner's write and sign the user out.
+const sessionRefresh = singleFlight<Awaited<ReturnType<typeof refreshSessionOnce>>>()
+
 /** Refresh the sealed WorkOS session behind a Vex credential, or drop it when it ended. */
-async function refreshSession(env: WorkosEnv, current: Current) {
+function refreshSession(env: WorkosEnv, current: Current) {
+  const { tokenHash, sealedSession } = current.session
+
+  return sessionRefresh(`${tokenHash}:${sealedSession}`, () => refreshSessionOnce(env, current))
+}
+
+async function refreshSessionOnce(env: WorkosEnv, current: Current) {
   const { session } = current
   const client = workosClient(env)
   const sealed = client.userManagement.loadSealedSession({
@@ -726,7 +738,8 @@ async function refreshSession(env: WorkosEnv, current: Current) {
       return null
     }
 
-    // Another request may have refreshed this row first; use it rather than signing the user out.
+    // The delete matched only the unchanged row, so a miss means another isolate refreshed (or
+    // signed out) first; re-read it rather than signing the user out.
     return sessionFor(env, session.tokenHash)
   }
 
@@ -1063,12 +1076,14 @@ export function invitePaidBuyer(
     listInvitations: async (input) => {
       const list = await client.listInvitations({ ...input, limit: 100 })
 
-      // A previous manual grant stays manual, including before its first sign-in.
+      // A previous manual grant stays manual, including before its first sign-in. Each listed
+      // invite is fresh from this response, so its state is rewritten in place.
       return {
-        data: list.data.map((invite) => ({
-          ...invite,
-          state: invite.state === "accepted" ? "pending" : invite.state,
-        })),
+        data: list.data.map((invite) =>
+          Object.assign(invite, {
+            state: invite.state === "accepted" ? ("pending" as const) : invite.state,
+          }),
+        ),
       }
     },
     async sendInvitation({ email: address }) {

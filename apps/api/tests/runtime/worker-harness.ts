@@ -372,7 +372,7 @@ export async function startWorker(
     const migrations = fileURLToPath(
       new URL("../../../../packages/server/migrations/", import.meta.url),
     )
-    const names = (await Array.fromAsync(new Bun.Glob("*.sql").scan(migrations))).sort()
+    const names = (await Array.fromAsync(new Bun.Glob("*.sql").scan(migrations))).toSorted()
 
     for (const migration of names) {
       const migrationSql = await Bun.file(`${migrations}${migration}`).text()

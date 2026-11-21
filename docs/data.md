@@ -14,6 +14,16 @@ Product analytics go to PostHog as explicit events; no Vex database stores them.
 | R2 `vex-blobs`       | Attachment bytes, conversion data, bot files                                                                                                     | The blob store holds file contents.                                                                                                                                                                                                                               |
 | OAUTH_KV             | MCP connector callback routing                                                                                                                   | The callback uses the server ID to find its UserHub.                                                                                                                                                                                                              |
 
+## Schema changes ship before the code that needs them
+
+The release workflow refuses to deploy while a D1 migration is pending, so `vex-core` and
+`vex-waitlist` migrations are applied by hand ahead of the release that uses them. Until that
+release is live, and again after a rollback, the previous Worker runs against the new schema. Every
+migration is therefore additive and backward compatible: add tables, nullable columns or columns
+with defaults, and indexes. Removing or renaming a column, tightening a constraint, or changing what
+a value means takes two releases: first ship code that no longer reads or writes the old form, then
+migrate it away.
+
 ## Product analytics
 
 The site and app Workers send explicit events to PostHog. Set the same `POSTHOG_PROJECT_TOKEN` and

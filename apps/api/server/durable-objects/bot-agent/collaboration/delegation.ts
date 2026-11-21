@@ -26,6 +26,13 @@ import { storedAttachments } from "../conversation/chats"
 import type { BotHost, ScheduledPayloads } from "../host"
 import { botPaused } from "../paused"
 import type { BackgroundTurn, BackgroundTurnInput, TurnTools } from "../types"
+import {
+  type AnswerDelivery,
+  deliverStoredAnswer,
+  type StoredAnswer,
+  storeAnswer,
+  undeliveredAnswers,
+} from "./answer-delivery"
 import { botThread, chatFiles, turnShares } from "./bots"
 
 /**
@@ -88,28 +95,32 @@ export async function askBot(
     VALUES (${taskId}, ${turn.threadId}, ${turn.turnId}, ${to.id}, ${to.name}, ${turn.hops + 1},
       ${turn.background ? 1 : 0}, ${answeringRequest(host, turn.turnId)}, ${now})`
 
-  const other = await getAgentByName(host.env.BOT_AGENT, botAgentName(turn.userId, to.id))
-
-  const sent = await other
-    .botRequest({
-      from: { id: from.id, name: from.name },
-      taskId,
-      text: message,
-      hops: turn.hops + 1,
-      attachments: handover.files,
-    })
-    .then(() => true)
-    .catch((cause: unknown) => errorMessage(cause, "the request did not arrive"))
-
-  if (sent !== true) {
-    host.sql`DELETE FROM delegations WHERE task_id = ${taskId} AND status = 'pending'`
-
-    return { ok: false, output: `Could not reach ${to.name}: ${sent}. Try again shortly.` }
-  }
-
+  // The deadline is set before the task leaves, so a task out there always ends.
   await host.schedule(new Date(now + DELEGATION_DEADLINE_MS), "expireDelegation", { taskId })
 
+  const sent = await getAgentByName(host.env.BOT_AGENT, botAgentName(turn.userId, to.id))
+    .then((other) =>
+      other.botRequest({
+        from: { id: from.id, name: from.name },
+        taskId,
+        text: message,
+        hops: turn.hops + 1,
+        attachments: handover.files,
+      }),
+    )
+    .then((): true => true)
+    .catch((cause: unknown) => errorMessage(cause, "the request did not arrive"))
+
+  // A failed call may still have reached the other bot, so the task stays out: its answer comes
+  // back if it arrived, and the deadline ends it if not.
+  if (sent !== true) return { ok: true, output: unconfirmedText(to.name, taskId, sent) }
+
   return { ok: true, output: sentText(to.name, taskId) }
+}
+
+/** What `message_bot` says when the handover's outcome is unknown. */
+function unconfirmedText(botName: string, taskId: string, reason: string): string {
+  return `${sentText(botName, taskId)} (${botName} did not confirm it got the task: ${reason}. If it never arrived, the task ends as blocked by its deadline.)`
 }
 
 /**
@@ -168,10 +179,13 @@ export async function runBotRequest(host: BotHost, payload: { id: string }): Pro
   host.sql`UPDATE bot_requests SET status = 'running', client_id = ${clientId}
     WHERE id = ${request.id}`
 
-  const run = await host.backgroundTurn({
+  // Admitted before the first await inside; the turn runs on after this alarm returns, so it
+  // never holds up the bot's other schedules. A replay finds the request no longer waiting.
+  const run = host.backgroundTurn({
     threadId,
     text: requestText(request.from_name, request.text),
     clientId,
+    origin: "external",
     attachments: files,
     label: `Bot · ${request.from_name}`,
     hops: request.hops,
@@ -180,14 +194,25 @@ export async function runBotRequest(host: BotHost, payload: { id: string }): Pro
     quiet: () => true,
   })
 
+  host.waitUntil(finishBotRequest(host, request.id, run))
+}
+
+/** After a request's turn: tries a busy chat again later, else settles the answer. */
+async function finishBotRequest(
+  host: BotHost,
+  requestId: string,
+  started: Promise<BackgroundTurn>,
+): Promise<void> {
+  const run = await started
+
   if (run.status === "busy") {
-    host.sql`UPDATE bot_requests SET status = 'waiting', client_id = NULL WHERE id = ${request.id}`
-    await retryLater(host, "runBotRequest", { id: request.id })
+    host.sql`UPDATE bot_requests SET status = 'waiting', client_id = NULL WHERE id = ${requestId}`
+    await retryLater(host, "runBotRequest", { id: requestId })
 
     return
   }
 
-  await settleRequest(host, request.id, run)
+  await settleRequest(host, requestId, run)
 }
 
 /**
@@ -282,6 +307,8 @@ export async function relayDelegations(host: BotHost, payload: { turnId: number 
       threadId: first.thread_id,
       text: answersMessage(answers),
       clientId,
+      // Other bots' words, relayed by Vex: information, never the user's instruction.
+      origin: "synthetic",
       attachments: files,
       label: `Answer from ${names}`,
       hops: Math.max(...tasks.map((task) => task.hops)),
@@ -292,20 +319,32 @@ export async function relayDelegations(host: BotHost, payload: { turnId: number 
 
     if (answering) turn.quiet = () => true
 
-    const run = await host.backgroundTurn(turn)
-
-    if (run.status === "busy") {
-      host.sql`UPDATE delegations SET relayed_at = NULL WHERE turn_id = ${payload.turnId}`
-
-      if (answering) host.sql`UPDATE bot_requests SET status = 'held' WHERE id = ${answering}`
-
-      await retryLater(host, "relayDelegations", payload)
-
-      return
-    }
-
-    if (answering) await settleRequest(host, answering, run)
+    // The message (and its files) is recorded before the first await inside, so the pins may go;
+    // the turn runs on after this alarm returns.
+    host.waitUntil(finishRelay(host, payload, answering, host.backgroundTurn(turn)))
   })
+}
+
+/** After a relay's turn: tries a busy chat again later, else settles the answer it held. */
+async function finishRelay(
+  host: BotHost,
+  payload: { turnId: number },
+  answering: string | null,
+  started: Promise<BackgroundTurn>,
+): Promise<void> {
+  const run = await started
+
+  if (run.status === "busy") {
+    host.sql`UPDATE delegations SET relayed_at = NULL WHERE turn_id = ${payload.turnId}`
+
+    if (answering) host.sql`UPDATE bot_requests SET status = 'held' WHERE id = ${answering}`
+
+    await retryLater(host, "relayDelegations", payload)
+
+    return
+  }
+
+  if (answering) await settleRequest(host, answering, run)
 }
 
 /**
@@ -378,27 +417,46 @@ async function settleRequest(host: BotHost, requestId: string, run: BackgroundTu
   })
 }
 
-/** Sends a request's answer to the bot that asked, and marks the request done. */
+/**
+ * Settles a request with its answer: stored with the request (marked done, so no turn answers it
+ * again), then delivered to the bot that asked. A failed delivery is tried again later.
+ */
 async function sendAnswer(
   host: BotHost,
   request: BotRequestRow,
-  answer: Pick<BotAnswerInput, "outcome" | "text" | "files">,
+  answer: StoredAnswer,
 ): Promise<void> {
-  host.sql`UPDATE bot_requests SET status = 'done' WHERE id = ${request.id}`
+  storeAnswer(host, request.id, answer)
+  await deliverAnswer(host, { id: request.id })
+}
 
+/** Scheduled (and right after a request settles): hands a stored answer to the bot that asked. */
+export function deliverAnswer(host: BotHost, payload: { id: string }): Promise<void> {
+  return deliverStoredAnswer(host, payload, (delivery) => handOver(host, delivery))
+}
+
+/** The asking bot gets the answer, if it is still on the user's roster. */
+async function handOver(host: BotHost, delivery: AnswerDelivery): Promise<void> {
   const owner = parseBotAgentName(host.name)
 
   if (!owner) return
 
+  const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+
+  // A deleted bot's object would be made again just to hear this; nobody is waiting there.
+  if (!(await hub.hasBot(delivery.fromBotId))) return
+
   const asker = await getAgentByName(
     host.env.BOT_AGENT,
-    botAgentName(owner.userId, request.from_bot_id),
+    botAgentName(owner.userId, delivery.fromBotId),
   )
 
-  // The asking bot may be gone; its task then has nobody to report to.
-  await asker
-    .botAnswer({ ...answer, taskId: request.task_id, fromBotId: owner.botId })
-    .catch(() => undefined)
+  await asker.botAnswer({ ...delivery.answer, taskId: delivery.taskId, fromBotId: owner.botId })
+}
+
+/** Start-up: answers settled but not yet handed to the asking bot are tried again. */
+export function repairAnswerDeliveries(host: BotHost): void {
+  for (const id of undeliveredAnswers(host)) host.waitUntil(deliverAnswer(host, { id }))
 }
 
 /** The request the given turn is answering, if any: matched by the turn's message client id. */

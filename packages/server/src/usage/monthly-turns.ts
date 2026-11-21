@@ -315,12 +315,17 @@ export class AccountAccess {
       return !authority
     }
 
-    // A D1 or Whop failure is not a policy answer, so it holds the account open rather than shut.
-    const disabled = await isDisabled(this.env, this.userId).catch((cause: unknown) => {
+    let disabled: boolean
+
+    try {
+      disabled = await isDisabled(this.env, this.userId)
+    } catch (cause) {
       if (cause instanceof AccountUsageUnavailable || this.env.ACCOUNT_USAGE_SHARDS) throw cause
 
+      // A D1 or Whop failure is not a policy answer: it holds the account open for this event
+      // only, and is not remembered, so the next event asks again.
       return false
-    })
+    }
 
     if (!disabled) this.allowedAt = now
 

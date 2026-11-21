@@ -3,10 +3,10 @@ import type { Bot } from "@vex/core/bots/schema"
 import type { PinnedMessage, ThreadSummary } from "@vex/core/chat/schema"
 import type { Project } from "@vex/core/projects/schema"
 
+import { type BotThreads } from "@/entities/thread"
 import { useChatActions } from "@/features/chat-actions"
 import { ChatLinkTag } from "@/features/chat-link"
 import { PinsButton } from "@/features/pinned-messages"
-import { type BotThreads } from "@/shared/api/bot-threads"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import {

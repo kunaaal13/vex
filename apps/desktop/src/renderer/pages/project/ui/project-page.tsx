@@ -2,7 +2,7 @@ import { type UseQueryResult, useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
 import type { Project, ProjectChat } from "@vex/core/projects/schema"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { useState } from "react"
 
 import { useProjectChats } from "@/entities/project"

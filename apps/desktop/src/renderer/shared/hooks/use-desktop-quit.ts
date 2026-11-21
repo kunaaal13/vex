@@ -28,7 +28,7 @@ export function useDesktopQuit(): {
   useEffect(() => {
     const quit = desktopBridge()?.quit
 
-    if (!quit) return
+    if (!quit) return undefined
 
     /** Takes a question the app stopped waiting on off the screen. */
     const withdraw = (id: string) => {
@@ -74,14 +74,15 @@ export function useDesktopQuit(): {
     // already withdrew closes instead of promising a quit nobody is waiting on.
     setState({ phase: "idle" })
 
-    void desktopBridge()
-      ?.quit.answer({ id: request.id, quit: next.quit })
-      .then(
-        (accepted) => {
-          if (accepted && next.quit) setState({ phase: "quitting", request })
-        },
-        () => {},
-      )
+    const answered = desktopBridge()?.quit.answer({ id: request.id, quit: next.quit })
+
+    if (!answered) return
+
+    void (async () => {
+      const accepted = await answered.catch(() => false)
+
+      if (accepted && next.quit) setState({ phase: "quitting", request })
+    })()
   }, [])
 
   return { state, answer }

@@ -3,32 +3,38 @@ import { randomUUID } from "node:crypto"
 import { once } from "node:events"
 import {
   accessSync,
+  chmodSync,
+  closeSync,
   constants,
+  copyFileSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   realpathSync,
   renameSync,
   rmSync,
   rmdirSync,
+  statSync,
+  truncateSync,
   writeFileSync,
 } from "node:fs"
 import { homedir } from "node:os"
-import { delimiter, dirname, isAbsolute, join } from "node:path"
-
-import { isArray, isString } from "@vex/core/utils/guards"
+import { dirname, isAbsolute, join } from "node:path"
 
 import { configFile } from "./config"
+import {
+  LAUNCHD_LABEL,
+  launchdArgsRoot,
+  launchdPlist,
+  RUNNER_REMOVED_EXIT_STATUS,
+  SYSTEMD_UNIT,
+  systemdUnit,
+  systemdUnitRoot,
+} from "./service-files"
 import { releaseId } from "./update"
 
-/** launchd's name for the runner (macOS). */
-const LAUNCHD_LABEL = "dev.vex.runner"
-
-/** systemd's name for the runner (Linux). */
-const SYSTEMD_UNIT = "vex-runner.service"
-
-/** A revoked pairing needs human action before the service can run again. */
-export const RUNNER_REMOVED_EXIT_STATUS = 77
+export { RUNNER_REMOVED_EXIT_STATUS }
 
 /** The names an install made before the rename used. Removed when the new one takes over. */
 const LEGACY_LAUNCHD_LABEL = "dev.kriya.runner"
@@ -36,6 +42,9 @@ const LEGACY_SYSTEMD_UNIT = "kriya-runner.service"
 
 /** Where the service writes the runner's output. */
 const LOG_FILE = join(homedir(), ".vex", "runner.log")
+
+/** Past this size, the log is moved aside at startup and a fresh one begins. */
+const MAX_LOG_BYTES = 5 * 1024 * 1024
 
 const PLIST_FILE = join(homedir(), "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`)
 const UNIT_FILE = join(homedir(), ".config", "systemd", "user", SYSTEMD_UNIT)
@@ -68,11 +77,10 @@ export function savedServiceRoot(): string | undefined {
       "-",
       file,
     ])
-    const args = plist.exitCode === 0 ? JSON.parse(plist.stdout.toString()) : null
-    const index = isArray(args) ? args.indexOf("--root") : -1
-    const root = isArray(args) && index >= 0 ? args[index + 1] : null
+    const args: unknown = plist.exitCode === 0 ? JSON.parse(plist.stdout.toString()) : null
+    const root = launchdArgsRoot(args)
 
-    if (!isString(root))
+    if (root === null)
       throw new Error("Could not read the runner workspace. Install with --root PATH.")
 
     return root
@@ -84,18 +92,35 @@ export function savedServiceRoot(): string | undefined {
 
   if (!file) return undefined
 
-  const unit = readFileSync(file, "utf8")
-  const root = /^ExecStart=.+ "--root" "((?:[^"\\]|\\.)*)"$/m.exec(unit)?.[1]
+  const root = systemdUnitRoot(readFileSync(file, "utf8"))
 
   if (!root) throw new Error("Could not read the runner workspace. Install with --root PATH.")
 
-  return root.replaceAll("%%", "%").replace(/\\([nr"\\])/g, (_, char: string) => {
-    if (char === "n") return "\n"
+  return root
+}
 
-    if (char === "r") return "\r"
+/**
+ * Makes the service's log private and bounded before launchd writes to it: created (or tightened)
+ * to mode 0600, since CLI output can carry private text, and moved aside to `runner.old.log`
+ * once it passes {@link MAX_LOG_BYTES}. Copy-then-truncate keeps the file launchd already has
+ * open in place. Never throws: logging must not stop the runner.
+ */
+export function prepareServiceLog(file: string = LOG_FILE): void {
+  try {
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+    closeSync(openSync(file, "a", 0o600))
+    chmodSync(file, 0o600)
 
-    return char
-  })
+    if (statSync(file).size <= MAX_LOG_BYTES) return
+
+    const old = join(dirname(file), "runner.old.log")
+
+    copyFileSync(file, old)
+    chmodSync(old, 0o600)
+    truncateSync(file, 0)
+  } catch {
+    // A read-only or full disk leaves the log as it is.
+  }
 }
 
 /** The command the service runs: this Bun, this runner, the chosen workspace root. */
@@ -125,93 +150,6 @@ function serviceBun(): string {
   }
 
   return process.execPath
-}
-
-function xml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-}
-
-/** One systemd argument, quoted; `%` is systemd's specifier character, so it is doubled. */
-function systemdQuote(text: string): string {
-  return `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%").replaceAll("\n", "\\n").replaceAll("\r", "\\r")}"`
-}
-
-/**
- * A launchd agent that starts the runner at login and restarts it after a failure. PATH is the
- * installing shell's, since launchd's own lacks the folders `node` and the CLIs live in.
- */
-function launchdPlist(root: string): string {
-  const args = [...runnerCommand(root), "--launchd"]
-    .map((arg) => `    <string>${xml(arg)}</string>`)
-    .join("\n")
-
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key>
-  <string>${LAUNCHD_LABEL}</string>
-  <key>ProgramArguments</key>
-  <array>
-${args}
-  </array>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>PATH</key>
-    <string>${xml(Bun.env.PATH ?? "/usr/bin:/bin")}</string>
-    <key>VEX_RUNNER_BUN</key>
-    <string>${xml(serviceBun())}</string>
-  </dict>
-  <key>WorkingDirectory</key>
-  <string>${xml(releaseId() ? INSTALL_DIR : import.meta.dir)}</string>
-  <key>RunAtLoad</key>
-  <true/>
-  <key>KeepAlive</key>
-  <dict>
-    <key>SuccessfulExit</key>
-    <false/>
-  </dict>
-  <key>ThrottleInterval</key>
-  <integer>10</integer>
-  <key>StandardOutPath</key>
-  <string>${xml(LOG_FILE)}</string>
-  <key>StandardErrorPath</key>
-  <string>${xml(LOG_FILE)}</string>
-</dict>
-</plist>
-`
-}
-
-/** A systemd user unit that starts the runner with the user's session and restarts it on exit. */
-function systemdUnit(root: string): string {
-  const [bun, ...args] = runnerCommand(root)
-  const command = [`:${bun}`, ...args].map(systemdQuote).join(" ")
-  const path = (Bun.env.PATH ?? "/usr/bin:/bin").split(delimiter).filter(isAbsolute).join(delimiter)
-
-  return `[Unit]
-Description=Vex runner
-After=network-online.target
-
-[Service]
-Type=exec
-ExecStart=${command}
-Environment=${systemdQuote(`PATH=${path}`)}
-Environment=VEX_RUNNER_SYSTEMD=1
-Environment=${systemdQuote(`VEX_RUNNER_BUN=${serviceBun()}`)}
-UMask=0077
-NoNewPrivileges=true
-KillMode=mixed
-Restart=always
-RestartSec=5
-RestartPreventExitStatus=${RUNNER_REMOVED_EXIT_STATUS}
-
-[Install]
-WantedBy=default.target
-`
 }
 
 function writeServiceFile(file: string, contents: string | Buffer): void {
@@ -282,7 +220,10 @@ export function installService(root: string): void {
     const wasActive = runningUnit(SYSTEMD_UNIT)
     const legacyActive = legacy && runningUnit(LEGACY_SYSTEMD_UNIT)
 
-    writeServiceFile(UNIT_FILE, systemdUnit(root))
+    writeServiceFile(
+      UNIT_FILE,
+      systemdUnit({ command: runnerCommand(root), path: Bun.env.PATH, bun: serviceBun() }),
+    )
 
     const loaded = run(["systemctl", "--user", "daemon-reload"])
     const canRestart =
@@ -347,8 +288,19 @@ function installLaunchAgent(root: string): void {
       stopped.push(file)
     }
 
-    writeServiceFile(PLIST_FILE, launchdPlist(root))
+    writeServiceFile(
+      PLIST_FILE,
+      launchdPlist({
+        command: runnerCommand(root),
+        path: Bun.env.PATH,
+        bun: serviceBun(),
+        workingDirectory: releaseId() ? INSTALL_DIR : import.meta.dir,
+        logFile: LOG_FILE,
+      }),
+    )
     replaced = true
+    // launchd opens the log as the job starts: it must already be private.
+    prepareServiceLog()
 
     if (!run(["launchctl", "bootstrap", launchdDomain(), PLIST_FILE])) {
       throw new Error("Could not start the runner login service.")

@@ -44,8 +44,8 @@ export async function checkObsidian(directory: string): Promise<void> {
     plan: "plan_unconfigured_fixture",
     reply: "Fixture reply.",
     modelScript: MODEL,
-    async respond(request) {
-      return request.url === "https://models.dev/api.json" ? Response.json({}) : null
+    async respond(outgoing) {
+      return outgoing.url === "https://models.dev/api.json" ? Response.json({}) : null
     },
   })
   const sockets: RuntimeSocket[] = []

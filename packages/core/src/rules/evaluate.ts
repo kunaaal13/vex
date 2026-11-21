@@ -1,4 +1,3 @@
-import { globToRegExp, standingRuleCovers } from "@vex/core/protocol/permissions"
 import type {
   GuardianJudgment,
   PendingConsent,
@@ -7,6 +6,7 @@ import type {
   PermissionVerdict,
   StandingPermission,
 } from "@vex/core/protocol/permissions"
+import { globToRegExp, standingRuleCovers } from "@vex/core/rules/standing-match"
 import type { ToolDef } from "@vex/core/tools/schema"
 import type { JsonValue } from "@vex/core/utils/json"
 
@@ -106,20 +106,39 @@ function classifiedActions(
 
   if (composed === null || composed === "unnamed") return []
 
-  return composed.map((action) => ({
-    ...action,
-    category: classifyComposedAction(def, action).category,
-  }))
+  // composedActionsOf builds a fresh action per call, so each takes its category in place.
+  return composed.map((action) =>
+    Object.assign(action, { category: classifyComposedAction(def, action).category }),
+  )
 }
 
-/** The first enabled Never rule that covers this call, in the order `applicableStandingRules` sorts. */
+/** The call a Never rule is checked against, as the classifier read it. */
+interface DenyCheck {
+  def: ToolDef
+  input: JsonValue
+  cli?: CliClassificationHint | undefined
+  descriptor: ActionDescriptor
+}
+
+/**
+ * The first enabled Never rule that covers this call, in the order `applicableStandingRules` sorts.
+ * An internal helper is matched strictly: only a rule naming that tool, or a target the call really
+ * reaches, stops it, since it names no destination and would otherwise trip every category wall.
+ */
 function matchedDenyRule(
   rules: readonly StandingPermission[],
   actions: ReturnType<typeof classifiedActions>,
-  def: ToolDef,
-  input: JsonValue,
-  category: ActionDescriptor["category"],
+  check: DenyCheck,
 ): StandingPermission | null {
+  const { def, descriptor } = check
+  const { category } = descriptor
+  const options = { strict: descriptor.isInternalHousekeeping }
+  // A CLI ask can name what it touches only in its scope (the command or the file), so the scope
+  // is read as a destination too.
+  const inputs: JsonValue[] = check.cli
+    ? [check.input, { path: check.cli.scope, command: check.cli.scope }]
+    : [check.input]
+
   return (
     rules.find((rule) => {
       if (rule.effect !== "deny") return false
@@ -138,7 +157,11 @@ function matchedDenyRule(
       }
 
       if (actions.length === 0 || rule.toolPattern) {
-        if (standingRuleCovers(rule, def.name, input, category, "deny")) return true
+        const covered = inputs.some((input) =>
+          standingRuleCovers(rule, def.name, input, category, "deny", options),
+        )
+
+        if (covered) return true
       }
 
       return actions.some((action) =>
@@ -265,9 +288,7 @@ export function deterministicBlock(opts: {
   const deny = matchedDenyRule(
     applicableStandingRules(opts.standingPermissions, opts.botId),
     classifiedActions(opts.def, opts.input, opts.cli),
-    opts.def,
-    opts.input,
-    descriptor.category,
+    { def: opts.def, input: opts.input, cli: opts.cli, descriptor },
   )
 
   return deny ? { reason: `A saved Never rule forbids this: "${deny.policy}".` } : null
@@ -282,6 +303,8 @@ export function decideFromSignals(opts: {
   background: boolean
   denialsThisTurn: number
   hasDenyRules: boolean
+  /** The turn has read external content, so a call with no reviewer to judge it is never clean. */
+  untrustedObservations?: boolean
   auto200m2: Auto200m2Outcome | null
   cloud: CloudGuardianOutcome | null
   /** A configured reviewer that timed out, answered nothing usable, or errored. */
@@ -418,8 +441,10 @@ export function decideFromSignals(opts: {
     )
   }
 
-  // No Cloud Guardian judgment available (either unavailable or errored): fail closed cleanly.
-  const clean = descriptor.untrustedRiskFlags.length === 0 && !hasDenyRules
+  // No Cloud Guardian judgment available (either unavailable or errored): fail closed cleanly. After
+  // external content nothing has checked whether that content is steering the call, so it asks.
+  const clean =
+    descriptor.untrustedRiskFlags.length === 0 && !hasDenyRules && !opts.untrustedObservations
 
   if (descriptor.risk === "safe" && clean && autoBand === "approve") {
     return {
@@ -498,25 +523,20 @@ export async function evaluatePermission(
     return { ...base, verdict: "hard_block", reason: blocked, reviewer: "invariant" }
   }
 
-  // Stage 1: safe internal bot housekeeping (notes, UI helpers, commitment tracking)
-  if (descriptor.isInternalHousekeeping && descriptor.untrustedRiskFlags.length === 0) {
-    return {
-      ...base,
-      verdict: "allow",
-      basis: { kind: "classifier", reason: "internal assistant helper" },
-      reason: "Internal assistant helper.",
-      reviewer: "invariant",
-    }
-  }
-
   const applicableRules = applicableStandingRules(
     opts.context.standingPermissions,
     opts.context.botId,
   )
   const actions = classifiedActions(opts.def, opts.input, opts.cli)
 
-  // Stage 2: structured standing rules decided without any model call.
-  const deny = matchedDenyRule(applicableRules, actions, opts.def, opts.input, descriptor.category)
+  // Stage 1: structured Never rules decided without any model call. They come before the
+  // housekeeping shortcut, so "never write to memory" stops `memory_write` as it says.
+  const deny = matchedDenyRule(applicableRules, actions, {
+    def: opts.def,
+    input: opts.input,
+    cli: opts.cli,
+    descriptor,
+  })
 
   if (deny) {
     return {
@@ -524,6 +544,28 @@ export async function evaluatePermission(
       verdict: "hard_block",
       reason: `A saved Never rule forbids this: "${deny.policy}".`,
       reviewer: "standing-rule",
+    }
+  }
+
+  // Stage 2: safe internal bot housekeeping (notes, UI helpers, commitment tracking). A helper that
+  // writes, in a background run that has read external content, is not waved through: nobody is
+  // watching, and that content may be what asked for the note.
+  const steeredWrite =
+    opts.context.background &&
+    (opts.context.readExternalContent ?? opts.context.untrustedObservations.length > 0) &&
+    opts.def.effect !== "read"
+
+  if (
+    descriptor.isInternalHousekeeping &&
+    descriptor.untrustedRiskFlags.length === 0 &&
+    !steeredWrite
+  ) {
+    return {
+      ...base,
+      verdict: "allow",
+      basis: { kind: "classifier", reason: "internal assistant helper" },
+      reason: "Internal assistant helper.",
+      reviewer: "invariant",
     }
   }
 
@@ -574,7 +616,7 @@ export async function evaluatePermission(
 
   // Stage 4: reviewers, only for what is left. Both run together so one review's latency is not
   // added to the other's.
-  const hasAuto = Boolean(opts.autoReviewers?.runnerGuard || opts.autoReviewers?.endpointUrl)
+  const hasAuto = Boolean(opts.autoReviewers?.runnerGuard || opts.autoReviewers?.endpoint)
   const hasCloud = Boolean(
     opts.cloudReviewers?.reviewWithJev || opts.cloudReviewers?.reviewWithWorkersAi,
   )
@@ -598,6 +640,7 @@ export async function evaluatePermission(
     background: opts.context.background,
     denialsThisTurn: opts.context.denialsThisTurn,
     hasDenyRules,
+    untrustedObservations: opts.context.untrustedObservations.length > 0,
     auto200m2: autoOutcome,
     cloud: cloudOutcome,
     reviewerFailed:

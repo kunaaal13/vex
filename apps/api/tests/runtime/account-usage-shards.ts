@@ -24,6 +24,9 @@ import { z } from "zod"
 import { callSocket } from "./socket"
 import { FIXTURE, seedOwnerSession, startWorker } from "./worker-harness"
 
+/** A billing provider that cannot be reached. */
+const billingOutage = () => Promise.reject(new Error("fixture outage"))
+
 /** Exercises a live account through interrupted D1 cutover without replacing its session. */
 export async function checkAccountUsageShards(directory: string) {
   const { mf, worker, db } = await startWorker(
@@ -235,9 +238,7 @@ export async function checkAccountUsageShards(directory: string) {
       .prepare("UPDATE whop_buyers SET paid_until = ?, checked_at = 0 WHERE user_id = ?")
       .bind(expiredAt, account)
       .run()
-    const outage = () => Promise.reject(new Error("fixture outage"))
-
-    assert.deepEqual(await accountRefusal(billingEnv, account, Date.now(), outage), {
+    assert.deepEqual(await accountRefusal(billingEnv, account, Date.now(), billingOutage), {
       reason: "billing",
       endedAt: expiredAt,
     })

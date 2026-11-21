@@ -1,5 +1,6 @@
 import type { AttachmentRef } from "@vex/core/attachments/schema"
 import type { EventRecord } from "@vex/core/chat/events"
+import type { MessageOrigin } from "@vex/core/chat/provenance"
 import type { MessageSpeaker } from "@vex/core/chat/second-opinion-schema"
 import { isUndefined } from "@vex/core/utils/guards"
 
@@ -21,6 +22,8 @@ export interface ChatMessage {
   attachments?: AttachmentRef[]
   /** On a user-side message someone else said: a second opinion's guest or its conclusions. */
   speaker?: MessageSpeaker
+  /** On a user message: who put it there (`user_msg.origin`); absent on older messages. */
+  origin?: MessageOrigin
 }
 
 /** What one event does to the message projection. The server applies it to SQL, the client to memory. */
@@ -73,6 +76,8 @@ export function messageChangeFor(
       if (attachments.length > 0) message.attachments = attachments
 
       if (event.speaker) message.speaker = event.speaker
+
+      if (event.origin) message.origin = event.origin
 
       const opening: Extract<MessageChange, { kind: "open" }> = { kind: "open", message }
 

@@ -1,4 +1,4 @@
-import { isString } from "@vex/core/shared/guards"
+import { isString } from "@vex/core/utils/guards"
 
 /** Release notes longer than this are cut, for a short popover. */
 const MAX_NOTES = 1500

@@ -6,14 +6,18 @@ import { checkUrl } from "./page-url"
 
 /** Mocks Cloudflare's DNS JSON API so the default DoH resolver can be tested offline. */
 function mockDoh(answers: Record<string, unknown>) {
-  const calls: Array<{ url: string; accept: string }> = []
+  const calls: Array<{ url: string; accept: string; signal: AbortSignal | null }> = []
   const original = globalThis.fetch
 
   globalThis.fetch = (async (input: string | URL | Request, init?: Parameters<typeof fetch>[1]) => {
     const url = input instanceof Request ? input.url : String(input)
     const type = new URL(url).searchParams.get("type") ?? ""
 
-    calls.push({ url, accept: z.object({ accept: z.string() }).parse(init?.headers).accept })
+    calls.push({
+      url,
+      accept: z.object({ accept: z.string() }).parse(init?.headers).accept,
+      signal: init?.signal ?? null,
+    })
 
     return new Response(JSON.stringify(answers[type] ?? { Answer: [] }), {
       status: 200,
@@ -141,6 +145,29 @@ describe("checkUrl", () => {
       expect(first).toEqual({ url: "http://cached-host.example.com/" })
       expect(second).toEqual(first)
       expect(doh.calls.length).toBe(2)
+    } finally {
+      doh.restore()
+    }
+  })
+
+  test("refuses the IETF protocol block, metadata names and multicast as literals", async () => {
+    const refused = { error: "Private and local addresses cannot be opened." }
+
+    expect(await checkUrl("http://192.0.0.170/")).toEqual(refused)
+    expect(await checkUrl("http://metadata.google.internal/")).toEqual(refused)
+    expect(await checkUrl("http://[::ffff:192.168.0.1]/")).toEqual(refused)
+    expect(await checkUrl("http://239.255.255.250/")).toEqual(refused)
+    expect(await checkUrl("http://198.18.0.1/")).toEqual(refused)
+  })
+
+  test("default resolver gives every DoH query a deadline", async () => {
+    const doh = mockDoh({ A: { Answer: [{ type: 1, data: "93.184.216.34" }] } })
+
+    try {
+      await checkUrl("http://doh-deadline.example.com/")
+
+      expect(doh.calls.length).toBe(2)
+      expect(doh.calls.every((call) => call.signal !== null)).toBe(true)
     } finally {
       doh.restore()
     }

@@ -71,9 +71,9 @@ export function browserAnalyticsSession(
   request: Request,
   value: unknown,
 ): string | undefined {
-  if (!posthogBrowserConfig(env)) return
+  if (!posthogBrowserConfig(env)) return undefined
 
-  if (request.headers.get("Sec-GPC") === "1" || request.headers.get("DNT") === "1") return
+  if (request.headers.get("Sec-GPC") === "1" || request.headers.get("DNT") === "1") return undefined
 
   return parseAnalyticsSession(value, Date.now())
 }

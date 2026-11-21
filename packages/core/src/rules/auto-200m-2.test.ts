@@ -100,7 +100,7 @@ describe("auto-200m-2 prompt & parser", () => {
 
     const fromRunner = await reviewWithAuto200m2(descriptor, { url: "https://example.com" }, ctx, {
       runnerGuard: async () => ({ ok: true, pDeny: 0.04 }),
-      endpointUrl: "http://127.0.0.1:8787/review",
+      endpoint: async () => ({ pDeny: 0.99 }),
     })
 
     expect(fromRunner.status).toBe("ok")
@@ -110,16 +110,24 @@ describe("auto-200m-2 prompt & parser", () => {
       expect(fromRunner.result.band).toBe("approve")
     }
 
-    const fakeFetch: typeof fetch = Object.assign(
-      async () => new Response("error", { status: 503 }),
-      { preconnect: () => {} },
-    )
-
     const failed = await reviewWithAuto200m2(descriptor, { url: "https://example.com" }, ctx, {
-      endpointUrl: "http://127.0.0.1:8787/review",
-      fetchFn: fakeFetch,
+      endpoint: async () => {
+        throw new Error("auto-guard endpoint returned HTTP 503")
+      },
     })
 
     expect(failed.status).toBe("error")
+
+    const unreadable = await reviewWithAuto200m2(descriptor, { url: "https://example.com" }, ctx, {
+      endpoint: async () => ({ hello: "world" }),
+    })
+
+    expect(unreadable.status).toBe("error")
+
+    const scored = await reviewWithAuto200m2(descriptor, { url: "https://example.com" }, ctx, {
+      endpoint: async () => ({ pDeny: 0.02 }),
+    })
+
+    expect(scored.status === "ok" && scored.source).toBe("endpoint")
   })
 })

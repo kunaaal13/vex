@@ -225,3 +225,29 @@ test("a turn queued with a login another turn refreshed starts from the refreshe
   expect(container.written.get(auth)).toBe("login-2")
   expect(sealed).toEqual(["login-2"])
 })
+
+test("a login that cannot be saved never replaces the turn's own outcome", async () => {
+  const auth = "/home/agent/.codex/auth.json"
+  const login = { ...turn, credentials: { codexAuth: "login-1" } }
+
+  const container = fileContainer(async () => {
+    container.written.set(auth, "login-2")
+
+    return exitedCli()
+  })
+
+  const execution = new SandboxExecution(container, deliveries, async () => {
+    throw new Error("vault unavailable")
+  })
+
+  const failure = await execution
+    .runAcpTurn(login, bridge)
+    .then(() => "completed")
+    .catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))
+
+  expect(failure).not.toContain("vault unavailable")
+
+  // The refreshed login is still handed to the next turn on this engine.
+  await execution.runAcpTurn({ ...login, stopKey: "other:turn" }, bridge).catch(() => undefined)
+  expect(container.written.get(auth)).toBe("login-2")
+})

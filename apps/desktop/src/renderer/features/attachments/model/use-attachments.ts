@@ -1,7 +1,7 @@
 import { ACCEPT, allowedMime, attachmentKind, formatBytes } from "@vex/core/attachments/kinds"
 import { AttachmentRef, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from "@vex/core/attachments/schema"
-import { errorMessage } from "@vex/core/shared/errors"
-import { isDefined } from "@vex/core/shared/guards"
+import { errorMessage } from "@vex/core/utils/errors"
+import { isDefined } from "@vex/core/utils/guards"
 import {
   type ChangeEvent,
   type ClipboardEvent,
@@ -214,7 +214,9 @@ export function useAttachments({
       aborts.current.set(key, abort)
       done
         .then((ref) => {
-          if (current()) patch(key, { status: "done", progress: 1, ref, error: null })
+          if (!current()) return undefined
+
+          return patch(key, { status: "done", progress: 1, ref, error: null })
         })
         .catch((cause: unknown) => {
           const failure = errorMessage(cause, "Upload failed.")

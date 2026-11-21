@@ -24,6 +24,11 @@ export interface PermissionEvalContext {
   /** The authenticated message that opened this turn; empty for a background or synthetic wake. */
   currentInstruction?: string
   untrustedObservations: readonly string[]
+  /**
+   * Whether this turn has read text from outside Vex and the person (an untrusted tool's output,
+   * a webhook, another bot). Absent means the same as having any `untrustedObservations`.
+   */
+  readExternalContent?: boolean
   history: readonly HistoryObservation[]
   standingPermissions: readonly StandingPermission[]
   /** Action classes the owner turned on with the older per-class rule mode, until migrated. */

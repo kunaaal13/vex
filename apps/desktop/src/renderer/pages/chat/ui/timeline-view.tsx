@@ -7,40 +7,36 @@ import type { PlanView } from "@vex/core/chat/plans"
 import type { SkillSuggestion } from "@vex/core/chat/reply-blocks"
 import { turnRanTools } from "@vex/core/chat/retry"
 import { type ChatNote } from "@vex/core/chat/side-chats"
-import {
-  nestSubagentCards,
-  nestSubagentSteps,
-  reactionsBySeq,
-  type ToolCallView,
-} from "@vex/core/chat/tool-calls"
+import { reactionsBySeq, type ToolCallView } from "@vex/core/chat/tool-calls"
 import { latestTurnOffers } from "@vex/core/chat/turn-offers"
 import type { TurnTime } from "@vex/core/chat/turn-times"
 import { readUserError } from "@vex/core/chat/user-errors"
 import { withoutCliNotices } from "@vex/core/engines/acp-events"
 import { isQuietReply } from "@vex/core/routines/watch"
 import type { AnswerInput } from "@vex/core/rules/schema"
-import { isUndefined } from "@vex/core/shared/guards"
 import { ASK_USER } from "@vex/core/tools/ask-user"
 import { NOTIFY_ME, notifyMeMessage } from "@vex/core/tools/notify-me"
 import { PIN_MESSAGE } from "@vex/core/tools/pin-message"
 import { REACT, SHOW, SKILL_SUGGEST, SUGGEST_REPLIES } from "@vex/core/tools/reply-tools"
+import { isUndefined } from "@vex/core/utils/guards"
 import { cn } from "cn"
 import { isValidElement, lazy, memo, type ReactNode, Suspense, use, useMemo, useState } from "react"
 
 import {
-  ApprovalCardView,
+  type ApprovalCardView,
+  MessageBubble,
   NoteLine,
   PlanCard,
   QuickReplies,
   ShowBlocks,
   EngineSwitchLine,
-  MessageBubble,
   ProgressLine,
   SubagentRun,
   ToolChip,
   type ToolDetailLoader,
   ToolRun,
   TurnFooter,
+  turnCards,
 } from "@/entities/timeline"
 import { MessageAttachments } from "@/features/attachments"
 import { turnAnchor } from "@/features/chat-outline"
@@ -57,6 +53,7 @@ import { Markdown } from "@/shared/ui/markdown"
 import { groupToolRuns, type TimelineEntry, turnReplyTexts } from "../model/chat-timeline"
 import { AgentScreen, isBrowserCall } from "./agent-screen"
 import { FailedReplyNote } from "./failed-reply"
+import { RowBoundary } from "./row-boundary"
 import { ConclusionsMessage, GuestMessage } from "./second-opinion-messages"
 import { RapidTranscriptScroll, TranscriptRows, type TranscriptRow } from "./transcript-rows"
 
@@ -315,7 +312,7 @@ function editableMessage(messages: readonly ChatMessage[]): ChatMessage | undefi
 type CardViewProps = Parameters<typeof ApprovalCardView>[0]
 
 /** What the timeline needs to draw everything a streamed delta leaves alone. */
-interface SettledRowsInput {
+export interface SettledRowsInput {
   bot: Bot
   threadId: number
   busy: boolean
@@ -351,7 +348,7 @@ interface SettledRowsInput {
  * delta changes none of its inputs, so this list survives the whole reply instead of being rebuilt
  * 40 times a second.
  */
-function settledRows(input: SettledRowsInput): TranscriptRow[] {
+export function settledRows(input: SettledRowsInput): TranscriptRow[] {
   const { bot, threadId, busy, settled, toolCalls } = input
   const { finishedTimes, plans, cards, notes, switches } = input
   const { changes, pinned, toolDetail, answer, stop, onSend, onSaveSkill, onRetry } = input
@@ -362,27 +359,12 @@ function settledRows(input: SettledRowsInput): TranscriptRow[] {
   // Quick replies and "Save as skill" belong to the newest finished turn only.
   const offers = busy ? null : latestTurnOffers(finishedTimes, toolCalls)
 
-  // Keys 1–4 answer the oldest open card only, so one press never answers two.
-  const firstOpenCard = cards.find((card) => card.state === "open")
-
   const editable = busy ? undefined : editableMessage(settled)
-  const nested = nestSubagentSteps(toolCalls)
-  // A card a subagent's step asked sits in that subagent's row, under the step.
-  const nestedCards = nestSubagentCards(cards, toolCalls)
-
-  const cardView = (card: ApprovalCard, inRow: boolean) => (
-    <ApprovalCardView
-      key={`c${card.id}`}
-      card={card}
-      onAnswer={(value) => void answer(value)}
-      onStop={() => void stop()}
-      shortcuts={card.id === firstOpenCard?.id}
-      openBrowser={openBrowser}
-      provideSecret={provideSecret}
-      botId={bot.id}
-      nested={inRow}
-    />
-  )
+  const {
+    calls: nested,
+    cards: nestedCards,
+    render: cardView,
+  } = turnCards({ cards, toolCalls, answer, stop, openBrowser, provideSecret, botId: bot.id })
 
   const subagentCards: SubagentCards = {
     inside: nestedCards.inside,
@@ -452,8 +434,8 @@ function settledRows(input: SettledRowsInput): TranscriptRow[] {
             {
               seq: call.firstSeq + 0.2,
               node: (
-                <Suspense fallback={null}>
-                  <HtmlViews key={`g${call.callId}`} views={[call.view]} className="ml-10" />
+                <Suspense key={`g${call.callId}`} fallback={null}>
+                  <HtmlViews views={[call.view]} className="ml-10" />
                 </Suspense>
               ),
             },
@@ -815,7 +797,7 @@ export const Timeline = memo(function Timeline({
       estimate: 44,
     })
 
-  if (!transcript) return list.map((row) => row.content)
+  if (!transcript) return list.map((row) => <RowBoundary key={row.key}>{row.content}</RowBoundary>)
 
   return <TranscriptRows rows={list} {...transcript} />
 })

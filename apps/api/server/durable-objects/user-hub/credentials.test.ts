@@ -4,9 +4,9 @@ import { BrowserProfile } from "@vex/core/browser/browser-profile"
 import { ApiKeyRow, BrowserSiteRow, USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { openWithAny } from "@vex/server/vault/sealing"
+import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 import { z } from "zod"
 
-import { sqliteStorage } from "../../../../../packages/test-support/src/sqlite-storage"
 import { HubBrowser } from "./browser"
 import { HubCredentials, type HubCredentialsDependencies } from "./credentials"
 

@@ -1,4 +1,5 @@
-import { toJsonValue, type JsonValue } from "@vex/core/utils/json"
+import { errorMessage } from "@vex/core/utils/errors"
+import type { JsonValue } from "@vex/core/utils/json"
 
 import {
   formatAuto200m2Prompt,
@@ -21,58 +22,28 @@ export interface Auto200m2Reviewers {
   runnerGuard?:
     | ((prompt: string) => Promise<{ ok: boolean; pDeny?: number; error?: string }>)
     | undefined
-  /** Optional HTTP inference endpoint (for example, `AUTO_GUARD_URL` or Workers container). */
-  endpointUrl?: string | undefined
-  /** Optional bearer token sent to `endpointUrl`. */
-  endpointToken?: string | undefined
-  /** Per-request timeout in milliseconds (default 2500ms). */
-  timeoutMs?: number | undefined
-  /** Custom fetch override for tests. */
-  fetchFn?: typeof fetch | undefined
+  /**
+   * An HTTP inference endpoint (for example, `AUTO_GUARD_URL`), injected by the server layer
+   * (`@vex/engines/auto-guard-endpoint`): it posts the prompt and resolves to the response body,
+   * or rejects on a timeout or a non-2xx answer. This module never does I/O itself.
+   */
+  endpoint?: ((prompt: string) => Promise<JsonValue>) | undefined
 }
 
-const DEFAULT_TIMEOUT_MS = 2500
-
 async function callEndpoint(
-  endpointUrl: string,
+  endpoint: (prompt: string) => Promise<JsonValue>,
   prompt: string,
-  token: string | undefined,
-  timeoutMs: number,
-  fetchFn: typeof fetch,
 ): Promise<Auto200m2Outcome> {
   try {
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-    }
-
-    if (token) {
-      headers.Authorization = `Bearer ${token}`
-    }
-
-    const res = await fetchFn(endpointUrl, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ inputs: prompt, text: prompt }),
-      signal: AbortSignal.timeout(timeoutMs),
-    })
-
-    if (!res.ok) {
-      return { status: "error", reason: `auto-200m-2 endpoint returned HTTP ${res.status}` }
-    }
-
-    const body: JsonValue = toJsonValue(await res.json())
-    const parsed = parseAuto200m2Response(body)
+    const parsed = parseAuto200m2Response(await endpoint(prompt))
 
     if (!parsed) {
       return { status: "error", reason: "auto-200m-2 endpoint returned an unreadable payload" }
     }
 
     return { status: "ok", source: "endpoint", result: parsed }
-  } catch (err) {
-    return {
-      status: "error",
-      reason: err instanceof Error ? err.message : "auto-200m-2 endpoint request failed",
-    }
+  } catch (cause) {
+    return { status: "error", reason: errorMessage(cause, "auto-200m-2 endpoint request failed") }
   }
 }
 
@@ -86,7 +57,7 @@ export async function reviewWithAuto200m2(
   context: PermissionEvalContext,
   reviewers?: Auto200m2Reviewers,
 ): Promise<Auto200m2Outcome> {
-  if (!reviewers?.runnerGuard && !reviewers?.endpointUrl) {
+  if (!reviewers?.runnerGuard && !reviewers?.endpoint) {
     return { status: "unavailable", reason: "No auto-200m-2 runner or endpoint configured" }
   }
 
@@ -100,31 +71,20 @@ export async function reviewWithAuto200m2(
         return { status: "ok", source: "runner", result: interpretAuto200m2(reply.pDeny) }
       }
 
-      if (!reviewers.endpointUrl) {
+      if (!reviewers.endpoint) {
         return {
           status: "error",
           reason: reply.error ?? "Local runner auto-200m-2 guard returned no score",
         }
       }
-    } catch (err) {
-      if (!reviewers.endpointUrl) {
-        return {
-          status: "error",
-          reason: err instanceof Error ? err.message : "Local runner guard failed",
-        }
+    } catch (cause) {
+      if (!reviewers.endpoint) {
+        return { status: "error", reason: errorMessage(cause, "Local runner guard failed") }
       }
     }
   }
 
-  if (reviewers.endpointUrl) {
-    return callEndpoint(
-      reviewers.endpointUrl,
-      prompt,
-      reviewers.endpointToken,
-      reviewers.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-      reviewers.fetchFn ?? fetch,
-    )
-  }
+  if (reviewers.endpoint) return callEndpoint(reviewers.endpoint, prompt)
 
   return { status: "unavailable", reason: "No auto-200m-2 backend succeeded" }
 }

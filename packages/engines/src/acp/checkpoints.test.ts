@@ -8,11 +8,15 @@ import { GIT_TEST_TIMEOUT_MS, gitSandbox } from "@vex/test-support/git"
 
 import {
   beginCheckpoint,
+  collectCheckpointGarbage,
   countStatus,
   type Exec,
   type ExecLimit,
   finishCheckpoint,
+  LOOSE_OBJECT_LIMIT,
+  looseObjectCount,
   MAX_PATCH_BYTES,
+  parseGitlinks,
   parseNumstat,
   restoreCheckpoint,
   turnRef,
@@ -220,7 +224,7 @@ test("status letters count by kind", () => {
 
 test("numstat with renames and binaries parses", () => {
   const files = parseNumstat(
-    "3\t1\ta.ts\0-\t-\timg.png\0" + "0\t0\t\0old.md\0new.md\0",
+    ["3\t1\ta.ts", "-\t-\timg.png", "0\t0\t", "old.md", "new.md", ""].join("\0"),
     "M\0a.ts\0A\0img.png\0R100\0old.md\0new.md\0",
   )
 
@@ -279,4 +283,74 @@ test("a vex checkpoint keeps its base and revert with legacy wire refs", async (
   if (!next) throw new Error("no checkpoint")
 
   expect(next.base).toBe(first.base)
+})
+
+test("a nested repository is named as not covered, by the changes and by a restore", async () => {
+  const root = sandbox.directory("vex-checkpoint-nested-")
+  const workTree = join(root, "bot-1")
+  const place = { gitDir: join(root, ".checkpoints", "bot-1.git"), workTree }
+
+  mkdirSync(workTree)
+  renameSync(await sandbox.repository("vex-nested-"), join(workTree, "lib"))
+  writeFileSync(join(workTree, "a.txt"), "one\n")
+
+  const before = await beginCheckpoint(exec, place, "7", 1)
+
+  if (!before) throw new Error("no checkpoint")
+
+  writeFileSync(join(workTree, "a.txt"), "two\n")
+  writeFileSync(join(workTree, "lib", "a.txt"), "changed inside the nested repository\n")
+
+  const changes = await finishCheckpoint(exec, place, before)
+
+  expect(changes?.uncovered).toEqual(["lib"])
+
+  const restored = await restoreCheckpoint(exec, place, turnRef("7", 1))
+
+  expect(restored.uncovered).toEqual(["lib"])
+  expect(readFileSync(join(workTree, "a.txt"), "utf8")).toBe("one\n")
+})
+
+test("parseGitlinks finds only gitlink entries", () => {
+  const staged = [
+    "100644 aaaa 0\ta.txt",
+    "160000 bbbb 0\tvendor/lib",
+    "120000 cccc 0\tlink",
+    "",
+  ].join("\0")
+
+  expect(parseGitlinks(staged)).toEqual(["vendor/lib"])
+})
+
+/** An exec whose command never finishes. */
+const hung: Exec = () => new Promise<string>(() => {})
+
+test("a stopped turn does not wait for its before-capture", async () => {
+  const stop = new AbortController()
+  const place = { gitDir: "/nowhere.git", workTree: "/nowhere" }
+  const pending = beginCheckpoint(hung, place, "7", 1, stop.signal)
+
+  stop.abort()
+
+  expect(await pending).toBeNull()
+  expect(await beginCheckpoint(hung, place, "7", 1, undefined, 20)).toBeNull()
+})
+
+test("the shadow repository is packed only once loose objects pile up", async () => {
+  const calls: string[][] = []
+  const fake =
+    (count: number): Exec =>
+    async (argv) => {
+      calls.push(argv)
+
+      return argv.includes("count-objects") ? `count: ${count}\nsize: 1\n` : ""
+    }
+  const place = { gitDir: "/shadow.git", workTree: "/bot" }
+
+  await collectCheckpointGarbage(fake(10), place)
+  expect(calls.some((argv) => argv.includes("gc"))).toBe(false)
+
+  await collectCheckpointGarbage(fake(LOOSE_OBJECT_LIMIT + 1), place)
+  expect(calls.at(-1)).toContain("gc")
+  expect(looseObjectCount("count: 12\nsize: 4\n")).toBe(12)
 })

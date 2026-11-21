@@ -25,9 +25,10 @@
     "./chat/event-store": "./src/chat/event-store.ts",
     "./chat/history-search": "./src/chat/history-search.ts",
     "./chat/history-store": "./src/chat/history-store.ts",
-    "./chat/permission-store": "./src/chat/permission-store.ts",
+    "./chat/consent-store": "./src/chat/consent-store.ts",
     "./chat/pin-store": "./src/chat/pin-store.ts",
     "./chat/side-chat-store": "./src/chat/side-chat-store.ts",
+    "./chat/standing-permission-store": "./src/chat/standing-permission-store.ts",
     "./chat/thread-store": "./src/chat/thread-store.ts",
     "./commitments/check-store": "./src/commitments/check-store.ts",
     "./commitments/store": "./src/commitments/store.ts",
@@ -47,6 +48,7 @@
     "./github-automation/ci-store": "./src/github-automation/ci-store.ts",
     "./github-automation/event": "./src/github-automation/event.ts",
     "./github-automation/github": "./src/github-automation/github.ts",
+    "./github-automation/publication": "./src/github-automation/publication.ts",
     "./github-automation/review": "./src/github-automation/review.ts",
     "./github-automation/store": "./src/github-automation/store.ts",
     "./inbox/bot-projection": "./src/inbox/bot-projection.ts",
@@ -56,7 +58,6 @@
     "./mcp/mcp-tools": "./src/mcp/mcp-tools.ts",
     "./memory/commit": "./src/memory/commit.ts",
     "./memory/history": "./src/memory/history.ts",
-    "./memory/search": "./src/memory/search.ts",
     "./memory/stage": "./src/memory/stage.ts",
     "./memory/store": "./src/memory/store.ts",
     "./notify/outbox": "./src/notify/outbox.ts",
@@ -104,6 +105,6 @@
     "@types/bun": "^1.3.13",
     "@vex/test-support": "workspace:*",
     "drizzle-kit": "^0.31.11",
-    "miniflare": "5.20261110.0-beta"
+    "miniflare": "5.20261113.0-beta"
   }
 }

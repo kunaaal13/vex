@@ -2,6 +2,7 @@ import { and, inArray, lt, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 
 import { welcomeAttempts } from "../database/d1/auth"
+import { hmacKey } from "./hmac"
 
 /** How long one attempt counts against a cap. */
 export const WELCOME_WINDOW_MS = 60 * 60 * 1000
@@ -40,13 +41,7 @@ export async function recordWelcomeAttempt(
   now: number,
 ): Promise<WelcomeThrottle> {
   const caps = input.caps ?? WELCOME_CAPS
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(input.secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  )
+  const key = await hmacKey(input.secret, ["sign"])
   const [address, caller] = await Promise.all([
     subjectKey(key, "address", input.email.trim().toLowerCase()),
     input.caller ? subjectKey(key, "caller", input.caller) : null,

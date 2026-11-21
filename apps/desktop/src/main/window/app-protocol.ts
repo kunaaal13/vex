@@ -1,9 +1,8 @@
-import { existsSync, statSync } from "node:fs"
-import { extname, join, normalize, relative } from "node:path"
+import { extname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 
 import { VIEW_CSP, VIEW_FRAME_HTML, VIEW_FRAME_PATH } from "@vex/core/attachments/view-frame"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import type { RunnerLog } from "@vex/runner/log"
 import { net, protocol, type Session, session } from "electron"
 import { z } from "zod"
@@ -12,6 +11,7 @@ import type { SessionToken } from "../credentials/session-token"
 import { pageCsp } from "./csp"
 import { provesLaunch } from "./launch-proof"
 import { ORIGIN_MIGRATION_PATH } from "./origin-storage"
+import { pageFile } from "./page-file"
 import { unreachablePageHtml } from "./unreachable-page"
 import {
   API_PATH,
@@ -61,16 +61,6 @@ export function registerPageScheme(): void {
       },
     },
   ])
-}
-
-/** A file of the built page, or null when the path would leave its folder or does not exist. */
-function pageFile(pageDir: string, pathname: string): string | null {
-  const file = normalize(join(pageDir, decodeURIComponent(pathname)))
-  const inside = relative(pageDir, file)
-
-  if (inside.startsWith("..")) return null
-
-  return existsSync(file) && statSync(file).isFile() ? file : null
 }
 
 /** Whether a request is for the window's own document rather than one of its subresources. */
@@ -195,7 +185,9 @@ async function serveDev(
  */
 async function proxyApi(options: PageProtocolOptions, request: Request, url: URL) {
   const headers = new Headers()
-  const token = options.token.get()
+  const target = new URL(url.pathname + url.search, options.apiOrigin).toString()
+  // Only ever the token the target's own origin issued.
+  const token = options.token.getFor(target)
 
   // Only what Vex needs; the page's own Host, cookies and fetch metadata stay behind.
   for (const name of FORWARDED_HEADERS) {
@@ -220,10 +212,7 @@ async function proxyApi(options: PageProtocolOptions, request: Request, url: URL
   // Streams the upload instead of buffering it.
   if (hasBody) init.duplex = "half"
 
-  const response = await apiSession().fetch(
-    new URL(url.pathname + url.search, options.apiOrigin).toString(),
-    init,
-  )
+  const response = await apiSession().fetch(target, init)
 
   const issued = response.headers.get("set-auth-token")
 
@@ -342,7 +331,7 @@ function signRequests(
     // Proxied requests already carry the exact token captured before fetch. Socket requests
     // have no proxy, so they take the current token here.
     if (!origin) {
-      const token = options.token.get()
+      const token = options.token.getFor(details.url)
 
       if (token) requestHeaders["Authorization"] = `Bearer ${token}`
     }

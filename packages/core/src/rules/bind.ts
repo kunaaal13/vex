@@ -1,9 +1,6 @@
-import {
-  compileStandingRule,
-  type ActionCategory,
-  type PermissionEffect,
-} from "@vex/core/protocol/permissions"
+import type { ActionCategory, PermissionEffect } from "@vex/core/protocol/permissions"
 import { classifyToolCall } from "@vex/core/rules/classify"
+import { compileStandingRule } from "@vex/core/rules/standing-match"
 import { RULE_TOOLS } from "@vex/core/tools/builtin-catalog"
 import type { ToolDef } from "@vex/core/tools/schema"
 
@@ -132,9 +129,21 @@ export function bindStandingRule(
   const ranked = (opts.tools ?? RULE_TOOLS)
     .map((def) => scoreTool(def, tokens))
     .filter((candidate): candidate is Candidate => candidate !== null)
-    .sort((left, right) => right.score - left.score)
+    .toSorted((left, right) => right.score - left.score)
 
   const best = ranked[0]
+
+  // A Never that names a target is a wall around that target, whichever tool reaches it: "never
+  // create files in ~/taxes" names `file_create`, but a shell redirect or a connector write into
+  // ~/taxes is the same thing it forbids. Binding it to the one tool would let every other tool in.
+  if (opts.effect === "deny" && compiled.targetGlobs.length > 0) {
+    return {
+      ok: true,
+      toolPattern: null,
+      targetGlobs: compiled.targetGlobs,
+      category: best ? classifyToolCall(best.def, {}).category : compiled.category,
+    }
+  }
 
   if (best) {
     const tied = ranked.filter((candidate) => candidate.score === best.score)
