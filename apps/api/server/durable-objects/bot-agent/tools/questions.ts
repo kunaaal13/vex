@@ -9,13 +9,12 @@ import {
 } from "@vex/core/tools/ask-user"
 import { toJsonValue } from "@vex/core/utils/json"
 import { openCards } from "@vex/server/chat/card-queries"
+import { openTurnOf } from "@vex/server/chat/thread-store"
 
-import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "../constants"
 import { append, publicCallId } from "../conversation/events"
 import type { BotHost } from "../host"
 import type { TurnTools } from "../types"
-import { waitForCard } from "./card-wait"
-import { pushCard, settleCard } from "./cards"
+import { settleCard, waitOnBotCard } from "./cards"
 
 /** What a settled question card hands back to the waiting call. */
 interface QuestionAnswer {
@@ -40,6 +39,8 @@ export async function askUser(
 
   if (turn.background) return { ok: false, output: ASK_USER_BACKGROUND }
 
+  turn.stop.signal.throwIfAborted()
+
   const cardId = publicCallId(host, turn.turnId, call.callId)
 
   const record = append(host, turn.threadId, turn.turnId, {
@@ -55,23 +56,12 @@ export async function askUser(
   if (record.event.type !== "approval")
     return { ok: false, output: "The question could not be shown safely." }
 
-  const { decision, reply } = await waitForCard<QuestionAnswer>({
-    register: (resolve) => {
-      host.state.waiting.set(cardId, (answer, _reason, text) =>
-        resolve({ decision: answer, reply: text }),
-      )
-    },
-    schedule: async () => {
-      await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
-      await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })
-
-      host.waitUntil(pushCard(host, cardId, false))
-    },
-    expire: () => settleCard(host, cardId, "expired"),
-    remove: () => {
-      host.state.waiting.delete(cardId)
-    },
-  })
+  const { decision, reply } = await waitOnBotCard<QuestionAnswer>(
+    host,
+    cardId,
+    turn.stop.signal,
+    (decision, reply) => ({ decision, reply }),
+  )
 
   return { ok: decision === "allow", output: askUserOutput(decision, reply) }
 }
@@ -86,8 +76,16 @@ export function answerFromComposer(
   host: BotHost,
   message: { threadId: number; text: string; clientId: string; files: number },
 ): number | null {
+  const open = openTurnOf(host.storage, message.threadId)
+  const turn = open && host.state.running.get(open.id)
+
+  if (!turn || turn.stop.signal.aborted || host.state.pendingClosures.has(message.threadId))
+    return null
+
   const found = composerAnswer({
-    cards: openCards(host.storage),
+    cards: openCards(host.storage).filter(
+      (card) => card.turn_id === turn.turnId && host.state.waiting.has(card.id),
+    ),
     threadId: message.threadId,
     text: message.text,
     files: message.files,

@@ -26,11 +26,10 @@ import { deriveUserKey } from "@vex/server/vault/user-key"
 import { getAgentByName } from "agents"
 import { z } from "zod"
 
-import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "../constants"
 import { append, flushReasoning, flushText, publicCallId } from "../conversation/events"
 import type { BotHost } from "../host"
 import type { TurnTools } from "../types"
-import { publishCommittedCardAnswer, pushCard } from "./cards"
+import { publishCommittedCardAnswer, waitOnBotCard } from "./cards"
 import {
   checkSecretCard,
   commitSecretCard,
@@ -291,8 +290,10 @@ async function deskRequest(
   call: ToolCallRequest,
   request: SecretRequest,
 ): Promise<ToolCallOutcome> {
+  turn.stop.signal.throwIfAborted()
   const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
 
+  turn.stop.signal.throwIfAborted()
   const posted = await hub.botDeskPost({
     botId: turn.botId,
     threadId: turn.threadId,
@@ -329,9 +330,10 @@ async function askOnCard(
   request: SecretRequest,
   replacing: boolean,
 ): Promise<CardDecision> {
+  turn.stop.signal.throwIfAborted()
   const cardId = publicCallId(host, turn.turnId, call.callId)
 
-  append(host, turn.threadId, turn.turnId, {
+  const record = append(host, turn.threadId, turn.turnId, {
     type: "approval",
     cardId,
     action: REQUEST_SECRET.name,
@@ -339,14 +341,10 @@ async function askOnCard(
     input: request,
   })
 
-  const decision = new Promise<CardDecision>((resolve) => host.state.waiting.set(cardId, resolve))
+  if (record.event.type !== "approval")
+    throw new Error("The secret request could not be shown safely.")
 
-  await host.schedule(CARD_TTL_SECONDS, "expireCard", { cardId })
-  await host.schedule(CARD_REMINDER_SECONDS, "remindCard", { cardId })
-
-  host.waitUntil(pushCard(host, cardId, false))
-
-  return decision
+  return waitOnBotCard(host, cardId, turn.stop.signal, (decision) => decision)
 }
 
 const REQUEST_ANSWERS: Record<Exclude<CardDecision, "allow" | "always" | "turn">, string> = {

@@ -282,7 +282,7 @@ async function handOver(
           return
         }
 
-        host.waitUntil(pushCard(host, cardId, false))
+        host.waitUntil(pushCard(host, cardId, false, signal))
 
         // Live View Done/Failed can settle the card. Local dev can still use the card alone.
         const ended = (result: HandoffResult) => {
