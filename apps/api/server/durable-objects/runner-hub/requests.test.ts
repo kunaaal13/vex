@@ -27,18 +27,24 @@ test("model replies settle only their matching request, including runner errors"
     throw new Error("Model requests were not sent")
   }
 
-  requests.handle({ type: "models.result", requestId: "unrelated", models: [] })
-  requests.handle({
-    type: "models.result",
-    requestId: secondMessage.requestId,
-    models: [{ id: "model", name: "Model" }],
-  })
-  requests.handle({
-    type: "models.result",
-    requestId: firstMessage.requestId,
-    models: [],
-    error: "CLI unavailable",
-  })
+  requests.handle({ type: "models.result", requestId: "unrelated", models: [] }, "runner")
+  requests.handle(
+    {
+      type: "models.result",
+      requestId: secondMessage.requestId,
+      models: [{ id: "model", name: "Model" }],
+    },
+    "runner",
+  )
+  requests.handle(
+    {
+      type: "models.result",
+      requestId: firstMessage.requestId,
+      models: [],
+      error: "CLI unavailable",
+    },
+    "runner",
+  )
   expect(await second).toEqual([{ id: "model", name: "Model" }])
   expect(await first.catch((cause: Error) => cause.message)).toContain("CLI unavailable")
 })
@@ -101,4 +107,61 @@ test("a guard disconnect returns no score and a later review can complete", asyn
 
   requests.handle({ type: "guard.reviewed", requestId: message.requestId, pDeny: 0.4 }, "runner")
   expect(await result).toEqual({ ok: true, pDeny: 0.4 })
+})
+
+test("model and preview reads cleanly reject a send failure and can run again", async () => {
+  let offline = true
+  const sent: ToRunner[] = []
+  const runner = RunnerSummary.parse({
+    id: "runner",
+    name: "desktop runner",
+    engines: ["codex"],
+    online: true,
+    version: null,
+    outdated: false,
+    capabilities: ["preview"],
+    lastSeenAt: null,
+    createdAt: 1,
+  })
+  const requests = new RunnerRequests(
+    { rows: () => [], capable: () => true, listRunners: () => [runner] },
+    () => !offline,
+    (_runnerId, message) => {
+      if (offline) throw new Error("Socket send failed")
+
+      sent.push(message)
+    },
+  )
+  const firstModels = await requests
+    .listModels("runner", "codex")
+    .catch((cause: Error) => cause.message)
+  const firstPreview = await requests
+    .previewView({ html: "<p>test</p>", appearance: "light" })
+    .catch((cause: Error) => cause.message)
+
+  expect(firstModels).toBe("Could not reach the runner to list models")
+  expect(firstPreview).toBe("Could not reach the desktop app to check the view")
+  offline = false
+
+  const models = requests.listModels("runner", "codex")
+  const preview = requests.previewView({ html: "<p>test</p>", appearance: "light" })
+  const modelMessage = sent[0]
+  const previewMessage = sent[1]
+
+  if (modelMessage?.type !== "models.list" || previewMessage?.type !== "view.preview") {
+    throw new Error("Expected two read requests")
+  }
+
+  const report = { layouts: [], console: [] }
+
+  requests.handle(
+    { type: "models.result", requestId: modelMessage.requestId, models: [] },
+    "runner",
+  )
+  requests.handle(
+    { type: "view.previewed", requestId: previewMessage.requestId, preview: report },
+    "runner",
+  )
+  expect(await models).toEqual([])
+  expect(await preview).toEqual(report)
 })

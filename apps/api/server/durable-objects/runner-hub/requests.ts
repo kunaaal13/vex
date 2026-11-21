@@ -22,9 +22,56 @@ import type { z } from "zod"
 
 import { type RunnerRegistry, tooOld } from "./registry"
 
-interface PendingModels {
-  resolve: (models: AcpModel[]) => void
+interface PendingRead<T> {
+  runnerId: string
+  resolve: (value: T) => void
   reject: (error: Error) => void
+}
+
+interface RunnerRead {
+  requestId: string
+  runnerId: string
+  timeoutMs: number
+  timeoutError: string
+  sendError: string
+}
+
+/** Owns reply, timeout, and synchronous send failure for one read-only request. */
+function runnerRead<T>(
+  pending: Map<string, PendingRead<T>>,
+  read: RunnerRead,
+  send: () => void,
+): Promise<T> {
+  const { requestId, runnerId, timeoutMs, timeoutError, sendError } = read
+
+  return new Promise<T>((resolve, reject) => {
+    let timeout: ReturnType<typeof setTimeout> | undefined
+
+    function retire() {
+      clearTimeout(timeout)
+
+      return pending.delete(requestId)
+    }
+
+    const reply: PendingRead<T> = {
+      runnerId,
+      resolve: (value) => {
+        if (retire()) resolve(value)
+      },
+      reject: (error) => {
+        if (retire()) reject(error)
+      },
+    }
+
+    pending.set(requestId, reply)
+    timeout = setTimeout(() => reply.reject(new Error(timeoutError)), timeoutMs)
+
+    try {
+      send()
+    } catch {
+      reply.reject(new Error(sendError))
+    }
+  })
 }
 
 interface PendingRestore {
@@ -34,11 +81,6 @@ interface PendingRestore {
 
 /** How long a restore waits for the runner's answer. */
 const RESTORE_ANSWER_MS = 60_000
-
-interface PendingPreview {
-  resolve: (preview: ViewPreview) => void
-  reject: (error: Error) => void
-}
 
 /** How long a desktop app has to load and measure a view. */
 const PREVIEW_ANSWER_MS = 30_000
@@ -103,11 +145,11 @@ interface PendingObsidian {
 
 /** Correlates non-turn requests with runner replies and enforces capability and timeout policy. */
 export class RunnerRequests {
-  private readonly modelRequests = new Map<string, PendingModels>()
+  private readonly modelRequests = new Map<string, PendingRead<AcpModel[]>>()
   /** Restores sent to a runner, waiting for its `files.restored`, by request id. */
   private readonly restoreRequests = new Map<string, PendingRestore>()
   /** Views sent to a desktop app to check, waiting for its `view.previewed`, by request id. */
-  private readonly previewRequests = new Map<string, PendingPreview>()
+  private readonly previewRequests = new Map<string, PendingRead<ViewPreview>>()
   /** Local auto-200m-2 permission reviews waiting for `guard.reviewed`, by request id. */
   private readonly guardRequests = new Map<string, PendingGuard>()
   /** Other requests sent to a runner (folder listings), waiting for its answer, by request id. */
@@ -129,10 +171,10 @@ export class RunnerRequests {
       case "models.result": {
         const request = this.modelRequests.get(message.requestId)
 
-        this.modelRequests.delete(message.requestId)
+        if (!request || request.runnerId !== runnerId) break
 
-        if (message.error) request?.reject(new Error(message.error))
-        else request?.resolve(message.models)
+        if (message.error) request.reject(new Error(message.error))
+        else request.resolve(message.models)
 
         break
       }
@@ -151,10 +193,10 @@ export class RunnerRequests {
       case "view.previewed": {
         const request = this.previewRequests.get(message.requestId)
 
-        this.previewRequests.delete(message.requestId)
+        if (!request || request.runnerId !== runnerId) break
 
-        if (message.preview) request?.resolve(message.preview)
-        else request?.reject(new Error(message.error ?? "The desktop app could not check the view"))
+        if (message.preview) request.resolve(message.preview)
+        else request.reject(new Error(message.error ?? "The desktop app could not check the view"))
 
         break
       }
@@ -217,13 +259,17 @@ export class RunnerRequests {
   listModels(runnerId: string, engineId: RunnerEngine): Promise<AcpModel[]> {
     const requestId = crypto.randomUUID()
 
-    return new Promise<AcpModel[]>((resolve, reject) => {
-      this.modelRequests.set(requestId, { resolve, reject })
-      this.send(runnerId, { type: "models.list", requestId, engineId })
-      setTimeout(() => {
-        if (this.modelRequests.delete(requestId)) reject(new Error("The runner did not answer"))
-      }, 30_000)
-    })
+    return runnerRead(
+      this.modelRequests,
+      {
+        requestId,
+        runnerId,
+        timeoutMs: 30_000,
+        timeoutError: "The runner did not answer",
+        sendError: "Could not reach the runner to list models",
+      },
+      () => this.send(runnerId, { type: "models.list", requestId, engineId }),
+    )
   }
 
   /**
@@ -384,15 +430,17 @@ export class RunnerRequests {
 
     const requestId = crypto.randomUUID()
 
-    return new Promise<ViewPreview>((resolve, reject) => {
-      this.previewRequests.set(requestId, { resolve, reject })
-      this.send(runnerId, { type: "view.preview", requestId, html, appearance })
-      setTimeout(() => {
-        if (this.previewRequests.delete(requestId)) {
-          reject(new Error("The desktop app did not finish checking the view in time"))
-        }
-      }, PREVIEW_ANSWER_MS)
-    })
+    return runnerRead(
+      this.previewRequests,
+      {
+        requestId,
+        runnerId,
+        timeoutMs: PREVIEW_ANSWER_MS,
+        timeoutError: "The desktop app did not finish checking the view in time",
+        sendError: "Could not reach the desktop app to check the view",
+      },
+      () => this.send(runnerId, { type: "view.preview", requestId, html, appearance }),
+    )
   }
 
   /**
