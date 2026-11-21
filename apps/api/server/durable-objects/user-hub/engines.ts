@@ -46,6 +46,21 @@ import type { Agent } from "agents"
 import type { DeviceLoginAttempt } from "../sandbox/login"
 import type { DeviceLoginAcceptance } from "./credentials"
 
+type PlanProvider = "claude-auth" | "codex-auth"
+
+interface VersionedPlanUsage {
+  revision: string | null
+  usage: PlanUsage
+}
+
+interface PreparedPlanUsage {
+  provider: PlanProvider
+  engineId: PlanUsage["engineId"]
+  revision: string | null
+  checkedAt: number
+  usage: PlanUsage | null
+}
+
 interface EngineCapabilities {
   env: Pick<Env, "SANDBOX" | "RUNNER_HUB" | "AI">
   name(): string
@@ -59,16 +74,34 @@ interface EngineCapabilities {
   /** The user's own endpoint, when one is stored. */
   customProvider(): CustomProviderSummary | null
   customCredential(): Promise<{ baseUrl: string; model: string; apiKey: string } | null>
+  readVendorPlanUsage?(
+    provider: PlanProvider,
+    login: string,
+    now: number,
+  ): ReturnType<typeof readCodexUsage>
 }
 
 const MODEL_LIST_TTL_MS = 6 * 60 * 60_000
 const PLAN_USAGE_TTL_MS = 2 * 60_000
 const BOT_PLAN_USAGE_TTL_MS = 10 * 60_000
 
+const PLAN_ENGINES = [
+  { engineId: "claude-code", provider: "claude-auth", read: readClaudeUsage },
+  { engineId: "codex", provider: "codex-auth", read: readCodexUsage },
+] as const
+
+function emptyPlanUsage(
+  engineId: PlanUsage["engineId"],
+  status: "signed-out" | "error",
+  checkedAt: number,
+): PlanUsage {
+  return { engineId, status, plan: null, windows: [], lines: [], checkedAt }
+}
+
 /** Owns hosted sign-in, model discovery and account-wide engine health. */
 export class HubEngines {
   private readonly refreshing = new Set<string>()
-  private planUsageCache: { at: number; usage: PlanUsage[] } | null = null
+  private readonly planUsageCache = new Map<PlanProvider, VersionedPlanUsage>()
 
   constructor(private readonly deps: EngineCapabilities) {}
 
@@ -139,42 +172,79 @@ export class HubEngines {
    * `signed-out`. Vendor errors never throw: they come back as `error`.
    */
   async planUsage(): Promise<PlanUsage[]> {
-    return this.readPlanUsage(PLAN_USAGE_TTL_MS)
+    const readings = await this.readPlanUsage(PLAN_USAGE_TTL_MS)
+
+    return this.currentPlanUsage(readings)
   }
 
-  /** Plan usage, reusing a reading younger than `maxAgeMs`. */
-  private async readPlanUsage(maxAgeMs: number): Promise<PlanUsage[]> {
+  /** Plan usage, reusing a recent reading only for the same persisted login revision. */
+  private readPlanUsage(maxAgeMs: number): Promise<PreparedPlanUsage[]> {
     const now = Date.now()
-    const cached = this.planUsageCache
 
-    if (cached && now - cached.at < maxAgeMs) return cached.usage
+    return Promise.all(
+      PLAN_ENGINES.map(async ({ engineId, provider, read }): Promise<PreparedPlanUsage> => {
+        const revision = this.planCredentialVersion(provider)
+        const cached = this.planUsageCache.get(provider)
+        const attempted: PreparedPlanUsage = {
+          engineId,
+          provider,
+          revision,
+          checkedAt: now,
+          usage: null,
+        }
 
-    const engines = [
-      { engineId: "claude-code" as const, provider: "claude-auth" as const, read: readClaudeUsage },
-      { engineId: "codex" as const, provider: "codex-auth" as const, read: readCodexUsage },
-    ]
+        if (cached?.revision === revision && now - cached.usage.checkedAt < maxAgeMs) {
+          attempted.usage = cached.usage
 
-    const usage = await Promise.all(
-      engines.map(async ({ engineId, provider, read }): Promise<PlanUsage> => {
+          return attempted
+        }
+
         const login = await this.deps.getApiKey(provider).catch(() => null)
 
-        if (!login)
-          return {
-            engineId,
-            status: "signed-out",
-            plan: null,
-            windows: [],
-            lines: [],
-            checkedAt: now,
-          }
+        if (this.planCredentialVersion(provider) !== revision) return attempted
 
-        return { engineId, ...(await read(login, now)), checkedAt: now }
+        if (!login || revision === null) {
+          attempted.usage = emptyPlanUsage(engineId, "signed-out", now)
+
+          return attempted
+        }
+
+        const vendor = this.deps.readVendorPlanUsage?.(provider, login, now) ?? read(login, now)
+        const usage = await vendor.catch(() => emptyPlanUsage(engineId, "error", now))
+
+        attempted.usage = { engineId, ...usage, checkedAt: now }
+
+        return attempted
       }),
     )
+  }
 
-    this.planUsageCache = { at: now, usage }
+  private planCredentialVersion(provider: PlanProvider): string | null {
+    const [row] = this.deps.sql<{
+      revision: string
+    }>`SELECT hex(iv) AS revision FROM api_keys WHERE provider = ${provider}`
 
-    return usage
+    return row?.revision ?? null
+  }
+
+  /** A faster provider may change while the other still reads; validate both at the reply edge. */
+  private currentPlanUsage(readings: readonly PreparedPlanUsage[]): PlanUsage[] {
+    return readings.map(({ provider, engineId, revision, checkedAt, usage }) => {
+      const current = this.planCredentialVersion(provider)
+      const cached = this.planUsageCache.get(provider)
+
+      if (!usage || current !== revision) {
+        if (cached && cached.revision !== current) this.planUsageCache.delete(provider)
+
+        return emptyPlanUsage(engineId, current === null ? "signed-out" : "error", checkedAt)
+      }
+
+      if (cached?.revision !== revision || cached.usage.checkedAt < usage.checkedAt) {
+        this.planUsageCache.set(provider, { revision, usage })
+      }
+
+      return usage
+    })
   }
 
   // ── Engine status and fallback ────────────────────────────────────────
@@ -186,7 +256,8 @@ export class HubEngines {
    */
   async engineStatus(): Promise<EngineStatus[]> {
     const now = Date.now()
-    const usage = await this.readPlanUsage(BOT_PLAN_USAGE_TTL_MS)
+    const readings = await this.readPlanUsage(BOT_PLAN_USAGE_TTL_MS)
+    const usage = this.currentPlanUsage(readings)
     const failures = engineFailures(this.deps.storage, now)
 
     const keys = new Set(

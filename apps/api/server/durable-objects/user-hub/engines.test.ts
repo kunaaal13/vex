@@ -9,6 +9,10 @@ import type { Agent } from "agents"
 import { sqliteStorage } from "../../../../../packages/test-support/src/sqlite-storage"
 import { HubEngines } from "./engines"
 
+type VendorUsageReader = NonNullable<
+  ConstructorParameters<typeof HubEngines>[0]["readVendorPlanUsage"]
+>
+
 function fixture() {
   const db = sqliteStorage()
 
@@ -36,6 +40,9 @@ function enginesFor(
     apiKey: string
   } | null> = async () => null,
   customProvider: () => CustomProviderSummary | null = () => null,
+  readVendorPlanUsage: VendorUsageReader = async () => {
+    throw new Error("Unexpected vendor usage request")
+  },
 ) {
   return new HubEngines({
     ...db,
@@ -64,6 +71,7 @@ function enginesFor(
     getApiKey,
     customCredential,
     customProvider,
+    readVendorPlanUsage,
   })
 }
 
@@ -80,8 +88,230 @@ test("plan usage reuses signed-out readings without reopening credentials", asyn
     const first = await engines.planUsage()
 
     expect(first.map((reading) => reading.status)).toEqual(["signed-out", "signed-out"])
-    expect(await engines.planUsage()).toBe(first)
+    expect(await engines.planUsage()).toEqual(first)
     expect(reads).toBe(2)
+  } finally {
+    db.close()
+  }
+})
+
+function setUsageLogin(
+  db: ReturnType<typeof fixture>,
+  provider: ApiKeyProvider,
+  fixtureId: number | null,
+) {
+  if (fixtureId === null) {
+    db.sql`DELETE FROM api_keys WHERE provider = ${provider}`
+
+    return
+  }
+
+  db.storage.sql.exec(
+    `INSERT INTO api_keys (provider, ciphertext, iv, last4, added_at) VALUES (?, ?, ?, ?, 0)
+     ON CONFLICT (provider) DO UPDATE SET ciphertext = excluded.ciphertext,
+       iv = excluded.iv, last4 = excluded.last4`,
+    provider,
+    new Uint8Array([fixtureId]).buffer,
+    new Uint8Array(12).fill(fixtureId).buffer,
+    `fixture-${fixtureId}`,
+  )
+}
+
+function readUsageLogin(db: ReturnType<typeof fixture>, provider: ApiKeyProvider): string | null {
+  const [row] = db.sql<{ last4: string }>`SELECT last4 FROM api_keys WHERE provider = ${provider}`
+
+  return row?.last4 ?? null
+}
+
+function usageFixture(login: string): Awaited<ReturnType<VendorUsageReader>> {
+  return {
+    status: "ok",
+    plan: `plan-${login}`,
+    windows: [{ label: "5h", usedPercent: login === "fixture-1" ? 100 : 10, resetsAt: null }],
+    lines: [{ label: "Fixture", value: login }],
+  }
+}
+
+test("stable provider plan readings are reused and only the replaced or cleared slot expires", async () => {
+  const db = fixture()
+
+  try {
+    setUsageLogin(db, "claude-auth", 3)
+    setUsageLogin(db, "codex-auth", 1)
+
+    const calls: string[] = []
+    const engines = enginesFor(
+      db,
+      async (provider) => readUsageLogin(db, provider),
+      undefined,
+      undefined,
+      async (_provider, login) => {
+        calls.push(login)
+
+        return usageFixture(login)
+      },
+    )
+    const initial = await engines.planUsage()
+
+    expect(await engines.planUsage()).toEqual(initial)
+    expect(calls.toSorted()).toEqual(["fixture-1", "fixture-3"])
+    expect(initial.find(({ engineId }) => engineId === "codex")).toMatchObject(
+      usageFixture("fixture-1"),
+    )
+
+    setUsageLogin(db, "codex-auth", 2)
+
+    const replaced = await engines.planUsage()
+
+    expect(replaced.find(({ engineId }) => engineId === "codex")).toMatchObject(
+      usageFixture("fixture-2"),
+    )
+    expect(replaced.find(({ engineId }) => engineId === "claude-code")).toEqual(initial[0])
+
+    setUsageLogin(db, "codex-auth", null)
+
+    const cleared = await engines.planUsage()
+
+    expect(cleared.find(({ engineId }) => engineId === "codex")).toMatchObject({
+      status: "signed-out",
+      plan: null,
+      windows: [],
+      lines: [],
+    })
+    expect(calls.toSorted()).toEqual(["fixture-1", "fixture-2", "fixture-3"])
+  } finally {
+    db.close()
+  }
+})
+
+test.each(["cleared during its vendor read", "replaced while the peer still reads"])(
+  "in-flight plan usage is discarded when the login is %s",
+  async (change) => {
+    const db = fixture()
+
+    try {
+      setUsageLogin(db, "claude-auth", 3)
+      setUsageLogin(db, "codex-auth", 1)
+
+      const cleared = change === "cleared during its vendor read"
+      const blocked = cleared ? "codex-auth" : "claude-auth"
+      const waiting = Promise.withResolvers<void>()
+      const peerReading = Promise.withResolvers<void>()
+      const resume = Promise.withResolvers<void>()
+      const calls: string[] = []
+      const engines = enginesFor(
+        db,
+        async (provider) => readUsageLogin(db, provider),
+        undefined,
+        undefined,
+        async (provider, login) => {
+          calls.push(login)
+
+          if (provider === blocked) {
+            waiting.resolve()
+            await resume.promise
+          } else {
+            peerReading.resolve()
+          }
+
+          return usageFixture(login)
+        },
+      )
+      const pending = cleared
+        ? engines.planUsage()
+        : engines
+            .engineStatus()
+            .then((statuses) => statuses.flatMap(({ plan }) => (plan ? [plan] : [])))
+
+      try {
+        await Promise.all([waiting.promise, peerReading.promise])
+
+        setUsageLogin(db, "codex-auth", cleared ? null : 2)
+      } finally {
+        resume.resolve()
+      }
+
+      const settled = await pending
+
+      expect(settled.find(({ engineId }) => engineId === "codex")).toMatchObject({
+        status: cleared ? "signed-out" : "error",
+        plan: null,
+        windows: [],
+        lines: [],
+      })
+      expect(settled.find(({ engineId }) => engineId === "claude-code")).toMatchObject(
+        usageFixture("fixture-3"),
+      )
+
+      if (cleared) setUsageLogin(db, "codex-auth", 2)
+
+      const stable = await engines.planUsage()
+
+      expect(stable.find(({ engineId }) => engineId === "codex")).toMatchObject(
+        usageFixture("fixture-2"),
+      )
+      expect(await engines.planUsage()).toEqual(stable)
+      expect(calls.toSorted()).toEqual(["fixture-1", "fixture-2", "fixture-3"])
+    } finally {
+      db.close()
+    }
+  },
+)
+
+test("replacing a login during credential opening skips its obsolete usage read", async () => {
+  const db = fixture()
+
+  try {
+    setUsageLogin(db, "codex-auth", 1)
+
+    const opening = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    const calls: string[] = []
+    const engines = enginesFor(
+      db,
+      async (provider) => {
+        const login = readUsageLogin(db, provider)
+
+        if (login === "fixture-1") {
+          opening.resolve()
+          await resume.promise
+        }
+
+        return login
+      },
+      undefined,
+      undefined,
+      async (_provider, login) => {
+        calls.push(login)
+
+        return usageFixture(login)
+      },
+    )
+    const pending = engines.planUsage()
+
+    try {
+      await opening.promise
+      setUsageLogin(db, "codex-auth", 2)
+
+      const current = await engines.planUsage()
+
+      expect(current.find(({ engineId }) => engineId === "codex")).toMatchObject(
+        usageFixture("fixture-2"),
+      )
+    } finally {
+      resume.resolve()
+    }
+
+    expect((await pending).find(({ engineId }) => engineId === "codex")).toMatchObject({
+      status: "error",
+      plan: null,
+      windows: [],
+      lines: [],
+    })
+    expect((await engines.planUsage()).find(({ engineId }) => engineId === "codex")).toMatchObject(
+      usageFixture("fixture-2"),
+    )
+    expect(calls).toEqual(["fixture-2"])
   } finally {
     db.close()
   }
