@@ -1,6 +1,7 @@
 import { afterEach, expect, mock, test } from "bun:test"
 
 import type { McpToolListing } from "@vex/core/connectors/mcp/catalog"
+import { callbackOwnerKey } from "@vex/core/connectors/mcp/oauth-clients"
 import type { ToolDef } from "@vex/core/tools/schema"
 import { errorMessage } from "@vex/core/utils/errors"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
@@ -162,7 +163,10 @@ function hub(waitForConnections = async () => {}) {
 async function nativeHub(
   key: CryptoKey,
   openingKeys: () => Promise<CryptoKey[]>,
-  seedKey: CryptoKey = key,
+  {
+    seedKey = key,
+    deleteCallbackOwner = async () => {},
+  }: { seedKey?: CryptoKey; deleteCallbackOwner?: (key: string) => Promise<void> } = {},
 ) {
   const serverId = "native-gmail"
   const { storage, close } = sqliteStorage()
@@ -227,7 +231,7 @@ async function nativeHub(
         .toArray()
     },
     storage,
-    env: { VEX_ORIGIN: "https://app.tryvex.cc", OAUTH_KV: { delete: async () => {} } },
+    env: { VEX_ORIGIN: "https://app.tryvex.cc", OAUTH_KV: { delete: deleteCallbackOwner } },
     mcp: { waitForConnections: async () => {}, callTool: async () => ({ content: [] }) },
     addMcpServer: async () => ({ id: "unused" }),
     removeMcpServer: async () => {},
@@ -253,7 +257,7 @@ async function nativeHub(
     )
   }
 
-  return { calls, connectors, replaceGrant }
+  return { calls, connectors, replaceGrant, serverId, storage }
 }
 
 test("native dispatch accepts the exact current sealed grant version", async () => {
@@ -284,7 +288,7 @@ test("a successful old-key reseal carries the newly committed grant version", as
     "encrypt",
     "decrypt",
   ])
-  const { calls, connectors } = await nativeHub(key, async () => [key, oldKey], oldKey)
+  const { calls, connectors } = await nativeHub(key, async () => [key, oldKey], { seedKey: oldKey })
 
   const result = await connectors.callMcpTool(BOT_ID, {
     serverId: "native-gmail",
@@ -326,6 +330,80 @@ test("a grant replaced while opening fails closed before native dispatch", async
   expect(await result).toContain("sign-in changed before the tool could start")
   expect(calls).toEqual([])
 })
+
+test.each(["KV cleanup", "local delete"] as const)(
+  "native disconnect keeps local rows atomic on %s failure",
+  async (failure) => {
+    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+      "encrypt",
+      "decrypt",
+    ])
+    const deletes: string[] = []
+    const { connectors, serverId, storage } = await nativeHub(key, async () => [key], {
+      deleteCallbackOwner: async (ownerKey) => {
+        deletes.push(ownerKey)
+
+        throw new Error("Callback cleanup unavailable")
+      },
+    })
+    const other = "fixture-other"
+
+    storage.sql.exec(
+      "INSERT INTO native_connectors (id, name, connector, created_at) VALUES (?, 'Other', 'google-calendar', 0)",
+      other,
+    )
+    storage.sql.exec("INSERT INTO mcp_grants (server_id, issuer) VALUES (?, 'google')", other)
+    connectors.setBotServers({ botId: BOT_ID, serverIds: [serverId, other] })
+
+    for (const id of [serverId, other]) {
+      connectors.setBotTool({
+        botId: BOT_ID,
+        serverId: id,
+        toolName: "fixture_tool",
+        enabled: false,
+      })
+    }
+
+    const counts = (id: string) =>
+      storage.sql
+        .exec(
+          `SELECT (SELECT COUNT(*) FROM native_connectors WHERE id = ?) AS connector,
+            (SELECT COUNT(*) FROM mcp_grants WHERE server_id = ?) AS grant_row,
+            (SELECT COUNT(*) FROM bot_mcp_servers WHERE server_id = ?) AS opt_in,
+            (SELECT COUNT(*) FROM bot_mcp_tools_off WHERE server_id = ?) AS tool_override`,
+          id,
+          id,
+          id,
+          id,
+        )
+        .one()
+    const present = { connector: 1, grant_row: 1, opt_in: 1, tool_override: 1 }
+
+    expect(counts(serverId)).toEqual(present)
+    expect(counts(other)).toEqual(present)
+
+    if (failure === "local delete") {
+      storage.sql.exec(`CREATE TRIGGER fail_tool_delete BEFORE DELETE ON bot_mcp_tools_off
+        BEGIN SELECT RAISE(ABORT, 'Local delete unavailable'); END`)
+    }
+
+    const message = await connectors
+      .disconnectMcpServer({ serverId })
+      .catch((cause: unknown) => errorMessage(cause, "Unexpected error"))
+
+    if (failure === "local delete") {
+      expect(message).toBe("Local delete unavailable")
+      expect(deletes).toEqual([])
+      expect(counts(serverId)).toEqual(present)
+    } else {
+      expect(message).toBe("Callback cleanup unavailable")
+      expect(deletes).toEqual([callbackOwnerKey(serverId)])
+      expect(counts(serverId)).toEqual({ connector: 0, grant_row: 0, opt_in: 0, tool_override: 0 })
+    }
+
+    expect(counts(other)).toEqual(present)
+  },
+)
 
 test.each(["server", "tool"])(
   "revoking the %s while MCP connects prevents dispatch",

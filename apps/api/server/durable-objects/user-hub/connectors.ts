@@ -333,13 +333,21 @@ export class HubConnectors {
     }
 
     if (this.nativeConnectors().has(serverId)) {
-      this.deps.sql`DELETE FROM native_connectors WHERE id = ${serverId}`
-      this.deps.sql`DELETE FROM mcp_grants WHERE server_id = ${serverId}`
+      this.deps.storage.transactionSync(() => {
+        this.deps.sql`DELETE FROM native_connectors WHERE id = ${serverId}`
+        this.deps.sql`DELETE FROM mcp_grants WHERE server_id = ${serverId}`
+        this.clearBotServerSettings(serverId)
+      })
       await this.deps.env.OAUTH_KV.delete(callbackOwnerKey(serverId))
-    } else {
-      await this.deps.removeMcpServer(serverId)
+
+      return
     }
 
+    await this.deps.removeMcpServer(serverId)
+    this.clearBotServerSettings(serverId)
+  }
+
+  private clearBotServerSettings(serverId: string): void {
     this.deps.sql`DELETE FROM bot_mcp_servers WHERE server_id = ${serverId}`
     this.deps.sql`DELETE FROM bot_mcp_tools_off WHERE server_id = ${serverId}`
   }
