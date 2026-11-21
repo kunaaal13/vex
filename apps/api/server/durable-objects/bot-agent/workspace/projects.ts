@@ -314,6 +314,16 @@ async function gitPlace(
   return { userId: owner.userId, runnerId, project: place.project }
 }
 
+function requireIdleChat(
+  host: BotHost,
+  threadId: number,
+  action: "switch branches" | "remove the worktree",
+): void {
+  if (openTurnOf(host.storage, threadId)) {
+    throw socketError("busy", `Wait for the reply to finish, then ${action}`)
+  }
+}
+
 /**
  * A git action the user clicked in a project chat's Changes drawer (status, commit, push, open a
  * pull request), run on the bot's runner in the chat's folder only. No card: the click is the
@@ -323,12 +333,14 @@ export async function chatGit(host: BotHost, input: ChatGitInput): Promise<GitRe
   const { threadId, action } = ChatGitInput.parse(input)
 
   // A switch under a running reply would move the files the CLI is editing.
-  if (action.kind === "switch" && openTurnOf(host.storage, threadId)) {
-    throw socketError("busy", "Wait for the reply to finish, then switch branches")
-  }
+  if (action.kind === "switch") requireIdleChat(host, threadId, "switch branches")
 
   const { userId, runnerId, project } = await gitPlace(host, threadId)
-  const result = await host.env.RUNNER_HUB.getByName(userId).runGit({ runnerId, project, action })
+  const runner = host.env.RUNNER_HUB.getByName(userId)
+
+  if (action.kind === "switch") requireIdleChat(host, threadId, "switch branches")
+
+  const result = await runner.runGit({ runnerId, project, action })
 
   // The chat shows the branch its folder is on; keep it in step with what git reports.
   if (chatProjectOf(host.storage, threadId)?.branch !== result.status.branch) {
@@ -393,9 +405,7 @@ export async function removeChatWorktree(
 
   if (!owner) throw new Error(`Malformed bot name: ${host.name}`)
 
-  if (openTurnOf(host.storage, threadId)) {
-    throw socketError("busy", "Wait for the reply to finish, then remove the worktree")
-  }
+  requireIdleChat(host, threadId, "remove the worktree")
 
   const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
   const stored = await hub.getBot(owner.botId)
@@ -412,7 +422,11 @@ export async function removeChatWorktree(
     throw socketError("not_found", "This chat has no worktree")
   }
 
-  return host.env.RUNNER_HUB.getByName(owner.userId).removeWorktree({
+  const runner = host.env.RUNNER_HUB.getByName(owner.userId)
+
+  requireIdleChat(host, threadId, "remove the worktree")
+
+  return runner.removeWorktree({
     runnerId,
     project: { ...place.project, worktree: place.project.worktree },
     deleteBranch,
