@@ -1,4 +1,5 @@
 import type { AttachmentRef } from "@vex/core/attachments/schema"
+import type { MessageOrigin } from "@vex/core/chat/provenance"
 import type { ToolCallOutcome } from "@vex/core/engines/engine"
 import type { PermissionBasis, StandingPermission } from "@vex/core/protocol/permissions"
 import type { SkillDoc } from "@vex/core/skills/skill-md"
@@ -99,6 +100,8 @@ export type BackgroundTurnInput = {
   threadId: number
   text: string
   clientId: string
+  /** Who wrote `text`, recorded on its `user_msg` so the permission gate knows what to trust. */
+  origin: MessageOrigin
   label: string
   /** Skip the push when the reply says nothing worth telling (a quiet check-in). */
   quiet?: (reply: string) => boolean
@@ -114,4 +117,25 @@ export type BackgroundTurnInput = {
   watched?: boolean
   /** Files that came with the message (a room's), already checked against R2. */
   attachments?: readonly AttachmentRef[]
+  /**
+   * A second opinion this bot gives as a guest: the turn is read-only and runs on this engine and
+   * model, or on the bot's own when null. Absent for every other turn.
+   */
+  guest?: GuestEngine
+  /** The commitment check this turn runs: read-only, and it reports with `commitment_report`. */
+  checkId?: string
+}
+
+/** How `runTurn` runs one admitted turn; every field is fixed when the turn is admitted. */
+export interface TurnMode {
+  /** Nobody is waiting (a routine): asks become blocks except reads. */
+  background?: boolean
+  /** How many bots deep this turn is. */
+  hops?: number
+  /** The message waited in the queue, so a bare "yes" may predate the question it seems to answer. */
+  queued?: boolean
+  /** A second opinion given as a guest (see `BackgroundTurnInput.guest`). */
+  guest?: GuestEngine
+  /** The commitment check this background turn runs. */
+  checkId?: string | null
 }

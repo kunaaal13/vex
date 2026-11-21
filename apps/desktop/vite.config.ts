@@ -33,7 +33,7 @@ function signedDevServer(): Plugin {
     // Vite move the listener to another port while the socket stayed on this one, so it is
     // required, not merely configured.
     configResolved(config) {
-      if (config.command === "serve" && config.server.strictPort !== true) {
+      if (config.command === "serve" && !config.server.strictPort) {
         throw new Error(
           "Vex's dev server must fail when its port is taken, not move to another one: set strictPort back to true. Start it with bun run desktop.",
         )

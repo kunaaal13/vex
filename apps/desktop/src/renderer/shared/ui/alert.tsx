@@ -1,4 +1,4 @@
-import { isString } from "@vex/core/shared/guards"
+import { isString } from "@vex/core/utils/guards"
 import { createContext, type FormEvent, type ReactNode, use, useState } from "react"
 
 import { formText } from "@/shared/lib/form-data"

@@ -1,6 +1,7 @@
 import type { AttachmentRef } from "@vex/core/attachments/schema"
 import { parseBotAgentName } from "@vex/core/auth/access"
 import type { EventRecord, LogEvent } from "@vex/core/chat/events"
+import type { MessageOrigin } from "@vex/core/chat/provenance"
 import { forBrowser } from "@vex/core/chat/replay"
 import type { EngineEvent } from "@vex/core/engines/events"
 import type { ServerMessage } from "@vex/core/protocol/bot-socket"
@@ -245,12 +246,10 @@ export function startUserTurn(
   threadId: number,
   text: string,
   clientId: string,
+  origin: MessageOrigin,
   attachments: readonly AttachmentRef[] = [],
-  ownerAuthored = false,
 ): number {
-  const admitted = admitUserTurn(host.storage, threadId, text, clientId, attachments, {
-    ownerAuthored,
-  })
+  const admitted = admitUserTurn(host.storage, threadId, text, clientId, attachments, origin)
 
   publishUserTurn(host, admitted)
 

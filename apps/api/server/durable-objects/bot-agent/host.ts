@@ -7,7 +7,7 @@ import type { Agent } from "agents"
 
 import type { EdgeRetryPayload } from "./execution/edge-retry"
 import type { PendingClosure } from "./execution/turn-finalization"
-import type { BackgroundTurn, BackgroundTurnInput, GuestEngine, TurnTools } from "./types"
+import type { BackgroundTurn, BackgroundTurnInput, TurnTools } from "./types"
 
 /**
  * What the BotAgent's parts work with: the Durable Object's storage, env and Agent helpers, and the
@@ -16,15 +16,11 @@ import type { BackgroundTurn, BackgroundTurnInput, GuestEngine, TurnTools } from
  */
 
 export interface BotState {
-  /** Desk actions' tools waiting for their chat's next foreground turn (`deskRun`), by thread. */
-  deskAllows: Map<string, string>
-  /** Commitment checks waiting for their chat's next background turn (`runCommitmentCheck`). */
-  checkTurns: Map<number, string>
   /**
-   * Second opinions this bot answers as a guest, by its chat (`guestOpinion`): the turn there is
-   * read-only and runs on this engine and model when set, else the bot's own.
+   * Desk actions' tools (`deskRun`), by the client id of the Desk message that carries each: the
+   * turn that message starts may run the tool once without a card. In memory only.
    */
-  guestTurns: Map<number, GuestEngine>
+  deskAllows: Map<string, string>
   /** Approval cards a running turn is waiting on, by card id. Lost on restart; see `onStart`. */
   waiting: Map<string, (decision: CardDecision, reason?: string, reply?: string) => void>
   /** Turns running right now, by turn id: the gateway serves tools only to these. */
@@ -85,6 +81,8 @@ export interface ScheduledPayloads {
   resumeAfterLimit: { threadId: number; resetsAt: number }
   retryEdgeBlock: EdgeRetryPayload
   runBotRequest: { id: string }
+  deliverAnswer: { id: string }
+  runWebhookDelivery: { clientId: string }
   expireDelegation: { taskId: string }
   relayDelegations: { turnId: number }
   runSecondOpinion: { id: number }
@@ -125,8 +123,6 @@ export interface BotHost {
 export function initialState(): BotState {
   return {
     deskAllows: new Map<string, string>(),
-    checkTurns: new Map<number, string>(),
-    guestTurns: new Map<number, GuestEngine>(),
     waiting: new Map<string, (decision: CardDecision, reason?: string, reply?: string) => void>(),
     running: new Map<number, TurnTools>(),
     turnStops: new Map<number, AbortController>(),

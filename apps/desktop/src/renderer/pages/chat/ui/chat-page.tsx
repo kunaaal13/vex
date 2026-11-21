@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 
-import { useBotThreads } from "@/shared/api/bot-threads"
+import { useBotThreads } from "@/entities/thread"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { type SessionUser } from "@/shared/auth/session"
 import { BotAvatar } from "@/shared/ui/bot-avatar"

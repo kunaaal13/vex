@@ -25,6 +25,13 @@ import { storedAttachments } from "../conversation/chats"
 import type { BotHost, ScheduledPayloads } from "../host"
 import { botPaused } from "../paused"
 import type { BackgroundTurn, BackgroundTurnInput, TurnTools } from "../types"
+import {
+  type AnswerDelivery,
+  deliverStoredAnswer,
+  type StoredAnswer,
+  storeAnswer,
+  undeliveredAnswers,
+} from "./answer-delivery"
 import { botThread, chatFiles, turnShares } from "./bots"
 import { claimPreparedRelay, relayAtDeadline } from "./delegation-relay-store"
 import { startDelegationOnce } from "./delegation-start"
@@ -36,9 +43,6 @@ import { startDelegationOnce } from "./delegation-start"
  * the asking chat as one new message and the bot carries on (`relayDelegations`). A bot that passes
  * work on holds its own answer until the answers it waits on come back.
  */
-
-// Delay after each delivery attempt, including the last cleanup wake if its result is lost.
-const ANSWER_RETRY_DELAY_MS = [5_000, 30_000, 120_000]
 
 /** `message_bot`: hands a task to another bot and returns at once with its task id. */
 export async function askBot(
@@ -163,7 +167,7 @@ export async function runBotRequest(host: BotHost, payload: { id: string }): Pro
   if (!request) return
 
   if (request.status === "done") {
-    await deliverAnswer(host, request)
+    await deliverAnswer(host, { id: request.id })
 
     return
   }
@@ -202,10 +206,13 @@ export async function runBotRequest(host: BotHost, payload: { id: string }): Pro
 
   if (!claimed) return
 
-  const run = await host.backgroundTurn({
+  // Admitted before the first await inside; the turn runs on after this alarm returns, so it
+  // never holds up the bot's other schedules. A replay finds the request no longer waiting.
+  const run = host.backgroundTurn({
     threadId,
     text: requestText(request.from_name, request.text),
     clientId,
+    origin: "external",
     attachments: files,
     label: `Bot · ${request.from_name}`,
     hops: request.hops,
@@ -214,17 +221,29 @@ export async function runBotRequest(host: BotHost, payload: { id: string }): Pro
     quiet: () => true,
   })
 
+  host.waitUntil(finishBotRequest(host, request.id, clientId, run))
+}
+
+/** After a request's turn: tries a busy chat again later, else settles the answer. */
+async function finishBotRequest(
+  host: BotHost,
+  requestId: string,
+  clientId: string,
+  started: Promise<BackgroundTurn>,
+): Promise<void> {
+  const run = await started
+
   if (run.status === "busy") {
     const [released] = host.sql<{ id: string }>`UPDATE bot_requests
       SET status = 'waiting', client_id = NULL
-      WHERE id = ${request.id} AND status = 'running' AND client_id = ${clientId} RETURNING id`
+      WHERE id = ${requestId} AND status = 'running' AND client_id = ${clientId} RETURNING id`
 
-    if (released) await retryLater(host, "runBotRequest", { id: request.id })
+    if (released) await retryLater(host, "runBotRequest", { id: requestId })
 
     return
   }
 
-  await settleRequest(host, request.id, clientId, run)
+  await settleRequest(host, requestId, clientId, run)
 }
 
 /**
@@ -342,6 +361,8 @@ export async function relayDelegations(host: BotHost, payload: { turnId: number 
       threadId: first.thread_id,
       text: answersMessage(answers),
       clientId,
+      // Other bots' words, relayed by Vex: information, never the user's instruction.
+      origin: "synthetic",
       attachments: files,
       label: `Answer from ${names}`,
       hops: Math.max(...tasks.map((task) => task.hops)),
@@ -352,34 +373,48 @@ export async function relayDelegations(host: BotHost, payload: { turnId: number 
 
     if (answering) turn.quiet = () => true
 
-    const run = await host.backgroundTurn(turn)
-
-    if (run.status === "busy") {
-      host.sql`UPDATE delegations SET relayed_at = NULL
-        WHERE turn_id = ${payload.turnId} AND relayed_at = ${stamp}`
-
-      if (answering)
-        host.sql`UPDATE bot_requests SET status = 'held'
-          WHERE id = ${answering} AND status = 'running' AND client_id = ${clientId}`
-
-      await retryLater(host, "relayDelegations", payload)
-
-      return
-    }
-
-    if (answering) await settleRequest(host, answering, clientId, run)
+    // The message (and its files) is recorded before the first await inside, so the pins may go;
+    // the turn runs on after this alarm returns.
+    host.waitUntil(
+      finishRelay(host, payload, answering, clientId, stamp, host.backgroundTurn(turn)),
+    )
   })
+}
+
+/** After a relay's turn: tries a busy chat again later, else settles the answer it held. */
+async function finishRelay(
+  host: BotHost,
+  payload: { turnId: number },
+  answering: string | null,
+  clientId: string,
+  stamp: number,
+  started: Promise<BackgroundTurn>,
+): Promise<void> {
+  const run = await started
+
+  if (run.status === "busy") {
+    host.sql`UPDATE delegations SET relayed_at = NULL
+      WHERE turn_id = ${payload.turnId} AND relayed_at = ${stamp}`
+
+    if (answering)
+      host.sql`UPDATE bot_requests SET status = 'held'
+        WHERE id = ${answering} AND status = 'running' AND client_id = ${clientId}`
+
+    await retryLater(host, "relayDelegations", payload)
+
+    return
+  }
+
+  if (answering) await settleRequest(host, answering, clientId, run)
 }
 
 /**
  * Start-up: a request whose turn a restart cut off ends as blocked, so the asking bot is not left
- * waiting. Waiting and held requests carry on; completed answers resume their receipt checks.
+ * waiting. Waiting and held requests carry on by themselves.
  */
 export function repairBotRequests(host: BotHost): void {
   const cut = BotRequestRow.array().parse(host.sql`
     SELECT * FROM bot_requests WHERE status = 'running'`)
-  const undelivered = BotRequestRow.array().parse(host.sql`
-    SELECT * FROM bot_requests WHERE status = 'done' AND answer_payload IS NOT NULL`)
 
   for (const request of cut) {
     host.waitUntil(
@@ -390,8 +425,6 @@ export function repairBotRequests(host: BotHost): void {
       }),
     )
   }
-
-  for (const request of undelivered) host.waitUntil(deliverAnswer(host, request))
 }
 
 /**
@@ -461,87 +494,48 @@ async function settleRequest(
   })
 }
 
-/** Commits the finished request and pending answer together before attempting delivery. */
+/**
+ * Settles a request with its answer: stored with the request (marked done, so no turn answers it
+ * again), then delivered to the bot that asked. A failed delivery is tried again later.
+ */
 async function sendAnswer(
   host: BotHost,
   request: BotRequestRow,
-  answer: Pick<BotAnswerInput, "outcome" | "text" | "files">,
+  answer: StoredAnswer,
 ): Promise<void> {
+  if (storeAnswer(host, request, answer)) await deliverAnswer(host, { id: request.id })
+}
+
+/** Scheduled (and right after a request settles): hands a stored answer to the bot that asked. */
+export function deliverAnswer(host: BotHost, payload: { id: string }): Promise<void> {
+  return deliverStoredAnswer(host, payload, (delivery, deadline) =>
+    handOver(host, delivery, deadline),
+  )
+}
+
+/** The asking bot gets the answer, if it is still on the user's roster. */
+async function handOver(host: BotHost, delivery: AnswerDelivery, deadline: number): Promise<void> {
   const owner = parseBotAgentName(host.name)
 
   if (!owner) return
 
-  const payload = JSON.stringify({ ...answer, taskId: request.task_id, fromBotId: owner.botId })
-  const [settled] = host.sql`UPDATE bot_requests
-    SET status = 'done', answer_payload = ${payload}, answer_due_at = ${Date.now()}
-    WHERE id = ${request.id} AND status = ${request.status} AND client_id IS ${request.client_id}
-    RETURNING *`
+  const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
 
-  if (settled) await deliverAnswer(host, BotRequestRow.parse(settled))
+  // A deleted bot's object would be made again just to hear this; nobody is waiting there.
+  if (!(await hub.hasBot(delivery.fromBotId))) return
+
+  const asker = await getAgentByName(
+    host.env.BOT_AGENT,
+    botAgentName(owner.userId, delivery.fromBotId),
+  )
+
+  if (Date.now() < deadline)
+    await asker.botAnswer({ ...delivery.answer, taskId: delivery.taskId, fromBotId: owner.botId })
 }
 
-/** Retries only the same terminal answer, never the agent turn. The requester deduplicates by task. */
-async function deliverAnswer(host: BotHost, request: BotRequestRow): Promise<void> {
-  const { id, answer_payload: payload, answer_due_at: due, answer_attempts: attempts } = request
-
-  if (payload === null || due === null) return
-
-  const now = Date.now()
-  const deadline = request.created_at + DELEGATION_DEADLINE_MS
-  const owner = parseBotAgentName(host.name)
-  const delay = ANSWER_RETRY_DELAY_MS[attempts]
-
-  if (!owner || deadline <= now || delay === undefined) {
-    clearAnswer(host, id)
-
-    return
-  }
-
-  if (due > now) {
-    await scheduleAnswer(host, id, due)
-
-    return
-  }
-
-  const next = Math.min(deadline, now + delay)
-  const [claimed] = host.sql`UPDATE bot_requests SET answer_attempts = answer_attempts + 1,
-    answer_due_at = ${next} WHERE id = ${id} AND status = 'done' AND answer_payload IS NOT NULL
-      AND answer_attempts = ${attempts} AND answer_due_at = ${due} RETURNING id`
-
-  if (!claimed) return
-
-  const armed = await scheduleAnswer(host, id, next)
-
-  try {
-    const answer = BotAnswerInput.parse(JSON.parse(payload))
-    const asker = await getAgentByName(
-      host.env.BOT_AGENT,
-      botAgentName(owner.userId, request.from_bot_id),
-    )
-
-    if (Date.now() < deadline) await asker.botAnswer(answer)
-
-    clearAnswer(host, id)
-  } catch {
-    // Receipt can be lost even after the requester accepted the answer. Retry this exact payload.
-    if (!armed) await scheduleAnswer(host, id, next)
-  }
-}
-
-function clearAnswer(host: BotHost, id: string): void {
-  host.sql`UPDATE bot_requests SET answer_payload = NULL, answer_due_at = NULL WHERE id = ${id}`
-}
-
-async function scheduleAnswer(host: BotHost, id: string, when: number): Promise<boolean> {
-  try {
-    await host.schedule(new Date(when), "runBotRequest", { id })
-
-    return true
-  } catch {
-    console.warn("Could not schedule a delegation answer receipt check")
-
-    return false
-  }
+/** Start-up: answers settled but not yet handed to the asking bot are tried again. */
+export function repairAnswerDeliveries(host: BotHost): void {
+  for (const id of undeliveredAnswers(host)) host.waitUntil(deliverAnswer(host, { id }))
 }
 
 /** The request the given turn is answering, if any: matched by the turn's message client id. */

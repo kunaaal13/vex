@@ -39,9 +39,12 @@ export function parseShellEnv(output: string): ShellEnv {
   return env
 }
 
-/** `inherited` PATH with the shell's entries first and duplicates dropped. */
+/**
+ * `inherited` PATH with the shell's entries first, duplicates dropped, and only absolute entries
+ * kept: a CLI runs in a project folder, where a relative entry would let its files shadow `git`.
+ */
 export function mergePath(shell: string | undefined, inherited: string | undefined): string {
   const parts = [...(shell ?? "").split(":"), ...(inherited ?? "").split(":")]
 
-  return [...new Set(parts.filter(Boolean))].join(":")
+  return [...new Set(parts.filter((part) => part.startsWith("/")))].join(":")
 }

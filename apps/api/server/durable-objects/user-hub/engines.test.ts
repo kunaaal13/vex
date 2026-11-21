@@ -7,9 +7,9 @@ import type { ApiKeyProvider } from "@vex/core/vault/key-schema"
 import type { AcpModel } from "@vex/engines/acp-client"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
+import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 import type { Agent } from "agents"
 
-import { sqliteStorage } from "../../../../../packages/test-support/src/sqlite-storage"
 import { HubEngines } from "./engines"
 
 type VendorUsageReader = NonNullable<

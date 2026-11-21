@@ -17,11 +17,14 @@ const NO_KEY = "local"
 
 /**
  * A fetch that refuses a redirect, so a key is sent to the pinned URL and nowhere else. Every
- * vendor model is built with it. The cast is for Bun's `typeof fetch`, which also carries
- * `preconnect`; the provider only ever calls it as a request.
+ * vendor model is built with it. Copying the global's own fields (Bun's `preconnect`) keeps it a
+ * full `typeof fetch` in every runtime; the provider only ever calls it as a request.
  */
-const noRedirect = ((input: Parameters<typeof fetch>[0], init?: RequestInit) =>
-  fetch(input, { ...init, redirect: "manual", cache: "no-store" })) as typeof fetch
+const noRedirect: typeof fetch = Object.assign(
+  (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+    fetch(input, { ...init, redirect: "manual", cache: "no-store" }),
+  fetch,
+)
 
 /** The vendor's own SDK model, at the preset's pinned URL. */
 function vendorModel(

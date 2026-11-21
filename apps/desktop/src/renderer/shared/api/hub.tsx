@@ -47,7 +47,6 @@ import type {
   UpdateStandingPermissionInput,
 } from "@vex/core/protocol/permissions"
 import type { CreateRoomInput, Room, UpdateRoomInput } from "@vex/core/rooms/schema"
-import { isUndefined } from "@vex/core/shared/guards"
 import type {
   Skill,
   SkillPreview,
@@ -61,6 +60,7 @@ import type {
   TemplateListing,
 } from "@vex/core/templates/template-schema"
 import type { SetPersonLimitInput } from "@vex/core/usage/schema"
+import { isUndefined } from "@vex/core/utils/guards"
 import type { ApiKeySummary, SetApiKeyInput } from "@vex/core/vault/key-schema"
 import { useAgent } from "agents/react"
 import { createContext, type ReactNode, use, useCallback, useEffect, useMemo, useRef } from "react"

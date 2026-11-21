@@ -1,4 +1,4 @@
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { cn } from "cn"
 import { useState } from "react"
 

@@ -70,9 +70,10 @@ function basisLabel(basis: PermissionBasis): string {
       return "your confirmation of this exact action"
     case "owner-instruction":
       return `your message "${basis.excerpt}"`
-    case "classifier":
-      return `the safe ${basis.reason}`
   }
+
+  // The one kind left is "classifier".
+  return `the safe ${basis.reason}`
 }
 
 function formatAuditTime(timestamp: number): string {

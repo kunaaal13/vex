@@ -1,4 +1,4 @@
-import { isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 import { GitHubCiStore } from "@vex/server/github-automation/ci-store"
 import { GitHubAutomation } from "@vex/server/github-automation/github"
 import { GitHubAutomationStore } from "@vex/server/github-automation/store"
@@ -6,7 +6,7 @@ import { Hono } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { z } from "zod"
 
-import { githubApp } from "../../github-config"
+import { githubApp } from "../../github/config"
 import { type ApiEnv, userHub, validate } from "../context"
 
 const ProjectPath = z.object({ projectId: z.coerce.number().int().positive() })

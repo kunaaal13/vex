@@ -5,14 +5,14 @@ import { DELEGATION_SILENCE_MS } from "@vex/core/tools/delegation"
 import { watchDelegatedTurn } from "./watch-delegated-turn"
 
 function fixture(remote: boolean, stop: () => Promise<boolean>, waitingOnUser = false) {
-  let check: () => void = () => {}
+  let check: (() => void) | undefined
   let cancelledWatch = false
   let stopRequests = 0
 
   return {
     run: async () => {
-      check()
-      check()
+      check?.()
+      check?.()
     },
     watch: {
       sample: () => ({ lastActivity: Date.now() - DELEGATION_SILENCE_MS, waitingOnUser, remote }),

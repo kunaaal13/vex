@@ -2,9 +2,9 @@ import type { ThreadSummary } from "@vex/core/chat/schema"
 import type { ChatRunner } from "@vex/core/projects/schema"
 import { useCallback } from "react"
 
+import type { BotThreads } from "@/entities/thread"
 import { useBotAccount } from "@/shared/api/bot-connection"
 import { botLiveKeys } from "@/shared/api/bot-realtime"
-import type { BotThreads } from "@/shared/api/bot-threads"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 
 /** What a pick changes: where one chat runs, and whether its project goes (not on that runner). */

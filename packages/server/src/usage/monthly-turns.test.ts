@@ -70,6 +70,17 @@ async function createUser(id: string) {
     .run()
 }
 
+/** A Whop that cannot be reached. */
+const whopOutage: WhopSend = () => Promise.reject(new Error("Whop is unreachable"))
+
+/** A Whop that knows the buyer but holds no paid membership for them. */
+const noPaidTerms: WhopSend = () =>
+  Promise.resolve(
+    new Response(JSON.stringify({ data: [], page_info: { has_next_page: false } }), {
+      headers: { "Content-Type": "application/json" },
+    }),
+  )
+
 test("concurrent claims cannot spend the same final monthly turn", async () => {
   const id = "last-turn"
 
@@ -214,16 +225,9 @@ test("a billing outage keeps a paid term and an ended term still locks the accou
     .run()
 
   const env = { DB: db, WHOP_API_KEY: "apik_test", WHOP_PLAN_ID: "plan_test" }
-  const outage: WhopSend = () => Promise.reject(new Error("Whop is unreachable"))
-  const ended: WhopSend = () =>
-    Promise.resolve(
-      new Response(JSON.stringify({ data: [], page_info: { has_next_page: false } }), {
-        headers: { "Content-Type": "application/json" },
-      }),
-    )
 
-  expect(await isDisabled(env, id, outage)).toBe(false)
-  expect(await isDisabled(env, id, ended)).toBe(true)
+  expect(await isDisabled(env, id, whopOutage)).toBe(false)
+  expect(await isDisabled(env, id, noPaidTerms)).toBe(true)
 })
 
 test("a Whop outage refuses on the stored term without claiming a lapse", async () => {
@@ -233,10 +237,9 @@ test("a Whop outage refuses on the stored term without claiming a lapse", async 
   await buyer(id, endedAt, now - 60_000)
 
   const env = { DB: db, WHOP_API_KEY: "apik_test", WHOP_PLAN_ID: "plan_test" }
-  const outage: WhopSend = () => Promise.reject(new Error("Whop is unreachable"))
 
   // Whop cannot answer, so the stored paid boundary still applies.
-  expect(await accountRefusal(env, id, now, outage)).toEqual({ reason: "billing", endedAt })
+  expect(await accountRefusal(env, id, now, whopOutage)).toEqual({ reason: "billing", endedAt })
 
   const refused = await claimTurn(db, id, now)
 
@@ -252,20 +255,43 @@ test("a Whop outage refuses on the stored term without claiming a lapse", async 
 
 test("one object reuses an allowed verdict briefly and never a refused one", async () => {
   const id = "cached-access"
-  const now = Date.now()
+  const start = Date.now()
 
   await createUser(id)
 
   const access = new AccountAccess({ DB: db }, id)
 
-  expect(await access.disabled(now)).toBe(false)
+  expect(await access.disabled(start)).toBe(false)
 
   await setLimit(db, id, { disabled: true })
-  expect(await access.disabled(now + ACCESS_CACHE_MS - 1)).toBe(false)
-  expect(await access.disabled(now + ACCESS_CACHE_MS)).toBe(true)
+  expect(await access.disabled(start + ACCESS_CACHE_MS - 1)).toBe(false)
+  expect(await access.disabled(start + ACCESS_CACHE_MS)).toBe(true)
 
   await setLimit(db, id, { disabled: false })
-  expect(await access.disabled(now + ACCESS_CACHE_MS + 1)).toBe(false)
+  expect(await access.disabled(start + ACCESS_CACHE_MS + 1)).toBe(false)
+})
+
+test("a failed check holds the account open once without remembering it as allowed", async () => {
+  const id = "failed-access"
+  const at = Date.now()
+
+  await createUser(id)
+  await setLimit(db, id, { disabled: true })
+
+  const broken: D1Database = {
+    prepare: (query) => db.prepare(query),
+    batch: () => Promise.reject(new Error("D1 unavailable")),
+    exec: (query) => db.exec(query),
+    withSession: (constraint) => db.withSession(constraint),
+    dump: () => db.dump(),
+  }
+  const env = { DB: broken }
+  const access = new AccountAccess(env, id)
+
+  expect(await access.disabled(at)).toBe(false)
+
+  env.DB = db
+  expect(await access.disabled(at + 1)).toBe(true)
 })
 
 async function buyer(id: string, paidUntil: number, checkedAt: number) {
@@ -316,16 +342,10 @@ test("accountRefusal says why before anything is counted", async () => {
   await buyer(lapsed, 0, 0)
 
   const env = { DB: db, WHOP_API_KEY: "apik_test", WHOP_PLAN_ID: "plan_test" }
-  const unpaid: WhopSend = () =>
-    Promise.resolve(
-      new Response(JSON.stringify({ data: [], page_info: { has_next_page: false } }), {
-        headers: { "Content-Type": "application/json" },
-      }),
-    )
 
-  expect(await accountRefusal(env, live, Date.now(), unpaid)).toBeNull()
+  expect(await accountRefusal(env, live, Date.now(), noPaidTerms)).toBeNull()
   // Whop recorded no paid term at all, so there is no end date to name.
-  expect(await accountRefusal(env, lapsed, Date.now(), unpaid)).toEqual({
+  expect(await accountRefusal(env, lapsed, Date.now(), noPaidTerms)).toEqual({
     reason: "billing",
     endedAt: null,
   })

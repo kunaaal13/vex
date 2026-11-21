@@ -1,5 +1,5 @@
 import type { AvatarSource, OrbLook } from "@vex/core/bots/avatars"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 
 interface AvatarInput {
   name: string
@@ -227,7 +227,7 @@ export function createAvatarPreview(
     update,
     /** Reuse a finished preview for these fields; creation may choose the avatar on the server. */
     avatarFor(input: AvatarInput): OrbLook | undefined {
-      if (!running || composing || draft?.key !== draftKey(normalize(input))) return
+      if (!running || composing || draft?.key !== draftKey(normalize(input))) return undefined
 
       return draft.avatar ?? undefined
     },

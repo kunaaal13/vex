@@ -75,7 +75,6 @@ function setup() {
     env: { USER_HUB: {}, RUNNER_HUB: { getByName: () => runner } },
     broadcast: () => undefined,
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const host = fixture as unknown as BotHost
 
   return { host, storage, started, stale }

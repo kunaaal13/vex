@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { folderName } from "@vex/core/projects/project-path"
 import type { CreateProjectInput, Project } from "@vex/core/projects/schema"
 import type { RunnerSummary } from "@vex/core/protocol/runner"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { cn } from "cn"
 import { type FormEvent, type ReactNode, useState } from "react"
 

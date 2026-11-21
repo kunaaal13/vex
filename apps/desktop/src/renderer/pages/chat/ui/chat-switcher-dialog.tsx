@@ -5,8 +5,8 @@ import type { ThreadSummary } from "@vex/core/chat/schema"
 import { cn } from "cn"
 import { useState } from "react"
 
+import type { BotThreads } from "@/entities/thread"
 import { ChatMenu, useChatActions } from "@/features/chat-actions"
-import type { BotThreads } from "@/shared/api/bot-threads"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useNow } from "@/shared/hooks/use-now"
@@ -73,6 +73,14 @@ export function ChatSwitcherDialog({
   )
 }
 
+/** What a rename or delete needs to know about a chat. */
+const refOf = (thread: ThreadSummary) => ({
+  threadId: thread.id,
+  title: titleOf(thread),
+  worktree: thread.project?.environment === "worktree",
+  branch: thread.project?.branch ?? null,
+})
+
 function ChatList({
   bot,
   chats,
@@ -109,13 +117,6 @@ function ChatList({
   }
 
   /** What the shared rename and delete need from a row's chat. */
-  const refOf = (thread: ThreadSummary) => ({
-    threadId: thread.id,
-    title: titleOf(thread),
-    worktree: thread.project?.environment === "worktree",
-    branch: thread.project?.branch ?? null,
-  })
-
   const groups = groupByAge(chats.threads ?? [], now)
 
   return (

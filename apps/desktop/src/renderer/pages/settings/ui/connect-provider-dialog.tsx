@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query"
 import type { LoginPrompt } from "@vex/core/engines/cli-login"
 import type { Connection } from "@vex/core/engines/connections"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { type FormEvent, useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"

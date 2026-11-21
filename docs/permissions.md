@@ -8,8 +8,12 @@ named here.
 
 Every non-intrinsic tool call and every CLI permission ask passes `runTool` /
 `cliPermission` in `apps/api/server/durable-objects/bot-agent/tools/dispatch.ts`. The gate is
-`bot-agent/permissions.ts`; the evaluation lives in `packages/core/src/rules/evaluate.ts` and
-persistence in `packages/server/src/chat/permission-store.ts`.
+`bot-agent/permissions.ts`; the evaluation lives in `packages/core/src/rules/evaluate.ts`.
+Standing rules persist in the UserHub through `packages/server/src/chat/standing-permission-store.ts`;
+consents, rule proposals and audits persist in each BotAgent through
+`packages/server/src/chat/consent-store.ts`. Only an opening `user_msg` event with the
+server-recorded `origin: "user"` can supply trusted intent. Permission context uses
+`packages/core/src/chat/provenance.ts` to recognize outside content, not to infer owner intent.
 
 Intrinsic flows bypass the gate on purpose: `ask_user`, `request_secret` and browser handoff. A
 Desk tap still runs the deterministic checks (invariants, Never rules, audit) and skips only the
@@ -24,8 +28,11 @@ Order is the safety property. Do not reorder without changing these notes.
 2. **Hash** the proposal: SHA-256 over tool name + canonical JSON (`packages/core/src/rules/context.ts`).
 3. **Hard invariants** block immediately: remote code execution, unsafe URL scheme, private or
    metadata URLs, credential paths. Nothing below can unblock these.
-4. **Internal housekeeping** tools run without review.
-5. **Standing Never rules** that match deterministically hard-block, with no model call.
+4. **Standing Never rules** that match deterministically hard-block, with no model call. They run
+   before housekeeping, so `never write to memory` stops `memory_write`. An internal helper is
+   matched strictly: only a rule naming that tool, or a target the call really reaches, stops it.
+5. **Internal housekeeping** tools run without review, except a writing helper in a background
+   run that has read untrusted content, which goes on to the steps below.
 6. **A matching approved consent** allows exactly this proposal, once, and is consumed.
 7. **Standing Always rules** that match allow only when the call is clean: safe risk, a tool
    pattern, no risk flags, and no untrusted observation in this turn.
@@ -37,6 +44,10 @@ Order is the safety property. Do not reorder without changing these notes.
     (capped by `MAX_DENIALS_PER_TURN`), or `hard_block`.
 
 Background turns never ask: an ask becomes `deny_with_alternative` or `hard_block`.
+
+With no Cloud Guardian judgment, a call is allowed without review only when the turn has read no
+untrusted content: after a web page or an email, even a clean read asks (or stops a background
+run), because nothing has checked whether that content is steering it.
 
 ## Why an allow was allowed
 
@@ -116,15 +127,35 @@ query and fragment. Quote paths that contain spaces. An Always rule keeps the ca
 A target longer than 200 characters is refused at save with a sentence: a stored rule cannot carry
 one, and a row that did would make the whole list of rules unreadable.
 
+A rule naming a bare domain covers a URL on that host: `Never visit example.com` blocks
+`https://example.com/login` and, as a Never, `https://www.example.com/`; an allow keeps to the
+host itself. A URL path is decoded whole, escaped slashes included, and `.` and `..` applied before
+matching, because a server may decode `%2f` before it resolves: an Always for
+`https://example.com/drops` does not cover `https://example.com/drops/..%2fadmin`. A path starting
+`~\` reads its backslashes as separators.
+
+A Never that names a target follows the target into any category of call. The category a call is
+read as is a guess; the target is not: `Never edit ~/taxes` also blocks a CLI edit of
+`/home/u/taxes/2025.md`, a shell `echo hi > ~/taxes/x`, an MCP `write_file` into `~/taxes`, and a
+read there; `Never email bob@corp.com` blocks `send_invoice_email` to bob. Across categories only a
+real match counts: an address in a recipient field, or a location in a destination field or a
+path- or URL-shaped value. A CLI ask's scope is read as a destination too. Binding follows the
+same reading: a Never that names a target is saved without a tool pattern even when its words name
+a tool, so `Never create files in ~/taxes` is not narrowed to `file_create`.
+
 Several targets are read with the effect in mind. A Never rule hard-blocks as soon as the call
-reaches any target it names: it reads the call's destination fields, a list joined by commas,
-spaces or newlines, and a raw message's own headers or a channel id. A Never about addresses that
+reaches any target it names: it reads the call's destination fields at any depth and without case
+(`{options: {Bcc}}` counts), a list joined by commas, spaces or newlines, every path- or
+URL-shaped value, and a raw message's own headers or a channel id. A Never about addresses that
 meets a destination it cannot read at all — a channel id, a call that names no destination — stands
 rather than becoming a prompt, because an unattended run must not send to an address its owner
 forbade. An Always rule covers the call only when every destination it reaches is named, so a rule
 for `alice@a.com or bob@b.com` never carries a message that also goes to `dave@d.com`, and a call
 that names no destination is not carried by one. An allow reads structured recipient fields and
-asks when the call uses a raw message or an unreadable destination.
+asks when the call uses a raw message or an unreadable destination. It fails closed on anything it
+has no field name for: every other value that is itself an address list (`cc_emails`, `reply_to`)
+has to be covered by an address rule, and every other path- or URL-shaped value (a copy's
+`destination`) by a location rule, or the call asks.
 
 The matcher is not an input. A caller that sends `toolPattern`, `targetGlob` or `targetGlobs` is
 refused with a sentence, and a `null` from a client written before that refusal still saves: the
@@ -184,6 +215,9 @@ kept. A failed call's line carries the reason in plain words (`failureReason` in
 
 ## Guard inference
 
+The Worker reaches an HTTP guard (`AUTO_GUARD_URL`) through `@vex/engines/auto-guard-endpoint`,
+injected as `autoReviewers.endpoint`; `packages/core/src/rules` does no I/O.
+
 `@vex/runner/guard` is the one contract. `createGuard` adds a per-call deadline and clamps
 scores; a `GuardError` is no signal. `@vex/runner/guard-http` is the only runtime: it talks to
 any host serving `POST { inputs }`, parses the answer with `parseAuto200m2Response`, and is used by
@@ -212,8 +246,9 @@ Audits and settled consents are append-only today. There is no retention job.
   (`beginUntrustedRead` holds a slot inside the evaluation lock).
 - A Desk draft skips review only for benign, flag-free, non-critical calls.
 - A CLI ask that looks like a gateway call must be non-mutating and name a tool this turn offers.
-- The server records owner-authored chat text at ingress and carries that marker through the
-  queue. Messages without the marker are context only. MCP clients send messages and read cards.
+- The server records `origin: "user"` for the signed-in owner's chat text and carries that origin
+  through the queue. Messages without that origin, including legacy messages and Room blocks,
+  are context only. MCP clients send messages and read cards.
   The owner answers cards from the app or an authenticated notification.
 - Every verdict is audited with a plain-English reason.
 
@@ -234,6 +269,8 @@ The two independent reviews of the first cut named these open, and they are the 
   can share one hash. An ACP path carried outside `rawInput` (`engines/cli-scope.ts`) and a browser
   reference that resolves against the live tab are not in that envelope, and nothing re-verifies it
   at the boundary. Until then an approval names the action it was granted for, not the bytes.
+- A CLI that offers no one-time allow is answered with a one-time reject, never with
+  `allow_always`, which would save a standing allow inside the CLI (`permissionResponse`).
 - A connector's read hint still sets a tool's `effect` (`connectors/mcp/catalog.ts`), and the CLI
   read-only guard and the list of tools a guest is offered read that field alone. The tool-side
   read-only guard in `runTool` and the unreadable-rule hold share one test,

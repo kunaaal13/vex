@@ -108,21 +108,22 @@ export class UserHubTemplates {
     ]
     const taken = this.dependencies.usedBotAvatars()
 
-    return listings.map((listing) => {
+    // Each listing was built above for this answer alone, so its avatar is set in place.
+    for (const listing of listings) {
       try {
         const avatar = pickTemplateOrb(listing.name, listing.role, taken, listing.avatar)
 
         taken.push(avatar)
-
-        return { ...listing, avatar, hasAvatarPreview: true }
+        listing.avatar = avatar
+        listing.hasAvatarPreview = true
       } catch (cause) {
-        if (hasKey(cause, "message") && cause.message === NO_ORBS_MESSAGE) {
-          return { ...listing, hasAvatarPreview: false }
-        }
+        if (!hasKey(cause, "message") || cause.message !== NO_ORBS_MESSAGE) throw cause
 
-        throw cause
+        listing.hasAvatarPreview = false
       }
-    })
+    }
+
+    return listings
   }
 
   /** Whether an engine can run for this user now: no key needed, or its key or sign-in is saved. */

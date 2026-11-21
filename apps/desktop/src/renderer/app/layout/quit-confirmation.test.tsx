@@ -209,7 +209,7 @@ test("Return on the quiet switch toggles it instead of quitting", async () => {
 })
 
 test("a question delivered again after it was answered does not come back", async () => {
-  let deliver: (request: DesktopQuitRequest | null) => void = () => {}
+  let deliver: ((request: DesktopQuitRequest | null) => void) | undefined
 
   stubBridge()
 
@@ -244,7 +244,7 @@ test("a question delivered again after it was answered does not come back", asyn
   await waitFor(() => expect(answers).toEqual([{ id: "quit-1", quit: false }]))
 
   // The pull that started before the answer lands afterwards, and must not reopen the question.
-  deliver(question)
+  deliver?.(question)
 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
 })

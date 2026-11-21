@@ -137,13 +137,13 @@ async function say(
 
     if (queued) {
       await storage.exec(
-        `INSERT INTO queued (thread_id, client_id, text, position, created_at, owner_authored)
+        `INSERT INTO queued (thread_id, client_id, text, position, created_at, origin)
          VALUES (?, ?, ?, 0, ?, ?)`,
         threadId,
         clientId,
         text,
         Date.now(),
-        Number(queued === "owner"),
+        queued === "owner" ? "user" : null,
       )
     }
 
@@ -196,7 +196,7 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
   const ranEvents = await eventsOf(storage, approved.threadId)
   const call = ranEvents.find((event) => event.type === "tool_end")
 
-  assert.equal(ranEvents.find((event) => event.type === "user_msg")?.payload.ownerAuthored, true)
+  assert.equal(ranEvents.find((event) => event.type === "user_msg")?.payload.origin, "user")
   assert.ok(call, "the approved call never ran")
   assert.equal(call.payload.ok, true)
   assert.ok(
@@ -291,7 +291,7 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
   await say(mf, storage, name, queued.threadId, "Yes", authorization, "owner")
   const queuedEvents = await eventsOf(storage, queued.threadId)
 
-  assert.equal(queuedEvents.find((event) => event.type === "user_msg")?.payload.ownerAuthored, true)
+  assert.equal(queuedEvents.find((event) => event.type === "user_msg")?.payload.origin, "user")
   assert.deepEqual(
     await storage.exec("SELECT status FROM pending_consents WHERE id = ?", queued.consentId),
     [{ status: "pending" }],
@@ -312,10 +312,7 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
   )
   const legacyEvents = await eventsOf(storage, legacy.threadId)
 
-  assert.equal(
-    legacyEvents.find((event) => event.type === "user_msg")?.payload.ownerAuthored,
-    undefined,
-  )
+  assert.equal(legacyEvents.find((event) => event.type === "user_msg")?.payload.origin, undefined)
   assert.deepEqual(
     await storage.exec("SELECT status FROM pending_consents WHERE id = ?", legacy.consentId),
     [{ status: "pending" }],
@@ -343,7 +340,7 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
   const connectorMessage = connectorEvents.find(({ type }) => type === "user_msg")
 
   assert.ok(connectorMessage)
-  assert.equal(connectorMessage.payload.ownerAuthored, undefined)
+  assert.equal(connectorMessage.payload.origin, "external")
   assert.deepEqual(
     await storage.exec("SELECT status FROM pending_consents WHERE id = ?", connector.consentId),
     [{ status: "pending" }],

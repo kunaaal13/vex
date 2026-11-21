@@ -16,16 +16,20 @@ import { isUndefined } from "@vex/core/utils/guards"
  * and the cloud sandbox share it.
  */
 
-/** A cap on how much stdout a command's caller wants. */
+/** Bounds a command's caller asks for; an exec may ignore any of them. */
 export interface ExecLimit {
   /** Past this many bytes of stdout the caller only needs to know there were more. */
-  maxBytes: number
+  maxBytes?: number
+  /** How long the command may run before it is stopped and rejects. */
+  timeoutMs?: number
+  /** Stops the command and rejects once aborted. */
+  signal?: AbortSignal
 }
 
 /**
- * Runs one command and resolves its stdout; rejects when it exits non-zero. With `limit`, it may
- * stop the command once stdout passes `limit.maxBytes` and resolve what it read, which is then
- * longer than the limit; an exec that ignores `limit` reads everything.
+ * Runs one command and resolves its stdout; rejects when it exits non-zero. With
+ * `limit.maxBytes`, it may stop the command once stdout passes it and resolve what it read, which
+ * is then longer than the limit; an exec that ignores `limit` reads everything.
  */
 export type Exec = (argv: string[], limit?: ExecLimit) => Promise<string>
 
@@ -140,6 +144,73 @@ async function capture(exec: Exec, place: CheckpointPlace): Promise<string> {
   return (await exec(git(place, ["commit-tree", tree, "-m", "checkpoint"]))).trim()
 }
 
+/** The most nested repositories a changes event or restore names. */
+const MAX_UNCOVERED = 50
+
+/**
+ * Nested repositories in `git ls-files --stage -z` output: the paths git recorded as gitlinks
+ * (mode 160000), which a checkpoint holds as a commit id, not as files. Pure.
+ */
+export function parseGitlinks(staged: string): string[] {
+  const paths: string[] = []
+
+  for (const entry of staged.split("\0")) {
+    if (!entry.startsWith("160000 ")) continue
+
+    const tab = entry.indexOf("\t")
+
+    if (tab >= 0) paths.push(entry.slice(tab + 1))
+
+    if (paths.length >= MAX_UNCOVERED) break
+  }
+
+  return paths
+}
+
+/** The nested repositories the last capture recorded as gitlinks; empty when git cannot say. */
+async function nestedRepos(exec: Exec, place: CheckpointPlace): Promise<string[]> {
+  return exec(git(place, ["ls-files", "--stage", "-z"])).then(parseGitlinks, () => [])
+}
+
+/** Loose objects past this count get the shadow repository packed. */
+export const LOOSE_OBJECT_LIMIT = 2_000
+
+/** How long a garbage collection of a shadow repository may run. */
+const GC_TIMEOUT_MS = 10 * 60_000
+
+/** Shadow repositories being collected now, so one is never collected twice at once. */
+const collecting = new Set<string>()
+
+/** The `count:` line of `git count-objects -v`: how many loose objects the repository holds. Pure. */
+export function looseObjectCount(countObjects: string): number {
+  const match = /^count: (\d+)$/m.exec(countObjects)
+
+  return match?.[1] ? Number(match[1]) : 0
+}
+
+/**
+ * Packs the shadow repository once its loose objects pass {@link LOOSE_OBJECT_LIMIT}, so captures
+ * do not grow it without bound. Unreachable objects are pruned only after an hour: a capture
+ * running at the same time writes objects no ref holds yet, and those must survive. Never throws.
+ */
+export async function collectCheckpointGarbage(exec: Exec, place: CheckpointPlace): Promise<void> {
+  if (collecting.has(place.gitDir)) return
+
+  collecting.add(place.gitDir)
+
+  try {
+    const counted = await exec(git(place, ["count-objects", "-v"]))
+
+    if (looseObjectCount(counted) <= LOOSE_OBJECT_LIMIT) return
+
+    await exec(git(place, ["gc", "--quiet", "--prune=1.hour.ago"]), { timeoutMs: GC_TIMEOUT_MS })
+  } catch (cause) {
+    console.warn(`Checkpoint cleanup failed: ${errorMessage(cause, "unknown")}`)
+  } finally {
+    collecting.delete(place.gitDir)
+  }
+}
+
 /** The shadow repository, made on first use. */
 async function ensureRepo(exec: Exec, place: CheckpointPlace): Promise<void> {
   const exists = await exec(git(place, ["rev-parse", "--git-dir"])).then(
@@ -164,46 +235,75 @@ export interface Checkpoint {
   ref?: CheckpointRef
 }
 
+/** How long a turn waits for its before-capture; past it the turn runs without a checkpoint. */
+export const BEGIN_CHECKPOINT_TIMEOUT_MS = 2 * 60_000
+
+/** Resolves `work`, or null once `signal` aborts, whether or not the exec heeded the signal. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T | null> {
+  if (signal.aborted) return Promise.resolve(null)
+
+  return new Promise((resolve, reject) => {
+    const onAbort = () => resolve(null)
+
+    signal.addEventListener("abort", onAbort, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort))
+  })
+}
+
 /**
  * Captures the folder before a turn and makes sure the chat has a base. With `turn`, the capture
  * is kept as {@link turnRef} until the turn ends (and after, if it changed files). Null when git is
- * missing or fails, so a turn never fails over its checkpoint.
+ * missing or fails, when `signal` aborts (the turn was stopped), or when the capture takes longer
+ * than {@link BEGIN_CHECKPOINT_TIMEOUT_MS}, so a turn never fails or hangs over its checkpoint.
  */
 export async function beginCheckpoint(
   exec: Exec,
   place: CheckpointPlace,
   chat: string,
   turn?: number,
+  signal?: AbortSignal,
+  timeoutMs: number = BEGIN_CHECKPOINT_TIMEOUT_MS,
 ): Promise<Checkpoint | null> {
-  try {
-    await ensureRepo(exec, place)
+  const deadline = AbortSignal.timeout(timeoutMs)
+  const bound = signal ? AbortSignal.any([signal, deadline]) : deadline
+  // Every command is stopped once the bound aborts, when the exec supports it.
+  const run: Exec = (argv, limit) => exec(argv, { ...limit, signal: bound })
 
-    const before = await capture(exec, place)
-    const ref = chatRef(chat)
+  return untilAborted(captureBefore(run, place, chat, turn), bound).catch(() => null)
+}
 
-    // A chat first captured under the other prefix keeps its original base.
-    await adoptAlternateRef(exec, place, ref)
+/** {@link beginCheckpoint}'s work, unbounded; throws when git fails. */
+async function captureBefore(
+  exec: Exec,
+  place: CheckpointPlace,
+  chat: string,
+  turn: number | undefined,
+): Promise<Checkpoint> {
+  await ensureRepo(exec, place)
 
-    const base = await exec(git(place, ["rev-parse", "--verify", "--quiet", ref])).then(
-      (id) => id.trim(),
-      async () => {
-        await exec(git(place, ["update-ref", ref, before]))
+  const before = await capture(exec, place)
+  const ref = chatRef(chat)
 
-        return before
-      },
-    )
+  // A chat first captured under the other prefix keeps its original base.
+  await adoptAlternateRef(exec, place, ref)
 
-    const checkpoint: Checkpoint = { before, base }
+  const base = await exec(git(place, ["rev-parse", "--verify", "--quiet", ref])).then(
+    (id) => id.trim(),
+    async () => {
+      await exec(git(place, ["update-ref", ref, before]))
 
-    if (!isUndefined(turn)) {
-      checkpoint.ref = turnRef(chat, turn)
-      await exec(git(place, ["update-ref", checkpoint.ref, before]))
-    }
+      return before
+    },
+  )
 
-    return checkpoint
-  } catch {
-    return null
+  const checkpoint: Checkpoint = { before, base }
+
+  if (!isUndefined(turn)) {
+    checkpoint.ref = turnRef(chat, turn)
+    await exec(git(place, ["update-ref", checkpoint.ref, before]))
   }
+
+  return checkpoint
 }
 
 const STATUS: Readonly<Record<string, ChangedFile["status"]>> = {
@@ -325,7 +425,11 @@ export async function finishCheckpoint(
 ): Promise<ChangesEvent | null> {
   try {
     const after = await capture(exec, place)
+    const uncovered = await nestedRepos(exec, place)
     const turn = await diffBetween(exec, place, checkpoint.before, after)
+
+    // Off the turn's path: the next capture can run beside it.
+    void collectCheckpointGarbage(exec, place)
 
     if (turn.files.length === 0) {
       // Nothing to revert: the turn's ref would only keep a capture alive.
@@ -347,6 +451,8 @@ export async function finishCheckpoint(
     if (turn.truncated || chat.truncated) event.truncated = true
 
     if (checkpoint.ref) event.turnRef = checkpoint.ref
+
+    if (uncovered.length > 0) event.uncovered = uncovered
 
     return event
   } catch (cause) {
@@ -371,8 +477,8 @@ export function countStatus(statuses: string, codes: string): number {
 
 /**
  * Puts the bot's folder back to a checkpoint (`ref`): files changed since are written back, files
- * created since are removed, and excluded paths (dependencies, builds, Vex's own) stay as
- * they are. The folder as it was just before is kept as {@link UNDO_REF}, so restoring that undoes
+ * created since are removed, and excluded paths (dependencies, builds, Vex's own) and nested git
+ * repositories (named in `uncovered`) stay as they are. The folder as it was just before is kept as {@link UNDO_REF}, so restoring that undoes
  * this one. Throws when the checkpoint is gone or git fails.
  */
 export async function restoreCheckpoint(
@@ -406,14 +512,14 @@ export async function restoreCheckpoint(
 
       return exec(git(place, ["rev-parse", "--verify", "--quiet", `${alternate}^{commit}`])).then(
         async (id) => {
-          const target = id.trim()
+          const commit = id.trim()
 
           // Leave an older runner a usable name after this runner restores a Vex-only turn.
           if (ref.startsWith("refs/kriya/turns/") && alternate.startsWith("refs/vex/turns/")) {
-            await exec(git(place, ["update-ref", ref, target, ""]))
+            await exec(git(place, ["update-ref", ref, commit, ""]))
           }
 
-          return target
+          return commit
         },
         () => {
           throw new Error("That checkpoint is no longer kept")
@@ -423,6 +529,7 @@ export async function restoreCheckpoint(
   )
 
   const current = await capture(exec, place)
+  const uncovered = await nestedRepos(exec, place)
 
   await exec(git(place, ["update-ref", UNDO_REF, current, previousUndo ?? ""]))
 
@@ -450,5 +557,13 @@ export async function restoreCheckpoint(
   if (previousVexUndo !== null)
     await exec(git(place, ["update-ref", "-d", vexUndo, previousVexUndo]))
 
-  return { restored: countStatus(statuses, "AMT"), removed: countStatus(statuses, "D") }
+  const result: RestoreResult = {
+    restored: countStatus(statuses, "AMT"),
+    removed: countStatus(statuses, "D"),
+  }
+
+  // A nested repository's files were never captured, so the restore cannot have put them back.
+  if (uncovered.length > 0) result.uncovered = uncovered
+
+  return result
 }

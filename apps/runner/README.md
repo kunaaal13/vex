@@ -41,10 +41,10 @@ bun run runner install [--root ~/vex-workspace]        # start at login, restart
 bun run runner uninstall                               # stop it and remove the service
 ```
 
-- **macOS:** writes `~/Library/LaunchAgents/dev.vex.runner.plist` and loads it with `launchctl bootstrap gui/<uid>`. Output goes to `~/.vex/runner.log`.
+- **macOS:** writes `~/Library/LaunchAgents/dev.vex.runner.plist` and loads it with `launchctl bootstrap gui/<uid>`. Output goes to `~/.vex/runner.log`, kept at mode 0600 and moved to `runner.old.log` at startup once it passes 5 MB.
 - **Linux:** writes `~/.config/systemd/user/vex-runner.service` and enables and restarts the systemd user service. Read its output with `journalctl --user -u vex-runner.service -f`. To keep it running while you are logged out, run `loginctl enable-linger $USER` once.
 
-The service runs this checkout's `src/main.ts` with the Bun and the `PATH` of the shell that installed it. After moving the checkout or changing Bun, run `install` again.
+The service runs this checkout's `src/main.ts` with the Bun and the absolute `PATH` entries of the shell that installed it. After moving the checkout or changing Bun, run `install` again.
 
 ## Install and pair a computer
 
@@ -116,6 +116,11 @@ this size and suspends after five idle minutes. A turn can hold a lease for up t
 releases it after confirmed completion. Retrying setup uses the stored machine or create operation.
 Removing the computer deletes its disk and pairing after the provider completes deletion. Back up
 needed files before removal.
+
+Vex also removes the computer on its own. Deleting the account removes it at once. When paid access
+lapses, the hub removes it 14 days later (`MANAGED_ACCESS_GRACE_MS` in
+`runner-hub/managed-reaper.ts`). It checks daily, and an unknown billing answer never counts as a
+lapse. Bots that used the computer are unassigned.
 
 Before enabling this for customers, verify the real VM's runner bootstrap, CLI credential setup,
 first turn, idle suspension, wake, and removal. The local provider fixture checks setup and removal

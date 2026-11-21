@@ -1,0 +1,26 @@
+# Weekly dependency updates. Minor and patch bumps arrive as one grouped pull request per
+# ecosystem; majors and security updates stay separate so each gets its own review.
+# The cooldown matches bunfig.toml's three-day minimumReleaseAge, so Dependabot never proposes
+# a version that `bun install` would refuse.
+version: 2
+updates:
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]

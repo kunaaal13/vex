@@ -1,4 +1,4 @@
-import { hasKey, isArray, isObject } from "@vex/core/shared/guards"
+import { hasKey, isArray, isObject } from "@vex/core/utils/guards"
 
 /** The part of a TanStack `FormApi` a post-save reset needs. */
 export interface ResettableForm<TValues> {

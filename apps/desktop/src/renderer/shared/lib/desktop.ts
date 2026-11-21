@@ -1,5 +1,5 @@
 import type { DesktopBridge, DesktopRunnerStatus } from "@vex/core/protocol/desktop"
-import { isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 
 declare global {
   interface Window {

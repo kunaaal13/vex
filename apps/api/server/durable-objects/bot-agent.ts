@@ -116,6 +116,7 @@ import {
   runRoutineNow,
   saveRoutine,
 } from "./bot-agent/automation/routines"
+import { runWebhookDelivery } from "./bot-agent/automation/webhook-backlog"
 import {
   createWebhook,
   editWebhook,
@@ -130,8 +131,10 @@ import { roomMessage, roomThread } from "./bot-agent/collaboration/bots"
 import {
   botAnswer,
   botRequest,
+  deliverAnswer,
   expireDelegation,
   relayDelegations,
+  repairAnswerDeliveries,
   repairBotRequests,
   runBotRequest,
 } from "./bot-agent/collaboration/delegation"
@@ -185,14 +188,8 @@ import {
   resumeAfterLimit,
   setLimitResume,
 } from "./bot-agent/execution/limits"
-import {
-  drainQueue,
-  steer,
-  stop,
-  stopThread,
-  unqueue,
-  updateQueued,
-} from "./bot-agent/execution/queue"
+import { steer, stop, stopThread, unqueue, updateQueued } from "./bot-agent/execution/queue"
+import { drainQueue } from "./bot-agent/execution/queue-admission"
 import {
   listQueue,
   removeQueueItem,
@@ -324,7 +321,7 @@ export class BotAgent extends Agent<Env> {
     } finally {
       const threads = new Set([...this.host.state.running.values()].map((turn) => turn.threadId))
 
-      for (const stop of this.host.state.turnStops.values()) stop.abort()
+      for (const controller of this.host.state.turnStops.values()) controller.abort()
 
       await Promise.all(
         [...threads].map((threadId) => stopThread(this.host, threadId).catch(() => undefined)),
@@ -362,6 +359,7 @@ export class BotAgent extends Agent<Env> {
     onStart(this.host)
     repairRoutineRuns(this.host)
     repairBotRequests(this.host)
+    repairAnswerDeliveries(this.host)
     this.ctx.waitUntil(repairSecondOpinions(this.host))
     this.ctx.waitUntil(cancelOrphanSchedules(this))
   }
@@ -486,6 +484,16 @@ export class BotAgent extends Agent<Env> {
   }
 
   /** Scheduled: the answers to one turn's handed-out tasks go into its chat, once all are in. */
+  /** Scheduled: starts a webhook delivery that waited for its chat to finish a reply. */
+  async runWebhookDelivery(payload: { clientId: string }): Promise<void> {
+    return runWebhookDelivery(this.host, payload)
+  }
+
+  /** Scheduled: hands a settled request's answer to the bot that asked, retried until it lands. */
+  async deliverAnswer(payload: { id: string }): Promise<void> {
+    return deliverAnswer(this.host, payload)
+  }
+
   async relayDelegations(payload: { turnId: number }): Promise<void> {
     return relayDelegations(this.host, payload)
   }

@@ -1,6 +1,6 @@
 import { join } from "node:path"
 
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import type { RunnerLog } from "@vex/runner/log"
 import type { BrowserWindow } from "electron"
 

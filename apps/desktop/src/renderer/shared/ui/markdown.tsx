@@ -10,7 +10,7 @@ import {
   type ReactiveIslands,
   Markdown as WordsMarkdown,
 } from "@pierre/words/react"
-import { isString } from "@vex/core/shared/guards"
+import { isString } from "@vex/core/utils/guards"
 import { cn } from "cn"
 import { type MouseEvent, use, useMemo, useState } from "react"
 
@@ -29,7 +29,7 @@ import {
 import { repairMarkdownTableDelimiters } from "@/shared/lib/markdown-table-repair"
 import { type IconName, iconSvg } from "@/shared/ui/icons"
 
-import { ZoomableImage } from "./image-viewer"
+import { ChatImage } from "./chat-image"
 import { LinkIcon } from "./link-chip"
 import { MermaidDiagram } from "./mermaid-diagram"
 import { MarkdownTag, type Tag, TagsContext, tagMap } from "./tag"
@@ -124,7 +124,7 @@ const ISLANDS = {
   },
   image: {
     render: ({ src, alt }) =>
-      isString(src) ? <ZoomableImage src={src} alt={isString(alt) ? alt : ""} /> : null,
+      isString(src) ? <ChatImage src={src} alt={isString(alt) ? alt : ""} /> : null,
   },
   mermaid: {
     render: ({ source }) => (isString(source) ? <MermaidIsland source={source} /> : null),

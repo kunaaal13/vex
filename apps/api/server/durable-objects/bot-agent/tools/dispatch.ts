@@ -17,8 +17,11 @@ import { cliTurnKey } from "@vex/core/engines/delivery"
 import type { ToolCallOutcome, ToolCallRequest } from "@vex/core/engines/engine"
 import { redactSecrets } from "@vex/core/memory/rules"
 import type { PendingConsent } from "@vex/core/protocol/permissions"
-import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@vex/core/routines/routine-tools"
-import { SaveRoutineInput } from "@vex/core/routines/schema"
+import {
+  ROUTINE_PROPOSE,
+  ROUTINE_REPORT_FAILURE,
+  RoutineProposal,
+} from "@vex/core/routines/routine-tools"
 import { classifyToolCall, isMutatingToolCall } from "@vex/core/rules/classify"
 import { deterministicBlock } from "@vex/core/rules/evaluate"
 import { SKILL_WRITING_GUIDE } from "@vex/core/skills/bundled-skills"
@@ -54,13 +57,13 @@ import { hasKey, isObject, isString } from "@vex/core/utils/guards"
 import { toJsonValue } from "@vex/core/utils/json"
 import { isVectorTool } from "@vex/core/vector/tools"
 import { putAttachment } from "@vex/server/attachments/store"
+import { recordPermissionAudit } from "@vex/server/chat/consent-store"
 import {
   HistoryReadInput,
   HistorySearchInput,
   readHistory,
   searchHistory,
 } from "@vex/server/chat/history-search"
-import { recordPermissionAudit } from "@vex/server/chat/permission-store"
 import { botAuthor } from "@vex/server/memory/history"
 import { MEMORY_FILE_LIMIT } from "@vex/server/memory/store"
 import { runBuiltin } from "@vex/server/tools/builtin-tools"
@@ -70,6 +73,7 @@ import { runVectorTool } from "@vex/server/vector/run"
 import { getAgentByName } from "agents"
 
 import { withAttachmentPins } from "../../attachment-pins"
+import type { UserHub } from "../../user-hub"
 import { saveRoutine } from "../automation/routines"
 import { askBot } from "../collaboration/delegation"
 import { append, publicCallId } from "../conversation/events"
@@ -158,7 +162,8 @@ export async function dispatch(
   def: ToolDef,
 ): Promise<ToolCallOutcome> {
   const signal = turn.stop.signal
-  const prepareHub = () => getAgentByName(host.env.USER_HUB, turn.userId)
+  let hubStub: Promise<DurableObjectStub<UserHub>> | null = null
+  const prepareHub = () => (hubStub ??= getAgentByName(host.env.USER_HUB, turn.userId))
   const withHub = <Result>(
     start: (hub: Awaited<ReturnType<typeof prepareHub>>) => Promise<Result>,
   ) => dispatchAfterPreparation(signal, prepareHub, start)
@@ -299,19 +304,21 @@ export async function dispatch(
   if (def.name === NOTIFY_ME.name) return notifyMe(host, turn, call)
 
   if (def.name === ENGINE_STATUS.name) {
-    const hub = await getAgentByName(host.env.USER_HUB, turn.userId)
-    const bot = await hub.getBot(turn.botId)
+    return withHub(async (hub) => {
+      const bot = await hub.getBot(turn.botId)
 
-    if (!bot) return { ok: false, output: "This bot no longer exists." }
+      if (!bot) return { ok: false, output: "This bot no longer exists." }
 
-    const main = { engineId: bot.engineId, model: bot.model }
-    const output = engineStatusText(
-      await hub.engineStatus(),
-      { main, fallbacks: bot.fallbacks },
-      Date.now(),
-    )
+      signal.throwIfAborted()
+      const main = { engineId: bot.engineId, model: bot.model }
+      const output = engineStatusText(
+        await hub.engineStatus(),
+        { main, fallbacks: bot.fallbacks },
+        Date.now(),
+      )
 
-    return { ok: true, output }
+      return { ok: true, output }
+    })
   }
 
   if (def.name === ROUTINE_REPORT_FAILURE.name) {
@@ -320,7 +327,8 @@ export async function dispatch(
   }
 
   if (def.name === ROUTINE_PROPOSE.name) {
-    const proposal = SaveRoutineInput.omit({ id: true }).safeParse(call.input)
+    // Only the advertised fields: a bot cannot slip in a watch command or URL the user never saw.
+    const proposal = RoutineProposal.safeParse(call.input)
 
     if (!proposal.success) {
       return {

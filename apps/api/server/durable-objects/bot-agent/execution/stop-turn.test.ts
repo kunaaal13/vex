@@ -47,7 +47,7 @@ test("a card expiration failure does not skip the other card or the runner cance
     },
   })
 
-  expect(expired.sort()).toEqual(["card-0", "card-1"])
+  expect(expired.toSorted()).toEqual(["card-0", "card-1"])
   expect(stops).toEqual([["runner", "test-user", "7:2"]])
 })
 

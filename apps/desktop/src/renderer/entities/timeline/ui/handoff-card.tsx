@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router"
 import type { ApprovalCard } from "@vex/core/chat/cards"
 import type { AnswerInput } from "@vex/core/rules/schema"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { cn } from "cn"
 import { useState } from "react"
 

@@ -268,3 +268,65 @@ test("project request disconnects distinguish reads from unconfirmed writes", as
   requests.handle({ type: "dirs.listed", requestId: message.requestId, listing }, "runner")
   expect(await dirs).toEqual(listing)
 })
+
+/** An online runner that advertises the local guard. */
+function guardRunner(id: string) {
+  return {
+    id,
+    name: id,
+    engines: [],
+    online: true,
+    version: "test",
+    outdated: false,
+    capabilities: ["guard"],
+    lastSeenAt: null,
+    createdAt: 0,
+  }
+}
+
+function guardSetup(busy: string[]) {
+  const sent: { runnerId: string; message: ToRunner }[] = []
+  const requests = new RunnerRequests(
+    {
+      rows: () => [],
+      capable: () => true,
+      listRunners: () => [guardRunner("a"), guardRunner("b")],
+    },
+    () => true,
+    (runnerId, message) => sent.push({ runnerId, message }),
+    (runnerId) => busy.includes(runnerId),
+  )
+
+  return { requests, sent }
+}
+
+test("a guard review never goes to a runner that is executing a turn", async () => {
+  const { requests, sent } = guardSetup(["a"])
+  const review = requests.reviewWithGuard("prompt")
+  const request = sent[0]
+
+  if (request?.message.type !== "guard.review") throw new Error("No review was sent")
+
+  expect(request.runnerId).toBe("b")
+  requests.handle({ type: "guard.reviewed", requestId: request.message.requestId, pDeny: 0.1 }, "b")
+  expect(await review).toEqual({ ok: true, pDeny: 0.1 })
+})
+
+test("with every guard runner busy there is no score, never an approval", async () => {
+  const { requests, sent } = guardSetup(["a", "b"])
+
+  expect(await requests.reviewWithGuard("prompt")).toMatchObject({ ok: false })
+  expect(sent).toEqual([])
+})
+
+test("only the runner asked may score a review", async () => {
+  const { requests, sent } = guardSetup([])
+  const review = requests.reviewWithGuard("prompt")
+  const request = sent[0]
+
+  if (request?.message.type !== "guard.review") throw new Error("No review was sent")
+
+  requests.handle({ type: "guard.reviewed", requestId: request.message.requestId, pDeny: 0 }, "b")
+  requests.handle({ type: "guard.reviewed", requestId: request.message.requestId, pDeny: 0.9 }, "a")
+  expect(await review).toEqual({ ok: true, pDeny: 0.9 })
+})

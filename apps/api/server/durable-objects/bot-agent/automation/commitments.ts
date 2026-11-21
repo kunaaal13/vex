@@ -8,19 +8,22 @@ import {
 } from "@vex/core/commitments/schema"
 import { turnOfClientId } from "@vex/server/chat/history-store"
 import { createThread, renameThread } from "@vex/server/chat/thread-store"
+import { getAgentByName } from "agents"
 
 import { publishThreads } from "../conversation/events"
 import type { BotHost } from "../host"
 
 /**
- * DO RPC from the UserHub: runs one commitment check as a background turn in the commitment's own
- * chat ("Tracking · …"), at most once per `checkId` (a retry finds the same turn), and returns
- * what the bot reported (null if nothing). The turn may only read and `commitment_report`.
+ * DO RPC from the UserHub: starts one commitment check as a background turn in the commitment's
+ * own chat ("Tracking · …"), at most once per `checkId`, and returns without waiting for it. The
+ * turn may only read and `commitment_report`. While it runs (or on a repeat of a running check)
+ * the answer says `running`; when it ends the bot hands the hub its report
+ * (`finishCommitmentCheck`), and a repeat after that returns the report.
  */
-export async function runCommitmentCheck(
+export function runCommitmentCheck(
   host: BotHost,
   input: RunCommitmentCheckInput,
-): Promise<CommitmentCheckRun> {
+): CommitmentCheckRun {
   const { checkId, commitment } = RunCommitmentCheckInput.parse(input)
   const owner = parseBotAgentName(host.name)
 
@@ -32,24 +35,67 @@ export async function runCommitmentCheck(
   host.sql`INSERT OR IGNORE INTO commitment_turns (check_id, commitment_id, thread_id)
     VALUES (${checkId}, ${commitment.id}, ${threadId})`
 
-  if (turnOfClientId(host.storage, clientId) === null) {
-    host.state.checkTurns.set(threadId, checkId)
+  const ran = turnOfClientId(host.storage, clientId)
 
-    await host
-      .backgroundTurn({
-        threadId,
-        text: checkTurnPrompt(commitment),
-        clientId,
-        label: "Commitment check",
-        notify: false,
-      })
-      .finally(() => host.state.checkTurns.delete(threadId))
+  if (ran !== null) {
+    return checkRun(host, checkId, threadId, host.state.running.has(ran) || turnOpen(host, ran))
   }
 
+  // Admitted before the first await inside, so a repeat from now on finds this turn.
+  const run = host.backgroundTurn({
+    threadId,
+    text: checkTurnPrompt(commitment),
+    clientId,
+    origin: "synthetic",
+    label: "Commitment check",
+    notify: false,
+    checkId,
+  })
+
+  // The chat was busy: nothing ran, so the hub records the check without a report as before.
+  if (turnOfClientId(host.storage, clientId) === null)
+    return checkRun(host, checkId, threadId, false)
+
+  const handOver = async () => {
+    try {
+      await run
+
+      if (!owner) return
+
+      const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+      const done = checkRun(host, checkId, threadId, false)
+
+      await hub.finishCommitmentCheck({ checkId, report: done.report, threadId })
+    } catch {
+      // The hub asks again when the check's lease runs out, and then gets the stored report.
+      console.warn("Could not hand a commitment check's report to the hub.")
+    }
+  }
+
+  host.waitUntil(handOver())
+
+  return checkRun(host, checkId, threadId, true)
+}
+
+/** Whether a turn has not ended yet (still setting up or running). */
+function turnOpen(host: BotHost, turnId: number): boolean {
+  const [row] = host.sql<{ open: number }>`
+    SELECT ended_at IS NULL AS open FROM turns WHERE id = ${turnId}`
+
+  return row?.open === 1
+}
+
+/** A check's answer: its report so far, and whether its turn is still running. */
+function checkRun(
+  host: BotHost,
+  checkId: string,
+  threadId: number,
+  running: boolean,
+): CommitmentCheckRun {
   const [row] = host.sql<{ report: string | null }>`
     SELECT report FROM commitment_turns WHERE check_id = ${checkId}`
 
-  return { report: parseReport(row?.report ?? null), threadId }
+  return { report: running ? null : parseReport(row?.report ?? null), threadId, running }
 }
 
 /** The name of a commitment's chat. */

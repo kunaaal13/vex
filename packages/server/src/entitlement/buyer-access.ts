@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/d1"
 
 import { accountUsageDatabase, type AccountUsageEnv } from "../database/account-usage-routing"
 import { whopBuyers } from "../database/d1/auth"
+import { singleFlight } from "../lib/single-flight"
 import { type WhopEnv, type WhopPurchase, type WhopSend, whopPaidUntil } from "./whop"
 
 /** Whop access is checked only for accounts with purchase provenance. */
@@ -11,6 +12,9 @@ export type BuyerEnv = WhopEnv & AccountUsageEnv
 const REFUND_CHECK_MS = 30_000
 const LAPSED_CHECK_MS = 5_000
 const INVITE_RESERVATION_MS = 120_000
+
+// Requests in one isolate that check the same membership at once share a single Whop call.
+const paidUntilCheck = singleFlight<number | null>()
 
 /** A purchase invitation awaiting a verified WorkOS user, or a linked buyer's grant. */
 export type BuyerGrant = typeof whopBuyers.$inferSelect
@@ -94,7 +98,10 @@ export async function claimBuyerGrant(db: D1Database, email: string, userId: str
   return Boolean(claim)
 }
 
-/** Use a short checked period for active requests and never cache beyond the paid boundary. */
+/**
+ * Use a short checked period for active requests and never cache beyond the paid boundary. A Whop
+ * outage falls back to the stored paid term; null means a lapsed grant Whop could not re-check.
+ */
 export async function buyerGrantLive(
   env: BuyerEnv,
   grant: BuyerGrant,
@@ -125,9 +132,13 @@ export async function buyerGrantLive(
     if (grant.paidUntil === 0 && checkedFor < LAPSED_CHECK_MS) return false
   }
 
-  const current = await whopPaidUntil(env, grant.memberId, now, send)
+  const current = await paidUntilCheck(grant.memberId, () =>
+    whopPaidUntil(env, grant.memberId, now, send),
+  )
 
-  if (current === null) return null
+  // When Whop cannot answer, the stored term still admits its buyer until it ends; only a lapsed
+  // grant, which a renewal Whop cannot confirm might have reversed, stays unknown.
+  if (current === null) return grant.paidUntil > Date.now() ? true : null
 
   const checked = await drizzle(db)
     .update(whopBuyers)

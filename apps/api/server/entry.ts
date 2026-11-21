@@ -8,15 +8,17 @@ import { transferAccountUsage } from "@vex/server/database/account-usage-transfe
 import { reportD1Capacity } from "@vex/server/database/d1-capacity"
 import { MCP_SCOPES, READ_SCOPE } from "@vex/server/mcp/mcp-tools"
 import { archiveMonthlyUsage } from "@vex/server/usage/monthly-archive"
+import { prunePlatformWebUsage } from "@vex/server/usage/platform-web"
 import { platformWebUsageShards } from "@vex/server/usage/platform-web-shards"
 import { WorkerEntrypoint } from "cloudflare:workers"
 
 import { api } from "./api/app"
-import { runGitHubCiPublisher } from "./github-ci"
-import { runGitHubReviews } from "./github-reviews"
-import { pages, pageMissed } from "./pages"
+import { runGitHubCiPublisher } from "./github/ci"
+import { runGitHubReviews } from "./github/reviews"
+import { pages, pageMissed } from "./pages/pages"
 import { agentRequest } from "./transport/agents"
-import { mcpSignInCallback } from "./transport/connector-callback"
+import { webhookDeps } from "./transport/bindings"
+import { mcpSignInCallback, signInCallbackDeps } from "./transport/connector-callback"
 import { gateway } from "./transport/gateway"
 import { githubWebhook } from "./transport/github-webhook"
 import { authorize, mcpApi } from "./transport/mcp"
@@ -51,11 +53,12 @@ const app = {
 
     if (url.pathname === OAUTH_AUTHORIZE) return authorize(request, env, oauthOptions(env))
 
-    if (url.pathname === `/${FIXED_CLIENT_CALLBACK_PATH}`) return mcpSignInCallback(env, url)
+    if (url.pathname === `/${FIXED_CLIENT_CALLBACK_PATH}`)
+      return mcpSignInCallback(request, url, env.VEX_ORIGIN, signInCallbackDeps(env))
 
     if (url.pathname === "/hooks/github/app") return githubWebhook(request, env)
 
-    if (url.pathname.startsWith("/hooks/")) return webhook(request, env, url)
+    if (url.pathname.startsWith("/hooks/")) return webhook(request, url, webhookDeps(env))
 
     if (url.pathname.startsWith("/runner/")) return runner(request, env, url)
 
@@ -171,6 +174,7 @@ export default {
     const shards = platformWebUsageShards(env.PLATFORM_WEB_USAGE_SHARDS)
     const results = await Promise.allSettled([
       pruneWorkosState(env.DB, event.scheduledTime),
+      prunePlatformWebUsage(env, event.scheduledTime),
       moveUsageHistory(env, event.scheduledTime),
       reportD1Capacity("vex-core", env.DB),
       ...shards.map(({ binding }) => reportD1Capacity(binding, env[binding])),

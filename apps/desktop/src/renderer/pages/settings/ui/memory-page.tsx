@@ -8,7 +8,7 @@ import { type UserMemory, writeUserMemory } from "@/shared/api/user-memory"
 import { PageHeader } from "@/shared/ui/page-header"
 import { ErrorState, LoadingState } from "@/shared/ui/state-view"
 
-import { MemoryEditor, type MemorySave } from "./memory-editor"
+import { MemoryEditor } from "./memory-editor"
 
 /** USER.md: shared server snapshot loads before mounting its draft-owning editor. */
 export function MemoryPage() {
@@ -17,7 +17,6 @@ export function MemoryPage() {
   const query = hubQueries.userMemory(userId)
   const memory = useQuery(query)
 
-  const write = (input: MemorySave) => writeUserMemory(input)
   const publish = (saved: UserMemory) => queryClient.setQueryData(query.queryKey, saved)
 
   return (
@@ -29,7 +28,7 @@ export function MemoryPage() {
       {memory.data ? (
         <MemoryEditor
           latest={memory.data}
-          write={write}
+          write={writeUserMemory}
           publish={publish}
           history={
             <MemoryHistory

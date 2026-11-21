@@ -28,7 +28,7 @@ import {
 import { isNumber } from "@vex/core/utils/guards"
 import { sha256Text } from "@vex/core/utils/hash"
 import type { JsonValue } from "@vex/core/utils/json"
-import { createThread, openTurnOf, renameThread } from "@vex/server/chat/thread-store"
+import { createThread, renameThread } from "@vex/server/chat/thread-store"
 import {
   type SignatureCheck,
   SIGNING_SECRET_PREFIX,
@@ -36,7 +36,6 @@ import {
 } from "@vex/server/triggers/webhook-signature"
 import {
   deleteWebhook,
-  forgetReceipt,
   insertWebhook,
   markWebhookDelivery,
   receiptSeen,
@@ -58,6 +57,7 @@ import { publishThreads } from "../conversation/events"
 import { randomFence, randomSecret, secretMatches } from "../crypto"
 import type { BotHost } from "../host"
 import { botPaused } from "../paused"
+import { queueDelivery, webhookChatBusy } from "./webhook-backlog"
 
 /**
  * Webhooks: each has its own chat; a verified delivery becomes a background turn there, or wakes
@@ -231,9 +231,9 @@ async function signatureCheck(
  * Answers with an HTTP status: 202 accepted (or handed to the chats that follow its item), 200 a
  * repeat of a delivery taken lately, one the filters left out or one with nothing to act on, 401 no
  * or a wrong signature on a webhook that requires one, or a signed timestamp outside the replay
- * window, 404 unknown, wrong URL secret or changed authorization, 409 while the webhook's chat is
- * still answering the last delivery. Changed authorization leaves no new local delivery record.
- * Delivery logs never contain the raw body or a secret.
+ * window, 404 unknown, wrong URL secret or changed authorization, 409 while a linked chat's
+ * routing failed. A delivery waits for its busy chat (`runWebhookDelivery`). Changed authorization
+ * leaves no new local receipt; delivery logs never include the raw body or a secret.
  */
 export async function webhookDelivery(
   host: BotHost,
@@ -370,30 +370,24 @@ export async function webhookDelivery(
     }
   }
 
-  if (openTurnOf(host.storage, row.thread_id)) {
-    // Not run, so the sender's retry must not count as a repeat.
-    forgetReceipt(host.storage, row.id, key)
-    log("busy", "The chat was still answering; the sender may retry")
-
-    return 409
-  }
-
   recordReceipt(host.storage, row.id, key, now)
 
   if (routedKey)
     host.storage.sql.exec("DELETE FROM link_delivery_targets WHERE delivery_key = ?", routedKey)
 
-  const deliveryRowId = log("accepted", null)
+  // A chat still answering takes this delivery once it is free, in order, instead of refusing it.
+  const waiting = webhookChatBusy(host, row.thread_id)
+  const deliveryRowId = log("accepted", waiting ? "Waits for the chat's current reply" : null)
 
   markWebhookDelivery(host.storage, row.id, now)
-  host.waitUntil(
-    host.backgroundTurn({
-      threadId: row.thread_id,
-      text: webhookPrompt(row, { body, contentType: headers.contentType }, randomFence()),
-      clientId: `hook:${row.id}:${deliveryRowId}`,
-      label: row.name,
-    }),
-  )
+  await queueDelivery(host, {
+    clientId: `hook:${row.id}:${deliveryRowId}`,
+    webhookId: row.id,
+    threadId: row.thread_id,
+    text: webhookPrompt(row, { body, contentType: headers.contentType }, randomFence()),
+    label: row.name,
+    at: now,
+  })
 
   return 202
 }

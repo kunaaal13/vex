@@ -4,13 +4,18 @@
  * computer>" take turns here with its own Codex and Claude Code logins.
  */
 import { existsSync, renameSync } from "node:fs"
-import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 
 import { DESKTOP_CHANNELS } from "@vex/core/protocol/desktop"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import type { AdapterCommand, AdapterLauncher } from "@vex/runner/adapter"
-import { findAdapterScript, findClaudeBinary, findCodexBinary } from "@vex/runner/adapter"
+import {
+  findAdapterScript,
+  findClaudeBinary,
+  findCodexBinary,
+  stopAllAdapters,
+} from "@vex/runner/adapter"
+import { defaultWorkspaceRoot } from "@vex/runner/workspace-root"
 import { app, type BrowserWindow, powerMonitor, session } from "electron"
 
 import { startAppIcon } from "./app-icon"
@@ -42,21 +47,6 @@ import {
 import { limitWebRtc } from "./window/webrtc"
 import { createMainWindow, restrictPermissions } from "./window/window"
 import { applyWindowBlur } from "./window/window-glass"
-
-/**
- * The folder bots work in, shared with the CLI runner's default. The pre-rename folder wins when
- * it is the only one there is: it holds the bots' folders, their shadow checkpoint repositories
- * and the delivery log, so starting in an empty `vex-workspace` would look like every bot's work
- * had vanished and would lose the base of every checkpoint diff.
- */
-function workspaceRoot(): string {
-  const current = join(homedir(), "vex-workspace")
-  const previous = join(homedir(), "kriyabot-workspace")
-
-  if (existsSync(current) || !existsSync(previous)) return current
-
-  return previous
-}
 
 /**
  * The folder this app keeps its data in. It is not `app.getName()`: the name is what `safeStorage`
@@ -115,23 +105,38 @@ app.setAboutPanelOptions({ applicationName: APP_DISPLAY_NAME })
 registerPageScheme()
 
 const log = createAppLog()
-const token = new SessionToken()
+
+/** How long a fatal error waits for the CLIs' process groups to stop before the app exits. */
+const FATAL_STOP_BUDGET_MS = 3_000
 
 // Electron answers an uncaught main-process error with a modal dialog, which blocks whatever is
-// driving the app. Log it and exit instead, so a crash is a line in the log and a non-zero exit.
-for (const event of ["uncaughtException", "unhandledRejection"] as const) {
-  process.on(event, (cause) => {
-    log.error(`${event}: ${errorMessage(cause, "unknown error")}`)
-    process.exit(1)
-  })
-}
+// driving the app. Log it instead. A thrown error leaves the process in an unknown state, so the
+// app exits, after ending the CLIs it started so none is left running alone; a rejected promise
+// nobody awaited is only logged, since one failed background call is no reason to quit.
+process.on("unhandledRejection", (cause) => {
+  log.error(`unhandledRejection: ${errorMessage(cause, "unknown error")}`)
+})
+process.on("uncaughtException", (cause) => {
+  log.error(`uncaughtException: ${errorMessage(cause, "unknown error")}`)
+
+  const budget = new Promise<void>((done) => setTimeout(done, FATAL_STOP_BUDGET_MS).unref())
+
+  void Promise.race([stopAllAdapters().catch(() => undefined), budget]).finally(() =>
+    process.exit(1),
+  )
+})
+
+/** The origin a build talks to unless told otherwise; a token saved before binding belongs to it. */
+const defaultAppUrl = resolveAppUrl({ argv: [], env: undefined, baked: process.env.VEX_BAKED_URL })
 
 const appUrl = resolveAppUrl({
   argv: process.argv,
   env: process.env["VEX_URL"] ?? process.env["KRIYABOT_URL"],
   // Replaced with the production origin by `scripts/build.ts`; unset in development.
   baked: process.env.VEX_BAKED_URL,
+  packaged: app.isPackaged,
 })
+const token = new SessionToken(appUrl, defaultAppUrl)
 
 /**
  * Runs in the adapter process before the adapter: drops `ELECTRON_RUN_AS_NODE` (needed only to
@@ -182,7 +187,7 @@ let quitPhase: "running" | "stopping" | "done" = "running"
 
 const runner = new RunnerHost({
   appUrl,
-  root: workspaceRoot(),
+  root: defaultWorkspaceRoot(),
   version: `desktop ${app.getVersion()}`,
   launch: launchAdapter,
   log,
@@ -308,7 +313,9 @@ function quitPage(): QuitPage | null {
     onGone: (listener) => {
       const gone = () => listener()
 
+      // A renderer crash ends the question at once, as a closed window does.
       contents.once("destroyed", gone)
+      contents.once("render-process-gone", gone)
 
       return () => {
         contents.off("destroyed", gone)
@@ -521,7 +528,11 @@ async function start(): Promise<void> {
 
   if (firstLink) openLink(firstLink)
 
-  void shellEnv.then(() => runner.start())
+  void shellEnv
+    .then(() => runner.start())
+    .catch((cause: unknown) => {
+      log.error(`The runner did not start: ${errorMessage(cause, "unknown error")}`)
+    })
   void updater.start()
   log.info(`Vex ${app.getVersion()} started for ${appUrl}`)
 }

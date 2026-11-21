@@ -7,7 +7,8 @@ import {
 import { hasFilters, NO_FILTERS } from "@vex/core/triggers/webhook-filters"
 import { DEDUPE_WINDOW_MS, DELIVERY_LOG_SIZE } from "@vex/core/triggers/webhooks"
 import { isUndefined } from "@vex/core/utils/guards"
-import { WebhookDeliveryRow, WebhookRow } from "@vex/server/database/bot-agent"
+
+import { WebhookDeliveryRow, WebhookRow } from "../database/bot-agent"
 
 /** A BotAgent's webhooks, their delivery logs and their dedupe receipts in its SQLite. */
 

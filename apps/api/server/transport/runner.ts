@@ -6,8 +6,9 @@ import { type PairToken, verifyPairToken } from "@vex/server/auth/pair-token"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
 import { z } from "zod"
 
-import { runnerDeviceRequest } from "../runner-device"
+import { runnerDeviceRequest } from "../auth/runner-device"
 import { readBody } from "./read-body"
+import { parseRunnerBearer } from "./runner-bearer"
 import { runnerCi } from "./runner-ci"
 
 /** `POST /runner/pair`'s body. */
@@ -36,9 +37,12 @@ async function legacyPairToken(env: Env, token: string): Promise<PairToken | nul
  * folder. The runner's own bearer token picks the user, so it reaches only that user's files.
  */
 async function runnerAttachment(request: Request, env: Env, id: string): Promise<Response> {
-  const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? ""
-  const [userId = "", runnerId = "", secret = ""] = token.split(".")
-  const exists = userId ? await accountExists(env.DB, userId) : false
+  const credential = parseRunnerBearer(request.headers.get("Authorization"))
+
+  if (credential?.kind !== "runner") return new Response("Unauthorized", { status: 401 })
+
+  const { userId, runnerId, secret } = credential
+  const exists = await accountExists(env.DB, userId)
 
   const valid = exists
     ? await env.RUNNER_HUB.getByName(userId).verifyRunner(runnerId, secret)
@@ -147,10 +151,11 @@ export async function runner(request: Request, env: Env, url: URL): Promise<Resp
   }
 
   if (url.pathname === "/runner/connect") {
-    const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? ""
-    const [userId = "", runnerId = "", secret = ""] = token.split(".")
+    const credential = parseRunnerBearer(request.headers.get("Authorization"))
 
-    if (!userId || !runnerId || !secret) return new Response("Unauthorized", { status: 401 })
+    if (credential?.kind !== "runner") return new Response("Unauthorized", { status: 401 })
+
+    const { userId, runnerId, secret } = credential
 
     const exists = await accountExists(env.DB, userId)
 

@@ -253,12 +253,12 @@ export function ThemeColorsEditor() {
   }
 
   function imported(importedVariant: ThemeVariant, next: VariantTheme) {
-    const lifted = liftInk(variantColors(next, importedVariant), importedVariant)
+    const legible = liftInk(variantColors(next, importedVariant), importedVariant)
 
-    setLifted(lifted.lifted)
+    setLifted(legible.lifted)
     update(importedVariant, {
       ...next,
-      colors: lifted.lifted ? lifted.colors : next.colors,
+      colors: legible.lifted ? legible.colors : next.colors,
       custom: colors[importedVariant].custom,
     })
     setVariant(importedVariant)

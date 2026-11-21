@@ -148,7 +148,7 @@ export async function openSideChat(
 
     if (timezone) sendInput.timezone = timezone
 
-    await send(host, sendInput, "composer")
+    await send(host, sendInput, "side")
   }
 
   const created = summaryOf(host, sideId)

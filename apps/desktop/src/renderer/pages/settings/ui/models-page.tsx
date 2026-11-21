@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { CONNECTIONS, CONNECTION_GROUPS, type Connection } from "@vex/core/engines/connections"
-import { isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 import type { ApiKeyProvider, ApiKeySummary } from "@vex/core/vault/key-schema"
 import { type FormEvent, useState } from "react"
 

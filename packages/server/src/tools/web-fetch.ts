@@ -1,24 +1,14 @@
 import { RESULT_CHAR_LIMIT } from "@vex/core/connectors/mcp/results"
+import { cutText } from "@vex/core/utils/cut-text"
 import { z } from "zod"
 
-import { checkUrl } from "../browser/page-url"
+import { readBoundedText } from "../lib/bounded-body"
+import { fetchBounded, publicHop } from "../lib/bounded-fetch"
 import type { PlatformWebRequest } from "../usage/platform-web"
+import { htmlToText } from "./html-text"
 
-/** HTML → readable text: drops scripts, styles and tags, keeps line structure. Crude but dependency-free. Pure. */
-export function htmlToText(html: string): string {
-  return html
-    .replaceAll(/<(script|style|noscript|svg)[\s\S]*?<\/\1>/gi, "")
-    .replaceAll(/<\/(p|div|li|h[1-6]|tr|br|section|article)>|<br\s*\/?>/gi, "\n")
-    .replaceAll(/<[^>]+>/g, "")
-    .replaceAll(/&nbsp;/g, " ")
-    .replaceAll(/&amp;/g, "&")
-    .replaceAll(/&lt;/g, "<")
-    .replaceAll(/&gt;/g, ">")
-    .replaceAll(/&quot;/g, '"')
-    .replaceAll(/[ \t]+/g, " ")
-    .replaceAll(/\n\s*\n+/g, "\n\n")
-    .trim()
-}
+/** The most of a page `web_fetch` reads; the model sees far less, so the rest is never needed. */
+const PAGE_BYTE_LIMIT = 2 * 1024 * 1024
 
 /** Optional server-side web provider keys. */
 export interface WebKeys {
@@ -49,11 +39,7 @@ const FetchResponse = z.object({
   errors: z.array(z.object({ error: z.string() })).optional(),
 })
 
-function cap(text: string): string {
-  return text.length > RESULT_CHAR_LIMIT
-    ? `${text.slice(0, RESULT_CHAR_LIMIT)}\n… [${text.length - RESULT_CHAR_LIMIT} more characters cut]`
-    : text
-}
+const cap = (text: string) => cutText(text, RESULT_CHAR_LIMIT)
 
 async function provider(
   url: string,
@@ -185,28 +171,10 @@ export async function webSearch(
   )
 }
 
-async function checkedUrl(rawUrl: string, signal: AbortSignal): Promise<string> {
-  signal.throwIfAborted()
-  const checked = await Promise.race([
-    checkUrl(rawUrl),
-    new Promise<never>((_, reject) =>
-      signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
-    ),
-  ])
-
-  if ("error" in checked) throw new Error(checked.error)
-
-  const url = new URL(checked.url)
-
-  if (url.username || url.password) throw new Error("URLs with credentials cannot be opened")
-
-  return checked.url
-}
-
 /** Fetches a public page through configured providers, then directly if needed. */
 export async function webFetch(rawUrl: string, keys: WebKeys = {}): Promise<string> {
   const signal = deadline(keys)
-  const url = await checkedUrl(rawUrl, signal)
+  const url = await publicHop(rawUrl, signal)
 
   for (const entry of [
     {
@@ -249,44 +217,34 @@ export async function webFetch(rawUrl: string, keys: WebKeys = {}): Promise<stri
   return directFetch(url, signal)
 }
 
-async function directFetch(rawUrl: string, signal: AbortSignal): Promise<string> {
-  let url = rawUrl
-  let response: Response | null = null
-
-  for (let redirects = 0; redirects <= 5; redirects++) {
-    if (redirects > 0) {
-      url = await checkedUrl(url, signal)
-    }
-
-    response = await fetch(url, {
+async function directFetch(url: string, signal: AbortSignal): Promise<string> {
+  const response = await fetchBounded(
+    url,
+    {
       headers: {
         Accept: "text/html, text/plain, application/json;q=0.9, */*;q=0.5",
         "User-Agent": "Vex",
       },
-      redirect: "manual",
-      signal,
-    })
+    },
+    // The URL was checked before the providers ran; the hop check covers the redirects.
+    { timeoutMs: 20_000, signal, checkHop: publicHop },
+  )
 
-    if (response.status < 300 || response.status >= 400) break
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => undefined)
 
-    const location = response.headers.get("location")
-
-    if (!location) throw new Error("The page returned an invalid redirect")
-
-    url = new URL(location, url).href
-    response = null
+    throw new Error(`The page answered ${response.status}`)
   }
-
-  if (!response) throw new Error("Too many redirects")
-
-  if (!response.ok) throw new Error(`The page answered ${response.status}`)
 
   const type = response.headers.get("content-type") ?? ""
 
-  if (!/text|json|xml|javascript/.test(type))
-    throw new Error(`Not a text page (${type || "unknown type"})`)
+  if (!/text|json|xml|javascript/.test(type)) {
+    void response.body?.cancel().catch(() => undefined)
 
-  const body = await response.text()
+    throw new Error(`Not a text page (${type || "unknown type"})`)
+  }
+
+  const body = await readBoundedText(response, PAGE_BYTE_LIMIT)
   const text = type.includes("html") ? htmlToText(body) : body
 
   return cap(text)
@@ -325,7 +283,7 @@ async function checkOne(rawUrl: string): Promise<UrlCheck> {
     let method = "HEAD"
 
     for (let redirects = 0; redirects <= 5; redirects++) {
-      current = await checkedUrl(current, signal)
+      current = await publicHop(current, signal)
       const response = await fetch(current, {
         method,
         headers: { "User-Agent": "Vex" },

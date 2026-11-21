@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 
 import {
   changeCommitment,
@@ -9,10 +9,10 @@ import {
 } from "@vex/core/commitments/lifecycle"
 import { Commitment, type CommitmentActor } from "@vex/core/commitments/schema"
 import { commitmentToolCommand } from "@vex/core/commitments/tools"
-import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
-import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
+import { USER_HUB_MIGRATIONS } from "../database/user-hub"
+import { applyMigrations } from "../lib/sqlite/migrations"
 import {
   COMMAND_RETENTION_MS,
   commitmentHistory,
@@ -413,7 +413,15 @@ describe("commitment lifecycle", () => {
         .toArray(),
     ).toHaveLength(HISTORY_LIMIT)
     storage.sql.exec("UPDATE commitments SET snapshot = '{broken' WHERE id = ?", item.id)
-    expect(listCommitments(storage)).toHaveLength(0)
+
+    const logged = spyOn(console, "error").mockImplementation(() => {})
+
+    try {
+      expect(listCommitments(storage)).toHaveLength(0)
+      expect(logged).toHaveBeenCalledWith(expect.stringContaining(`Commitment ${item.id}`))
+    } finally {
+      logged.mockRestore()
+    }
   })
 
   test("existing snapshots backfill status and waiting-on columns", () => {

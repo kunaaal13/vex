@@ -362,15 +362,15 @@ describe("theme tokens", () => {
     // an inline style or a chart series, is out of reach; third party marks (brand-logo.tsx) and
     // data series are why it stays that way. A colour the product genuinely needs belongs in a
     // theme preset, not in a component.
-    const tokens = textTokens()
+    const names = textTokens()
 
     // A theme block that moves or is rewritten away would leave the scan matching nothing and
     // passing quietly, so the inventory has a floor. Fewer names than this is a failure, not a
     // quieter guard, and the pair test above reads the same file, so it fails with it.
-    expect(tokens.length).toBeGreaterThan(50)
+    expect(names.length).toBeGreaterThan(50)
 
-    const diluted = new RegExp(`\\btext-(?:${tokens.join("|")})/`)
-    const colour = new RegExp(`\\btext-(?:${tokens.join("|")})(?![\\w-])`)
+    const diluted = new RegExp(`\\btext-(?:${names.join("|")})/`)
+    const colour = new RegExp(`\\btext-(?:${names.join("|")})(?![\\w-])`)
     const offenders: string[] = []
 
     for (const file of rendererSources()) {
@@ -628,7 +628,7 @@ function textTokens(): string[] {
 
   return [...stylesheet.matchAll(/^\s+--color-([a-z0-9-]+):/gmu)]
     .map((match) => match[1] as string)
-    .sort((left, right) => right.length - left.length)
+    .toSorted((left, right) => right.length - left.length)
 }
 
 /**
@@ -746,7 +746,7 @@ function contrastRatio(
 }
 
 function blend(background: string, foreground: string, alpha: number): string {
-  const channels = [1, 3, 5].map((offset) => {
+  const pairs = [1, 3, 5].map((offset) => {
     const base = Number.parseInt(background.slice(offset, offset + 2), 16)
     const ink = Number.parseInt(foreground.slice(offset, offset + 2), 16)
 
@@ -755,16 +755,16 @@ function blend(background: string, foreground: string, alpha: number): string {
       .padStart(2, "0")
   })
 
-  return `#${channels.join("")}`
+  return `#${pairs.join("")}`
 }
 
 function brightness(value: string | [number, number, number, number]): number {
-  const channels =
+  const rgb =
     typeof value === "string"
       ? [1, 3, 5].map((offset) => Number.parseInt(value.slice(offset, offset + 2), 16))
       : value.slice(0, 3)
 
-  const linear = channels.map((channel) => {
+  const linear = rgb.map((channel) => {
     const scaled = channel / 255
 
     return scaled <= 0.04045 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4

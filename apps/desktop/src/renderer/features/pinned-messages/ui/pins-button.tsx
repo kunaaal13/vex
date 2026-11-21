@@ -1,7 +1,7 @@
 import type { PinnedMessage, ThreadSummary } from "@vex/core/chat/schema"
 import { useState } from "react"
 
-import { useBotPins } from "@/shared/api/bot-pins"
+import { useBotPins } from "@/entities/thread"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { Button } from "@/shared/ui/button"
 import { Pin, PinOff } from "@/shared/ui/icons"

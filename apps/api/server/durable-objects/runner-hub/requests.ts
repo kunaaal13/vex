@@ -116,6 +116,7 @@ interface GuardReviewResult {
 }
 
 interface PendingGuard {
+  /** Only the runner the review was sent to may score it. */
   runnerId: string
   resolve: (result: GuardReviewResult) => void
 }
@@ -167,6 +168,8 @@ export class RunnerRequests {
     private readonly registry: Pick<RunnerRegistry, "rows" | "capable" | "listRunners">,
     private readonly online: (runnerId: string) => boolean,
     private readonly send: (runnerId: string, message: ToRunner) => void,
+    /** Whether a runner is executing a turn right now: such a runner never reviews actions. */
+    private readonly busy: (runnerId: string) => boolean = () => false,
   ) {}
 
   /** Settles pending requests from parsed runner replies; `runnerId` is the replying socket's tag. */
@@ -380,12 +383,18 @@ export class RunnerRequests {
     return !isNull(this.previewer())
   }
 
-  /** An online runner that can score proposed actions locally, if any. */
+  /**
+   * An online runner that can score proposed actions locally, if any. A runner executing a turn is
+   * passed over: the work under review may be running there and could sway its own score.
+   */
   private guardRunner(): string | null {
     return (
       this.registry
         .listRunners()
-        .find((runner) => runner.online && this.registry.capable(runner.id, "guard"))?.id ?? null
+        .find(
+          (runner) =>
+            runner.online && this.registry.capable(runner.id, "guard") && !this.busy(runner.id),
+        )?.id ?? null
     )
   }
 

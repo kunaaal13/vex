@@ -61,22 +61,24 @@ describe("linkHtml", () => {
   })
 })
 
-test("imageHtml wraps an image in an island and keeps it as the fallback", () => {
+test("imageHtml wraps an image in an island whose fallback never loads it", () => {
   const img = '<img data-markdown="img" src="https://x.dev/a.png" alt="A &amp; B" loading="lazy">'
   const html = imageHtml(img)
 
   expect(html).toContain('data-words-island="image"')
   expect(html).toContain("&quot;alt&quot;:&quot;A &amp; B&quot;")
-  expect(html).toContain(`<span data-words-island-fallback>${img}</span>`)
+  expect(html).toContain("<span data-words-island-fallback>A &amp; B</span>")
+  expect(html).not.toContain("<img")
 })
 
-describe("githubAlertHtml", () => {
-  const title = (kind: string) => `<p class="title">${kind}</p>`
+/** How a test renders an alert's title: its kind in a paragraph. */
+const alertTitle = (kind: string) => `<p class="title">${kind}</p>`
 
+describe("githubAlertHtml", () => {
   test("a marker on its own line becomes an alert", () => {
     const html = githubAlertHtml(
       '<blockquote data-markdown="blockquote">\n<p data-markdown="p">[!NOTE]\nRead this</p>\n</blockquote>',
-      title,
+      alertTitle,
     )
 
     expect(html).toBe(
@@ -88,7 +90,7 @@ describe("githubAlertHtml", () => {
   test("a marker alone in its paragraph drops that paragraph", () => {
     const html = githubAlertHtml(
       '<blockquote data-markdown="blockquote">\n<p data-markdown="p">[!WARNING]</p>\n<p data-markdown="p">Careful</p>\n</blockquote>',
-      title,
+      alertTitle,
     )
 
     expect(html).toContain('data-github-alert="warning"')
@@ -98,7 +100,7 @@ describe("githubAlertHtml", () => {
   test("a marker ending in a hard break, as typed messages have, becomes an alert", () => {
     const html = githubAlertHtml(
       '<blockquote data-markdown="blockquote">\n<p data-markdown="p">[!TIP]<br data-markdown="br">\nUse the cache</p>\n</blockquote>',
-      title,
+      alertTitle,
     )
 
     expect(html).toBe(
@@ -111,7 +113,7 @@ describe("githubAlertHtml", () => {
     const html =
       '<blockquote data-markdown="blockquote">\n<p data-markdown="p">[!NOTE] hi</p>\n</blockquote>'
 
-    expect(githubAlertHtml(html, title)).toBe(html)
+    expect(githubAlertHtml(html, alertTitle)).toBe(html)
   })
 })
 

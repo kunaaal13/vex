@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useNow } from "@/shared/hooks/use-now"

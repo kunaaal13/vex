@@ -16,8 +16,8 @@ export function handoffDeadline<T>(options: {
   schedule?: Schedule
 }) {
   const schedule = options.schedule ?? scheduleTimer
-  let clear = () => {}
-  let settle: () => void = () => {}
+  let clear: (() => void) | undefined
+  let settle: (() => void) | undefined
   let shortened = false
   let closed = false
   let generation = 0
@@ -29,9 +29,9 @@ export function handoffDeadline<T>(options: {
   const reschedule = (delayMs: number) => {
     const selected = ++generation
 
-    clear()
+    clear?.()
     clear = schedule(delayMs, () => {
-      if (!closed && generation === selected) settle()
+      if (!closed && generation === selected) settle?.()
     })
   }
 
@@ -43,7 +43,7 @@ export function handoffDeadline<T>(options: {
     deadline,
   ]).finally(() => {
     closed = true
-    clear()
+    clear?.()
   })
 
   return {

@@ -7,8 +7,8 @@ import {
 import { PlanEvent } from "@vex/core/engines/events"
 import { ASK_USER } from "@vex/core/tools/ask-user"
 import { REACT } from "@vex/core/tools/reply-tools"
+import { openPendingConsents } from "@vex/server/chat/consent-store"
 import { clientIdOfTurn, turnOfClientId } from "@vex/server/chat/history-store"
-import { openPendingConsents } from "@vex/server/chat/permission-store"
 import { openTurnOf } from "@vex/server/chat/thread-store"
 
 import { startUserTurn } from "../conversation/events"
@@ -93,7 +93,10 @@ export async function continueStalled(
 
   if (!stallReason(turnEnding(host, turnId))) return false
 
-  await host.runTurn(threadId, startUserTurn(host, threadId, CONTINUE_PROMPT, next.clientId))
+  await host.runTurn(
+    threadId,
+    startUserTurn(host, threadId, CONTINUE_PROMPT, next.clientId, "synthetic"),
+  )
 
   return true
 }

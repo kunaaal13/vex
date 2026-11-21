@@ -3,7 +3,7 @@
 // diagrams) go in as island hosts, which Words' React renderer mounts as portals. Pure: no DOM and
 // no React, so every rewrite is a string in, string out.
 
-import { isNull, isUndefined } from "@vex/core/shared/guards"
+import { isNull, isUndefined } from "@vex/core/utils/guards"
 
 import { describeLink, isBareLink, isExternalHttp } from "./link-chips"
 
@@ -105,7 +105,11 @@ export function linkHtml(html: string): string {
   return `<a${attributes}${NEW_TAB} data-link="chip" title="${escapeHtml(url)}">${icon}${label}</a>`
 }
 
-/** An image becomes an island that opens it full screen; the plain image shows until it mounts. */
+/**
+ * An image becomes an island that shows it (or, from another site, a placeholder until the reader
+ * asks). Until the island mounts its alt text stands in: never the `<img>` itself, which would
+ * fetch a model-authored URL before anyone chose to.
+ */
 export function imageHtml(html: string): string {
   const src = attribute(html, "src")
 
@@ -114,7 +118,7 @@ export function imageHtml(html: string): string {
   const alt = attribute(html, "alt") ?? ""
   const url = decodeHtml(src)
 
-  return islandHost("span", "image", { id: url, src: url, alt: decodeHtml(alt) }, html)
+  return islandHost("span", "image", { id: url, src: url, alt: decodeHtml(alt) }, alt)
 }
 
 /** The five GitHub alert kinds, as written in `> [!NOTE]`. */

@@ -12,8 +12,8 @@ import {
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import { ThreadSummary } from "@vex/core/chat/schema"
 
+import { useBotThreads } from "@/entities/thread"
 import { BotConnectionProvider } from "@/shared/api/bot-connection"
-import { useBotThreads } from "@/shared/api/bot-threads"
 import { TestBotSocket } from "@/tests/bot-socket"
 
 import { useChatProject } from "./use-chat-project"

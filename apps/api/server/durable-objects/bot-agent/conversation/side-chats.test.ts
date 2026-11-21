@@ -60,7 +60,6 @@ function setup() {
       scheduled.push(event)
     },
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const host = fixture as unknown as BotHost
   const input = { threadId, text: QUESTION, requestId: "fixture-request" }
 

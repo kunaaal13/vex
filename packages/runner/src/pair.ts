@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { normalizeOrigin, type RunnerConfig } from "./config"
+import { isRunnerOrigin, normalizeOrigin, type RunnerConfig } from "./config"
 
 const PairResponse = z
   .object({ userId: z.string(), runnerId: z.string(), secret: z.string() })
@@ -16,6 +16,9 @@ export async function pairRunner(input: {
   name: string
 }): Promise<RunnerConfig> {
   const url = normalizeOrigin(input.url)
+
+  if (!isRunnerOrigin(url))
+    throw new Error("Vex's address must use https (http only for localhost)")
 
   const response = await fetch(`${url}/runner/pair`, {
     method: "POST",

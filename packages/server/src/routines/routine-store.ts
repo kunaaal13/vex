@@ -9,7 +9,9 @@ import {
   RoutineWatch,
 } from "@vex/core/routines/schema"
 import { isString } from "@vex/core/utils/guards"
-import { RoutineRow } from "@vex/server/database/bot-agent"
+import type { z } from "zod"
+
+import { RoutineRow } from "../database/bot-agent"
 
 /** A BotAgent's routines in its SQLite. */
 
@@ -32,6 +34,19 @@ export function quietHoursOf(row: RoutineRow): QuietHours | null {
   return row.quiet_start && row.quiet_end ? { start: row.quiet_start, end: row.quiet_end } : null
 }
 
+/** A JSON cell parsed against its schema, or null when it is not readable JSON of that type. */
+function jsonCell<T>(schema: z.ZodType<T>, cell: string): T | null {
+  try {
+    return schema.safeParse(JSON.parse(cell)).data ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * A stored routine as the app shows it. An unreadable watch reads as none; an unreadable schedule
+ * throws, since the routine cannot run without one (`readableRoutines` skips such rows in lists).
+ */
 export function toRoutine(
   row: RoutineRow,
   botId: number,
@@ -42,10 +57,10 @@ export function toRoutine(
     botId,
     name: row.name,
     prompt: row.prompt,
-    schedule: RoutineSchedule.parse(JSON.parse(row.schedule)),
+    schedule: storedSchedule(row),
     timezone: row.timezone,
     paused: row.paused === 1,
-    watch: row.watch ? RoutineWatch.parse(JSON.parse(row.watch)) : null,
+    watch: row.watch ? jsonCell(RoutineWatch, row.watch) : null,
     quietHours: quietHoursOf(row),
     checkIn: row.check_in === 1,
     checkedAt: row.checked_at,
@@ -58,6 +73,27 @@ export function toRoutine(
     onLimit: row.on_limit,
     runs: [...runs],
   }
+}
+
+function storedSchedule(row: RoutineRow): RoutineSchedule {
+  const schedule = jsonCell(RoutineSchedule, row.schedule)
+
+  if (!schedule) throw new Error(`Routine ${row.id} has an unreadable schedule`)
+
+  return schedule
+}
+
+/** Every routine whose stored schedule is readable, oldest first, with its runs. */
+export function readableRoutines(storage: DurableObjectStorage, botId: number): Routine[] {
+  return routineRows(storage).flatMap((row) => {
+    if (!jsonCell(RoutineSchedule, row.schedule)) {
+      console.error("Skipped a routine with an unreadable schedule")
+
+      return []
+    }
+
+    return [toRoutine(row, botId, routineRuns(storage, row.id))]
+  })
 }
 
 /** How many runs each routine keeps. */
@@ -85,7 +121,7 @@ export function recordRoutineRun(
   )
 }
 
-/** A routine's runs, newest first. */
+/** A routine's runs, newest first; a row that no longer parses is left out. */
 export function routineRuns(storage: DurableObjectStorage, routineId: number): RoutineRun[] {
   return storage.sql
     .exec(
@@ -93,7 +129,11 @@ export function routineRuns(storage: DurableObjectStorage, routineId: number): R
       routineId,
     )
     .toArray()
-    .map((row) => RoutineRun.parse(row))
+    .flatMap((row) => {
+      const run = RoutineRun.safeParse(row)
+
+      return run.success ? [run.data] : []
+    })
 }
 
 /** What a routine run's own turn shows: an error, a blocked call, and any reason the bot reported. */

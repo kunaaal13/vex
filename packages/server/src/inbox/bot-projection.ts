@@ -119,8 +119,9 @@ export function inboxItems(
       const opened = LogEvent.safeParse(JSON.parse(row.payload))
       const card = opened.success && opened.data.type === "approval" ? opened.data : null
 
+      // `item` builds a fresh entry, so the card is attached in place.
       return item("card", row.thread_id, cardText(row.action, row.detail), row.at).map((entry) =>
-        card ? { ...entry, card: inboxCard(card) } : entry,
+        card ? Object.assign(entry, { card: inboxCard(card) }) : entry,
       )
     })
 
@@ -154,10 +155,9 @@ export function inboxItems(
     )
     .toArray()
     .flatMap((row) =>
-      item("working", row.thread_id, "Working on a reply", row.started_at).map((entry) => ({
-        ...entry,
-        activity: turnActivity(storage, row.thread_id, row.id),
-      })),
+      item("working", row.thread_id, "Working on a reply", row.started_at).map((entry) =>
+        Object.assign(entry, { activity: turnActivity(storage, row.thread_id, row.id) }),
+      ),
     )
 
   const busy = new Set(working.map((entry) => entry.threadId))

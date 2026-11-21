@@ -66,11 +66,12 @@ test("an unsuccessful message insert leaves no receipt and allows the same draft
   expect(effects).toEqual(["start", "publish"])
 })
 
+function unavailable(): never {
+  throw new Error("socket unavailable")
+}
+
 test("socket publication failure cannot lose an accepted room message or its round", () => {
   const { storage, effects, admit, receipts } = fixture()
-  const unavailable = () => {
-    throw new Error("socket unavailable")
-  }
 
   acceptRoomSend(storage, message, { ...admit, publish: unavailable })
   acceptRoomSend(storage, message, { ...admit, busy: () => "room still busy" })

@@ -1,7 +1,7 @@
 // Runs a native connector's tool (`native-connectors`) against the provider's public API with
 // the user's access token. Errors come back as tool results the model can read, never thrown.
 
-import type { ToolResultText } from "@vex/core/connectors/mcp/results"
+import { RESULT_CHAR_LIMIT, type ToolResultText } from "@vex/core/connectors/mcp/results"
 import type { NativeConnectorId } from "@vex/core/connectors/native/catalog"
 import {
   buildRawEmail,
@@ -9,15 +9,22 @@ import {
   headerOf,
   plainTextOf,
 } from "@vex/core/connectors/native/gmail-format"
+import { cutText } from "@vex/core/utils/cut-text"
 import { errorMessage } from "@vex/core/utils/errors"
 import { z } from "zod"
+
+import { readBoundedText } from "../../lib/bounded-body"
+import { fetchBounded } from "../../lib/bounded-fetch"
 
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
 
 const CALENDAR = "https://www.googleapis.com/calendar/v3"
 
-/** The most text one tool result carries back to the model. */
-const RESULT_CHARS = 12_000
+/** How long Gmail or Calendar has to answer one call. */
+const PROVIDER_TIMEOUT_MS = 20_000
+
+/** The most of one provider answer read; a Gmail thread with long messages fits well inside. */
+const PROVIDER_BYTE_LIMIT = 8 * 1024 * 1024
 
 /** A failed provider call, with the provider's own message when it gave one. */
 class ApiError extends Error {}
@@ -34,15 +41,22 @@ async function call(
 
   if (init.body !== undefined) headers.set("Content-Type", "application/json")
 
-  const response = await fetch(url, {
-    method: init.method ?? "GET",
-    headers,
-    body: init.body === undefined ? null : JSON.stringify(init.body),
-  })
+  // The access token rides on every request, so a redirect is answered, never followed.
+  const response = await fetchBounded(
+    url,
+    {
+      method: init.method ?? "GET",
+      headers,
+      body: init.body === undefined ? null : JSON.stringify(init.body),
+    },
+    { timeoutMs: PROVIDER_TIMEOUT_MS },
+  )
 
   if (response.status === 204) return null
 
-  const answer: unknown = await response.json().catch(() => null)
+  const answer: unknown = await readBoundedText(response, PROVIDER_BYTE_LIMIT)
+    .then((text): unknown => JSON.parse(text))
+    .catch(() => null)
 
   if (!response.ok) {
     const parsed = ProviderError.safeParse(answer)
@@ -55,8 +69,7 @@ async function call(
   return answer
 }
 
-const cap = (value: string) =>
-  value.length > RESULT_CHARS ? `${value.slice(0, RESULT_CHARS)}\n[…cut]` : value
+const cap = (value: string) => cutText(value, RESULT_CHAR_LIMIT)
 
 // ── Gmail ─────────────────────────────────────────────────────────────────
 

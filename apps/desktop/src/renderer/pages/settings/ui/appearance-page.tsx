@@ -64,10 +64,13 @@ function LookPreview({
   variant: ThemeVariant
   texture?: BackgroundStyle
 }) {
+  // The custom-property keys make the look's variables a valid style with no assertion.
+  const variables: CSSProperties & Record<`--${string}`, string> = deriveVariables(colors, variant)
+
   return (
     <div
       aria-hidden="true"
-      style={deriveVariables(colors, variant) as CSSProperties}
+      style={variables}
       className="grid h-full w-full grid-cols-[30%_1fr] bg-background text-foreground"
     >
       <div className="flex flex-col gap-1.5 border-r border-border p-1.5">

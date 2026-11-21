@@ -1,23 +1,15 @@
 import { type QueuedItemInput, UpdateQueuedInput } from "@vex/core/chat/queue-schema"
 import type { ThreadIdInput } from "@vex/core/chat/schema"
-import { cliTurnKey } from "@vex/core/engines/delivery"
 import { socketError } from "@vex/core/protocol/socket-error"
 import { DELEGATION_CHECK_MS } from "@vex/core/tools/delegation"
 import { queuedAttachments } from "@vex/server/chat/attachment-cells"
 import { openCards } from "@vex/server/chat/card-queries"
-import { type AdmittedTurn, admitUserTurn } from "@vex/server/chat/event-store"
 import { openTurnOf } from "@vex/server/chat/thread-store"
 
-import { append, publishUserTurn } from "../conversation/events"
 import type { BotHost } from "../host"
 import { settleCard } from "../tools/cards"
-import {
-  pauseAndStopQueue,
-  publishQueue,
-  queueHasHeldSteer,
-  removeQueueItem,
-  steerQueue,
-} from "./queue-state"
+import { steerIntoTurn } from "./queue-admission"
+import { pauseAndStopQueue, publishQueue, removeQueueItem, steerQueue } from "./queue-state"
 import { stopRunningTurn } from "./stop-turn"
 import { watchDelegatedTurn } from "./watch-delegated-turn"
 
@@ -38,66 +30,6 @@ export function steer(host: BotHost, input: QueuedItemInput): Promise<void> {
     inject: (threadId, id, turnId) => steerIntoTurn(host, threadId, id, turnId),
     stop: (threadId, turnId) => stopThread(host, threadId, turnId),
   })
-}
-
-/**
- * Sends a queued message into the captured CLI turn. Only a definitive refusal permits fallback.
- */
-async function steerIntoTurn(
-  host: BotHost,
-  threadId: number,
-  id: number,
-  turnId: number,
-): Promise<"injected" | "not_admitted" | "unconfirmed"> {
-  const turn = host.state.running.get(turnId)
-
-  const [item] = host.sql<{
-    text: string
-    client_id: string
-    attachments: string | null
-    owner_authored: number
-  }>`
-    SELECT text, client_id, attachments, owner_authored FROM queued
-    WHERE id = ${id} AND thread_id = ${threadId}`
-
-  if (
-    host.state.pendingClosures.has(threadId) ||
-    !turn?.cli ||
-    !item ||
-    queuedAttachments(item.attachments).length > 0
-  )
-    return "not_admitted"
-
-  const key = cliTurnKey(turn.botId, turn.turnId)
-
-  const outcome =
-    turn.cli === "sandbox"
-      ? await host.env.SANDBOX.getByName(turn.userId).steerTurn(key, item.text)
-      : await host.env.RUNNER_HUB.getByName(turn.userId).steerTurn(key, item.text)
-
-  if (outcome === "idle" || outcome === "unsupported") return "not_admitted"
-
-  if (outcome !== "injected") return "unconfirmed"
-
-  // The CLI has the message; the turn it joined may have ended while the answer came back, and
-  // its log still records it there.
-  append(
-    host,
-    threadId,
-    turn.turnId,
-    {
-      type: "user_msg",
-      text: item.text,
-      clientId: item.client_id,
-      ownerAuthored: item.owner_authored === 1 ? true : undefined,
-    },
-    (storage) => {
-      storage.sql.exec("DELETE FROM queued WHERE id = ? AND thread_id = ?", id, threadId)
-    },
-  )
-  host.state.deskAllows.delete(item.client_id)
-
-  return "injected"
 }
 
 export function unqueue(host: BotHost, input: QueuedItemInput): void {
@@ -161,7 +93,7 @@ export async function watchTurn(
       )
         return false
 
-      await stopThread(host, threadId)
+      await stopThread(host, threadId, turnId)
 
       return true
     },
@@ -179,11 +111,11 @@ export function stopForTurn(host: Pick<BotHost, "state">, turnId: number): Abort
 
   if (existing) return existing
 
-  const stop = new AbortController()
+  const controller = new AbortController()
 
-  host.state.turnStops.set(turnId, stop)
+  host.state.turnStops.set(turnId, controller)
 
-  return stop
+  return controller
 }
 
 /** Aborts setup or execution, cancels a CLI prompt and closes its cards. */
@@ -214,59 +146,4 @@ export async function stopThread(
       else await host.env.RUNNER_HUB.getByName(userId).stopTurn(key)
     },
   })
-}
-
-/** Starts the next queued message when the thread is free and the queue is not paused. */
-export async function drainQueue(host: BotHost, threadId: number): Promise<void> {
-  if (
-    host.state.pendingClosures.has(threadId) ||
-    host.state.pausedQueues.has(threadId) ||
-    queueHasHeldSteer(host, threadId) ||
-    openTurnOf(host.storage, threadId)
-  )
-    return
-
-  const [next] = host.sql<{
-    id: number
-    text: string
-    client_id: string
-    attachments: string | null
-    owner_authored: number
-  }>`
-    SELECT id, text, client_id, attachments, owner_authored FROM queued WHERE thread_id = ${threadId}
-    ORDER BY position, id LIMIT 1`
-
-  if (!next) return
-
-  let admitted: AdmittedTurn
-
-  try {
-    admitted = admitUserTurn(
-      host.storage,
-      threadId,
-      next.text,
-      next.client_id,
-      queuedAttachments(next.attachments),
-      { queuedId: next.id, ownerAuthored: next.owner_authored === 1 },
-    )
-  } catch (cause) {
-    host.state.pausedQueues.add(threadId)
-
-    try {
-      publishQueue(host, threadId)
-    } catch {
-      console.warn("Could not publish paused queue after admission failure")
-    }
-
-    throw cause
-  }
-
-  try {
-    publishQueue(host, threadId)
-  } catch {
-    console.warn("Could not publish queue after turn admission")
-  }
-
-  publishUserTurn(host, admitted)
-  await host.runTurn(threadId, admitted.record.turnId, true)
 }

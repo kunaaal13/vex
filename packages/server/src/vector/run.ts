@@ -18,6 +18,7 @@ import {
   engineName,
   overviewText,
   planEngine,
+  type PlannedEngine,
   type RunnerState,
   type Setup,
 } from "@vex/core/vector/snapshot"
@@ -142,6 +143,35 @@ async function addRoutines(
   return lines
 }
 
+/** What `configureBot` applies to a bot it just created. */
+interface BotSetup {
+  engine: PlannedEngine
+  skillIds: number[]
+  serverIds: string[]
+  timezone: string | null
+}
+
+/** Gives a new bot its engine, skills, services and routines; returns one line per routine. */
+async function configureBot(
+  deps: VectorDeps,
+  botId: number,
+  plan: VectorInput<"bot_create">,
+  bot: BotSetup,
+): Promise<string[]> {
+  await deps.updateBot({
+    botId,
+    engineId: bot.engine.engineId,
+    model: bot.engine.model,
+    starterPrompts: plan.starterPrompts,
+  })
+
+  if (bot.skillIds.length > 0) await deps.setBotSkills(botId, bot.skillIds)
+
+  if (bot.serverIds.length > 0) await deps.setBotServers(botId, bot.serverIds)
+
+  return addRoutines(await deps.bot(botId), plan.routines, bot.timezone)
+}
+
 async function createBot(deps: VectorDeps, plan: VectorInput<"bot_create">): Promise<VectorResult> {
   const setup = await deps.setup()
 
@@ -164,29 +194,30 @@ async function createBot(deps: VectorDeps, plan: VectorInput<"bot_create">): Pro
   )
 
   const created = await deps.createBot({ name: plan.name, role: plan.role })
+  let routines: string[]
 
-  await deps.updateBot({
-    botId: created.id,
-    engineId: engine.engineId,
-    model: engine.model,
-    starterPrompts: plan.starterPrompts,
-  })
+  try {
+    routines = await configureBot(deps, created.id, plan, {
+      engine,
+      skillIds: skills.found.map((skill) => skill.id),
+      serverIds: services.found.map((service) => service.id),
+      timezone: setup.timezone,
+    })
+  } catch (cause) {
+    // UserHub has no single create-with-plan, so a half-made bot is removed and the whole plan can
+    // be retried under the same name.
+    const removed = await deps.deleteBot(created.id).then(
+      () => true,
+      () => false,
+    )
+    const reason = errorMessage(cause, "setting it up failed")
 
-  if (skills.found.length > 0) {
-    await deps.setBotSkills(
-      created.id,
-      skills.found.map((skill) => skill.id),
+    return fail(
+      removed
+        ? `Could not create ${plan.name}: ${reason}. Nothing was kept; try again.`
+        : `Could not finish setting up ${plan.name}: ${reason}. Delete the half-made bot, then try again.`,
     )
   }
-
-  if (services.found.length > 0) {
-    await deps.setBotServers(
-      created.id,
-      services.found.map((service) => service.id),
-    )
-  }
-
-  const routines = await addRoutines(await deps.bot(created.id), plan.routines, setup.timezone)
 
   return {
     ok: true,
@@ -692,13 +723,22 @@ async function deleteBots(
   }
 }
 
-/** A person by email or name (case-insensitive), or the reason they cannot be found. */
+/**
+ * A person by email or a name only one person has (case-insensitive), or the reason they cannot be
+ * picked. A name two people share names neither, so a limit never lands on the wrong account.
+ */
 function findPerson(people: readonly Person[], wanted: string): Person | string {
   const key = wanted.trim().toLowerCase()
+  const byEmail = people.find((candidate) => candidate.email.toLowerCase() === key)
 
-  const person = people.find(
-    (candidate) => candidate.email.toLowerCase() === key || candidate.name.toLowerCase() === key,
-  )
+  if (byEmail) return byEmail
+
+  const named = people.filter((candidate) => candidate.name.toLowerCase() === key)
+  const [person] = named
+
+  if (named.length > 1) {
+    return `More than one person is named ${wanted}: ${named.map((p) => p.email).join(", ")}. Use their email.`
+  }
 
   return person ?? `No one named ${wanted}. People: ${people.map((p) => p.email).join(", ")}.`
 }
@@ -739,6 +779,8 @@ async function turnOff(
   if (isString(person)) return fail(person)
 
   if (person.id === deps.selfId && call.off) return fail("You cannot turn yourself off.")
+
+  if (person.role === "owner" && call.off) return fail("The owner's account cannot be turned off.")
 
   await deps.setLimit(person.id, { disabled: call.off })
 

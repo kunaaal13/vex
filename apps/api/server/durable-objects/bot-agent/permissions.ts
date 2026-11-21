@@ -1,3 +1,4 @@
+import { carriesOutsideText } from "@vex/core/chat/provenance"
 import {
   ListPermissionAuditsInput,
   type PendingConsent,
@@ -27,21 +28,25 @@ import {
 import type { ToolDef } from "@vex/core/tools/schema"
 import { hasKey, isNonEmptyString, isString } from "@vex/core/utils/guards"
 import type { JsonValue } from "@vex/core/utils/json"
+import { createAutoGuardEndpoint } from "@vex/engines/auto-guard-endpoint"
 import { createCloudGuardianReviewers } from "@vex/engines/permission-review"
-import { permissionHistory, threadToolEventsTail } from "@vex/server/chat/history-store"
 import {
   consumePendingConsent,
   recentPermissionAudits,
   recordPermissionAudit,
   savePendingConsent,
-} from "@vex/server/chat/permission-store"
+} from "@vex/server/chat/consent-store"
+import { permissionHistory, threadToolEventsTail } from "@vex/server/chat/history-store"
 
 import type { BotHost } from "./host"
 import type { TurnTools } from "./types"
 
-/** A promise whose settle functions the caller fills in later. */
+/** The settle function a deferred promise holds until its executor has run. */
+function unsettled(): void {}
+
+/** A promise whose settle function the caller calls later. */
 function deferred(): { promise: Promise<void>; resolve: () => void } {
-  let resolve: () => void = () => undefined
+  let resolve: () => void = unsettled
 
   const promise = new Promise<void>((settle) => {
     resolve = settle
@@ -73,7 +78,7 @@ export async function enqueuePermissionCheck<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   const previous = turn.evalLock
-  const { promise, resolve } = deferred()
+  const { promise, resolve: release } = deferred()
 
   turn.evalLock = promise
 
@@ -97,7 +102,7 @@ export async function enqueuePermissionCheck<T>(
   try {
     return await run()
   } finally {
-    resolve()
+    release()
   }
 }
 
@@ -114,13 +119,13 @@ export function isUntrustedRead(_turn: TurnTools, def: ToolDef): boolean {
 export function beginUntrustedRead(turn: TurnTools, def: ToolDef): (() => void) | null {
   if (!isUntrustedRead(turn, def)) return null
 
-  const { promise, resolve } = deferred()
+  const { promise, resolve: release } = deferred()
 
   turn.pendingReads.add(promise)
 
   return () => {
     turn.pendingReads.delete(promise)
-    resolve()
+    release()
   }
 }
 
@@ -135,6 +140,8 @@ export function buildPermissionEvalContext(
   const trustedUserMessages: string[] = []
   const untrustedObservations: string[] = [...turn.untrustedObservations]
   const history: HistoryObservation[] = []
+  // Untrusted tool output this turn has already read counts; Vex's own prompts do not.
+  let readExternalContent = turn.untrustedObservations.length > 0
 
   for (const { message, ownerAuthored } of messages) {
     const text = message.text.trim()
@@ -145,6 +152,10 @@ export function buildPermissionEvalContext(
       history.push({ role: "assistant", text, untrusted: true })
 
       continue
+    }
+
+    if (carriesOutsideText(message) || (!ownerAuthored && message.origin !== "synthetic")) {
+      readExternalContent = true
     }
 
     if (ownerAuthored && !turn.background && readBareConfirmation(text) === "none") {
@@ -171,10 +182,20 @@ export function buildPermissionEvalContext(
       const untrusted = def?.origin.kind === "mcp" || isUntrustedToolName(name)
       const snippet = formatUntrustedToolSnippet(name, record.event.output)
 
-      if (untrusted) untrustedObservations.push(snippet)
+      if (untrusted) {
+        untrustedObservations.push(snippet)
+        readExternalContent = true
+      }
 
       history.push({ role: "tool", text: snippet, untrusted, toolName: name })
     }
+  }
+
+  // The entries were built above for this context alone, so they are redacted in place.
+  for (const entry of history) {
+    entry.text = safe(entry.text)
+
+    if (entry.toolName) entry.toolName = safe(entry.toolName)
   }
 
   return {
@@ -187,11 +208,8 @@ export function buildPermissionEvalContext(
     trustedUserMessages: trustedUserMessages.map(safe),
     currentInstruction: safe(turn.trustedPrompt),
     untrustedObservations: untrustedObservations.map(safe),
-    history: history.map((entry) => ({
-      ...entry,
-      text: safe(entry.text),
-      ...(entry.toolName ? { toolName: safe(entry.toolName) } : {}),
-    })),
+    readExternalContent,
+    history,
     standingPermissions: turn.standingPermissions,
     ownerAllowedClasses: turn.legacyAllowed,
     pendingConsents: [],
@@ -437,9 +455,7 @@ export async function evaluateActionPermission(
       host.env.RUNNER_HUB.getByName(turn.userId).reviewWithGuard(prompt)
   }
 
-  if (autoUrl) autoReviewers.endpointUrl = autoUrl
-
-  if (autoToken) autoReviewers.endpointToken = autoToken
+  if (autoUrl) autoReviewers.endpoint = createAutoGuardEndpoint({ url: autoUrl, token: autoToken })
 
   const evalInput: EvaluatePermissionInput = {
     def: opts.def,

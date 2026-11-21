@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router"
 import type { ChatMessage } from "@vex/core/chat/messages"
-import { isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react"
 
 import { MESSAGE_ATTRIBUTE } from "./timeline-view"
@@ -18,6 +18,8 @@ interface PinJumpInput {
   loading: boolean
   loadingEarlier: boolean
   turnOf: (seq: number) => number | null
+  /** The outline lists every message of the chat: a seq it lacks is not in the chat at all. */
+  outlineComplete: boolean
   loadOutline: () => void
   loadThrough: (turnId: number) => Promise<boolean>
   cancelHistory: () => void
@@ -26,7 +28,8 @@ interface PinJumpInput {
 /**
  * Scrolls to the `?at=` message once the chat shows it, loading its turn first when it is outside
  * the window, then drops it from the URL. A turn that will not load is retried once after a pause
- * before `failed` reports it; `retry` tries again.
+ * before `failed` reports it, and so does a pin the complete outline does not list (its message
+ * is gone); `retry` tries again.
  */
 export function usePinJump({
   at,
@@ -38,6 +41,7 @@ export function usePinJump({
   loading,
   loadingEarlier,
   turnOf,
+  outlineComplete,
   loadOutline,
   loadThrough,
   cancelHistory,
@@ -107,6 +111,9 @@ export function usePinJump({
     // A pin outside the window needs the outline to find its turn; this runs again once it loads.
     if (turnId === null) loadOutline()
 
+    // The whole outline is in and still lacks the pin: its message is not in this chat (`missing`).
+    if (turnId === null && outlineComplete && !loading) return
+
     if (turnId === null || loadingEarlier || (attemptedPin.current === at && !pinRetry.current))
       return
 
@@ -122,7 +129,9 @@ export function usePinJump({
     pinRetry.current = false
     setFailedPin(null)
     release()
-    void loadThrough(turnId).then((loaded) => {
+    void (async () => {
+      const loaded = await loadThrough(turnId)
+
       clearPinTimer()
 
       if (loaded || attemptedPin.current !== at) return
@@ -135,13 +144,14 @@ export function usePinJump({
 
       pinRetry.current = true
       pinTimer.current = window.setTimeout(() => setPinAttempt((value) => value + 1), 3000)
-    })
+    })()
   }, [
     at,
     failedPin,
     pinAttempt,
     messages,
     turnOf,
+    outlineComplete,
     loadOutline,
     loading,
     loadingEarlier,
@@ -155,9 +165,12 @@ export function usePinJump({
     navigate,
   ])
 
+  // The outline lists every message, and none is the pin's.
+  const missing = !isUndefined(at) && outlineComplete && !loading && turnOf(at) === null
+
   return {
-    /** The `?at=` message could not be loaded. */
-    failed: !isUndefined(at) && failedPin === at,
+    /** The `?at=` message could not be loaded, or is not in the chat at all. */
+    failed: missing || (!isUndefined(at) && failedPin === at),
     retry: () => {
       attemptedPin.current = null
       setFailedPin(null)

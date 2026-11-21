@@ -50,17 +50,19 @@ export function startHero(host: HTMLElement): Hero {
     return reduced.matches || document.hidden || !onScreen || !document.hasFocus()
   }
 
+  async function loadOrb() {
+    const { startOrb } = await import("./orb")
+
+    if (dead) return
+
+    orb = startOrb(host)
+    gate()
+  }
+
   function mountOrb() {
     if (orb) return
 
-    void import("./orb")
-      .then(({ startOrb }) => {
-        if (dead) return
-
-        orb = startOrb(host)
-        gate()
-      })
-      .catch(() => undefined)
+    void loadOrb().catch(() => undefined)
   }
 
   function paintOrb(source: HTMLCanvasElement | null) {
@@ -191,28 +193,30 @@ export function startHero(host: HTMLElement): Hero {
 
   mountOrb()
 
-  void import("./mark")
-    .then(({ startMark }) => {
-      if (dead) return
+  async function loadMark() {
+    const { startMark } = await import("./mark")
 
-      mark = startMark(host, {
-        onFail: () => {
-          mark = null
-          fallback = true
-          want = 1
-          rest()
-        },
-      })
+    if (dead) return
 
-      fallback = !mark
-      want = fallback ? 1 : want
-      gate()
+    mark = startMark(host, {
+      onFail: () => {
+        mark = null
+        fallback = true
+        want = 1
+        rest()
+      },
     })
-    .catch(() => {
-      fallback = true
-      want = 1
-      gate()
-    })
+
+    fallback = !mark
+    want = fallback ? 1 : want
+    gate()
+  }
+
+  void loadMark().catch(() => {
+    fallback = true
+    want = 1
+    gate()
+  })
 
   return {
     setMetal,

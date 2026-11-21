@@ -1,6 +1,7 @@
 /**
- * Webhook signatures, pure (Web Crypto only, no I/O): an HMAC-SHA256 made with the webhook's signing
- * secret, in one of three schemes, and a replay window for the schemes that carry a timestamp.
+ * Webhook signatures, through Web Crypto with no other I/O: an HMAC-SHA256 made with the webhook's
+ * signing secret, in one of three schemes, and a replay window for the schemes that carry a
+ * timestamp.
  *
  * - `hmac`: `sha256=<hex>` in `X-Hub-Signature-256` (GitHub) or `X-Vex-Signature`, over the body;
  *   with an `X-Vex-Timestamp` header, over `<timestamp>.<delivery id>.<body>` instead.
@@ -10,6 +11,8 @@
 
 import type { SignatureScheme } from "@vex/core/triggers/webhook-presets"
 import type { DeliveryHeaders } from "@vex/core/triggers/webhooks"
+
+import { hmacKey } from "../auth/hmac"
 
 /** Every signing secret Vex makes starts with this, so it is recognisable when pasted somewhere it should not be. */
 export const SIGNING_SECRET_PREFIX = "whsec_"
@@ -49,13 +52,7 @@ async function anyMatches(
   data: Uint8Array<ArrayBuffer> | ArrayBuffer,
   signatures: readonly string[],
 ): Promise<boolean> {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["verify"],
-  )
+  const key = await hmacKey(secret, ["verify"])
 
   for (const signature of signatures) {
     if (await crypto.subtle.verify("HMAC", key, hexBytes(signature), data)) return true

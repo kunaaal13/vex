@@ -220,9 +220,16 @@ export class HubEngines {
         }
 
         const vendor = this.deps.readVendorPlanUsage?.(provider, login, now) ?? read(login, now)
-        const usage = await vendor.catch(() => emptyPlanUsage(engineId, "error", now))
+        const reading = await vendor.catch(() => emptyPlanUsage(engineId, "error", now))
 
-        attempted.usage = { engineId, ...usage, checkedAt: now }
+        attempted.usage = {
+          engineId,
+          status: reading.status,
+          plan: reading.plan,
+          windows: reading.windows,
+          lines: reading.lines,
+          checkedAt: now,
+        }
 
         return attempted
       }),

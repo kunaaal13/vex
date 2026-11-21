@@ -66,7 +66,7 @@ test("permission history keeps event order and provenance within the requested t
     threadId,
     turnId,
     at: 33,
-    event: { type: "user_msg", text: "owner", clientId: "owner", ownerAuthored: true },
+    event: { type: "user_msg", text: "owner", clientId: "owner", origin: "user" },
   })
   appendEvent(storage, {
     threadId: otherThread,
@@ -86,16 +86,16 @@ test("permission history keeps event order and provenance within the requested t
   const history = permissionHistory(storage, threadId, 2)
   const copied = permissionHistory(storage, branch.threadId, 2)
 
-  expect(history.map(({ message }) => message.text)).toEqual(["owner", "reply"])
+  expect(history.map((entry) => entry.message.text)).toEqual(["owner", "reply"])
   expect(history.map(({ ownerAuthored }) => ownerAuthored)).toEqual([true, false])
-  expect(copied.map(({ message }) => message.text)).toEqual(["owner", "reply"])
+  expect(copied.map((entry) => entry.message.text)).toEqual(["owner", "reply"])
   expect(copied.map(({ ownerAuthored }) => ownerAuthored)).toEqual([false, false])
-  expect(history.map(({ message }) => message.firstSeq)).toEqual(
+  expect(history.map((entry) => entry.message.firstSeq)).toEqual(
     threadMessages(storage, threadId)
       .slice(-2)
       .map(({ firstSeq }) => firstSeq),
   )
-  expect(copied.map(({ message }) => message.firstSeq)).toEqual(
+  expect(copied.map((entry) => entry.message.firstSeq)).toEqual(
     threadMessages(storage, branch.threadId)
       .slice(-2)
       .map(({ firstSeq }) => firstSeq),
@@ -302,14 +302,14 @@ describe("a message's text", () => {
       at: 3,
       event: { type: "text", delta: "lo" },
     })
-    const [streaming] = rows(storage).filter((row) => row.role === "assistant")
+    const streaming = rows(storage).find((row) => row.role === "assistant")
 
     expect(streaming?.text).toBe("Hello")
     expect(streaming?.last_seq).toBe(second.seq)
     expect(threadMessages(storage, threadId)[1]?.text).toBe("Hello")
 
     const done = appendEvent(storage, { threadId, turnId, at: 4, event: { type: "done" } })
-    const [settled] = rows(storage).filter((row) => row.role === "assistant")
+    const settled = rows(storage).find((row) => row.role === "assistant")
 
     expect(settled).toEqual({
       role: "assistant",
@@ -331,7 +331,7 @@ describe("a message's text", () => {
       event: { type: "error", message: "Rate limited" },
     })
 
-    const [failed] = rows(storage).filter((row) => row.role === "assistant")
+    const failed = rows(storage).find((row) => row.role === "assistant")
 
     expect(failed?.text).toBe("Hi\n\nRate limited")
     expect(failed?.status).toBe("error")
@@ -370,6 +370,6 @@ describe("a message's text", () => {
 
     const trail = threadMessageTrail(storage, threadId, 0)
 
-    expect(trail.map((message) => message.text.length)).toEqual([2, 320])
+    expect(trail.map((entry) => entry.text.length)).toEqual([2, 320])
   })
 })

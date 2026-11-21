@@ -56,7 +56,7 @@ and [InstaBox machine limits](https://instabox.sh/docs/concepts).
 ## Approvals and safety
 
 13. **Guard inference hosts.** `@vex/runner/guard` defines one contract and only the HTTP runtime exists: the points a reviewer saves today come from a sidecar URL the desktop runner host reads. An in-process ONNX session (int8 on CPU, FP16 on GPU) is one more `GuardRuntime` once a model revision is pinned, and the 0.2/0.65 bands need calibration per deployment before either is trusted. Where: `packages/runner/src/guard.ts`, runner host, sandbox image.
-14. **Conditional standing rules.** A rule can name a target (email, domain, URL, path) and a category, and those two match without a model. An amount or a repo has no structured form yet, so such a rule reaches the reviewers as prose. Where: `@vex/core/protocol/permissions`, `standing_permissions`.
+14. **Conditional standing rules.** A rule can name a target (email, domain, URL, path) and a category, and those two match without a model. An amount or a repo has no structured form yet, so such a rule reaches the reviewers as prose. Where: `@vex/core/rules/standing-match`, `standing_permissions`.
 15. **Read-only consultations.** A consulted bot gets no web fetch, MCP or memory writes and cannot consult further. [busy: `docs/consultations.md`] Where: `message_bot`.
 16. **Vault fill for browser forms.** Logins, TOTP codes, cards and addresses go from a card straight into page fields; the model never sees them, capture is blocked during entry and fields are cleared after submit; `request_vault_item` asks for a missing one. [busy: `tools/request_form.ts`; openbot: `browser-card-fill.ts`] Where: `packages/server/src/browser`, `packages/server/src/vault`.
 
@@ -91,7 +91,7 @@ Each entry names the work it removes and where it lives.
 5. **Checkpoint capture sits in front of the first token.** `beginCheckpoint` runs 8 git
    invocations and is awaited before the CLI is spawned, though its deadline is a second or more
    away. Hand it to `runAcpTurn` as a promise started before the prompt. Where:
-   `packages/runner/src/projects/checkpoints.ts`, `runner/runner.ts`.
+   `packages/engines/src/acp/checkpoints.ts`, `packages/runner/src/runner.ts`.
 6. **Closed edit rows render their whole diff.** A tool chip's `<details>` mounts `CallDetails`
    while closed, so a 1,500-line edit renders all 1,246 diff lines (23,000 shadow nodes) on chat
    open: ~780 ms of long tasks on an M1. Mounting the diff on first open would move that cost to the

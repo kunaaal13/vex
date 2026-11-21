@@ -50,9 +50,7 @@ export async function getSessionUser({ fresh = false } = {}): Promise<SessionUse
   }
 
   // A signed-out or failed read is not an answer worth reusing.
-  void user.then((value) => {
-    if (value === null) forgetThisRead()
-  }, forgetThisRead)
+  void user.then((value) => (value === null ? forgetThisRead() : undefined), forgetThisRead)
 
   return user
 }

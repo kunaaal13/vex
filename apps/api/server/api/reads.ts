@@ -1,5 +1,5 @@
 import { botAgentName } from "@vex/core/auth/access"
-import { BOT_AVATAR_LOOKS, BotAvatarKind, lookOf, type BotLook } from "@vex/core/bots/avatars"
+import { legacyAvatar } from "@vex/core/bots/avatars"
 import { SearchMcpDirectoryInput } from "@vex/core/connectors/mcp/schema"
 import { ModelFacts } from "@vex/core/engines/models-schema"
 import { WriteUserMemoryInput } from "@vex/core/memory/schema"
@@ -17,7 +17,8 @@ import { getCookie } from "hono/cookie"
 import { HTTPException } from "hono/http-exception"
 import { z } from "zod"
 
-import { setLandingHint } from "../landing-cookie"
+import { setLandingHint } from "../auth/landing-cookie"
+import { cloudCliConfigured } from "./cli-backend"
 import { type ApiEnv, userBot, userHub, validate } from "./context"
 
 /** A bot id in the path. */
@@ -68,25 +69,6 @@ export type WriteUserMemoryResult =
   | { status: "conflict"; memory: UserMemory }
 
 /**
- * Old desktops draw the five-field face, not orbs. Map an orb onto a stable preset face so those
- * fields stay defined; a saved legacy face already has them and passes through.
- */
-export function legacyAvatar(avatar: BotLook): ReturnType<typeof lookOf> {
-  if ("shape" in avatar) return avatar
-
-  let hash = 0
-
-  for (const char of avatar.preset) {
-    hash = (Math.imul(hash, 31) + (char.codePointAt(0) ?? 0)) >>> 0
-  }
-
-  const presets = Object.keys(BOT_AVATAR_LOOKS)
-  const preset = BotAvatarKind.safeParse(presets[hash % presets.length])
-
-  return lookOf(preset.success ? preset.data : "blue-rectangle")
-}
-
-/**
  * `/api/v1`: the signed-in user's reads and the few writes the editor needs. Live changes still
  * arrive over the hub, bot and room sockets; these fill the query cache.
  */
@@ -125,9 +107,7 @@ export const v1 = new Hono<ApiEnv>()
 
     const [role, cloudCliAvailable, analytics] = await Promise.all([
       roleOf(c.env.DB, user.id),
-      c.env.SANDBOX.getByName("worker:cli-backend")
-        .hasCliBackend()
-        .catch(() => false),
+      cloudCliConfigured(() => c.env.SANDBOX.getByName("worker:cli-backend").hasCliBackend()),
       posthogAccountConfig(c.env, user.id).catch(() => null),
     ])
 

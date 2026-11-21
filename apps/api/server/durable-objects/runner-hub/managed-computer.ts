@@ -60,6 +60,16 @@ export class ManagedComputer {
     return { state: ready ? "ready" : "setting-up", runnerId }
   }
 
+  /** Whether the account has a cloud computer, in any state short of removed. */
+  present(): boolean {
+    return Boolean(this.computer && !this.computer.removed)
+  }
+
+  /** Whether a setup or removal is running right now and may hold the machine's claim. */
+  get changing(): boolean {
+    return this.busy
+  }
+
   /** Identifies this user's runner even if provisioning, removal or credentials are incomplete. */
   owns(runnerId: string): boolean {
     return this.computer?.runnerId === runnerId

@@ -1,16 +1,17 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 
 import { ONCE_DONE } from "@vex/core/routines/run-rules"
-import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
-import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
+import { BOT_AGENT_MIGRATIONS } from "../database/bot-agent"
+import { applyMigrations } from "../lib/sqlite/migrations"
 import {
   claimRunClientId,
   clearRunClientId,
   deleteRoutine,
   insertRoutine,
   pauseRoutineWithReason,
+  readableRoutines,
   recordRoutineRun,
   routineForScheduledRun,
   routineIdentityCurrent,
@@ -431,5 +432,37 @@ describe("watch state compare-and-set", () => {
       watch_text: "same fixture",
       checked_at: 11,
     })
+  })
+})
+
+describe("readable routines", () => {
+  test("a row with unreadable JSON is skipped or degraded instead of failing the list", () => {
+    const storage = setup()
+    const fields = {
+      name: "Morning",
+      prompt: "Brief me",
+      schedule: { kind: "daily" as const, time: "09:00" },
+      timezone: "UTC",
+    }
+    const good = insertRoutine(storage, fields, 1, 100, 0)
+    const brokenWatch = insertRoutine(storage, { ...fields, name: "Watch" }, 1, 100, 1)
+    const brokenSchedule = insertRoutine(storage, { ...fields, name: "Broken" }, 1, 100, 2)
+    const logged = spyOn(console, "error").mockImplementation(() => {})
+
+    storage.sql.exec("UPDATE routines SET watch = '{not json' WHERE id = ?", brokenWatch)
+    storage.sql.exec("UPDATE routines SET schedule = '{not json' WHERE id = ?", brokenSchedule)
+    recordRoutineRun(storage, good, { at: 5, outcome: "messaged", note: null })
+    storage.sql.exec("UPDATE routine_runs SET outcome = 'bogus' WHERE routine_id = ?", good)
+
+    try {
+      const routines = readableRoutines(storage, 3)
+
+      expect(routines.map((routine) => routine.name)).toEqual(["Morning", "Watch"])
+      expect(routines[1]?.watch).toBeNull()
+      expect(routines[0]?.runs).toEqual([])
+      expect(logged).toHaveBeenCalledTimes(1)
+    } finally {
+      logged.mockRestore()
+    }
   })
 })

@@ -168,7 +168,10 @@ export class HubAccount {
     return listPeople(this.deps.env.DB, Date.now(), this.deps.env)
   }
 
-  /** Sets a person's monthly turn cap or turns them off. Owner and admins only; never yourself. */
+  /**
+   * Sets a person's monthly turn cap or turns them off. Owner and admins only; nobody turns
+   * themselves or the owner off.
+   */
   async setPersonLimit(input: SetPersonLimitInput): Promise<void> {
     const patch = input
 
@@ -176,6 +179,10 @@ export class HubAccount {
 
     if (patch.userId === this.deps.name() && patch.disabled)
       throw new Error("You cannot turn yourself off")
+
+    const targetRole = patch.disabled ? await roleOf(this.deps.env.DB, patch.userId) : null
+
+    if (targetRole === "owner") throw new Error("The owner's account cannot be turned off")
 
     const limit: Parameters<typeof setLimit>[2] = {}
 

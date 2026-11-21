@@ -28,6 +28,32 @@ const project = (id: number, runnerId: string, archived = false): Project => ({
   createdAt: 1,
 })
 
+/** A bot with `id` on `engineId`, placed on `runnerId`. */
+const teamBot = (id: number, engineId: string, runnerId: string | null): Bot => ({
+  id,
+  name: `b${id}`,
+  role: "",
+  avatar: lookOf("blue-rectangle"),
+  engineId,
+  model: "m",
+  createdAt: 1,
+  mcpServerIds: [],
+  toolsOff: [],
+  skillIds: [],
+  runnerId,
+  runsOnly: false,
+  starterPrompts: [],
+  kind: "bot",
+  backgroundModel: null,
+  backgroundMcp: true,
+  pinned: false,
+  hidden: false,
+  muted: false,
+  paused: false,
+  section: null,
+  fallbacks: [],
+})
+
 test("only CLI bots on a runner take projects", () => {
   expect(botTakesProjects({ engineId: "claude-code", runnerId: "r1" })).toBe(true)
   expect(botTakesProjects({ engineId: "claude-code", runnerId: null })).toBe(false)
@@ -67,45 +93,21 @@ test("a new chat from the project's page picks from its team", () => {
 })
 
 test("the team lists its bots in order; any Codex or Claude Code bot can join", () => {
-  const make = (id: number, engineId: string, runnerId: string | null): Bot => ({
-    id,
-    name: `b${id}`,
-    role: "",
-    avatar: lookOf("blue-rectangle"),
-    engineId,
-    model: "m",
-    createdAt: 1,
-    mcpServerIds: [],
-    toolsOff: [],
-    skillIds: [],
-    runnerId,
-    runsOnly: false,
-    starterPrompts: [],
-    kind: "bot",
-    backgroundModel: null,
-    backgroundMcp: true,
-    pinned: false,
-    hidden: false,
-    muted: false,
-    paused: false,
-    section: null,
-    fallbacks: [],
-  })
   const bots = [
-    make(1, "codex", "r1"),
-    make(2, "claude-code", "r1"),
-    make(3, "anthropic", "r1"),
-    make(4, "codex", "r2"),
+    teamBot(1, "codex", "r1"),
+    teamBot(2, "claude-code", "r1"),
+    teamBot(3, "anthropic", "r1"),
+    teamBot(4, "codex", "r2"),
   ]
   const p = { ...project(1, "r1"), botIds: [2, 7] }
 
   expect(teamBots(p, bots).map((bot) => bot.id)).toEqual([2])
   expect(bots.map((bot) => teamChoice(p, bot))).toEqual(["add", "member", "api", "add"])
-  expect(teamChoice(p, { ...make(5, "codex", "r1"), runnerId: null })).toBe("add")
-  expect(teamChoice(p, { ...make(6, "codex", "r1"), runsOnly: true })).toBe("add")
-  expect(teamChoice(p, { ...make(7, "codex", "r2"), runsOnly: true })).toBe("member")
-  expect(teamChoice(p, { ...make(8, "codex", "r2"), runsOnly: true })).toBe("elsewhere")
-  expect(teamChoice(p, { ...make(9, "codex", null), runsOnly: true })).toBe("elsewhere")
+  expect(teamChoice(p, { ...teamBot(5, "codex", "r1"), runnerId: null })).toBe("add")
+  expect(teamChoice(p, { ...teamBot(6, "codex", "r1"), runsOnly: true })).toBe("add")
+  expect(teamChoice(p, { ...teamBot(7, "codex", "r2"), runsOnly: true })).toBe("member")
+  expect(teamChoice(p, { ...teamBot(8, "codex", "r2"), runsOnly: true })).toBe("elsewhere")
+  expect(teamChoice(p, { ...teamBot(9, "codex", null), runsOnly: true })).toBe("elsewhere")
 })
 
 test("runners say whether they take projects", () => {

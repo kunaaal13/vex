@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test"
 
-import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
+
+import { applyMigrations } from "./migrations"
 
 const cleanup: (() => void)[] = []
 

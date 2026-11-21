@@ -33,9 +33,9 @@ uses the signed-in account's setup state and opens automatically only from the a
 ## Sources for changes
 
 | Changing | Start here |
-| Request routing, auth, MCP entry or browser handoff | [Worker entry](../apps/api/server/entry.ts), [API registration](../apps/api/server/api/app.ts), [HTTP transports](../apps/api/server/transport), [route domains](../apps/api/server/api/routes), [server pages](../apps/api/server/pages.ts), [auth](../packages/server/docs/auth.md) |
+| Request routing, auth, MCP entry or browser handoff | [Worker entry](../apps/api/server/entry.ts), [API registration](../apps/api/server/api/app.ts), [HTTP transports](../apps/api/server/transport), [route domains](../apps/api/server/api/routes), [server pages](../apps/api/server/pages/pages.ts), [auth](../packages/server/docs/auth.md) |
 | The page the Worker serves, or what a deploy ships | [Web build](../apps/api/scripts/build-web.ts), [deploy config](../apps/api/scripts/deploy-config.ts), [Wrangler assets](../apps/api/wrangler.jsonc), [WorkOS host and deploy](../docs/workos.md) |
-| Buying in, purchase checks or the welcome page | [welcome page](../apps/api/server/welcome.ts), [Whop entitlement](../packages/server/src/entitlement/whop.ts), [auth](../packages/server/docs/auth.md) |
+| Buying in, purchase checks or the welcome page | [welcome page](../apps/api/server/auth/welcome.ts), [Whop entitlement](../packages/server/src/entitlement/whop.ts), [auth](../packages/server/docs/auth.md) |
 | Product analytics and session replay | [Data and configuration](data.md#product-analytics), [Worker capture](../packages/server/src/analytics/posthog.ts), [Site](../apps/site/src/analytics.ts), [App renderer](../apps/desktop/src/renderer/app/analytics/app-analytics.ts) |
 | Schemas, migrations or deployment bindings | [Database](../packages/server/docs/database.md), [data tiering](data.md), [Wrangler](../apps/api/wrangler.jsonc) |
 | Turns, queues, replay, memory or collaboration | [BotAgent orchestration](../apps/api/server/durable-objects/bot-agent), [chat](../packages/server/docs/chat.md) |
@@ -48,7 +48,7 @@ uses the signed-in account's setup state and opens automatically only from the a
 | Separate provider custody | [Provider vault Worker and trust boundaries](../apps/vault/README.md) |
 | Background work | [Routines](../packages/server/docs/routines.md), [triggers](../packages/server/docs/triggers.md) |
 | Cloud execution or runner/project behavior | [Sandbox runtime](../apps/api/server/durable-objects/sandbox), [RunnerHub runtime](../apps/api/server/durable-objects/runner-hub), [runner](../packages/runner/README.md), [projects](../packages/server/docs/projects.md) |
-| Project GitHub reviews and CI status | [App installation and verification](github-automation.md), [webhook](../apps/api/server/transport/github-webhook.ts), [review dispatch](../apps/api/server/github-reviews.ts) |
+| Project GitHub reviews and CI status | [App installation and verification](github-automation.md), [webhook](../apps/api/server/transport/github-webhook.ts), [review dispatch](../apps/api/server/github/reviews.ts), [CI check publisher](../apps/api/server/github/ci.ts) |
 | Obsidian vaults | [Vault access and sync](plugins.md#obsidian), [UserHub grants](../apps/api/server/durable-objects/user-hub/obsidian.ts), [runner file actions](../packages/runner/src/obsidian.ts) |
 | Pairing and installing a computer | [Runner CLI and installers](../apps/runner/README.md), [Worker runner routes](../apps/api/server/transport/runner.ts) |
 | Private InstaBox pilot | [Pilot turn lifecycle](../apps/api/server/durable-objects/runner-hub/pilot.ts), [the machine's turn claim](../apps/api/server/durable-objects/runner-hub/reservation.ts), [InstaBox machine API](../apps/api/server/durable-objects/runner-hub/instabox.ts), [state machine and setup](../apps/runner/README.md#private-instabox-pilot) |
@@ -56,7 +56,7 @@ uses the signed-in account's setup state and opens automatically only from the a
 | Permission model, consent and invariants | [permissions](permissions.md) |
 | Cross-process messages | [Protocol](../packages/core/docs/protocol.md) |
 | Jev decision calls or key policy | [engines](../packages/engines/README.md), [UserHub bot utilities](../apps/api/server/durable-objects/user-hub/bots.ts) |
-| Desktop shell or renderer state | [Desktop](../apps/desktop/README.md), [renderer API/state modules](../apps/desktop/src/renderer/shared/api) |
+| Desktop shell or renderer state | [Desktop](../apps/desktop/README.md), [renderer transports](../apps/desktop/src/renderer/shared/api), [bot chat model](../apps/desktop/src/renderer/entities/thread), [room model](../apps/desktop/src/renderer/entities/room) |
 | Transcript windowing | [Transcript rows](../apps/desktop/src/renderer/pages/chat/ui/transcript-rows.tsx) |
 
 Bot avatar allocation and compatible saved identities live in [bot avatar policies](../packages/core/src/bots/avatars.ts); [avatar frames](../apps/desktop/src/renderer/shared/lib/avatar-frame.ts) dispatch classic orbs and the approved [Bloom/Signal sculptures](../apps/desktop/src/renderer/shared/lib/avatar-sculptures.ts). New Content Assistant and Data Assistant templates prefer Bloom and Signal respectively; existing bots retain their saved avatars.

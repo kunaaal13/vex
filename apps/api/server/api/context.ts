@@ -27,7 +27,7 @@ export const versionGate = createMiddleware<ApiEnv>(async (c, next) => {
     return c.json({ error: "Update Vex to keep using it." }, 426)
   }
 
-  await next()
+  return next()
 })
 
 /** Account data never sits in a shared cache; see {@link noStore}. */

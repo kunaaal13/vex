@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
 import { FIRST_CONTEXT, unseenBy } from "@vex/core/rooms/room-turns"
-import { ROOM_AGENT_MIGRATIONS } from "@vex/server/database/room-agent"
-import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 
+import { ROOM_AGENT_MIGRATIONS } from "../database/room-agent"
+import { applyMigrations } from "../lib/sqlite/migrations"
 import {
   latestRoomMessages,
   memberContext,

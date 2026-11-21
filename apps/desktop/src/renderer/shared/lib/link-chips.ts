@@ -1,4 +1,4 @@
-import { isString } from "@vex/core/shared/guards"
+import { isString } from "@vex/core/utils/guards"
 
 /** Matches the hrefs that get a favicon: absolute http(s) links. */
 const EXTERNAL_HTTP = /^https?:\/\//i

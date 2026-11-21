@@ -14,8 +14,9 @@ import {
   DeskStatus,
 } from "@vex/core/desk/schema"
 import { isNumber } from "@vex/core/utils/guards"
-import { DeskCardRow } from "@vex/server/database/user-hub"
 import { z } from "zod"
+
+import { DeskCardRow } from "../database/user-hub"
 
 const Sources = z.array(DeskSource)
 const Actions = z.array(DeskAction)

@@ -1,7 +1,8 @@
 import { QueryCache, QueryClient } from "@tanstack/react-query"
 import { createRouter as createTanStackRouter, isRedirect } from "@tanstack/react-router"
-import { SessionExpiredError } from "@vex/core/shared/failure"
+import { SessionExpiredError } from "@vex/core/utils/failure"
 
+import { RouteError } from "@/app/layout/route-error"
 import { forgetSession } from "@/shared/auth/session"
 import { signInRoute } from "@/shared/lib/return-to"
 import { viewTransitionTypes } from "@/shared/lib/screen-transition"
@@ -41,6 +42,8 @@ export function getRouter() {
     defaultPreloadStaleTime: 0,
     // Phones slide screens in and out like an app (`screen-transition.ts`, `index.css`).
     defaultViewTransition: { types: viewTransitionTypes },
+    // A page that throws fails in its own place, inside the shell; the root keeps its own.
+    defaultErrorComponent: RouteError,
   })
 
   return router

@@ -149,6 +149,7 @@ function harness(
       stop: (stopKey: string) => pilotTurns.stop(stopKey),
       cancel: () => pilotTurns.cancel(),
       forget: () => pilotTurns.forget(),
+      idle: () => pilotTurns.idle(),
     },
     advance: (ms: number) => {
       now += ms
@@ -421,4 +422,43 @@ test("a turn that lost the machine cannot extend its claim back over the new one
     leaseId: "lease-2",
     expiresAt: start + LEASE_MS,
   })
+})
+
+test("a turn the runner ends after the hub gave up frees the machine then", async () => {
+  let settle: ((settled: boolean) => void) | undefined
+  const run = harness({
+    run: (_runnerId, _turn, _bridge, _stopKey, lease) => {
+      lease.deliveryChanged(false)
+      settle = lease.deliveryChanged
+
+      return Promise.reject(new Error("The runner stopped answering"))
+    },
+  })
+
+  await run.turns.run(turn, bridge, "stop").catch(() => undefined)
+  expect(run.data.size).toBe(1)
+
+  // The runner's terminal message for the ended turn arrives.
+  settle?.(true)
+  await Bun.sleep(1)
+  expect(run.data.size).toBe(0)
+})
+
+test("a hello holding no turns drops a claim an evicted hub left behind", async () => {
+  const run = harness()
+
+  run.data.set("instabox-turn:runner-1", { leaseId: "old-hub", expiresAt: 10_000_000 })
+  await run.turns.idle()
+  expect(run.data.size).toBe(0)
+})
+
+test("a hello while a turn is starting leaves its claim alone", async () => {
+  const run = harness({ ready: false, patienceMs: 120 })
+  const starting = run.turns.run(turn, bridge, "stop").catch(() => undefined)
+
+  await Bun.sleep(10)
+  await run.turns.idle()
+  expect(run.data.size).toBe(1)
+  run.turns.stop("stop")
+  await starting
 })

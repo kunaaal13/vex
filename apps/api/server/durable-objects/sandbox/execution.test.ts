@@ -441,3 +441,33 @@ test("an unavailable diagnostics stream does not leak a rejected promise or the 
 
   expect(killed).toBe(true)
 })
+
+test("a login that cannot be saved never replaces the turn's own outcome", async () => {
+  const auth = "/home/agent/.codex/auth.json"
+  const login = { ...turn, credentials: { codexAuth: "login-1" } }
+
+  const container = fileContainer(async () => {
+    container.written.set(auth, "login-2")
+
+    return exitedCli()
+  })
+
+  const execution = new SandboxExecution(container, deliveries, async () => {
+    throw new Error("vault unavailable")
+  })
+
+  const failure = await execution
+    .runAcpTurn(login, bridge)
+    .then(() => "completed")
+    .catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))
+
+  expect(failure).not.toContain("vault unavailable")
+
+  // A later launch must not start with an unconfirmed login update.
+  const later = await execution
+    .runAcpTurn({ ...login, stopKey: "other:turn" }, bridge)
+    .catch((cause: unknown) => errorMessage(cause, "Unexpected failure"))
+
+  expect(later).toBe("Could not confirm the saved CLI sign-in. Try again.")
+  expect(container.written.get(auth)).toBe("login-2")
+})

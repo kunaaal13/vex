@@ -225,6 +225,11 @@ export const ChangesEvent = z.object({
   chatPatch: z.string(),
   truncated: z.literal(true).optional(),
   turnRef: CheckpointRef.optional(),
+  /**
+   * Nested git repositories in the folder, by path: checkpoints record only which commit each is
+   * on, so their files are neither diffed nor restored. Absent from older runners.
+   */
+  uncovered: z.array(z.string()).max(50).optional(),
 })
 
 export type ChangesEvent = z.infer<typeof ChangesEvent>
@@ -233,6 +238,8 @@ export type ChangesEvent = z.infer<typeof ChangesEvent>
 export const RestoreResult = z.object({
   restored: z.int().nonnegative(),
   removed: z.int().nonnegative(),
+  /** Nested git repositories the restore left as they were (see `ChangesEvent.uncovered`). */
+  uncovered: z.array(z.string()).max(50).optional(),
 })
 
 export type RestoreResult = z.infer<typeof RestoreResult>

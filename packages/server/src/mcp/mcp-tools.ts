@@ -10,7 +10,7 @@ import { z } from "zod"
 /** See bots, rooms, chats and the inbox. The wire name is part of existing OAuth grants. */
 export const READ_SCOPE = "kriyabot:read"
 
-/** Message bots and rooms, answer cards, run routines, as the user. */
+/** Message bots and rooms and run routines. Card decisions stay inside Vex. */
 export const ACT_SCOPE = "kriyabot:act"
 
 export const MCP_SCOPES = [READ_SCOPE, ACT_SCOPE] as const

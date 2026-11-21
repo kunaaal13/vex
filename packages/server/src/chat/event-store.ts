@@ -2,6 +2,7 @@ import type { AttachmentRef } from "@vex/core/attachments/schema"
 import { type CardChange, cardChangeFor } from "@vex/core/chat/cards"
 import type { EventRecord, LogEvent } from "@vex/core/chat/events"
 import { type MessageChange, messageChangeFor } from "@vex/core/chat/messages"
+import type { MessageOrigin } from "@vex/core/chat/provenance"
 import { isUndefined } from "@vex/core/utils/guards"
 import { EventRow, MessageRow, TurnRow } from "@vex/server/database/bot-agent"
 import { copyChatProject } from "@vex/server/projects/chat-project-store"
@@ -20,8 +21,8 @@ function applyToTable(storage: DurableObjectStorage, change: MessageChange): voi
 
       storage.sql.exec(
         `INSERT INTO messages
-          (thread_id, turn_id, role, text, status, first_seq, last_seq, attachments, speaker)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (thread_id, turn_id, role, text, status, first_seq, last_seq, attachments, speaker, origin)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         m.threadId,
         m.turnId,
         m.role,
@@ -31,6 +32,7 @@ function applyToTable(storage: DurableObjectStorage, change: MessageChange): voi
         m.lastSeq,
         m.attachments?.length ? JSON.stringify(m.attachments) : null,
         m.speaker ? JSON.stringify(m.speaker) : null,
+        m.origin ?? null,
       )
 
       break
@@ -142,19 +144,23 @@ export interface AdmittedTurn {
   titled: boolean
 }
 
-/** Creates the turn and first message atomically, consuming the queued item only on commit. */
+/**
+ * Creates the turn and first message atomically, consuming the queued item only on commit.
+ * `origin` records who put the message in the user's slot, for the permission gate; null for a
+ * queued row written before origins were recorded.
+ */
 export function admitUserTurn(
   storage: DurableObjectStorage,
   threadId: number,
   text: string,
   clientId: string,
   attachments: readonly AttachmentRef[],
-  options: { queuedId?: number; ownerAuthored?: boolean } = {},
+  origin: MessageOrigin | null = null,
+  queuedId?: number,
 ): AdmittedTurn {
-  const { queuedId, ownerAuthored } = options
   const message: Extract<LogEvent, { type: "user_msg" }> = { type: "user_msg", text, clientId }
 
-  if (ownerAuthored) message.ownerAuthored = true
+  if (origin) message.origin = origin
 
   if (attachments.length > 0) message.attachments = [...attachments]
 
@@ -245,7 +251,7 @@ export function branchThread(storage: DurableObjectStorage, input: BranchCut) {
           ? {
               ...record.event,
               clientId: `branch:${threadId}:${record.seq}`,
-              ownerAuthored: undefined,
+              origin: record.event.origin === "user" ? undefined : record.event.origin,
             }
           : record.event
 

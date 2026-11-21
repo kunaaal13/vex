@@ -1,5 +1,5 @@
 import type { Bot, UpdateBotInput } from "@vex/core/bots/schema"
-import { isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 
 /** One named sub-group of the sidebar's Bots list. */
 export interface RosterSection {

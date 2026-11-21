@@ -5,8 +5,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { describeFailure, SessionExpiredError } from "@vex/core/shared/failure"
-import { isString, isUndefined } from "@vex/core/shared/guards"
+import { describeFailure, SessionExpiredError } from "@vex/core/utils/failure"
+import { isString, isUndefined } from "@vex/core/utils/guards"
 
 import { returnTo, signInRoute } from "@/shared/lib/return-to"
 import { LASTING_TOAST, toast } from "@/shared/ui/toast"

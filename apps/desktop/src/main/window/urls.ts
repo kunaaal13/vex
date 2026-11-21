@@ -29,17 +29,24 @@ export const LAUNCH_CHALLENGE_HEADER = "x-vex-challenge"
 export const LAUNCH_PROOF_HEADER = "x-vex-proof"
 
 /**
- * Vex's API origin, from `--url <origin>`, `KRIYABOT_URL`, or the URL baked in at build time, in
- * that order. Always an origin, with no path or trailing slash.
+ * Vex's API origin, from `--url <origin>`, `VEX_URL` / `KRIYABOT_URL`, or the URL baked in at build
+ * time, in that order. Always an origin, with no path or trailing slash. A packaged app takes an
+ * override only over HTTPS (one that is not is skipped), so its session never travels in the clear.
  */
 export function resolveAppUrl(input: {
   argv: readonly string[]
   env: string | undefined
   baked: string | undefined
+  packaged?: boolean
 }): string {
   const index = input.argv.indexOf("--url")
   const fromArgs = index === -1 ? undefined : input.argv[index + 1]
-  const raw = fromArgs ?? input.env ?? input.baked ?? DEV_APP_URL
+  const allowed = (raw: string | undefined) =>
+    raw !== undefined &&
+    URL.canParse(raw) &&
+    (!input.packaged || new URL(raw).protocol === "https:")
+  const override = [fromArgs, input.env].find(allowed)
+  const raw = override ?? input.baked ?? DEV_APP_URL
 
   return new URL(raw).origin
 }

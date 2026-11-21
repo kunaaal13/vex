@@ -127,6 +127,13 @@
       "when": 1795209060369,
       "tag": "0017_github-ci-job-credentials",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1795232071758,
+      "tag": "0018_auth-lookup-indexes",
+      "breakpoints": true
     }
   ]
 }

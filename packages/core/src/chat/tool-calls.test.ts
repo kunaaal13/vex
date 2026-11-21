@@ -45,6 +45,39 @@ const call = (callId: string, extra: Partial<ToolCallView> = {}): ToolCallView =
   ...extra,
 })
 
+/** A stored event on thread 1, turn 1, at `at`. */
+const timedRecord = (seq: number, at: number, event: EventRecord["event"]): EventRecord => ({
+  seq,
+  threadId: 1,
+  turnId: 1,
+  at,
+  event,
+})
+
+/** A stored event on thread 1, turn 1, timed by its seq. */
+const record = (seq: number, event: EventRecord["event"]): EventRecord =>
+  timedRecord(seq, seq, event)
+
+/** A `react` call's start and end: `emoji` on the message at `target`. */
+const react = (seq: number, callId: string, target: number, emoji: string) => [
+  record(seq, { type: "tool_start", callId, name: "react", input: { emoji } }),
+  record(seq + 1, {
+    type: "tool_end",
+    callId,
+    output: "Reacted",
+    ok: true,
+    reaction: { seq: target, emoji },
+  }),
+]
+
+/** One finished step of a run, as the activity summary reads it. */
+const step = (name: string, kind: ToolCallView["kind"], status: ToolCallView["status"] = "ok") => ({
+  name,
+  kind,
+  status,
+  diffs: [],
+})
+
 test("a subagent's calls nest under its call, which reports its status", () => {
   const agent = call("agent", { subagent: { task: "Find the bug" } })
   const steps = [call("a", { parentCallId: "agent" }), call("b", { parentCallId: "agent" })]
@@ -66,18 +99,10 @@ test("a subagent's calls nest under its call, which reports its status", () => {
 })
 
 test("tool events fold into a call with its subagent task and times", () => {
-  const record = (seq: number, at: number, event: EventRecord["event"]): EventRecord => ({
-    seq,
-    threadId: 1,
-    turnId: 1,
-    at,
-    event,
-  })
-
   const calls = [
-    record(1, 1000, { type: "tool_start", callId: "x", name: "Task", input: {} }),
-    record(2, 1100, { type: "subagent", callId: "x", task: "Map the repo" }),
-    record(3, 5000, { type: "tool_end", callId: "x", output: "done", ok: true }),
+    timedRecord(1, 1000, { type: "tool_start", callId: "x", name: "Task", input: {} }),
+    timedRecord(2, 1100, { type: "subagent", callId: "x", task: "Map the repo" }),
+    timedRecord(3, 5000, { type: "tool_end", callId: "x", output: "done", ok: true }),
   ].reduce<readonly ToolCallView[]>(reduceToolCalls, [])
 
   expect(calls[0]).toMatchObject({
@@ -90,25 +115,6 @@ test("tool events fold into a call with its subagent task and times", () => {
 })
 
 test("reactions land on user messages by seq, the latest one winning", () => {
-  const record = (seq: number, event: EventRecord["event"]): EventRecord => ({
-    seq,
-    threadId: 1,
-    turnId: 1,
-    at: seq,
-    event,
-  })
-
-  const react = (seq: number, callId: string, target: number, emoji: string) => [
-    record(seq, { type: "tool_start", callId, name: "react", input: { emoji } }),
-    record(seq + 1, {
-      type: "tool_end",
-      callId,
-      output: "Reacted",
-      ok: true,
-      reaction: { seq: target, emoji },
-    }),
-  ]
-
   const calls = [
     ...react(2, "a", 1, "👍"),
     ...react(6, "b", 5, "🎉"),
@@ -122,25 +128,14 @@ test("reactions land on user messages by seq, the latest one winning", () => {
 })
 
 test("a run of calls reads as what was done, in order", () => {
-  const call = (
-    name: string,
-    kind: ToolCallView["kind"],
-    status: ToolCallView["status"] = "ok",
-  ) => ({
-    name,
-    kind,
-    status,
-    diffs: [],
-  })
-
   expect(
     summarizeActivity(
       [
-        call("Read a.ts", "read"),
-        call("Read b.ts", "read"),
-        { ...call("`bun test`", "execute", "failed"), output: "1 test failed: the flaky one" },
-        call("web_fetch", null),
-        call("linear__create_issue", null),
+        step("Read a.ts", "read"),
+        step("Read b.ts", "read"),
+        { ...step("`bun test`", "execute", "failed"), output: "1 test failed: the flaky one" },
+        step("web_fetch", null),
+        step("linear__create_issue", null),
       ],
       (name) => name.replace("__", " · "),
     ),
@@ -165,14 +160,14 @@ test("a failure's reason is plain words, and never a JSON body", () => {
 test("edits count distinct files and name the file", () => {
   const created = { path: "demo/notes.md", oldText: null, newText: "a" }
   const edited = { path: "demo/notes.md", oldText: "a", newText: "b" }
-  const call = (diffs: (typeof created | typeof edited)[]) => ({
+  const edit = (diffs: (typeof created | typeof edited)[]) => ({
     name: "Editing files",
     kind: "edit" as const,
     status: "ok" as const,
     diffs,
   })
 
-  expect(summarizeActivity([call([created]), call([edited])], (name) => name)).toBe("Edited 1 file")
+  expect(summarizeActivity([edit([created]), edit([edited])], (name) => name)).toBe("Edited 1 file")
   expect(editLabel([created])).toBe("Created notes.md")
   expect(editLabel([edited])).toBe("Edited notes.md")
 })

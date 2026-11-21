@@ -105,7 +105,11 @@ export const GuestOpinionInput = z.object({
 export type GuestOpinionInput = z.infer<typeof GuestOpinionInput>
 
 /** The guest's answer to one round. */
-export const GuestOpinion = z.object({ text: z.string() })
+export const GuestOpinion = z.object({
+  text: z.string(),
+  /** This round was asked already and its turn is still running: the first ask gets the answer. */
+  running: z.boolean().optional(),
+})
 
 export type GuestOpinion = z.infer<typeof GuestOpinion>
 

@@ -6,6 +6,7 @@ import {
 } from "@vex/core/protocol/runner"
 import { errorMessage } from "@vex/core/utils/errors"
 import { hasKey, isFn, isString } from "@vex/core/utils/guards"
+import type { z } from "zod"
 
 import { runnerAuthorization, type RunnerConfig } from "../config"
 import type { RunnerLog } from "../log"
@@ -43,6 +44,18 @@ export interface ConnectionHandlers {
   disabled?: () => void
   /** The hub welcomed a socket (true) or the socket went away (false). */
   attached?: (attached: boolean) => void
+}
+
+/**
+ * Why a hub message did not parse, for the log: its `type` and the first schema issue (path and
+ * message), never the message's values, which can carry prompts and tokens. Pure.
+ */
+export function unparsedReason(json: unknown, error: z.ZodError): string {
+  const type = hasKey(json, "type") && isString(json.type) ? json.type.slice(0, 60) : "unknown"
+  const issue = error.issues[0]
+  const where = issue?.path.length ? issue.path.join(".") : "(root)"
+
+  return `${type} (${where}: ${issue?.message ?? "invalid"})`
 }
 
 /**
@@ -210,12 +223,18 @@ export class RunnerConnection {
       try {
         json = JSON.parse(raw)
       } catch {
+        this.log.error("Ignored a message from Vex that is not JSON")
+
         return
       }
 
       const parsed = ToRunner.safeParse(json)
 
-      if (!parsed.success) return
+      if (!parsed.success) {
+        this.log.error(`Ignored a message from Vex: ${unparsedReason(json, parsed.error)}`)
+
+        return
+      }
 
       const message = parsed.data
 

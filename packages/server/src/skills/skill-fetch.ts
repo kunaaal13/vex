@@ -15,7 +15,11 @@ import {
   SkillSourceError,
   skillSource,
 } from "@vex/core/skills/skill-ref"
+import { errorMessage } from "@vex/core/utils/errors"
 import { isArray, isObject, isString } from "@vex/core/utils/guards"
+
+import { gunzipBounded, readBoundedBytes, readBoundedText } from "../lib/bounded-body"
+import { fetchBounded, type HopCheck, publicHop } from "../lib/bounded-fetch"
 
 /** Largest archive read, after decompressing. */
 const MAX_ARCHIVE_BYTES = 48 * 1024 * 1024
@@ -32,67 +36,37 @@ export interface SkillBundle {
   skills: FoundSkill[]
 }
 
-interface ByteReader {
-  read(): Promise<
-    { done: true; value?: Uint8Array | undefined } | { done: false; value: Uint8Array }
-  >
-}
+/** One request to a skill source: the whole exchange ends after this long. */
+const FETCH_TIMEOUT_MS = 20_000
 
-/** Copies a byte stream into a writer, closing it at the end and aborting it on a failure. */
-async function feed(
-  source: ByteReader,
-  sink: WritableStreamDefaultWriter<BufferSource>,
-): Promise<void> {
-  try {
-    for (;;) {
-      const { done, value } = await source.read()
+/** A GitHub archive download, body included, ends after this long. */
+const ARCHIVE_TIMEOUT_MS = 60_000
 
-      if (done) break
+/** Site skills fetched at once; Workers queue past six open connections anyway. */
+const SITE_PARALLEL = 6
 
-      await sink.write(new Uint8Array(value))
-    }
+/** Largest index or single skill file read from a site. */
+const MAX_SITE_FILE_BYTES = 4 * 1024 * 1024
 
-    await sink.close()
-  } catch (cause) {
-    await sink.abort(cause).catch(() => undefined)
-  }
-}
+const archiveTooLarge = () => new SkillSourceError("That archive is too large to read.")
 
 /** Decompresses a gzip stream, stopping past `MAX_ARCHIVE_BYTES`. */
-async function gunzip(body: ReadableStream<Uint8Array>): Promise<Uint8Array> {
-  const gzip = new DecompressionStream("gzip")
-  const reader = gzip.readable.getReader()
+function gunzip(body: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+  return gunzipBounded(body, MAX_ARCHIVE_BYTES, archiveTooLarge)
+}
 
-  // Feeds the download in; a broken download aborts the decompressor, which the reads below see.
-  void feed(body.getReader(), gzip.writable.getWriter())
-  const chunks: Uint8Array[] = []
-  let total = 0
-
-  for (;;) {
-    const { done, value } = await reader.read()
-
-    if (done) break
-
-    total += value.length
-
-    if (total > MAX_ARCHIVE_BYTES) {
-      await reader.cancel()
-
-      throw new SkillSourceError("That archive is too large to read.")
-    }
-
-    chunks.push(value)
+/** GitHub archives come from codeload only; a redirect anywhere else is refused. */
+const codeloadHop: HopCheck = async (url) => {
+  if (new URL(url).origin !== "https://codeload.github.com") {
+    throw new SkillSourceError("GitHub redirected the download somewhere else.")
   }
 
-  const out = new Uint8Array(total)
-  let at = 0
+  return url
+}
 
-  for (const chunk of chunks) {
-    out.set(chunk, at)
-    at += chunk.length
-  }
-
-  return out
+/** A site URL fetched with a deadline, every redirect hop checked against private networks. */
+function siteFetch(url: string): Promise<Response> {
+  return fetchBounded(url, {}, { timeoutMs: FETCH_TIMEOUT_MS, checkHop: publicHop })
 }
 
 /**
@@ -102,8 +76,12 @@ async function gunzip(body: ReadableStream<Uint8Array>): Promise<Uint8Array> {
 async function fetchGithub(ref: GithubSkillRef, version: string | null): Promise<SkillBundle> {
   const at = version ?? ref.ref ?? "HEAD"
 
-  const response = await fetch(
+  const response = await fetchBounded(
     `https://codeload.github.com/${ref.owner}/${ref.repo}/tar.gz/${encodeURIComponent(at)}`,
+    {},
+    // Codeload answers a branch with a redirect to its commit, on its own host. An archive can be
+    // tens of megabytes, so it gets longer than one site file.
+    { timeoutMs: ARCHIVE_TIMEOUT_MS, checkHop: codeloadHop },
   )
 
   if (response.status === 404) {
@@ -158,11 +136,16 @@ async function fetchIndex(
   for (const base of bases) {
     for (const dir of ["agent-skills", "skills"]) {
       const indexUrl = `${base}/.well-known/${dir}/index.json`
-      const response = await fetch(indexUrl).catch(() => null)
+      const response = await siteFetch(indexUrl).catch(() => null)
 
-      if (!response?.ok) continue
+      if (!response?.ok) {
+        void response?.body?.cancel().catch(() => undefined)
+        continue
+      }
 
-      const index: unknown = await response.json().catch(() => null)
+      const index = await readBoundedText(response, MAX_SITE_FILE_BYTES)
+        .then((text): unknown => JSON.parse(text))
+        .catch(() => null)
 
       // Indexes from before schema 0.2 had no digests, so nothing in them could be checked.
       if (isObject(index) && isString(index.$schema) && isArray(index.skills)) {
@@ -176,12 +159,21 @@ async function fetchIndex(
 
 /** One skill from a site, refused unless it matches the digest the index publishes. */
 async function fetchSiteSkill(entry: IndexEntry, indexUrl: string): Promise<FoundSkill | null> {
-  const response = await fetch(new URL(entry.url, indexUrl))
+  const response = await siteFetch(new URL(entry.url, indexUrl).href).catch((cause: unknown) => {
+    throw new SkillSourceError(`${entry.name}: ${errorMessage(cause, "the site did not answer")}.`)
+  })
 
-  if (!response.ok)
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => undefined)
+
     throw new SkillSourceError(`${entry.name}: the site answered ${response.status}.`)
+  }
 
-  const bytes = new Uint8Array(await response.arrayBuffer())
+  const bytes = await readBoundedBytes(
+    response,
+    MAX_SITE_FILE_BYTES,
+    () => new SkillSourceError(`${entry.name} is too large to read.`),
+  )
 
   if (`sha256:${await sha256(bytes)}` !== entry.digest) {
     throw new SkillSourceError(
@@ -229,9 +221,14 @@ async function fetchSite(ref: SiteSkillRef): Promise<SkillBundle> {
     )
   }
 
-  const found = await Promise.all(
-    entries.slice(0, MAX_SITE_SKILLS).map(async (entry) => fetchSiteSkill(entry, index.indexUrl)),
-  )
+  const picked = entries.slice(0, MAX_SITE_SKILLS)
+  const found: (FoundSkill | null)[] = []
+
+  for (let start = 0; start < picked.length; start += SITE_PARALLEL) {
+    const batch = picked.slice(start, start + SITE_PARALLEL)
+
+    found.push(...(await Promise.all(batch.map((entry) => fetchSiteSkill(entry, index.indexUrl)))))
+  }
 
   const skills = found.filter((skill) => skill !== null)
 

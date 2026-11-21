@@ -57,6 +57,8 @@ import { fetchSkillBundle } from "@vex/server/skills/skill-fetch"
 import { openWithAny, seal } from "@vex/server/vault/sealing"
 import { type AddMcpServerOptions, type Agent, type AgentMcpOAuthProvider } from "agents"
 
+import { agentMcpOAuthProvider } from "./mcp-oauth-provider"
+
 /** One connected server, remote or native, as the hub reports it. */
 interface ConnectorServer {
   name: string
@@ -538,10 +540,7 @@ export class HubConnectors {
       keys: () => this.deps.openingKeys(),
     })
 
-    // SAFETY: it is the SDK's own provider class; the one mismatch is `clientMetadataUrl`, typed
-    // `string | undefined` by the SDK and optional in its interface, which this repo's
-    // exactOptionalPropertyTypes reads strictly. It is never set here, and the SDK checks for it.
-    return provider as AgentMcpOAuthProvider
+    return agentMcpOAuthProvider(provider)
   }
 
   // ── Fixed-client sign-ins (Google's Workspace servers) ─────────────────

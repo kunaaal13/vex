@@ -5,7 +5,7 @@
 
 import { Radio as RadioPrimitive } from "@base-ui/react/radio"
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group"
-import { isNonEmptyString } from "@vex/core/shared/guards"
+import { isNonEmptyString } from "@vex/core/utils/guards"
 import { cn } from "cn"
 
 /** Track holding the segments; exactly one stays selected. Name it with `aria-label`. */

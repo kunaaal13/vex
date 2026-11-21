@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 
-import { cleanup, render } from "@testing-library/react"
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react"
 
 import { Markdown } from "./markdown"
 
@@ -72,4 +72,43 @@ test("a code block has wrap and copy buttons in its header", () => {
 
   expect(header?.querySelector('[data-vex-code="wrap"]')).not.toBeNull()
   expect(header?.querySelector('[data-vex-code="copy"]')).not.toBeNull()
+})
+
+test("an image from another site waits for the reader, naming its host", async () => {
+  const view = render(<Markdown text="![Chart](https://tracker.example/pixel.png)" />)
+  const open = await view.findByRole("link", { name: "Open image" })
+
+  expect(view.container.querySelector('img[src^="https://tracker.example"]')).toBeNull()
+  expect(view.container.textContent).toContain("tracker.example")
+  expect(open.getAttribute("href")).toBe("https://tracker.example/pixel.png")
+})
+
+test("an image the app serves itself shows at once", async () => {
+  const view = render(<Markdown text="![Plot](/api/attachments/plot.png)" />)
+
+  await view.findByRole("img", { name: "Plot" })
+  expect(view.container.querySelector('img[src="/api/attachments/plot.png"]')).not.toBeNull()
+})
+
+test("a link's site icon is not fetched until the reader points at the link", async () => {
+  const requested: string[] = []
+  const RealImage = globalThis.Image
+
+  // The favicon probe loads through `new Image()`; record what it would fetch.
+  globalThis.Image = class extends RealImage {
+    override set src(value: string) {
+      requested.push(value)
+    }
+  }
+
+  try {
+    const view = render(<Markdown text="See [the docs](https://docs.example/start)" />)
+    const link = await view.findByRole("link", { name: /the docs/ })
+
+    expect(requested).toEqual([])
+    fireEvent.pointerEnter(link)
+    await waitFor(() => expect(requested).toEqual(["/api/site-favicon?domain=docs.example"]))
+  } finally {
+    globalThis.Image = RealImage
+  }
 })

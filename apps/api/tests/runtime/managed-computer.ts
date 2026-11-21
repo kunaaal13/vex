@@ -13,6 +13,11 @@ const MACHINE = "m_runtime_fixture"
 const KEY = "ibk_fixture_never_a_credential"
 const Operation = (id: string) => ({ id, machineId: MACHINE, state: "succeeded", error: null })
 
+/** Pairing before the fixture runner exists. */
+async function runnerNotReady(_token: string): Promise<void> {
+  throw new Error("Runner fixture is not ready")
+}
+
 /** Uses the real account socket, runner transport and durable storage with an isolated provider fixture. */
 export async function checkManagedComputer(directory: string) {
   let provisioned = 0
@@ -23,9 +28,7 @@ export async function checkManagedComputer(directory: string) {
   const finishRemoval = Promise.withResolvers<void>()
   const firstSetup = Promise.withResolvers<void>()
   const finishFirstSetup = Promise.withResolvers<void>()
-  let pair = async (_token: string): Promise<void> => {
-    throw new Error("Runner fixture is not ready")
-  }
+  let pair = runnerNotReady
   const { mf, worker, db, outbound } = await startWorker(directory, {
     plan: "plan_cloud_fixture",
     reply: "Cloud fixture",

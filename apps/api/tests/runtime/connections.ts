@@ -708,13 +708,15 @@ export async function checkConnections(directory: string) {
 
       assert.equal(saved.success, true, saved.error ?? "RPC failed")
       assert.equal(listed.success, true, listed.error ?? "RPC failed")
-      const ids = ModelInfo.array()
-        .parse(listed.result)
-        .map((model) => model.id)
+      const ids = new Set(
+        ModelInfo.array()
+          .parse(listed.result)
+          .map((model) => model.id),
+      )
 
-      assert.ok(ids.includes(provider.model))
+      assert.ok(ids.has(provider.model))
 
-      if (provider.id === "opencode-zen") assert.ok(!ids.includes("free-model"))
+      if (provider.id === "opencode-zen") assert.ok(!ids.has("free-model"))
     }
 
     const roster = await callSocket(hub, crypto.randomUUID(), "listBots")

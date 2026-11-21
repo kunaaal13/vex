@@ -28,7 +28,7 @@ export async function mcpMessage(
   const { turnId } = await send(
     host,
     { threadId, text: input.text, clientId: input.clientId },
-    "automation",
+    "mcp",
   )
 
   if (turnId === null) return { threadId, reply: null, status: "queued" }

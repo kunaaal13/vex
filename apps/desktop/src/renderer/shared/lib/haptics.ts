@@ -1,4 +1,4 @@
-import { hasKey } from "@vex/core/shared/guards"
+import { hasKey } from "@vex/core/utils/guards"
 
 /**
  * A short tap of the phone's vibration motor, for a button that commits something (send, Allow,

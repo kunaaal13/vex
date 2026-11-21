@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { type AcpTurn, runAcpTurn, TurnSteer } from "./acp-client"
+import { type AcpTurn, runAcpTurn, STOPPED_BEFORE_PROMPT, TurnSteer } from "./acp-client"
 
 /** A fake ACP agent over in-memory streams: answers every request, refusing `session/set_mode`. */
 function refusingAgent(methods: string[]) {
@@ -360,4 +360,256 @@ test("a redelivered turn with no session to read back fails as unsure", async ()
 
   expect(String(failure)).toContain("could not tell")
   expect(methods).not.toContain("session/prompt")
+})
+
+/** Counts the listeners added to `signal` and not removed since; read it with the returned getter. */
+function countListeners(signal: AbortSignal): () => number {
+  let listening = 0
+  const add = signal.addEventListener.bind(signal)
+  const remove = signal.removeEventListener.bind(signal)
+
+  signal.addEventListener = (...args: Parameters<AbortSignal["addEventListener"]>) => {
+    listening++
+    add(...args)
+  }
+
+  signal.removeEventListener = (...args: Parameters<AbortSignal["removeEventListener"]>) => {
+    listening--
+    remove(...args)
+  }
+
+  return () => listening
+}
+
+/** A fake ACP agent that reads every request and never answers one. */
+function silentAgent() {
+  const stdout = new ReadableStream<Uint8Array>({ start: () => {} })
+  const stdin = new WritableStream<Uint8Array>({ write: () => {} })
+
+  return { stdin, stdout }
+}
+
+test("Stop ends a turn whose CLI never answers initialize, and leaves no listener behind", async () => {
+  const stop = new AbortController()
+  const listening = countListeners(stop.signal)
+
+  const turn = runAcpTurn(
+    silentAgent(),
+    {
+      cwd: "/tmp",
+      model: "default",
+      text: "hi",
+      persona: "",
+      transcript: "",
+      resumeCursor: null,
+      mcpServers: [],
+    },
+    { event: () => undefined, permission: async () => false },
+    stop.signal,
+  ).then(
+    () => null,
+    (cause: unknown) => String(cause),
+  )
+
+  setTimeout(() => stop.abort(), 20)
+
+  expect(await turn).toContain(STOPPED_BEFORE_PROMPT)
+  expect(listening()).toBe(0)
+})
+
+/** A fake ACP agent that asks permission `asks` times during the prompt, then ends it. */
+function askingAgent(asks: number) {
+  const encoder = new TextEncoder()
+  const decoder = new TextDecoder()
+  let output: ReadableStreamDefaultController<Uint8Array> | null = null
+  let promptId = 0
+  let asked = 0
+
+  const send = (message: object) => output?.enqueue(encoder.encode(`${JSON.stringify(message)}\n`))
+  const ask = () => {
+    asked++
+    send({
+      jsonrpc: "2.0",
+      id: 1000 + asked,
+      method: "session/request_permission",
+      params: {
+        sessionId: "s1",
+        toolCall: { toolCallId: `call-${asked}`, title: "Edit a file", kind: "edit" },
+        options: [
+          { optionId: "allow", name: "Allow", kind: "allow_once" },
+          { optionId: "reject", name: "Reject", kind: "reject_once" },
+        ],
+      },
+    })
+  }
+
+  const stdout = new ReadableStream<Uint8Array>({
+    start(controller) {
+      output = controller
+    },
+  })
+
+  const stdin = new WritableStream<Uint8Array>({
+    write(bytes) {
+      for (const line of decoder.decode(bytes).split("\n").filter(Boolean)) {
+        const message: { id?: number; method?: string } = JSON.parse(line)
+
+        if (message.method === undefined) {
+          // The client's answer to an ask: ask again, or end the prompt.
+          if (asked < asks) ask()
+          else send({ jsonrpc: "2.0", id: promptId, result: { stopReason: "end_turn" } })
+
+          continue
+        }
+
+        if (message.id === undefined) continue
+
+        if (message.method === "session/prompt") {
+          promptId = message.id
+          ask()
+
+          continue
+        }
+
+        const result =
+          message.method === "session/new"
+            ? { sessionId: "s1" }
+            : { protocolVersion: 1, agentCapabilities: {} }
+
+        send({ jsonrpc: "2.0", id: message.id, result })
+      }
+    },
+  })
+
+  return { stdin, stdout }
+}
+
+test("each permission ask stops listening for Stop once it is answered", async () => {
+  const stop = new AbortController()
+  const listening = countListeners(stop.signal)
+
+  const result = await runAcpTurn(
+    askingAgent(5),
+    {
+      cwd: "/tmp",
+      model: "default",
+      text: "hi",
+      persona: "",
+      transcript: "",
+      resumeCursor: null,
+      mcpServers: [],
+    },
+    { event: () => undefined, permission: async () => true },
+    stop.signal,
+  )
+
+  expect(result.stopReason).toBe("end_turn")
+  expect(listening()).toBe(0)
+})
+
+/** A fake ACP agent that starts one gateway-titled call during the prompt and asks to run it. */
+function gatewayCallAgent(tool: string) {
+  const encoder = new TextEncoder()
+  const decoder = new TextDecoder()
+  let output: ReadableStreamDefaultController<Uint8Array> | null = null
+  let promptId = 0
+
+  const send = (message: object) => output?.enqueue(encoder.encode(`${JSON.stringify(message)}\n`))
+
+  const stdout = new ReadableStream<Uint8Array>({
+    start(controller) {
+      output = controller
+    },
+  })
+
+  const stdin = new WritableStream<Uint8Array>({
+    write(bytes) {
+      for (const line of decoder.decode(bytes).split("\n").filter(Boolean)) {
+        const message: { id?: number; method?: string } = JSON.parse(line)
+
+        if (message.method === undefined) {
+          send({ jsonrpc: "2.0", id: promptId, result: { stopReason: "end_turn" } })
+
+          continue
+        }
+
+        if (message.id === undefined) continue
+
+        if (message.method === "session/prompt") {
+          promptId = message.id
+          send({
+            jsonrpc: "2.0",
+            method: "session/update",
+            params: {
+              sessionId: "s1",
+              update: {
+                sessionUpdate: "tool_call",
+                toolCallId: "gw-1",
+                title: `mcp__kriyabot__${tool}`,
+                kind: "other",
+              },
+            },
+          })
+          send({
+            jsonrpc: "2.0",
+            id: 2000,
+            method: "session/request_permission",
+            params: {
+              sessionId: "s1",
+              toolCall: { toolCallId: "gw-1" },
+              options: [
+                { optionId: "allow", name: "Allow", kind: "allow_once" },
+                { optionId: "reject", name: "Reject", kind: "reject_once" },
+              ],
+            },
+          })
+
+          continue
+        }
+
+        const result =
+          message.method === "session/new"
+            ? { sessionId: "s1" }
+            : { protocolVersion: 1, agentCapabilities: {} }
+
+        send({ jsonrpc: "2.0", id: message.id, result })
+      }
+    },
+  })
+
+  return { stdin, stdout }
+}
+
+/** Whether a gateway call naming `tool` reaches the permission card. */
+const reachesGate = async (tool: string) => {
+  let reachedGate = false
+
+  await runAcpTurn(
+    gatewayCallAgent(tool),
+    {
+      cwd: "/tmp",
+      model: "default",
+      text: "hi",
+      persona: "",
+      transcript: "",
+      resumeCursor: null,
+      mcpServers: [],
+      gatewayTools: ["memory_write"],
+    },
+    {
+      event: () => undefined,
+      permission: async () => {
+        reachedGate = true
+
+        return false
+      },
+    },
+  )
+
+  return reachedGate
+}
+
+test("a gateway tool title is not an approval for a CLI action", async () => {
+  expect(await reachesGate("memory_write")).toBe(true)
+  expect(await reachesGate("unlisted_fixture_tool")).toBe(true)
 })

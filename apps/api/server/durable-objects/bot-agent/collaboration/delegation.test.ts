@@ -1,7 +1,7 @@
 import { afterEach, expect, mock, test } from "bun:test"
 
 import type { BotAnswerInput } from "@vex/core/chat/delegation-schema"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { BOT_AGENT_MIGRATIONS } from "@vex/server/database/bot-agent"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"
@@ -20,7 +20,7 @@ await mock.module("agents", () => ({
   getAgentByName: async (namespace: { get(name: string): unknown }, name: string) =>
     namespace.get(name),
 }))
-const { botAnswer, botRequest, runBotRequest } = await import("./delegation")
+const { botAnswer, botRequest, deliverAnswer, runBotRequest } = await import("./delegation")
 
 const request = { from: { id: 1, name: "Sender" }, taskId: "test-task", text: "fixture", hops: 0 }
 const id = "1:test-task"
@@ -47,13 +47,17 @@ function fixture(
   const schedules: string[] = []
   const answers: string[] = []
   const turns: string[] = []
+  const deferred: Promise<unknown>[] = []
   const started = Promise.withResolvers<void>()
   const finished = Promise.withResolvers<BackgroundTurn>()
   const host: BotHost = {
     name: "fixture:2",
     // SAFETY: synthetic DO namespaces supply only the RPCs this test calls; no files or network.
     env: {
-      USER_HUB: stub(() => ({ getBot: async () => ({ paused: await paused() }) })),
+      USER_HUB: stub(() => ({
+        getBot: async () => ({ paused: await paused() }),
+        hasBot: async () => true,
+      })),
       BOT_AGENT: stub((name) => ({
         botAnswer: async (answer: BotAnswerInput) => {
           await receive?.(name, answer)
@@ -77,7 +81,9 @@ function fixture(
     getConnections: () => {
       throw new Error("Unexpected connections")
     },
-    waitUntil: () => {},
+    waitUntil: (promise) => {
+      deferred.push(promise)
+    },
     runTurn: async () => {
       throw new Error("Unexpected foreground turn")
     },
@@ -93,7 +99,7 @@ function fixture(
   cleanup.push(close)
   applyMigrations(storage, BOT_AGENT_MIGRATIONS)
 
-  return { host, schedules, answers, turns, started, finished }
+  return { host, schedules, answers, turns, started, finished, deferred }
 }
 
 test("duplicate bot request callbacks admit and settle only one background turn", async () => {
@@ -111,7 +117,7 @@ test("duplicate bot request callbacks admit and settle only one background turn"
     return check.promise
   }
 
-  const { host, answers, turns, started, finished } = fixture(async () => false)
+  const { host, answers, turns, started, finished, deferred } = fixture(async () => false)
 
   await botRequest(host, request)
   const first = runBotRequest(host, { id })
@@ -127,6 +133,7 @@ test("duplicate bot request callbacks admit and settle only one background turn"
 
   finished.resolve({ status: "stop_unconfirmed", reply: "test interruption" })
   await first
+  await Promise.all(deferred)
   await runBotRequest(host, { id })
   expect(answers).toEqual(["blocked"])
 })
@@ -187,7 +194,7 @@ test("terminal answer retries the same request after a transport failure or lost
   for (let count = 2; count <= 3; count++) {
     // Advance the row's retry time rather than touching the clock or sleeping in an offline test.
     host.storage.sql.exec("UPDATE bot_requests SET answer_due_at = 0")
-    await runBotRequest(host, { id })
+    await deliverAnswer(host, { id })
     expect(attempts).toHaveLength(count)
   }
 
@@ -207,8 +214,8 @@ test("terminal answer retries the same request after a transport failure or lost
   expect(requester.host.storage.sql.exec("SELECT status FROM delegations").one()).toEqual({
     status: "blocked",
   })
-  expect(host.storage.sql.exec("SELECT status, answer_payload FROM bot_requests").one()).toEqual({
+  expect(host.storage.sql.exec("SELECT status, answer FROM bot_requests").one()).toEqual({
     status: "done",
-    answer_payload: null,
+    answer: null,
   })
 })

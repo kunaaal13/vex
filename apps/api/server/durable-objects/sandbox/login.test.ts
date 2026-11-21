@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 
 import type { LoginPrompt } from "@vex/core/engines/cli-login"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 
 import { type DeviceLoginAttempt, SandboxLogin } from "./login"
 

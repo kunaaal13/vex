@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process"
 import { hostname } from "node:os"
 
 import type { DesktopRunnerStatus } from "@vex/core/protocol/desktop"
+import { errorMessage } from "@vex/core/utils/errors"
 import type { AdapterLauncher } from "@vex/runner/adapter"
 import type { RunnerConfig } from "@vex/runner/config"
 import { createGuard } from "@vex/runner/guard"
@@ -178,7 +179,15 @@ export class RunnerHost {
         this.report()
       },
       onRemoved: () => {
-        clearPairing()
+        // The pairing no longer works either way; a file that cannot be removed is only logged.
+        try {
+          clearPairing()
+        } catch (cause) {
+          this.options.log.error(
+            `Could not forget the removed pairing: ${errorMessage(cause, "unknown error")}`,
+          )
+        }
+
         this.runner = null
         this.config = null
         this.notice = REMOVED_NOTICE

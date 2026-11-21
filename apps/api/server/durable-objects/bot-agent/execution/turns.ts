@@ -87,6 +87,10 @@ import { attachmentKey } from "@vex/server/attachments/store"
 import { roleOf } from "@vex/server/auth/accounts"
 import { mintTurnToken, TURN_TOKEN_TTL_MS } from "@vex/server/auth/turn-token"
 import { openCards } from "@vex/server/chat/card-queries"
+import {
+  legacyAllowedActionClasses,
+  legacyBlockedActionClasses,
+} from "@vex/server/chat/consent-store"
 import { interruptOpenTurns } from "@vex/server/chat/event-store"
 import {
   clientIdOfTurn,
@@ -96,10 +100,6 @@ import {
   threadToolEvents,
   turnOfClientId,
 } from "@vex/server/chat/history-store"
-import {
-  legacyAllowedActionClasses,
-  legacyBlockedActionClasses,
-} from "@vex/server/chat/permission-store"
 import { backfillThreadTitles, openTurnOf, startTurn } from "@vex/server/chat/thread-store"
 import { recordAccountUsageAdjustment } from "@vex/server/database/account-usage-adjustments"
 import { accountUsageDatabase } from "@vex/server/database/account-usage-routing"
@@ -140,7 +140,13 @@ import {
 } from "../permission-conversation"
 import { cliPermission, runTool } from "../tools/dispatch"
 import { secretValues } from "../tools/secrets"
-import type { BackgroundTurn, BackgroundTurnInput, GuestEngine, TurnTools } from "../types"
+import type {
+  BackgroundTurn,
+  BackgroundTurnInput,
+  GuestEngine,
+  TurnMode,
+  TurnTools,
+} from "../types"
 import { vectorSetup } from "../vector"
 import { chatBot, chatWorkFolder, refreshChatGit } from "../workspace/projects"
 import { apiAttempt, cliAttempt, checkTurnDispatch, runAttempts, type Attempt } from "./attempt"
@@ -152,7 +158,8 @@ import { takeDeskAllow } from "./desk-actions"
 import { edgeBlocked } from "./edge-retry"
 import { hitLimit, limitOf, publishLimit } from "./limits"
 import { choiceKey, modelUnsupported, unsupportedModels } from "./model-gate"
-import { drainQueue, stopForTurn, watchTurn } from "./queue"
+import { stopForTurn, watchTurn } from "./queue"
+import { drainQueue } from "./queue-admission"
 import { publishQueue } from "./queue-state"
 import { finalizeTurn } from "./turn-finalization"
 
@@ -246,6 +253,7 @@ export async function backgroundTurn(
     type: "user_msg",
     text: input.text.slice(0, MAX_MESSAGE_LENGTH),
     clientId,
+    origin: input.origin,
   }
 
   if (input.attachments?.length) userMessage.attachments = [...input.attachments]
@@ -253,11 +261,13 @@ export async function backgroundTurn(
   append(host, threadId, turnId, userMessage)
   publishThreads(host)
 
-  const run = () =>
-    runTurn(host, threadId, turnId, {
-      background: !input.interactive,
-      hops: input.hops ?? 0,
-    })
+  const mode: TurnMode = { background: !input.interactive, hops: input.hops ?? 0 }
+
+  if (!isUndefined(input.guest)) mode.guest = input.guest
+
+  if (input.checkId) mode.checkId = input.checkId
+
+  const run = () => runTurn(host, threadId, turnId, mode)
   const outcome = input.watched
     ? await watchTurn(host, threadId, turnId, run)
     : (await run(), "finished")
@@ -273,10 +283,12 @@ export async function backgroundTurn(
   if (outcome === "stalled") {
     if (input.clientId.endsWith(":retry")) return { status: "ran", turnId, reply: GAVE_UP_TEXT }
 
+    // The retry note is Vex's own words, so the whole retried message is never the person's.
     return backgroundTurn(host, {
       ...input,
       text: retryText(input.text),
       clientId: `${input.clientId}:retry`,
+      origin: input.origin === "user" ? "synthetic" : input.origin,
     })
   }
 
@@ -390,20 +402,25 @@ function routineNameOf(host: BotHost, threadId: number): string | null {
 }
 
 /** Sends this bot's notice through the user's hub (quiet hours and delivery there). Never throws. */
-async function tellUser(
-  host: BotHost,
+export async function tellUser(
+  host: Pick<BotHost, "name" | "env">,
   notice: (bot: { id: number; name: string }) => PushNotice,
 ): Promise<void> {
   const owner = parseBotAgentName(host.name)
 
   if (!owner) return
 
-  const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
-  const bot = await hub.getBot(owner.botId)
+  // Every step reaches the hub, and a caller logs its run after this whatever happens here.
+  try {
+    const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+    const bot = await hub.getBot(owner.botId)
 
-  if (!bot) return
+    if (!bot) return
 
-  await hub.notify(notice(bot)).catch(() => undefined)
+    await hub.notify(notice(bot))
+  } catch {
+    console.warn("Could not send this bot's notice.")
+  }
 }
 
 /** Tools a guest giving a second opinion keeps: reads, without the ones that talk to the user. */
@@ -544,7 +561,7 @@ export async function runCliTurn(
   const onRunner = Boolean(bot.runnerId && runnerEngine.success)
 
   // A guest giving a second opinion runs in the CLI's read-only mode where it has one.
-  const guestMode = host.state.guestTurns.has(turn.threadId) ? profile.readOnlyAcpMode : undefined
+  const guestMode = setup.guesting ? profile.readOnlyAcpMode : undefined
 
   const shared = {
     skills: [...turn.skills.values()].map((skill) => ({
@@ -571,6 +588,8 @@ export async function runCliTurn(
     // as it was before this turn so a branch can revert it.
     chat: String(turn.threadId),
     chatTurn: turn.turnId,
+    // Only calls to these are hidden and answered for the gateway, on the runner and in the sandbox.
+    gatewayTools: [...turn.defs.keys()],
     command,
     // The executor records it before prompting, so a turn handed over again after a restart is
     // checked against the CLI's session instead of running twice.
@@ -696,6 +715,8 @@ interface TurnSetup {
   hub: DurableObjectStub<UserHub>
   /** The bot as stored, with Vector's role and the background model applied. */
   bot: Bot
+  /** A second opinion given as a guest: a CLI runs in its read-only mode where it has one. */
+  guesting: boolean
   tools: readonly ToolDef[]
   skills: readonly SkillDoc[]
   /** The MCP server names its messages may tag with `#name`. */
@@ -724,8 +745,9 @@ export async function runTurn(
   host: BotHost,
   threadId: number,
   turnId: number,
-  { background = false, hops = 0, queued = false } = {},
+  mode: TurnMode = {},
 ): Promise<void> {
+  const { background = false, hops = 0, queued = false } = mode
   let outcome: "done" | "error" = "error"
   const usage: TurnUsage = { undeliveredPilot: false, mayHaveRun: false }
   let usageClaim: { userId: string; at: number } | null = null
@@ -755,7 +777,7 @@ export async function runTurn(
     const withRole = stored?.kind === "vector" ? { ...stored, role: VECTOR_ROLE } : stored
 
     // A second opinion this bot gives as a guest: read-only, on the engine and model asked for.
-    const guest = background ? host.state.guestTurns.get(threadId) : undefined
+    const guest = background ? mode.guest : undefined
     const guesting = !isUndefined(guest)
     const bot = withRole ? turnBot(withRole, background, guest) : withRole
 
@@ -820,7 +842,7 @@ export async function runTurn(
     const vector = bot.kind === "vector"
 
     // A commitment check runs as a background turn in its chat, bound here by the BotAgent.
-    const checkId = background ? (host.state.checkTurns.get(threadId) ?? null) : null
+    const checkId = background ? (mode.checkId ?? null) : null
 
     // The user can keep a bot's connected apps out of its routines, check-ins and webhooks.
     const apps = !background || bot.backgroundMcp
@@ -839,11 +861,7 @@ export async function runTurn(
       }
     }
 
-    // Everything the turn needs from the user's hub and the runner is keyed by this user and this
-    // bot, and none of these reads depends on another, so they leave at once: one wait for the
-    // slowest instead of ten waits adding their latencies up before the turn can start.
-    const runners = host.env.RUNNER_HUB.getByName(owner.userId)
-    const [
+    const {
       role,
       setupNoteText,
       skills,
@@ -856,31 +874,13 @@ export async function runTurn(
       initialStanding,
       statuses,
       obsidianVaults,
-    ] = await Promise.all([
-      // Vector's people tools are for the instance's owner and admins only.
-      vector ? roleOf(host.env.DB, owner.userId) : null,
-      vector ? vectorSetup(host, owner.userId).then((snapshot) => setupNote(snapshot)) : "",
-      hub.skillsForBot(owner.botId),
-      hub.listBots(),
-      apps
-        ? hub.toolsForBot(owner.botId).then((json) => ToolDef.array().parse(JSON.parse(json)))
-        : [],
-      // A CLI turn's tag hint names them whatever runs it, so this read is never skipped.
-      hub.serverNamesForBot(owner.botId),
-      runners.canPreview(),
-      runners
-        .canGuard()
-        .then((canGuard) => ({ ok: true, canGuard }))
-        .catch(() => ({ ok: false, canGuard: false })),
-      hub
-        .getApiKey("typesafe")
-        .then((key) => ({ ok: true, key }))
-        .catch(() => ({ ok: false, key: null })),
-      loadStanding(),
-      // Only a bot with fallbacks needs the engines' state, so the others skip reading it.
-      candidates.length > 1 ? hub.engineStatus().catch(() => []) : [],
-      guesting ? [] : hub.obsidianVaultsForBot({ botId: owner.botId }).catch(() => []),
-    ])
+    } = await loadTurnContext(host, hub, owner, {
+      vector,
+      apps,
+      candidates,
+      guesting,
+      loadStanding,
+    })
 
     const others = bots.filter((other) => other.id !== owner.botId && other.kind === "bot")
 
@@ -893,84 +893,43 @@ export async function runTurn(
     host.state.redactions.set(turnId, { threadId, redactor, ids: new Map() })
     stop.signal.throwIfAborted()
 
-    let standingPermissions = initialStanding.rules
-    let policyUnavailable = !initialStanding.ok
-    let trustedPrompt = ""
-    let permissionNote = ""
-    let gateNote: string | null = null
-    let approvedCalls: ApprovedCall[] = []
-
-    const turnClientId = clientIdOfTurn(host.storage, turnId)
-
-    if (!background) {
-      trustedPrompt = ownerTextOfTurn(host.storage, turnId) ?? ""
-
-      // This reply could have been queued before the question reached the browser.
-      const confirmation = readBareConfirmation(trustedPrompt)
-
-      if (queued && confirmation !== "none") trustedPrompt = ""
-
-      if (trustedPrompt) {
-        const resolved = await resolveConversationalPermissions(host, {
-          botId: owner.botId,
-          botName: bot.name,
-          availableBotNames: [bot, ...others].map((entry) => entry.name),
-          threadId,
-          turnId,
-          userMessage: trustedPrompt,
-          standingPermissions,
-          signal: stop.signal,
-        }).catch(() => ({ note: "", standingChanged: false, approved: [], gateNote: null }))
-
-        permissionNote = resolved.note
-        approvedCalls = resolved.approved
-        gateNote = resolved.gateNote
-
-        if (resolved.standingChanged) {
-          const refreshed = await loadStanding()
-
-          standingPermissions = refreshed.rules
-          policyUnavailable = !refreshed.ok
-        }
-      }
-
-      // A confirmation can settle its recorded proposal. The next tool still needs its own basis.
-      if (confirmation !== "none") trustedPrompt = ""
-    }
+    const {
+      standingPermissions,
+      policyUnavailable,
+      trustedPrompt,
+      permissionNote,
+      gateNote,
+      approvedCalls,
+      turnClientId,
+    } = await bootstrapPermissions(host, {
+      owner,
+      bot,
+      others,
+      threadId,
+      turnId,
+      background,
+      queued,
+      stop,
+      initialStanding,
+      loadStanding,
+    })
 
     stop.signal.throwIfAborted()
 
-    const webSearchAvailable = Boolean(host.env.TINYFISH_API_KEY || host.env.EXA_API_KEY)
-    const offered = [
-      ...BUILTIN_TOOLS.filter((tool) => webSearchAvailable || tool.name !== "web_search"),
-      HISTORY_SEARCH,
-      HISTORY_READ,
-      ...(checkId ? [COMMITMENT_REPORT] : COMMITMENT_TOOLS),
-      DESK_POST,
-      ...BROWSER_TOOLS,
-      ...(skills.length > 0 ? [SKILL_READ] : []),
-      SKILL_SAVE,
-      USER_MEMORY_WRITE,
-      ROUTINE_PROPOSE,
-      // A routine's own run may say it failed, with why.
-      ...(routineOfThread(host, threadId) === null ? [] : [ROUTINE_REPORT_FAILURE]),
-      FILE_CREATE,
-      ...(preview ? [HTML_PREVIEW] : []),
-      RENDER_HTML,
-      SHOW,
-      SUGGEST_REPLIES,
-      SKILL_SUGGEST,
-      PIN_MESSAGE,
-      // A reaction answers the user's own message; background turns have nobody to react to.
-      ...(background ? [] : [REACT]),
-      ...(vector ? VECTOR_TOOLS : []),
-      ...(vector && (role === "owner" || role === "admin") ? VECTOR_ADMIN_TOOLS : []),
-      ...(others.length > 0 && hops < BOT_HOPS_MAX ? [messageBotTool(others)] : []),
-      ...obsidianTools(obsidianVaults, checkId !== null),
-      ...mcpTools,
-    ]
-
-    const tools = guesting ? guestTools(offered) : offered
+    const tools = turnCatalogue(host, {
+      threadId,
+      background,
+      hops,
+      checkId,
+      guesting,
+      vector,
+      role,
+      skills,
+      preview,
+      others,
+      obsidianVaults,
+      mcpTools,
+    })
 
     const turn: TurnTools = {
       threadId,
@@ -1008,6 +967,7 @@ export async function runTurn(
       lastActivity: Date.now(),
       lastEventType: null,
       setupNote: setupNoteText,
+      // Bound to the Desk message's own client id, so no other turn in the chat can take it.
       preApproved: background ? null : takeDeskAllow(host, turnClientId),
       checkId,
       readOnly: checkId !== null || guesting,
@@ -1034,6 +994,7 @@ export async function runTurn(
       turn,
       hub,
       bot,
+      guesting,
       tools,
       skills,
       servers,
@@ -1157,64 +1118,301 @@ export async function runTurn(
 
     append(host, threadId, turnId, { type: "error", message: userErrorText(presentation.error) })
   } finally {
-    if (usageClaim && usage.undeliveredPilot && !usage.mayHaveRun) {
-      await recordAccountUsageAdjustment(host.env, usageClaim.userId, usageClaim.at, {
-        turnsDelta: -1,
-        id: `refund:${host.name}:${turnId}:${usageClaim.at}`,
-      }).catch(() => {
-        console.warn("Could not refund a turn that never reached the InstaBox runner.")
-      })
-    }
-
-    const stopped = stop.signal.aborted
-
-    const endedAt = Date.now()
-
-    outcome = finalizeTurn(outcome, outcome === "done" && !stopped && !background, {
-      settleMemory: () => settleMemory(host, threadId, turnId, outcome === "done" && !stopped),
-      reviewMemory: () => countTurnForReview(host),
-      pause: () => {
-        host.state.pausedQueues.add(threadId)
-      },
-      reportFailure: () => {
-        append(host, threadId, turnId, {
-          type: "error",
-          message: userErrorText({
-            kind: "storage",
-            message:
-              "This reply could not be saved, so it may be missing after a reload. New messages wait until you resume the queue.",
-            ref: "storage/save",
-          }),
-        })
-      },
-      release: () => {
-        host.state.running.delete(turnId)
-        host.state.turnStops.delete(turnId)
-        host.state.redactions.delete(turnId)
-      },
-      end: (status) => closeExecutionTurn(host, { threadId, turnId, endedAt, outcome: status }),
-      retainClosure: (status) => {
-        host.state.pendingClosures.set(threadId, { turnId, outcome: status, endedAt })
-      },
-      publishPaused: () => publishQueue(host, threadId),
-    })
-
-    // A failed turn holds the queue until the user resumes it; otherwise the next message runs.
-    if (outcome !== "done") host.state.pausedQueues.add(threadId)
-
-    // A reply got through: whatever limit this chat hit has lifted.
-    if (outcome === "done" && limitOf(host, threadId)) {
-      host.sql`DELETE FROM usage_limits WHERE thread_id = ${threadId}`
-      publishLimit(host, threadId)
-    }
-
-    host.waitUntil(drainQueue(host, threadId))
-
-    if (outcome === "done") host.waitUntil(nameThread(host, threadId))
-
-    // A project chat's branch may now have a pull request; finding it links the chat.
-    if (outcome === "done") host.waitUntil(refreshChatGit(host, threadId))
+    await finishTurn(host, { threadId, turnId, background, outcome, stop, usage, usageClaim })
   }
+}
+
+/** The bot's owner, as its instance name says: the user and the bot. */
+interface TurnOwner {
+  userId: string
+  botId: number
+}
+
+/** The standing rules a turn starts from, and whether reading them worked. */
+interface StandingLookup {
+  rules: StandingPermission[]
+  ok: boolean
+}
+
+/**
+ * Phase: everything the turn needs from the user's hub and the runner. Every read is keyed by this
+ * user and this bot, and none depends on another, so they leave at once: one wait for the slowest
+ * instead of ten waits adding their latencies up before the turn can start.
+ */
+async function loadTurnContext(
+  host: BotHost,
+  hub: DurableObjectStub<UserHub>,
+  owner: TurnOwner,
+  input: {
+    vector: boolean
+    apps: boolean
+    candidates: readonly EngineChoice[]
+    guesting: boolean
+    loadStanding: () => Promise<StandingLookup>
+  },
+) {
+  const { vector, apps, candidates, guesting, loadStanding } = input
+  const runners = host.env.RUNNER_HUB.getByName(owner.userId)
+  const [
+    role,
+    setupNoteText,
+    skills,
+    bots,
+    mcpTools,
+    servers,
+    preview,
+    guardLookup,
+    byokLookup,
+    initialStanding,
+    statuses,
+    obsidianVaults,
+  ] = await Promise.all([
+    // Vector's people tools are for the instance's owner and admins only.
+    vector ? roleOf(host.env.DB, owner.userId) : null,
+    vector ? vectorSetup(host, owner.userId).then((snapshot) => setupNote(snapshot)) : "",
+    hub.skillsForBot(owner.botId),
+    hub.listBots(),
+    apps
+      ? hub.toolsForBot(owner.botId).then((json) => ToolDef.array().parse(JSON.parse(json)))
+      : [],
+    // A CLI turn's tag hint names them whatever runs it, so this read is never skipped.
+    hub.serverNamesForBot(owner.botId),
+    runners.canPreview(),
+    runners
+      .canGuard()
+      .then((canGuard) => ({ ok: true, canGuard }))
+      .catch(() => ({ ok: false, canGuard: false })),
+    hub
+      .getApiKey("typesafe")
+      .then((key) => ({ ok: true, key }))
+      .catch(() => ({ ok: false, key: null })),
+    loadStanding(),
+    // Only a bot with fallbacks needs the engines' state, so the others skip reading it.
+    candidates.length > 1 ? hub.engineStatus().catch(() => []) : [],
+    guesting ? [] : hub.obsidianVaultsForBot({ botId: owner.botId }).catch(() => []),
+  ])
+
+  return {
+    role,
+    setupNoteText,
+    skills,
+    bots,
+    mcpTools,
+    servers,
+    preview,
+    guardLookup,
+    byokLookup,
+    initialStanding,
+    statuses,
+    obsidianVaults,
+  }
+}
+
+/**
+ * Phase: the person's own words that started this turn (none for a background or synthetic turn),
+ * and what they settled: a consent given or refused in plain words, a standing rule changed.
+ */
+async function bootstrapPermissions(
+  host: BotHost,
+  input: {
+    owner: TurnOwner
+    bot: Bot
+    others: readonly Bot[]
+    threadId: number
+    turnId: number
+    background: boolean
+    queued: boolean
+    stop: AbortController
+    initialStanding: StandingLookup
+    loadStanding: () => Promise<StandingLookup>
+  },
+) {
+  const { owner, bot, others, threadId, turnId, background, queued, stop, loadStanding } = input
+
+  let standingPermissions = input.initialStanding.rules
+  let policyUnavailable = !input.initialStanding.ok
+  let trustedPrompt = ""
+  let permissionNote = ""
+  let gateNote: string | null = null
+  let approvedCalls: ApprovedCall[] = []
+
+  const turnClientId = clientIdOfTurn(host.storage, turnId)
+
+  if (!background) {
+    trustedPrompt = ownerTextOfTurn(host.storage, turnId) ?? ""
+    const confirmation = readBareConfirmation(trustedPrompt)
+
+    // This reply could have been queued before the question reached the browser.
+    if (queued && confirmation !== "none") trustedPrompt = ""
+
+    if (trustedPrompt) {
+      const resolved = await resolveConversationalPermissions(host, {
+        botId: owner.botId,
+        botName: bot.name,
+        availableBotNames: [bot, ...others].map((entry) => entry.name),
+        threadId,
+        turnId,
+        userMessage: trustedPrompt,
+        standingPermissions,
+        signal: stop.signal,
+      }).catch(() => ({ note: "", standingChanged: false, approved: [], gateNote: null }))
+
+      permissionNote = resolved.note
+      approvedCalls = resolved.approved
+      gateNote = resolved.gateNote
+
+      if (resolved.standingChanged) {
+        const refreshed = await loadStanding()
+
+        standingPermissions = refreshed.rules
+        policyUnavailable = !refreshed.ok
+      }
+    }
+
+    // A bare confirmation can settle a recorded proposal, never authorize the next tool.
+    if (confirmation !== "none") trustedPrompt = ""
+  }
+
+  return {
+    standingPermissions,
+    policyUnavailable,
+    trustedPrompt,
+    permissionNote,
+    gateNote,
+    approvedCalls,
+    turnClientId,
+  }
+}
+
+/** Phase: the tools this turn offers its engine, from what the context fan-out found. */
+function turnCatalogue(
+  host: BotHost,
+  input: {
+    threadId: number
+    background: boolean
+    hops: number
+    checkId: string | null
+    guesting: boolean
+    vector: boolean
+    role: Awaited<ReturnType<typeof roleOf>> | null
+    skills: readonly SkillDoc[]
+    preview: boolean
+    others: readonly Bot[]
+    obsidianVaults: Parameters<typeof obsidianTools>[0]
+    mcpTools: readonly ToolDef[]
+  },
+): ToolDef[] {
+  const { threadId, background, hops, checkId, vector, role, skills, preview, others } = input
+  const webSearchAvailable = Boolean(host.env.TINYFISH_API_KEY || host.env.EXA_API_KEY)
+  const offered = [
+    ...BUILTIN_TOOLS.filter((tool) => webSearchAvailable || tool.name !== "web_search"),
+    HISTORY_SEARCH,
+    HISTORY_READ,
+    ...(checkId ? [COMMITMENT_REPORT] : COMMITMENT_TOOLS),
+    DESK_POST,
+    ...BROWSER_TOOLS,
+    ...(skills.length > 0 ? [SKILL_READ] : []),
+    SKILL_SAVE,
+    USER_MEMORY_WRITE,
+    ROUTINE_PROPOSE,
+    // A routine's own run may say it failed, with why.
+    ...(routineOfThread(host, threadId) === null ? [] : [ROUTINE_REPORT_FAILURE]),
+    FILE_CREATE,
+    ...(preview ? [HTML_PREVIEW] : []),
+    RENDER_HTML,
+    SHOW,
+    SUGGEST_REPLIES,
+    SKILL_SUGGEST,
+    PIN_MESSAGE,
+    // A reaction answers the user's own message; background turns have nobody to react to.
+    ...(background ? [] : [REACT]),
+    ...(vector ? VECTOR_TOOLS : []),
+    ...(vector && (role === "owner" || role === "admin") ? VECTOR_ADMIN_TOOLS : []),
+    ...(others.length > 0 && hops < BOT_HOPS_MAX ? [messageBotTool(others)] : []),
+    ...obsidianTools(input.obsidianVaults, checkId !== null),
+    ...input.mcpTools,
+  ]
+
+  return input.guesting ? guestTools(offered) : offered
+}
+
+/**
+ * Phase: whatever happened, the turn is settled once: a turn that never reached its runner is
+ * refunded, memory settles, the turn closes (or its closure is held for an explicit resume), and
+ * the chat's queue, title and git state move on.
+ */
+async function finishTurn(
+  host: BotHost,
+  input: {
+    threadId: number
+    turnId: number
+    background: boolean
+    outcome: "done" | "error"
+    stop: AbortController
+    usage: TurnUsage
+    usageClaim: { userId: string; at: number } | null
+  },
+): Promise<void> {
+  const { threadId, turnId, background, stop, usage, usageClaim } = input
+  let { outcome } = input
+
+  if (usageClaim && usage.undeliveredPilot && !usage.mayHaveRun) {
+    await recordAccountUsageAdjustment(host.env, usageClaim.userId, usageClaim.at, {
+      turnsDelta: -1,
+      id: `refund:${host.name}:${turnId}:${usageClaim.at}`,
+    }).catch(() => {
+      console.warn("Could not refund a turn that never reached the InstaBox runner.")
+    })
+  }
+
+  const stopped = stop.signal.aborted
+
+  const endedAt = Date.now()
+
+  outcome = finalizeTurn(outcome, outcome === "done" && !stopped && !background, {
+    settleMemory: () => settleMemory(host, threadId, turnId, outcome === "done" && !stopped),
+    reviewMemory: () => countTurnForReview(host),
+    pause: () => {
+      host.state.pausedQueues.add(threadId)
+    },
+    reportFailure: () => {
+      append(host, threadId, turnId, {
+        type: "error",
+        message: userErrorText({
+          kind: "storage",
+          message:
+            "This reply could not be saved, so it may be missing after a reload. New messages wait until you resume the queue.",
+          ref: "storage/save",
+        }),
+      })
+    },
+    release: () => {
+      host.state.running.delete(turnId)
+      host.state.turnStops.delete(turnId)
+      host.state.redactions.delete(turnId)
+    },
+    end: (status) => closeExecutionTurn(host, { threadId, turnId, endedAt, outcome: status }),
+    retainClosure: (status) => {
+      host.state.pendingClosures.set(threadId, { turnId, outcome: status, endedAt })
+    },
+    publishPaused: () => publishQueue(host, threadId),
+  })
+
+  // A failed turn holds the queue until the user resumes it; otherwise the next message runs.
+  if (outcome !== "done") host.state.pausedQueues.add(threadId)
+
+  // A reply got through: whatever limit this chat hit has lifted.
+  if (outcome === "done" && limitOf(host, threadId)) {
+    host.sql`DELETE FROM usage_limits WHERE thread_id = ${threadId}`
+    publishLimit(host, threadId)
+  }
+
+  host.waitUntil(drainQueue(host, threadId))
+
+  if (outcome === "done") host.waitUntil(nameThread(host, threadId))
+
+  // A project chat's branch may now have a pull request; finding it links the chat.
+  if (outcome === "done") host.waitUntil(refreshChatGit(host, threadId))
 }
 
 /** What `fallBack` decides from: the engine that just failed, how, and the turn's candidates. */

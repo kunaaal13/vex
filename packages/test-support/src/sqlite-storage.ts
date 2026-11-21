@@ -1,6 +1,6 @@
 import { Database, type SQLQueryBindings } from "bun:sqlite"
 
-import { isArrayBuffer, isUint8Array } from "@vex/core/shared/guards"
+import { isArrayBuffer, isUint8Array } from "@vex/core/utils/guards"
 
 type Row = Record<string, SqlStorageValue>
 

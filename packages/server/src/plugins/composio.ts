@@ -18,7 +18,9 @@ import type {
   ComposioSession,
   ComposioSessionToolkit,
 } from "@vex/core/plugins/schema"
-import { hasKey, isNonEmptyString } from "@vex/core/utils/guards"
+import { hasKey, isError, isNonEmptyString } from "@vex/core/utils/guards"
+
+import { readBoundedText } from "../lib/bounded-body"
 
 /** Sends one request and hands back its response. Tests pass a fake; production passes `fetch`. */
 export type ComposioTransport = (request: Request) => Promise<Response>
@@ -38,6 +40,12 @@ export class ComposioRefused extends Error {}
  * thing is gone, so the caller treats it as finished rather than as a failure.
  */
 export class ComposioMissing extends ComposioRefused {}
+
+/** How long one Composio REST call may take, body included. MCP streams are not bounded here. */
+const COMPOSIO_TIMEOUT_MS = 20_000
+
+/** The most of one REST answer read; a toolkit page is tens of kilobytes. */
+const COMPOSIO_BYTE_LIMIT = 4 * 1024 * 1024
 
 /** How many pages of a session's toolkits one read follows before it stops and returns what it has. */
 const MAX_TOOLKIT_PAGES = 4
@@ -176,8 +184,16 @@ export class ComposioClient {
   private async json(request: ComposioRequest): Promise<unknown> {
     const response = await this.send(request)
 
+    let text: string
+
     try {
-      return await response.json()
+      text = await readBoundedText(response, COMPOSIO_BYTE_LIMIT)
+    } catch {
+      throw new ComposioRefused("Composio's answer was too large or cut off.")
+    }
+
+    try {
+      return JSON.parse(text)
     } catch {
       throw new ComposioRefused("Composio answered with something that is not JSON.")
     }
@@ -198,8 +214,15 @@ export class ComposioClient {
         },
         ...(request.body ? { body: request.body } : {}),
         redirect: "manual",
+        signal: AbortSignal.timeout(COMPOSIO_TIMEOUT_MS),
       }),
-    )
+    ).catch((cause: unknown) => {
+      if (isError(cause) && cause.name === "TimeoutError") {
+        throw new ComposioRefused("Composio did not answer in time. Try again.")
+      }
+
+      throw cause
+    })
 
     if (response.redirected || isRedirect(response.status)) {
       throw new ComposioRefused(REDIRECT_REFUSED)

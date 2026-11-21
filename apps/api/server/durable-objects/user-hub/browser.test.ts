@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 
 import { type BrowserProfile, mergeProfiles } from "@vex/core/browser/browser-profile"
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { sqliteStorage } from "@vex/test-support/sqlite-storage"

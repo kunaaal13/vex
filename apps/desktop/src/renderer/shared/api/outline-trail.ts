@@ -1,5 +1,5 @@
 import { TRAIL_PAGE_SIZE } from "@vex/core/chat/messages"
-import { isUndefined } from "@vex/core/shared/guards"
+import { isUndefined } from "@vex/core/utils/guards"
 import { useState } from "react"
 
 import { type Abortable, useAbortable } from "@/shared/hooks/use-abortable"

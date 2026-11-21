@@ -60,7 +60,7 @@ export async function askUser(
     host,
     cardId,
     turn.stop.signal,
-    (decision, reply) => ({ decision, reply }),
+    (resolution, text) => ({ decision: resolution, reply: text }),
   )
 
   return { ok: decision === "allow", output: askUserOutput(decision, reply) }
@@ -97,7 +97,7 @@ export function answerFromComposer(
     type: "user_msg",
     text: message.text,
     clientId: message.clientId,
-    ownerAuthored: true,
+    origin: "user",
   })
   settleCard(host, found.cardId, "allow", undefined, found.reply)
 

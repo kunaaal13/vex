@@ -49,11 +49,15 @@ import {
 import { withAttachmentPins } from "./attachment-pins"
 import { cancelOrphanSchedules } from "./schedules"
 
+/** How many of the newest message client ids a room keeps to ignore resends. */
+const CLIENT_IDS_KEPT = 500
+
 /**
  * One room (instance name = `userId:roomId`): the shared log, and the round of bot replies each
  * user message starts. Each member answers in its own "Room · <name>" chat on its BotAgent, as a
  * background turn, and the reply comes back here. Browsers read the live state.
  */
+
 export class RoomAgent extends Agent<Env, RoomState> {
   override initialState: RoomState = { messages: [], pinned: [], working: null }
 
@@ -252,7 +256,12 @@ export class RoomAgent extends Agent<Env, RoomState> {
                 }),
             )
           },
-          publish: () => this.publish(this.state.working),
+          publish: () => {
+            // A resend comes within moments; retain only the newest accepted ids.
+            this.sql`DELETE FROM client_ids
+              WHERE rowid <= (SELECT MAX(rowid) FROM client_ids) - ${CLIENT_IDS_KEPT}`
+            this.publish(this.state.working)
+          },
         },
       )
     })

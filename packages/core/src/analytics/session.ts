@@ -8,11 +8,11 @@ export const ANALYTICS_SESSION_COOKIE = "vex_analytics_session"
 
 /** Accepts a UUIDv7 whose timestamp fits the current analytics session window. */
 export function parseAnalyticsSession(value: unknown, now: number): string | undefined {
-  if (!isString(value) || !SESSION_ID.test(value)) return
+  if (!isString(value) || !SESSION_ID.test(value)) return undefined
 
   const startedAt = Number.parseInt(value.slice(0, 8) + value.slice(9, 13), 16)
 
-  if (startedAt > now || now - startedAt >= MAX_SESSION_MS) return
+  if (startedAt > now || now - startedAt >= MAX_SESSION_MS) return undefined
 
   return value.toLowerCase()
 }

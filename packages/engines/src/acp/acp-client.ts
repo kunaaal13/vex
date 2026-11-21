@@ -38,6 +38,12 @@ export const SESSION_OPEN_TIMEOUT_MS = 90_000
  */
 export const CANCEL_GRACE_MS = 15_000
 
+/** How long each request before the prompt (initialize, opening a session, mode, model) may take. */
+export const SETUP_REQUEST_TIMEOUT_MS = 90_000
+
+/** Why a turn stopped before its prompt went out. */
+export const STOPPED_BEFORE_PROMPT = "The turn was stopped before it started."
+
 /** Rejects with `message` once `ms` pass. */
 function timeout(ms: number, message: string): Promise<never> {
   return new Promise((_resolve, reject) => {
@@ -45,24 +51,54 @@ function timeout(ms: number, message: string): Promise<never> {
   })
 }
 
-/** `work`, or a rejection with `message` if it takes longer than `ms`; the timer is cleared. */
-async function within<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+/**
+ * `work`, or a rejection with `message` if it takes longer than `ms`, or with
+ * {@link STOPPED_BEFORE_PROMPT} once `signal` aborts. The timer and the listener are removed
+ * however it ends.
+ */
+async function within<T>(
+  work: Promise<T>,
+  ms: number,
+  message: string,
+  signal?: AbortSignal,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
+  let onAbort: (() => void) | undefined
 
   const late = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => reject(new Error(message)), ms)
+
+    if (!signal) return
+
+    onAbort = () => reject(new Error(STOPPED_BEFORE_PROMPT))
+
+    if (signal.aborted) onAbort()
+    else signal.addEventListener("abort", onAbort, { once: true })
   })
 
   try {
     return await Promise.race([work, late])
   } finally {
     if (isDefined(timer)) clearTimeout(timer)
+
+    if (onAbort) signal?.removeEventListener("abort", onAbort)
   }
 }
 
-/** Resolves once `signal` aborts (never, without one). */
-function aborted(signal: AbortSignal | undefined): Promise<void> {
-  return new Promise((resolve) => {
+/** A promise that resolves once `signal` aborts (never, without one), and how to stop listening. */
+interface AbortWait {
+  promise: Promise<void>
+  dispose: () => void
+}
+
+/** The `dispose` of a wait that never listened. */
+function stopNothing(): void {}
+
+/** Waits for `signal` to abort; `dispose` removes the listener once the wait no longer matters. */
+function abortWait(signal: AbortSignal | undefined): AbortWait {
+  let dispose = stopNothing
+
+  const promise = new Promise<void>((resolve) => {
     if (!signal) return
 
     if (signal.aborted) {
@@ -71,8 +107,13 @@ function aborted(signal: AbortSignal | undefined): Promise<void> {
       return
     }
 
-    signal.addEventListener("abort", () => resolve(), { once: true })
+    const onAbort = () => resolve()
+
+    signal.addEventListener("abort", onAbort, { once: true })
+    dispose = () => signal.removeEventListener("abort", onAbort)
   })
+
+  return { promise, dispose }
 }
 
 /**
@@ -133,6 +174,11 @@ export interface AcpTurn {
   resumeCursor: string | null
   /** MCP servers the CLI gets this turn: Vex's own gateway, with a turn token. */
   mcpServers: McpServer[]
+  /**
+   * The Vex tools the gateway in `mcpServers` serves this turn. This suppresses duplicate activity
+   * in the transcript; it does not bypass the permission gate.
+   */
+  gatewayTools?: readonly string[] | undefined
   /** The chat this turn belongs to, so checkpoints diff the chat as a whole; absent: no checkpoints. */
   chat?: string | undefined
   /** The turn's id in its chat: its before-capture is kept so its changes can be reverted. */
@@ -175,7 +221,7 @@ export async function runAcpTurn(
   deliveries?: DeliveryLog,
 ): Promise<AcpTurnResult> {
   let replaying = false
-  const updates = updateState()
+  const updates = updateState(turn.gatewayTools ?? null)
   const replayed = new ReplayedPrompts()
 
   const app = new ClientApp()
@@ -198,11 +244,13 @@ export async function runAcpTurn(
         await bridge.event(event)
     })
     .onRequest("session/request_permission", async ({ params }) => {
+      // A reported gateway tool name is not proof of permission for the underlying CLI action.
       // Stop answers a waiting ask with `cancelled`, as ACP asks of a client cancelling a turn.
+      const stopped = abortWait(signal)
       const answer = await Promise.race([
         bridge.permission(permissionAsk(params, turn.cwd)),
-        aborted(signal).then(() => null),
-      ])
+        stopped.promise.then(() => null),
+      ]).finally(stopped.dispose)
 
       if (answer === null) return { outcome: { outcome: "cancelled" as const } }
 
@@ -210,10 +258,17 @@ export async function runAcpTurn(
     })
 
   return app.connectWith(ndJsonStream(io.stdin, io.stdout), async (context) => {
-    const init = await context.request("initialize", {
-      protocolVersion: PROTOCOL_VERSION,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-    })
+    /** A request before the prompt: bounded in time, and given up on as soon as Stop comes. */
+    const setup = <T>(work: Promise<T>, message: string) =>
+      within(work, SETUP_REQUEST_TIMEOUT_MS, message, signal)
+
+    const init = await setup(
+      context.request("initialize", {
+        protocolVersion: PROTOCOL_VERSION,
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      }),
+      "The CLI took too long to start. Try again.",
+    )
 
     // Agents that take a system prompt get the persona there (and again on load, so edits apply to
     // a resumed session); others get it prepended to the first prompt of a new session.
@@ -263,6 +318,7 @@ export async function runAcpTurn(
           reopening,
           SESSION_OPEN_TIMEOUT_MS,
           "The CLI took too long to reopen this chat. Try again.",
+          signal,
         )
         sessionId = turn.resumeCursor
       } catch (cause) {
@@ -288,7 +344,10 @@ export async function runAcpTurn(
 
       if (systemPrompt) create.systemPrompt = systemPrompt
 
-      const created = await context.request("session/new", create)
+      const created = await setup(
+        context.request("session/new", create),
+        "The CLI took too long to start a session. Try again.",
+      )
 
       opened = created
       sessionId = created.sessionId
@@ -299,11 +358,14 @@ export async function runAcpTurn(
 
       // e.g. Claude Code's "default" (Manual): every change becomes a permission request → a card.
       // The mode is what keeps the CLI asking, so a session that refuses it never gets a prompt.
-      await context.request("session/set_mode", { sessionId, modeId }).catch((cause: unknown) => {
-        throw new Error(
-          `The CLI would not switch to its ${modeId} permission mode, so this turn did not run: ${errorMessage(cause, "no reason given")}`,
-        )
-      })
+      await setup(
+        context.request("session/set_mode", { sessionId, modeId }).catch((cause: unknown) => {
+          throw new Error(
+            `The CLI would not switch to its ${modeId} permission mode, so this turn did not run: ${errorMessage(cause, "no reason given")}`,
+          )
+        }),
+        "The CLI took too long to switch its permission mode. Try again.",
+      )
     }
 
     if (turn.model && turn.model !== "default") {
@@ -316,7 +378,7 @@ export async function runAcpTurn(
 
       // Agents with a model selector take it as a config option; others take ACP's (unstable)
       // model switch. An agent with neither keeps its default model.
-      const selected = await (
+      const selecting = (
         option
           ? context.request("session/set_config_option", {
               sessionId,
@@ -333,11 +395,12 @@ export async function runAcpTurn(
 
         throw new Error("The CLI could not select the requested model.", { cause })
       })
+      const selected = await setup(selecting, "The CLI took too long to select the model.")
 
       if (leveled?.[2]) {
         const effort = effortOption(selected) ?? effortOption(opened)
 
-        await context
+        const choosing = context
           .request("session/set_config_option", {
             sessionId,
             configId: effort?.id ?? EFFORT_OPTION,
@@ -348,6 +411,8 @@ export async function runAcpTurn(
 
             throw new Error("The CLI could not select the requested effort.", { cause })
           })
+
+        await setup(choosing, "The CLI took too long to select the effort.")
       }
     }
 
@@ -366,55 +431,63 @@ export async function runAcpTurn(
 
     if (signal?.aborted) cancel()
 
-    if (turn.deliveryId && deliveries) await deliveries.markPrompted(turn.deliveryId)
+    const stopped = abortWait(signal)
 
-    // A Stop during the recording above cancelled the session; do not start a new prompt.
-    if (signal?.aborted) {
+    try {
+      if (turn.deliveryId && deliveries) await deliveries.markPrompted(turn.deliveryId)
+
+      // A Stop during the recording above cancelled the session; do not start a new prompt.
+      if (signal?.aborted) {
+        return {
+          resumeCursor: sessionId,
+          stopReason: "cancelled",
+          resumed,
+          models: sessionModels(opened),
+        }
+      }
+
+      const prompting = context.request("session/prompt", {
+        sessionId,
+        prompt: [{ type: "text", text }],
+      })
+
+      const steerable = SteeringSupport.safeParse(init).success
+      const steeringSession = sessionId
+
+      // `promptRequired`: when the turn has just ended, the CLI must not start a new one itself; the
+      // message then runs as the next turn here, with its own events and result.
+      steering?.bind(async (steerText) => {
+        if (!steerable) return "unsupported"
+
+        const answer = await context
+          .request(STEER_METHOD, {
+            sessionId: steeringSession,
+            prompt: [{ type: "text", text: steerText }],
+            _meta: { steering: { idleBehavior: "promptRequired" } },
+          })
+          .catch(() => null)
+
+        return steerOutcome(answer)
+      })
+
+      // After Stop the CLI gets a grace period to end its turn; then the turn fails and the caller
+      // ends the process (and everything the CLI started).
+      const giveUp = stopped.promise.then(async () =>
+        timeout(CANCEL_GRACE_MS, "The CLI did not stop in time, so it was ended."),
+      )
+
+      const response = await Promise.race([prompting, giveUp]).finally(() => steering?.bind(null))
+
       return {
         resumeCursor: sessionId,
-        stopReason: "cancelled",
+        stopReason: response.stopReason,
         resumed,
         models: sessionModels(opened),
       }
-    }
-
-    const prompting = context.request("session/prompt", {
-      sessionId,
-      prompt: [{ type: "text", text }],
-    })
-
-    const steerable = SteeringSupport.safeParse(init).success
-    const steeringSession = sessionId
-
-    // `promptRequired`: when the turn has just ended, the CLI must not start a new one itself; the
-    // message then runs as the next turn here, with its own events and result.
-    steering?.bind(async (steerText) => {
-      if (!steerable) return "unsupported"
-
-      const answer = await context
-        .request(STEER_METHOD, {
-          sessionId: steeringSession,
-          prompt: [{ type: "text", text: steerText }],
-          _meta: { steering: { idleBehavior: "promptRequired" } },
-        })
-        .catch(() => null)
-
-      return steerOutcome(answer)
-    })
-
-    // After Stop the CLI gets a grace period to end its turn; then the turn fails and the caller
-    // ends the process (and everything the CLI started).
-    const giveUp = aborted(signal).then(async () =>
-      timeout(CANCEL_GRACE_MS, "The CLI did not stop in time, so it was ended."),
-    )
-
-    const response = await Promise.race([prompting, giveUp]).finally(() => steering?.bind(null))
-
-    return {
-      resumeCursor: sessionId,
-      stopReason: response.stopReason,
-      resumed,
-      models: sessionModels(opened),
+    } finally {
+      // The turn is over: Stop no longer needs to cancel it or end its wait.
+      signal?.removeEventListener("abort", cancel)
+      stopped.dispose()
     }
   })
 }
@@ -544,12 +617,20 @@ export async function listAcpModels(
   cwd: string,
 ): Promise<AcpModel[]> {
   return new ClientApp().connectWith(ndJsonStream(io.stdin, io.stdout), async (context) => {
-    await context.request("initialize", {
-      protocolVersion: PROTOCOL_VERSION,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-    })
+    await within(
+      context.request("initialize", {
+        protocolVersion: PROTOCOL_VERSION,
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      }),
+      SETUP_REQUEST_TIMEOUT_MS,
+      "The CLI took too long to start.",
+    )
 
-    const created = await context.request("session/new", { cwd, mcpServers: [] })
+    const created = await within(
+      context.request("session/new", { cwd, mcpServers: [] }),
+      SETUP_REQUEST_TIMEOUT_MS,
+      "The CLI took too long to start a session.",
+    )
     const models = sessionModels(created)
     const option = modelOption(created)
 

@@ -399,7 +399,11 @@ export interface SlashAction {
   keywords?: string | undefined
   /** The key that does the same from the composer, as a hint ("⇧Tab"). */
   shortcut?: string | undefined
-  run: () => void
+  /**
+   * Runs the action with the composer's text as it stands once the slash command is gone, wherever
+   * in the text it was typed.
+   */
+  run: (draft: string) => void
 }
 
 /** One row of the list: a tag to insert, or an action to run. */
@@ -489,9 +493,13 @@ function SlashMenuPlugin({
 
     if (item.type === "action") {
       replace?.remove()
+
+      // Read inside this update: the parent's draft state still holds the slash command.
+      const draft = $getRoot().getTextContent()
+
       close()
       // After this editor update, so the action may move focus or change the draft.
-      queueMicrotask(item.action.run)
+      queueMicrotask(() => item.action.run(draft))
 
       return
     }

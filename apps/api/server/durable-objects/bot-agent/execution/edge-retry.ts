@@ -55,7 +55,7 @@ export async function edgeBlocked(
  * Scheduled: sends the continuation, unless the user already moved on (a newer turn, one running
  * now) or this retry already ran.
  */
-export async function retryEdgeBlock(host: BotHost, payload: EdgeRetryPayload): Promise<void> {
+export function retryEdgeBlock(host: BotHost, payload: EdgeRetryPayload): void {
   const { threadId, turnId, clientId } = payload
 
   if (
@@ -72,5 +72,8 @@ export async function retryEdgeBlock(host: BotHost, payload: EdgeRetryPayload): 
 
   host.state.pausedQueues.delete(threadId)
 
-  await host.runTurn(threadId, startUserTurn(host, threadId, EDGE_CONTINUE_PROMPT, clientId))
+  // Admitted now; the turn runs on after this alarm returns, so it holds up no other schedule.
+  const next = startUserTurn(host, threadId, EDGE_CONTINUE_PROMPT, clientId, "synthetic")
+
+  host.waitUntil(host.runTurn(threadId, next))
 }

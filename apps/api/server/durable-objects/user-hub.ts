@@ -26,6 +26,7 @@ import {
   type CommitmentCheck,
   type CommitmentEvent,
   EditCommitmentInput,
+  FinishCommitmentCheckInput,
   SetCommitmentChecksInput,
   SnoozeCommitmentInput,
 } from "@vex/core/commitments/schema"
@@ -101,7 +102,6 @@ import {
   UpdateProjectInput,
 } from "@vex/core/projects/schema"
 import {
-  type ActionCategory,
   AddStandingPermissionInput,
   DeleteStandingPermissionInput,
   type PermissionsChangedMessage,
@@ -117,7 +117,6 @@ import {
   RoomIdInput,
   UpdateRoomInput,
 } from "@vex/core/rooms/schema"
-import { bindStandingRule } from "@vex/core/rules/bind"
 import {
   SetBotSkillsInput,
   SetSkillGlobalInput,
@@ -140,7 +139,6 @@ import {
 import { ToolDef } from "@vex/core/tools/schema"
 import { type Person } from "@vex/core/usage/schema"
 import { SetPersonLimitInput } from "@vex/core/usage/schema"
-import { errorMessage } from "@vex/core/utils/errors"
 import {
   type ApiKeyProvider,
   cloudflareGatewayBaseUrl,
@@ -159,11 +157,10 @@ import {
 import { accountSessionCanNotify } from "@vex/server/auth/workos"
 import {
   deleteStandingPermission,
-  revokeMatchingStandingAllow,
   saveStandingPermission,
   standingPermissionsOf,
   updateStandingPermission,
-} from "@vex/server/chat/permission-store"
+} from "@vex/server/chat/standing-permission-store"
 import { verifyMcpTokenRotation } from "@vex/server/connectors/mcp/oauth-provider"
 import { USER_HUB_MIGRATIONS } from "@vex/server/database/user-hub"
 import { GitHubCiStore } from "@vex/server/github-automation/ci-store"
@@ -200,6 +197,7 @@ import { HubAccount } from "./user-hub/account"
 import { UserHubBots } from "./user-hub/bots"
 import { HubBrowser } from "./user-hub/browser"
 import { HubCommitments } from "./user-hub/commitments"
+import { HubComputers } from "./user-hub/computers"
 import { HubConnectors } from "./user-hub/connectors"
 import { HubCredentials } from "./user-hub/credentials"
 import { HubDesk } from "./user-hub/desk"
@@ -216,6 +214,7 @@ import {
   obsidianVaults,
   saveObsidianVault,
 } from "./user-hub/obsidian"
+import { createPlacedBot } from "./user-hub/placed-bots"
 import {
   ConnectPluginInput as ConnectPluginInputSchema,
   type ConnectPluginInput,
@@ -227,137 +226,33 @@ import {
   type ListPluginsInput,
   type PluginConnectAnswer,
 } from "./user-hub/plugins"
+import { updateProjectWithCredentials } from "./user-hub/project-archive"
 import { UserHubProjects } from "./user-hub/projects"
 import { UserHubRooms } from "./user-hub/rooms"
 import { collectRuleTools } from "./user-hub/rule-tools"
 import { HubSkills } from "./user-hub/skills"
+import { type AppliedStandingRule, applyStandingRuleDraft } from "./user-hub/standing-rules"
 import { UserHubTemplates } from "./user-hub/templates"
 
-/** What a revocation did, in the chat's own words: targets taken out of a rule, or rules turned off. */
-function revocationNote(revoked: readonly StandingPermission[], category: ActionCategory): string {
-  if (revoked.length === 0) return "[No matching auto-allow rule was active to remove.]"
-
-  const off = revoked.filter((rule) => !rule.enabled).length
-  const narrowed = revoked.length - off
-  const words = category.replaceAll("_", " ")
-
-  if (off === 0) {
-    return `[Standing permission updated: removed that target from ${narrowed} auto-allow rule(s) about ${words}. Acknowledge briefly.]`
-  }
-
-  if (narrowed === 0) {
-    return `[Standing permission updated: turned off ${off} auto-allow rule(s) matching ${words}. Acknowledge briefly.]`
-  }
-
-  return `[Standing permission updated: removed that target from ${narrowed} auto-allow rule(s) about ${words} and turned off ${off}. Acknowledge briefly.]`
-}
-
-/** What applying a rule from a chat did: the rule it saved, or the reason it saved nothing. */
-export interface AppliedStandingRule {
-  saved: StandingPermission | null
-  revoked: StandingPermission[]
-  note: string
-  /** Why no rule exists, in the person's words, when the wording could not be bound. */
-  refused: string | null
-}
+export type { AppliedStandingRule } from "./user-hub/standing-rules"
 
 /** Per-user Durable Object facade: validates RPC inputs and composes owner-local workflows. */
 export class UserHub extends Agent<Env> {
-  private computerChanging = false
-
-  private async changeComputer<T>(
-    change: () => Promise<T>,
-    target: string,
-    removal?: string,
-  ): Promise<T> {
-    if (this.computerChanging) throw new Error("Your computer is already being updated.")
-
-    this.computerChanging = true
-
-    try {
-      let key = `computer-removal:${target}`
-
-      if (target.startsWith("runner:")) {
-        const runnerId = target.slice("runner:".length)
-        const managed = await this.env.RUNNER_HUB.getByName(this.name).ownsManagedComputer(runnerId)
-
-        if (managed && removal) throw new Error("Remove this computer from its cloud settings.")
-
-        if (managed) key = "computer-removal:managed"
-      }
-
-      const pending = await this.ctx.storage.get<string>(key)
-
-      if (pending && pending !== removal) {
-        const replacingUninstall =
-          pending.startsWith("uninstall:") &&
-          (removal?.startsWith(`uninstall:${target.slice("runner:".length)}:`) ||
-            removal === `delete:${target.slice("runner:".length)}`)
-
-        if (!replacingUninstall) {
-          await this.resumeComputerRemoval(pending)
-          await this.ctx.storage.delete(key)
-        }
-      }
-
-      if (removal) await this.ctx.storage.put(key, removal)
-
-      const result = await change()
-
-      if (removal) await this.ctx.storage.delete(key)
-
-      return result
-    } finally {
-      this.computerChanging = false
-    }
+  private computersInstance: HubComputers | undefined
+  private get computers(): HubComputers {
+    return (this.computersInstance ??= new HubComputers({
+      storage: this.ctx.storage,
+      runnerHub: () => this.env.RUNNER_HUB.getByName(this.name),
+      clearBotRunner: (runnerId) => {
+        this.sql`UPDATE bots SET runner_id = NULL WHERE runner_id = ${runnerId}`
+      },
+      account: this.account,
+    }))
   }
 
-  private async resumeComputerRemoval(removal: string): Promise<void> {
-    if (removal === "managed") {
-      await this.removeCloudComputer()
-
-      return
-    }
-
-    const separator = removal.indexOf(":")
-    const action = removal.slice(0, separator)
-    const value = removal.slice(separator + 1)
-    const last = value.lastIndexOf(":")
-    const input = RunnerIdInput.parse({
-      runnerId: action === "uninstall" ? value.slice(0, last) : value,
-    })
-
-    if (action === "delete") return this.account.deleteRunner(input)
-
-    if (action === "uninstall") {
-      const runners = await this.account.listRunners()
-
-      if (runners.some((runner) => runner.id === input.runnerId)) {
-        throw new Error("Retry the computer uninstall or remove the computer in Settings.")
-      }
-
-      await this.account.uninstallRunner(input, value.slice(last + 1))
-
-      return
-    }
-
-    throw new Error("Could not resume the computer removal.")
-  }
-
-  private async removeCloudComputer(): Promise<boolean> {
-    const hub = this.env.RUNNER_HUB.getByName(this.name)
-    const removal = await hub.removeManagedComputer()
-
-    if (!removal) return true
-
-    if (removal.state === "setup-incomplete") return false
-
-    const { runnerId } = removal
-
-    this.sql`UPDATE bots SET runner_id = NULL WHERE runner_id = ${runnerId}`
-    await hub.finishManagedComputerRemoval(runnerId)
-
-    return true
+  /** Runs one change to the account's computers; see `HubComputers.change`. */
+  private changeComputer<T>(change: () => Promise<T>, target: string, removal?: string) {
+    return this.computers.change(change, target, removal)
   }
 
   private accessInstance: AccountAccess | undefined
@@ -866,7 +761,7 @@ export class UserHub extends Agent<Env> {
   @callable()
   async removeManagedComputer(): Promise<void> {
     const removed = await this.changeComputer(
-      () => this.removeCloudComputer(),
+      () => this.computers.removeCloudComputer(),
       "managed",
       "managed",
     )
@@ -881,30 +776,12 @@ export class UserHub extends Agent<Env> {
     requestId: string
     removed: boolean
   }): Promise<void> {
-    const { runnerId, requestId, removed } = RunnerIdInput.extend({
+    const parsed = RunnerIdInput.extend({
       requestId: z.uuid(),
       removed: z.boolean(),
     }).parse(input)
 
-    if (this.computerChanging) throw new Error("Your computer is already being updated.")
-
-    this.computerChanging = true
-
-    try {
-      if (removed) this.sql`UPDATE bots SET runner_id = NULL WHERE runner_id = ${runnerId}`
-
-      const key = `computer-removal:runner:${runnerId}`
-      const pending = await this.ctx.storage.get<string>(key)
-
-      if (
-        pending === `uninstall:${runnerId}:${requestId}` ||
-        (removed && pending?.startsWith(`uninstall:${runnerId}:`))
-      ) {
-        await this.ctx.storage.delete(key)
-      }
-    } finally {
-      this.computerChanging = false
-    }
+    await this.computers.finishRunnerUninstall(parsed)
   }
 
   /** Renames a paired computer. */
@@ -1030,17 +907,18 @@ export class UserHub extends Agent<Env> {
   @callable()
   async updateProject(input: UpdateProjectInput): Promise<Project> {
     const parsed = UpdateProjectInput.parse(input)
-    const current = parsed.archived === false ? this.projects.projectFor(parsed.projectId) : null
     const ci = new GitHubCiStore(this.env.DB)
 
-    if (parsed.archived === false && current?.archived)
-      await ci.revokeProjectCredentials(this.name, parsed.projectId)
-
-    const project = this.projects.updateProject(parsed)
-
-    if (parsed.archived) await ci.revokeProjectCredentials(this.name, project.id)
-
-    return project
+    return updateProjectWithCredentials(
+      {
+        userId: this.name,
+        projects: this.projects,
+        revokeCiCredentials: async (userId, projectId) => {
+          await ci.revokeProjectCredentials(userId, projectId)
+        },
+      },
+      parsed,
+    )
   }
 
   /** A project's settings: the setup command its new worktrees run, and their branch prefix. */
@@ -1698,29 +1576,14 @@ export class UserHub extends Agent<Env> {
     return this.changeComputer(create, target)
   }
 
-  private async createPlacedBot(parsed: CreateBotInput): Promise<Bot> {
-    const computer = parsed.computer
-
-    let runnerId: string | null = null
-
-    if (computer) {
-      const hub = this.env.RUNNER_HUB.getByName(this.name)
-
-      if (computer.kind === "cloud") {
-        runnerId = await hub.provisionManagedComputer()
-      } else {
-        const runners = await hub.listRunners()
-        const selected = runners.find((runner) => runner.id === computer.runnerId)
-
-        if (!selected || selected.outdated || !selected.engines.includes(computer.engineId)) {
-          throw new Error("Choose a paired computer that supports this engine.")
-        }
-
-        runnerId = selected.id
-      }
-    }
-
-    return this.bots.createBot(parsed, runnerId)
+  private createPlacedBot(parsed: CreateBotInput): Promise<Bot> {
+    return createPlacedBot(
+      {
+        runnerHub: () => this.env.RUNNER_HUB.getByName(this.name),
+        createBot: (input, runnerId) => this.bots.createBot(input, runnerId),
+      },
+      parsed,
+    )
   }
 
   /** Drafts a bot's role from the user's rough notes ("Write with AI"), on Workers AI. */
@@ -1933,6 +1796,13 @@ export class UserHub extends Agent<Env> {
     return this.commitments.runCommitmentChecks()
   }
 
+  /** DO RPC from the responsible bot: a check's turn ended, with what it reported. */
+  finishCommitmentCheck(input: FinishCommitmentCheckInput): void {
+    const parsed = FinishCommitmentCheckInput.parse(input)
+
+    this.commitments.finishCheck(parsed)
+  }
+
   /**
    * Everything across the user's bots that needs them, is running, or finished unseen, as the
    * user left it (pinned, snoozed, done). Bots push their part on every change (`setBotInbox`);
@@ -2128,63 +1998,16 @@ export class UserHub extends Agent<Env> {
   }): Promise<AppliedStandingRule> {
     const botId = BotId.parse(input.botId)
     const draft = StandingRuleDraft.parse(input.draft)
-    const bots = this.listBots()
 
-    const namedTarget = draft.botName
-      ? bots.find((candidate) => candidate.name.toLowerCase() === draft.botName?.toLowerCase())
-      : undefined
-    const targetBotId = draft.scope === "bot" ? (namedTarget?.id ?? botId) : null
-    const scope = targetBotId === null ? "team" : "bot"
-
-    const tools = await this.ruleToolsFor(targetBotId)
-
-    if (draft.action === "revoke") {
-      // A revocation names the same thing the rule did: one tool, one target, or a category.
-      const binding = bindStandingRule(draft.policy, { effect: "allow", tools })
-      const revoked = revokeMatchingStandingAllow(this.ctx.storage, {
-        botId: targetBotId ?? botId,
-        category: draft.category,
-        toolPattern: binding.ok ? binding.toolPattern : null,
-        targetGlobs: binding.ok ? binding.targetGlobs : [],
-      })
-
-      if (revoked.length > 0) this.broadcastPermissionsChanged()
-
-      return { saved: null, revoked, note: revocationNote(revoked, draft.category), refused: null }
-    }
-
-    let saved: StandingPermission
-
-    try {
-      saved = saveStandingPermission(
-        this.ctx.storage,
-        {
-          scope,
-          botId: targetBotId,
-          effect: draft.effect,
-          policy: draft.policy,
-          source: "conversation",
-        },
-        Date.now(),
-        tools,
-      )
-    } catch (cause) {
-      // The rule cannot be bound, so it is not saved and the chat says why in the same words.
-      const refused = errorMessage(cause, "The rule could not be saved.")
-
-      return { saved: null, revoked: [], refused, note: `[Rule not saved: ${refused}]` }
-    }
-
-    this.broadcastPermissionsChanged()
-
-    const who = scope === "team" ? "everyone on the team" : (namedTarget?.name ?? "this assistant")
-    const kindLabel = draft.effect === "deny" ? "never allow" : "allow"
-
-    return {
-      saved,
-      revoked: [],
-      refused: null,
-      note: `[Standing permission saved for ${who} (${kindLabel}): "${saved.policy}". Acknowledge this briefly in your reply.]`,
-    }
+    return applyStandingRuleDraft(
+      {
+        storage: this.ctx.storage,
+        listBots: () => this.listBots(),
+        ruleToolsFor: (target) => this.ruleToolsFor(target),
+        broadcastPermissionsChanged: () => this.broadcastPermissionsChanged(),
+      },
+      botId,
+      draft,
+    )
   }
 }

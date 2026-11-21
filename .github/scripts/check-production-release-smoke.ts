@@ -36,7 +36,7 @@ try {
     gh,
     `#!/bin/bash
 set -eu
-case "${"$"}*" in
+case "$*" in
   */branches/main/protection)
     [[ "$GH_TOKEN" == "local-policy-fixture" ]]
     printf '%s' "$FIXTURE_PROTECTION"

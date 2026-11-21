@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { parseArgs } from "node:util"
 
-import { isError } from "@vex/core/shared/guards"
+import { isError } from "@vex/core/utils/guards"
 import { type CiExecutionResult, type CiExecutorConfig, probeCi, runCi } from "@vex/runner/ci"
 import { type RunnerConfig, runnerAuthorization } from "@vex/runner/config"
 

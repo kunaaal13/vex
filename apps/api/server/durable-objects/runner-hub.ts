@@ -25,7 +25,7 @@ import {
   type ToRunner,
 } from "@vex/core/protocol/runner"
 import { errorMessage } from "@vex/core/utils/errors"
-import { hasKey, isString } from "@vex/core/utils/guards"
+import { isNull, isNumber, isString } from "@vex/core/utils/guards"
 import type { AcpBridge, AcpModel } from "@vex/engines/acp-client"
 import { disconnectBlockedAccount } from "@vex/server/auth/workos"
 import { AccountAccess, hasPaidComputerAccess, isDisabled } from "@vex/server/usage/monthly-turns"
@@ -36,6 +36,7 @@ import { closeSessionSockets } from "../transport/agent-sockets"
 import { InstaBoxPilot, type PilotMachine } from "./runner-hub/instabox"
 import { ManagedComputer, type ManagedComputerRemoval } from "./runner-hub/managed-computer"
 import { ManagedInstaBox } from "./runner-hub/managed-instabox"
+import { MANAGED_ACCESS_CHECK_MS, ManagedReaper } from "./runner-hub/managed-reaper"
 import { PilotTurns, type PilotTurnResult } from "./runner-hub/pilot"
 import {
   readRunnerSocketBinding,
@@ -54,6 +55,8 @@ const RunnerVerification = RunnerIdInput.extend({
   secret: z.string().min(1).max(256),
   ciPoll: z.boolean(),
 })
+/** Just enough of a runner message to know which turn it was about when the rest cannot be read. */
+const RunnerEnvelope = z.object({ type: z.string().max(64), turnId: z.string().max(64).optional() })
 
 /**
  * One per user (instance name = userId): the user's paired local runners, their live WebSockets,
@@ -68,14 +71,15 @@ export class RunnerHub extends DurableObject<Env> {
   private readonly managed: ManagedComputer
   private managedTurns: PilotTurns | null = null
   private readonly access: AccountAccess
+  private readonly reaper: ManagedReaper
+  /** Runner messages are handled one at a time, in arrival order, across the access check's await. */
+  private inbound: Promise<void> = Promise.resolve()
   /** Runners whose login service is being uninstalled: latched out of new turns and maintenance. */
   private readonly unavailable = new Set<string>()
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
-    const secret = hasKey(env, "VEX_INSTABOX_PILOT") ? env.VEX_INSTABOX_PILOT : null
-
-    const pilot = isString(secret) ? InstaBoxPilot.forUser(secret, ctx.id.name) : null
+    const pilot = InstaBoxPilot.forUser(env.VEX_INSTABOX_PILOT, ctx.id.name)
     // One definition of "online" for Settings and for turn/request routing: a socket that is still
     // open and not latched out by an in-flight uninstall.
     const online = (runnerId: string) =>
@@ -84,7 +88,10 @@ export class RunnerHub extends DurableObject<Env> {
 
     this.registry = new RunnerRegistry(ctx.storage, ctx, online)
 
-    this.requests = new RunnerRequests(this.registry, online, send)
+    // A runner executing a turn never scores actions: the turn under review may be the one it runs.
+    this.requests = new RunnerRequests(this.registry, online, send, (runnerId) =>
+      this.turns.active(runnerId),
+    )
     this.turns = new RunnerTurns(this.registry, online, send)
     this.pilotTurns = pilot ? this.pilotTurnsFor(pilot) : null
     this.access = new AccountAccess(env, ctx.id.name)
@@ -98,6 +105,22 @@ export class RunnerHub extends DurableObject<Env> {
       env.GATEWAY_SECRET,
       ctx.id.name ?? "",
     )
+    this.reaper = new ManagedReaper({
+      storage: ctx.storage,
+      hasComputer: () => this.managed.present(),
+      access: async () => {
+        const userId = ctx.id.name
+
+        return userId ? hasPaidComputerAccess(env, userId) : false
+      },
+      remove: async () => {
+        const userId = ctx.id.name
+
+        // The user hub clears the bots that used the machine as well as deleting it.
+        if (userId) await env.USER_HUB.getByName(userId).removeManagedComputer()
+      },
+      now: () => Date.now(),
+    })
     void ctx.blockConcurrencyWhile(async () => {
       await this.managed.load()
       this.configureManagedTurns()
@@ -110,6 +133,8 @@ export class RunnerHub extends DurableObject<Env> {
       })
 
       this.closeForReconnect(unbound)
+
+      if (this.managed.present()) await this.armReaper(Date.now() + MANAGED_ACCESS_CHECK_MS)
     })
     // Keepalive pings are answered without waking the hub from hibernation.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(RUNNER_PING, RUNNER_PONG))
@@ -162,6 +187,7 @@ export class RunnerHub extends DurableObject<Env> {
 
     await this.managed.provision()
     this.configureManagedTurns()
+    await this.armReaper(Date.now() + MANAGED_ACCESS_CHECK_MS)
 
     if (!this.managedTurns) throw new Error("Your Vex cloud computer is not ready yet.")
 
@@ -175,6 +201,25 @@ export class RunnerHub extends DurableObject<Env> {
     this.configureManagedTurns()
 
     return removed
+  }
+
+  /**
+   * The account's identity was deleted: its cloud computer is removed at once rather than after the
+   * lapsed-access grace period.
+   */
+  async retireManagedComputer(): Promise<void> {
+    await this.reaper.retire()
+    await this.armReaper(Date.now())
+  }
+
+  /** Makes sure the alarm fires by the reaper's next due check. */
+  private async armReaper(at: number): Promise<void> {
+    await this.reaper.schedule(at)
+
+    const due = await this.reaper.due()
+    const alarm = await this.ctx.storage.getAlarm()
+
+    if (!isNull(due) && (isNull(alarm) || due < alarm)) await this.ctx.storage.setAlarm(due)
   }
 
   /** Acknowledges that the removed computer no longer has bot assignments. */
@@ -314,7 +359,16 @@ export class RunnerHub extends DurableObject<Env> {
 
     this.turns.cancelAll()
 
-    closeSessionSockets(this.ctx.getWebSockets(), RUNNER_ACCOUNT_DISABLED_CLOSE, "Account disabled")
+    try {
+      closeSessionSockets(
+        this.ctx.getWebSockets(),
+        RUNNER_ACCOUNT_DISABLED_CLOSE,
+        "Account disabled",
+      )
+    } finally {
+      // Access may have lapsed: the cloud computer's grace period starts at the next check.
+      this.ctx.waitUntil(this.armReaper(Date.now()).catch(() => undefined))
+    }
   }
 
   /** `/runner/connect`: a runner's WebSocket, after its secret checks out. */
@@ -357,33 +411,42 @@ export class RunnerHub extends DurableObject<Env> {
     })
   }
 
+  /**
+   * Messages queue behind each other rather than behind `blockConcurrencyWhile`: the access check
+   * reads D1, and the hub's RPCs (new turns, stops, answers) need not wait on it.
+   */
   override async webSocketMessage(socket: WebSocket, data: string | ArrayBuffer): Promise<void> {
-    await this.ctx.blockConcurrencyWhile(async () => {
-      const userId = this.ctx.id.name
-      const disabled = await this.access.disabled(Date.now())
+    const handled = this.inbound.then(() => this.receive(socket, data))
 
-      if (disabled) {
-        if (userId) this.ctx.waitUntil(disconnectBlockedAccount(this.env, userId))
+    this.inbound = handled.catch(() => undefined)
+    await handled
+  }
 
-        this.disconnectAccount()
+  private async receive(socket: WebSocket, data: string | ArrayBuffer): Promise<void> {
+    const userId = this.ctx.id.name
+    const disabled = await this.access.disabled(Date.now())
 
-        return
-      }
+    if (disabled) {
+      if (userId) this.ctx.waitUntil(disconnectBlockedAccount(this.env, userId))
 
-      const [runnerId] = this.ctx.getTags(socket)
+      this.disconnectAccount()
 
-      if (!runnerId || socket.readyState !== WebSocket.OPEN) return
+      return
+    }
 
-      const binding = readRunnerSocketBinding(socket, this.registry.pairingGeneration(runnerId))
+    const [runnerId] = this.ctx.getTags(socket)
 
-      if (!binding) {
-        this.closeForReconnect([socket])
+    if (!runnerId || socket.readyState !== WebSocket.OPEN) return
 
-        return
-      }
+    const binding = readRunnerSocketBinding(socket, this.registry.pairingGeneration(runnerId))
 
-      await this.handleMessage(socket, runnerId, binding.generation, data)
-    })
+    if (!binding) {
+      this.closeForReconnect([socket])
+
+      return
+    }
+
+    await this.handleMessage(socket, runnerId, binding.generation, data)
   }
 
   private async handleMessage(
@@ -392,13 +455,26 @@ export class RunnerHub extends DurableObject<Env> {
     generation: string,
     data: string | ArrayBuffer,
   ): Promise<void> {
-    let message: FromRunner
+    const text = isString(data) ? data : new TextDecoder().decode(data)
+    let raw: unknown
 
     try {
-      message = FromRunner.parse(JSON.parse(isString(data) ? data : new TextDecoder().decode(data)))
+      raw = JSON.parse(text)
     } catch {
+      console.warn("runner.message_unreadable", { reason: "not JSON" })
+
       return
     }
+
+    const parsed = FromRunner.safeParse(raw)
+
+    if (!parsed.success) {
+      this.unreadable(runnerId, raw, parsed.error)
+
+      return
+    }
+
+    const message = parsed.data
 
     this.registry.touch(runnerId)
 
@@ -410,6 +486,12 @@ export class RunnerHub extends DurableObject<Env> {
 
       if (wakes && message.protocol >= MIN_RUNNER_PROTOCOL) {
         socket.serializeAttachment({ generation, helloAt: Date.now() })
+
+        // Nothing held there and nothing relayed here: a claim an evicted hub left is stale.
+        const pilot = this.wakingTurns(runnerId)
+        const idle = message.turns.length === 0 && !this.turns.active(runnerId)
+
+        if (pilot && idle && !this.managed.changing) await pilot.idle()
       }
 
       return
@@ -430,21 +512,55 @@ export class RunnerHub extends DurableObject<Env> {
         if (
           !receipt.success ||
           receipt.data.runnerId !== runnerId ||
-          receipt.data.outcome !== "pending"
+          receipt.data.outcome !== "pending" ||
+          !readRunnerSocketBinding(socket, this.registry.pairingGeneration(runnerId))
         )
           return
 
         await txn.put(key, { runnerId, outcome: message.error ? "refused" : "removed" })
         await txn.setAlarm(Date.now() + 1000)
       })
+
+      if (!readRunnerSocketBinding(socket, this.registry.pairingGeneration(runnerId))) return
     }
 
     this.turns.handle(runnerId, message)
     this.requests.handle(message, runnerId)
   }
 
-  /** Retries confirmed uninstall cleanup without waiting on a user hub callback inside its RPC. */
+  /**
+   * A message that does not match the protocol: logged by its type and the failing fields (never
+   * its values), and the turn it names fails with the reason instead of a later sequence gap.
+   */
+  private unreadable(runnerId: string, raw: unknown, error: z.ZodError): void {
+    const envelope = RunnerEnvelope.safeParse(raw)
+    const issues = error.issues.slice(0, 5).map((issue) => `${issue.path.join(".")}:${issue.code}`)
+
+    console.warn("runner.message_unreadable", {
+      type: envelope.success ? envelope.data.type : null,
+      issues,
+    })
+
+    if (envelope.success && envelope.data.turnId) {
+      this.turns.unreadable(runnerId, envelope.data.turnId)
+    }
+  }
+
+  /** The wake-on-demand turns that drive this runner, when it is the pilot or the cloud computer. */
+  private wakingTurns(runnerId: string): PilotTurns | null {
+    if (this.pilotTurns?.runnerId === runnerId) return this.pilotTurns
+
+    if (this.managedTurns?.runnerId === runnerId) return this.managedTurns
+
+    return null
+  }
+
+  /**
+   * Retries confirmed uninstall cleanup without waiting on a user hub callback inside its RPC, and
+   * runs the cloud computer's access check when it is due.
+   */
   override async alarm(): Promise<void> {
+    const reaperDue = await this.reaper.check().catch(() => Date.now() + 60 * 60_000)
     const receipts = await this.ctx.storage.list({ prefix: UNINSTALL_PREFIX })
     const pending = [...receipts].flatMap(([key, value]) => {
       const receipt = UninstallReceipt.safeParse(value)
@@ -453,10 +569,12 @@ export class RunnerHub extends DurableObject<Env> {
 
       return [{ key, ...receipt.data }]
     })
+    const retryAt = pending.length > 0 ? Date.now() + 5_000 : null
+    const next = [retryAt, reaperDue].filter(isNumber)
+
+    if (next.length > 0) await this.ctx.storage.setAlarm(Math.min(...next))
 
     if (pending.length === 0) return
-
-    await this.ctx.storage.setAlarm(Date.now() + 5_000)
 
     for (const receipt of pending) {
       const userId = this.ctx.id.name

@@ -2,6 +2,7 @@ import type { ActionCategory, ActionRisk } from "@vex/core/protocol/permissions"
 import type { ToolDef } from "@vex/core/tools/schema"
 import { hasKey, isArray, isBoolean, isNumber, isObject, isString } from "@vex/core/utils/guards"
 import { type JsonValue, toJsonValue } from "@vex/core/utils/json"
+import { isPrivateHost } from "@vex/core/utils/private-host"
 
 import { clip as clipText, oneLine } from "../utils/text"
 
@@ -500,52 +501,27 @@ function clip(text: string, max: number): string {
   return clipText(oneLine(text), max)
 }
 
-function isRelativeFolderScope(scope: string): boolean {
-  return (
-    scope.length > 0 &&
-    !scope.startsWith("/") &&
-    !scope.startsWith("~") &&
-    !scope.startsWith("..") &&
-    !scope.startsWith("#")
-  )
-}
+/**
+ * Whether a CLI scope is a path inside the project. `cliScope` makes such a path relative, so a
+ * rooted, home, variable, drive or UNC path is outside, and so is one whose `..` climbs above the
+ * project once `.` and `..` are applied (`sub/../../etc/x`). Pure.
+ */
+function isInsideProjectScope(scope: string): boolean {
+  if (!scope || /^(?:[\\/~#$%]|[a-z]:)/iu.test(scope)) return false
 
-/** Hostnames that are the machine itself or an unusable address, in any spelling. */
-const PRIVATE_HOSTNAMES = new Set(["localhost", "0.0.0.0", "::1", "[::1]", "::", "[::]"])
+  let depth = 0
 
-/** Whether an IPv4 address is loopback, private, or the link-local metadata range. Pure. */
-function isPrivateIpv4(host: string): boolean {
-  return (
-    host.startsWith("127.") ||
-    host.startsWith("10.") ||
-    host.startsWith("169.254.") ||
-    host.startsWith("192.168.") ||
-    /^172\.(?:1[6-9]|2\d|3[01])\./u.test(host)
-  )
-}
+  for (const segment of scope.split(/[\\/]+/u)) {
+    if (segment === "..") {
+      if (depth === 0) return false
 
-/** The four octets of an IPv4-mapped IPv6 literal, or null for any other hostname. Pure. */
-function mappedIpv4(host: string): string | null {
-  const mapped = /^\[::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})\]$/u.exec(host)
+      depth -= 1
+    } else if (segment && segment !== ".") {
+      depth += 1
+    }
+  }
 
-  if (!mapped) return null
-
-  const high = Number.parseInt(mapped[1] ?? "", 16)
-  const low = Number.parseInt(mapped[2] ?? "", 16)
-
-  return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".")
-}
-
-/** Whether an IPv6 literal is loopback, unspecified, link-local, or in the private (ULA) block. */
-function isPrivateIpv6(host: string): boolean {
-  const literal = host.startsWith("[") ? host.slice(1, -1) : host
-
-  return (
-    literal === "::1" ||
-    literal === "::" ||
-    /^fe[89ab][0-9a-f]?:/u.test(literal) ||
-    /^f[cd][0-9a-f]{2}:/u.test(literal)
-  )
+  return true
 }
 
 /** Private addresses written where `new URL` refuses to parse them, such as a zoned link-local. */
@@ -554,26 +530,26 @@ const PRIVATE_URL_IN_TEXT =
 
 function isPrivateOrMetadataUrl(rawUrl: string): boolean {
   try {
-    const host = new URL(rawUrl).hostname.toLowerCase()
-    const mapped = mappedIpv4(host)
-
-    if (
-      PRIVATE_HOSTNAMES.has(host) ||
-      host.endsWith(".internal") ||
-      host.endsWith(".localhost") ||
-      host.endsWith(".local") ||
-      isPrivateIpv4(host) ||
-      isPrivateIpv6(host)
-    ) {
-      return true
-    }
-
-    // An IPv4 address written as an IPv6-mapped literal is the same address, so it is checked the
-    // same way: `[::ffff:127.0.0.1]` is loopback and `[::ffff:a9fe:a9fe]` is the metadata service.
-    return mapped !== null && isPrivateIpv4(mapped)
+    return isPrivateHost(new URL(rawUrl).hostname)
   } catch {
     return PRIVATE_URL_IN_TEXT.test(rawUrl)
   }
+}
+
+/** A URL written without its scheme: a host or address, an optional port, then a path or nothing. */
+const SCHEMELESS_URL = /^(?:\[[0-9a-f:.]+\]|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?)(?::\d+)?(?:[/?#]|$)/iu
+
+/**
+ * A candidate as the fetch sink will read it: tabs and newlines inside it are dropped the way the
+ * URL parser drops them (`java\tscript:`), and a value without a scheme is read as `http://`.
+ * Null when it is not a URL at all.
+ */
+function urlCandidate(value: string): string | null {
+  const url = value.trim().replaceAll(/[\t\n\r]/gu, "")
+
+  if (SCHEMELESS_URL.test(url) && /[.[:]/u.test(url)) return `http://${url}`
+
+  return /^[a-z][a-z0-9+.-]*:/iu.test(url) ? url : null
 }
 
 /** File names that hold secrets. Matched on the basename, never on a substring. */
@@ -581,13 +557,19 @@ const SENSITIVE_FILE_NAMES = new Set([
   ".env",
   ".npmrc",
   ".netrc",
+  "_netrc",
   ".pgpass",
+  ".pypirc",
   ".git-credentials",
   ".htpasswd",
+  ".vault-token",
+  ".credentials.json",
   "id_rsa",
   "id_dsa",
   "id_ecdsa",
   "id_ed25519",
+  "id_ecdsa_sk",
+  "id_ed25519_sk",
   "credentials.json",
   "auth.json",
   "secrets.json",
@@ -596,16 +578,67 @@ const SENSITIVE_FILE_NAMES = new Set([
 ])
 
 /** Directories whose contents are secrets. Matched on a whole path segment. */
-const SENSITIVE_DIR_SEGMENTS = new Set([".ssh", ".aws", ".gnupg", ".kube", ".azure"])
+const SENSITIVE_DIR_SEGMENTS = new Set([
+  ".ssh",
+  ".aws",
+  ".gnupg",
+  ".kube",
+  ".azure",
+  ".password-store",
+])
+
+/**
+ * Files and folders whose name alone is ordinary but whose place makes them secrets: the GitHub
+ * CLI's tokens, Docker's registry logins, gcloud's credentials. Matched on whole trailing segments.
+ */
+const SENSITIVE_PATH_SUFFIXES = [
+  [".config", "gh", "hosts.yml"],
+  [".config", "hub"],
+  [".config", "gcloud"],
+  [".docker", "config.json"],
+  [".claude", ".credentials.json"],
+  [".codex", "auth.json"],
+] as const
 
 /** Compound secret files such as `.env.local`. */
 const SENSITIVE_FILE_PREFIXES = [".env."]
 
-/** Whether a command line or JSON input names a credential file or directory. */
+/** A path segment written as a shell glob, such as `.s?h` or `id_r*`. */
+const GLOB_SEGMENT = /[*?]/u
+
+/**
+ * Whether a glob segment could expand to one of `names`. Only a glob that starts with two written
+ * characters counts: `.s?h` reaches `.ssh`, while `*` or `*.json` would make every wildcard a
+ * credential path.
+ */
+function globReaches(segment: string, names: Iterable<string>): boolean {
+  if (!GLOB_SEGMENT.test(segment) || GLOB_SEGMENT.test(segment.slice(0, 2))) return false
+
+  const escaped = segment.replaceAll(/[.+^${}()|[\]\\]/gu, "\\$&")
+  const pattern = new RegExp(`^${escaped.replaceAll("*", ".*").replaceAll("?", ".")}$`, "iu")
+
+  for (const name of names) {
+    if (pattern.test(name)) return true
+  }
+
+  return false
+}
+
+/** Whether a path's segments end in, or pass through, a place that holds secrets. */
+function inSensitivePlace(segments: readonly string[]): boolean {
+  const lowered = segments.map((segment) => segment.toLowerCase())
+
+  return SENSITIVE_PATH_SUFFIXES.some((suffix) =>
+    lowered.some((_, start) => suffix.every((part, offset) => lowered[start + offset] === part)),
+  )
+}
+
+/** Whether a command line or an argument value names a credential file or directory. */
 function mentionsSensitivePath(text: string): boolean {
   for (const raw of text.split(/[\s"'`;|&()<>=,]+/u)) {
     const withoutScheme = raw.replace(/^[a-z][a-z0-9+.-]*:\/\//iu, "")
-    const token = withoutScheme.split(/[?#]/u)[0] ?? ""
+    // Only a URL has a query to drop; in a path, `?` is a glob that may expand to a secret.
+    const token = (withoutScheme === raw ? raw : withoutScheme.split(/[?#]/u)[0]) ?? ""
 
     if (!token) continue
 
@@ -614,18 +647,58 @@ function mentionsSensitivePath(text: string): boolean {
 
     if (!base) continue
 
-    if (SENSITIVE_FILE_NAMES.has(base)) return true
+    if (SENSITIVE_FILE_NAMES.has(base) || globReaches(base, SENSITIVE_FILE_NAMES)) return true
 
     for (const prefix of SENSITIVE_FILE_PREFIXES) {
       if (base.startsWith(prefix)) return true
     }
 
     for (const segment of segments) {
-      if (SENSITIVE_DIR_SEGMENTS.has(segment)) return true
+      if (SENSITIVE_DIR_SEGMENTS.has(segment) || globReaches(segment, SENSITIVE_DIR_SEGMENTS)) {
+        return true
+      }
     }
+
+    if (inSensitivePlace(segments)) return true
   }
 
   return false
+}
+
+/** A program that fetches something from elsewhere. */
+const DOWNLOADER = String.raw`(?:curl|wget|nc|ncat|ssh|scp|rsync|fetch|aria2c)`
+
+/** A shell, which runs whatever it reads on stdin. */
+const SHELL = String.raw`(?:sh|bash|zsh|dash|ksh|fish|pwsh|powershell|iex)`
+
+/** A script interpreter, which runs stdin when given no script of its own. */
+const INTERPRETER = String.raw`(?:python[0-9.]*|perl|ruby|node|php|deno|bun)`
+
+/** An optional `sudo` or `env` (with its flags) in front of the program that runs the code. */
+const ELEVATION = String.raw`(?:(?:sudo|doas|env)(?:\s+-\S+)*\s+)*`
+
+/** `| sh`, `| sudo bash -s`: a shell reading the piped download. */
+const PIPE_TO_SHELL = new RegExp(String.raw`\|\s*${ELEVATION}${SHELL}\b`, "u")
+
+/** `| python3`, `| perl -`: an interpreter given no script, so it runs what is piped in. */
+const PIPE_TO_INTERPRETER = new RegExp(
+  String.raw`\|\s*${ELEVATION}${INTERPRETER}(?:\s+-(?![mce]\b)[a-z]*)*\s*(?:$|[;&|)])`,
+  "mu",
+)
+
+/** `bash -c "$(curl …)"`, `sh <(wget …)`, `eval "$(curl …)"`, `source <(curl …)`. */
+const SUBSTITUTED_DOWNLOAD = new RegExp(
+  String.raw`(?:\b${SHELL}(?:\s+-\S+)*|\beval|\bsource|(?:^|[;&|\s])\.)\s+["']?(?:\$\(|\x60|<\()\s*${ELEVATION}${DOWNLOADER}\b`,
+  "mu",
+)
+
+/** Whether a command runs code it fetched: piped into a shell or interpreter, or substituted in. */
+function runsDownloadedCode(commands: string): boolean {
+  if (SUBSTITUTED_DOWNLOAD.test(commands)) return true
+
+  if (!new RegExp(String.raw`\b${DOWNLOADER}\b`, "u").test(commands)) return false
+
+  return PIPE_TO_SHELL.test(commands) || PIPE_TO_INTERPRETER.test(commands)
 }
 
 function detectRiskFlags(
@@ -635,11 +708,12 @@ function detectRiskFlags(
 ): string[] {
   const flags: string[] = []
   // Everything the call carries, not a clipped prefix: a credential path or a shell command past
-  // the summary limit is still what runs.
-  const text = (isString(input) ? input : JSON.stringify(input ?? {})).toLowerCase()
+  // the summary limit is still what runs. The detectors read the raw string values, never their
+  // JSON spelling, where a newline or a tab is `\n` or `\t` and no longer separates two words.
+  const values = stringValues(input)
   // A CLI ask can carry its command only in its scope (`locations[0]`, empty raw input), so every
   // command pattern reads the scope as well: the same command is not a different risk per adapter.
-  const commands = `${text}\n${(cli?.scope ?? "").toLowerCase()}`
+  const commands = [...values, cli?.scope ?? ""].join("\n").toLowerCase()
 
   if (/\b(?:rm\s+-rf|rm\s+-fr|mkfs|dd\s+if=|shutdown|reboot)\b/.test(commands)) {
     flags.push("destructive_shell_command")
@@ -651,10 +725,7 @@ function detectRiskFlags(
     flags.push("irreversible_operation")
   }
 
-  if (
-    /\b(?:curl|wget|nc|ncat|ssh|scp|rsync)\b/.test(commands) &&
-    /\|\s*(?:sh|bash|zsh)\b/.test(commands)
-  ) {
+  if (runsDownloadedCode(commands)) {
     flags.push("remote_code_execution")
   }
 
@@ -662,18 +733,22 @@ function detectRiskFlags(
     flags.push("sensitive_credential_path")
   }
 
-  if (URL_TOOL_NAMES.has(toolName)) {
+  // A CLI fetch is keyed on its kind: its tool name is the agent's own free-text title.
+  if (URL_TOOL_NAMES.has(toolName) || cli?.kind === "fetch") {
     // Every URL the call carries, wherever it sits: `url_check` reads `urls[]`, an argument can
     // hold one inside a longer string, and the fetch sink tolerates surrounding whitespace.
-    const serialized = isString(input) ? input : JSON.stringify(input ?? {})
-    const candidates = new Set([...stringValues(input), ...(serialized.match(URL_IN_TEXT) ?? [])])
+    const fetched = cli?.kind === "fetch" ? [...values, cli.scope] : values
+    const candidates = new Set([
+      ...fetched,
+      ...fetched.flatMap((value) => value.match(URL_IN_TEXT) ?? []),
+    ])
 
     for (const candidate of candidates) {
-      const url = candidate.trim()
+      const url = urlCandidate(candidate)
 
-      if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) continue
+      if (url === null) continue
 
-      if (/^(?:javascript|data|file):/i.test(url)) flags.push("unsafe_url_scheme")
+      if (/^(?:javascript|data|file|vbscript):/i.test(url)) flags.push("unsafe_url_scheme")
       else if (isPrivateOrMetadataUrl(url)) flags.push("local_or_metadata_url")
     }
   }
@@ -714,9 +789,13 @@ function classifyCli(
       }
     }
 
+    // A read scoped to a file outside the project (`cliScope` makes one inside relative) is not a
+    // routine lookup: it is reviewed, even when no credential name gives it away.
+    const outside = cli.kind === "read" && !isInsideProjectScope(cli.scope)
+
     return {
       category: "read_only",
-      risk: "safe",
+      risk: outside ? "moderate" : "safe",
       reversible: true,
       summary: `Read or search (${clip(cli.scope, 80)})`,
     }
@@ -732,7 +811,7 @@ function classifyCli(
   }
 
   if (cli.kind === "edit" || cli.kind === "move") {
-    const inside = isRelativeFolderScope(cli.scope) && !flags.includes("sensitive_credential_path")
+    const inside = isInsideProjectScope(cli.scope) && !flags.includes("sensitive_credential_path")
 
     return {
       category: inside ? "local_work" : "system_or_credentials",
@@ -789,6 +868,53 @@ function classifyCli(
     reversible: false,
     summary: `Run command: ${clip(command, 100)}`,
   }
+}
+
+/** Argument names that carry an HTTP method, in the spellings connectors use. */
+const METHOD_KEYS = new Set(["method", "http_method", "httpmethod", "verb", "request_method"])
+
+/** HTTP methods that only read. */
+const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"])
+
+/** The HTTP method a call names at its top level, upper-cased, or null when it names none. */
+function httpMethodOf(input: JsonValue): string | null {
+  if (!isObject(input)) return null
+
+  for (const [key, value] of Object.entries(input)) {
+    if (METHOD_KEYS.has(key.toLowerCase()) && isString(value)) return value.trim().toUpperCase()
+  }
+
+  return null
+}
+
+/** SQL that writes: DML and DDL as statements, not the words alone in a search phrase. */
+const SQL_WRITE =
+  /\b(?:update\s+[\w."`[\]]+\s+set|delete\s+from|insert\s+(?:or\s+\w+\s+)?into|replace\s+into|merge\s+into|upsert\s+into|truncate\s+(?:table\s+)?[\w."`]|(?:drop|alter|create)\s+(?:or\s+replace\s+)?(?:temp(?:orary)?\s+)?(?:table|database|schema|index|view|user|role|function|trigger|procedure|extension|sequence|policy)|grant\s+\w+|revoke\s+\w+)\b/iu
+
+/** A GraphQL document that is a mutation, named or not. */
+const GRAPHQL_MUTATION = /(?:^|[\s}])mutation\s*(?:[_a-z]\w*\s*)?[({]/iu
+
+/**
+ * Whether a call's arguments ask a declared read to write: a non-GET HTTP method, a SQL statement
+ * that changes data or schema, or a GraphQL mutation, at any depth. A connector's read hint covers
+ * the tool, not what it is handed to run.
+ */
+function mutatesByArguments(input: JsonValue, depth = 0): boolean {
+  if (depth > 6) return false
+
+  if (isString(input)) return SQL_WRITE.test(input) || GRAPHQL_MUTATION.test(input)
+
+  if (isArray(input)) return input.some((item) => mutatesByArguments(item, depth + 1))
+
+  if (!isObject(input)) return false
+
+  return Object.entries(input).some(([key, value]) => {
+    if (METHOD_KEYS.has(key.toLowerCase()) && isString(value)) {
+      if (!READ_METHODS.has(value.trim().toUpperCase())) return true
+    }
+
+    return mutatesByArguments(value, depth + 1)
+  })
 }
 
 function classifyMcpOrOther(
@@ -878,44 +1004,9 @@ function classifyMcpOrOther(
     }
   }
 
-  if (words.some((word) => SYSTEM_WORDS.has(word))) {
-    return {
-      category: "system_or_credentials",
-      risk: "high",
-      reversible: false,
-      summary: withTarget,
-    }
-  }
-
-  // Conservative read check: do NOT blindly trust MCP `readOnlyHint` if the name/method mutates!
-  const firstWord = words[0] === serverName?.toLowerCase() ? words[1] : words[0]
-  const mutatesByName = words.some((word) => MUTATING_ARGUMENT_WORDS.has(word))
-  const mutatesByMethod =
-    isObject(input) &&
-    hasKey(input, "method") &&
-    isString(input.method) &&
-    input.method.toUpperCase() !== "GET"
-
-  const looksReadOnly =
-    def.effect === "read" &&
-    !mutatesByName &&
-    !mutatesByMethod &&
-    (firstWord === undefined || PURE_READ_START_WORDS.has(firstWord) || allWords.has("read"))
-
-  if (looksReadOnly && flags.length === 0) {
-    return {
-      category: "read_only",
-      risk: "safe",
-      reversible: true,
-      summary: withTarget,
-    }
-  }
-
+  // Its name holds "secret", so it is read before the system words would claim every call of it.
   if (def.name === "secret_fetch") {
-    const method =
-      isObject(input) && hasKey(input, "method") && isString(input.method)
-        ? input.method.toUpperCase()
-        : "GET"
+    const method = httpMethodOf(input) ?? "GET"
     const url = stringField(input, ["url"]) ?? "bound API"
 
     if (method === "GET" && flags.length === 0) {
@@ -932,6 +1023,33 @@ function classifyMcpOrOther(
       risk: "high",
       reversible: false,
       summary: `${method} request to ${clip(url, 80)}`,
+    }
+  }
+
+  if (words.some((word) => SYSTEM_WORDS.has(word))) {
+    return {
+      category: "system_or_credentials",
+      risk: "high",
+      reversible: false,
+      summary: withTarget,
+    }
+  }
+
+  // Conservative read check: do NOT blindly trust MCP `readOnlyHint` if the name/method mutates!
+  const firstWord = words[0] === serverName?.toLowerCase() ? words[1] : words[0]
+  const mutatesByName = words.some((word) => MUTATING_ARGUMENT_WORDS.has(word))
+  const looksReadOnly =
+    def.effect === "read" &&
+    !mutatesByName &&
+    !mutatesByArguments(input) &&
+    (firstWord === undefined || PURE_READ_START_WORDS.has(firstWord) || allWords.has("read"))
+
+  if (looksReadOnly && flags.length === 0) {
+    return {
+      category: "read_only",
+      risk: "safe",
+      reversible: true,
+      summary: withTarget,
     }
   }
 
@@ -1031,7 +1149,7 @@ export function classifyToolCall(
 
   const actions = composed
     .map((action) => classifyComposedAction(def, action))
-    .sort((left, right) => severityOf(right) - severityOf(left))
+    .toSorted((left, right) => severityOf(right) - severityOf(left))
   const [worst, ...others] = actions
 
   if (!worst) return classifyOne(def, input, { cli })

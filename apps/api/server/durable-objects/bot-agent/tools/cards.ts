@@ -185,7 +185,7 @@ export function settleCard(
 
 /** For a card answer already committed alongside another durable update. */
 export function publishCommittedCardAnswer(host: BotHost, record: EventRecord): void {
-  completeCommittedCardAnswer(host, record, (answer) => announceCardAnswer(host, answer))
+  completeCommittedCardAnswer(host, record, (event) => announceCardAnswer(host, event))
 }
 
 function announceCardAnswer(host: BotHost, record: EventRecord): void {

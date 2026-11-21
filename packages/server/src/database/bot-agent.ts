@@ -483,14 +483,28 @@ export const BOT_AGENT_MIGRATIONS: Migrations = [
     result TEXT NOT NULL, PRIMARY KEY (thread_id, delivery_key)
   )`,
   `ALTER TABLE routines ADD COLUMN limit_retry_token TEXT`,
-  `ALTER TABLE queued ADD COLUMN owner_authored INTEGER NOT NULL DEFAULT 0`,
+  // Who put a user message in the chat (`MessageOrigin`), so the permission gate trusts only the
+  // person's own words. Null on rows written before it was recorded.
+  `ALTER TABLE messages ADD COLUMN origin TEXT`,
+  `ALTER TABLE queued ADD COLUMN origin TEXT`,
+  // A settled request's answer (JSON) until the asking bot has it, so a failed handover is retried.
+  `ALTER TABLE bot_requests ADD COLUMN answer TEXT`,
+  `ALTER TABLE bot_requests ADD COLUMN delivered_at INTEGER`,
+  // Webhook deliveries accepted while their chat was answering, run in order once it is free.
+  `CREATE TABLE webhook_backlog (
+    client_id TEXT PRIMARY KEY,
+    webhook_id INTEGER NOT NULL,
+    thread_id INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    label TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
   // Written before dispatch; an uncertain receipt must not replay after a BotAgent restart.
   `ALTER TABLE queued ADD COLUMN steer_held INTEGER NOT NULL DEFAULT 0`,
-  // A completed request's terminal answer may still be awaiting a delivery receipt.
-  `ALTER TABLE bot_requests ADD COLUMN answer_payload TEXT`,
+  // Bounded retry state for the canonical terminal answer receipt.
   `ALTER TABLE bot_requests ADD COLUMN answer_attempts INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE bot_requests ADD COLUMN answer_due_at INTEGER`,
-  // Bind the first submitted question to its side-chat receipt; older forks have no fingerprint.
+  // Bind the first question to its side-chat receipt; older forks have no fingerprint.
   `ALTER TABLE side_chats ADD COLUMN question_hash TEXT`,
 ]
 
@@ -555,6 +569,8 @@ export const MessageRow = z.object({
   attachments: z.string().nullable().default(null),
   /** JSON `MessageSpeaker` on a second opinion's guest answer or conclusions; null otherwise. */
   speaker: z.string().nullable().default(null),
+  /** `MessageOrigin` of a user message; null on assistant messages and older rows. */
+  origin: z.string().nullable().default(null),
 })
 
 export type MessageRow = z.infer<typeof MessageRow>
@@ -692,9 +708,11 @@ export const BotRequestRow = z.object({
   status: z.enum(["waiting", "running", "held", "done"]),
   client_id: z.string().nullable(),
   created_at: z.int(),
-  answer_payload: z.string().nullable(),
-  answer_attempts: z.int().nonnegative(),
-  answer_due_at: z.int().nullable(),
+  /** The settled answer (JSON) kept until the asking bot has it; null before and on older rows. */
+  answer: z.string().nullable().default(null),
+  delivered_at: z.int().nullable().default(null),
+  answer_attempts: z.int().nonnegative().default(0),
+  answer_due_at: z.int().nullable().default(null),
 })
 
 export type BotRequestRow = z.infer<typeof BotRequestRow>

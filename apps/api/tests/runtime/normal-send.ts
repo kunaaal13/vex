@@ -122,8 +122,8 @@ export async function checkNormalSend(mf: Miniflare, name: string, authorization
         type: "user_msg",
         text,
         clientId,
-        ownerAuthored: true,
         attachments: [file],
+        origin: "user",
       })
       assert.deepEqual(await storage.exec("SELECT title FROM threads WHERE id = ?", threadId), [
         { title },

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { errorMessage } from "@vex/core/shared/errors"
+import { errorMessage } from "@vex/core/utils/errors"
 
 import { FOLDER_CHANGE_RUNNING, FOLDER_CHANGING, FolderLeases } from "./folder-lease"
 
