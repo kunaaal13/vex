@@ -7,6 +7,7 @@ import { sqliteStorage } from "@vex/test-support/sqlite-storage"
 import {
   bindChatProject,
   bindChatRunner,
+  chatHasTurnOrEvent,
   chatPlacementMatches,
   chatPlacementOf,
   chatProjectOf,
@@ -95,12 +96,25 @@ test("a chat without messages takes a project, and gives it back", () => {
   expect(chatProjectOf(storage, 1)).toBeNull()
 })
 
-test("a started chat keeps its folder, and a missing one is refused", () => {
+test("a turn or retained history fixes placement, and a missing chat is still refused", () => {
   const storage = setup()
 
-  storage.sql.exec("INSERT INTO turns (thread_id, started_at) VALUES (1, 0)")
+  expect(chatHasTurnOrEvent(storage, 1)).toBe(false)
+  storage.sql.exec("INSERT INTO turns (id, thread_id, started_at) VALUES (10, 1, 0)")
 
+  expect(chatHasTurnOrEvent(storage, 1)).toBe(true)
   expect(bindChatProject(storage, 1, CHECKOUT)).toBe("started")
+  expect(chatHasTurnOrEvent(storage, 2)).toBe(false)
+
+  // Back the history fixture with the first chat's turn to exercise the event branch alone.
+  storage.sql.exec(
+    "INSERT INTO events (thread_id, turn_id, at, type, payload) VALUES (2, 10, 0, 'reasoning', ?)",
+    '{"type":"reasoning","delta":"Fixture history"}',
+  )
+  expect(chatHasTurnOrEvent(storage, 2)).toBe(true)
+  expect(bindChatProject(storage, 2, CHECKOUT)).toBe("started")
+  expect(bindChatRunner(storage, 2, null, false)).toBe("started")
+  expect(chatHasTurnOrEvent(storage, 9)).toBe(false)
   expect(bindChatProject(storage, 9, CHECKOUT)).toBe("missing")
 })
 

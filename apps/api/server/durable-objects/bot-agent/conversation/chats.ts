@@ -61,6 +61,7 @@ import {
   threadExists,
 } from "@vex/server/chat/thread-store"
 import { setResumeCursor } from "@vex/server/engines/session-store"
+import { chatHasTurnOrEvent } from "@vex/server/projects/chat-project-store"
 import { routineRows } from "@vex/server/routines/routine-store"
 
 import { withAttachmentPins } from "../../attachment-pins"
@@ -432,18 +433,8 @@ export async function send(
         if (answered !== null) return { turnId: answered }
       }
 
-      if (host.state.placementWrites.has(threadId)) {
-        // Placement is editable only until the chat records its first turn or event.
-        const [started] = host.sql`
-          SELECT 1 FROM turns WHERE thread_id = ${threadId}
-          UNION ALL SELECT 1 FROM events WHERE thread_id = ${threadId} LIMIT 1`
-
-        if (!started) {
-          throw socketError(
-            "busy",
-            "This chat's workspace is still updating. Wait, then send again.",
-          )
-        }
+      if (host.state.placementWrites.has(threadId) && !chatHasTurnOrEvent(host.storage, threadId)) {
+        throw socketError("busy", "This chat's workspace is still updating. Wait, then send again.")
       }
 
       if (

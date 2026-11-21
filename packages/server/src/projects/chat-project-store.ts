@@ -115,12 +115,8 @@ export function queueChatPlacement(
   return current
 }
 
-/** Why a chat's project or runner cannot change now, or null when it can. */
-function bindRefusal(storage: DurableObjectStorage, threadId: number): BindRefusal | null {
-  const exists = storage.sql.exec("SELECT id FROM threads WHERE id = ?", threadId).toArray()
-
-  if (exists.length === 0) return "missing"
-
+/** A chat's placement stops being editable once it records a turn or event. */
+export function chatHasTurnOrEvent(storage: DurableObjectStorage, threadId: number): boolean {
   const started = storage.sql
     .exec(
       `SELECT 1 FROM turns WHERE thread_id = ?
@@ -130,7 +126,16 @@ function bindRefusal(storage: DurableObjectStorage, threadId: number): BindRefus
     )
     .toArray()
 
-  return started.length > 0 ? "started" : null
+  return started.length > 0
+}
+
+/** Why a chat's project or runner cannot change now, or null when it can. */
+function bindRefusal(storage: DurableObjectStorage, threadId: number): BindRefusal | null {
+  const exists = storage.sql.exec("SELECT id FROM threads WHERE id = ?", threadId).toArray()
+
+  if (exists.length === 0) return "missing"
+
+  return chatHasTurnOrEvent(storage, threadId) ? "started" : null
 }
 
 /**
