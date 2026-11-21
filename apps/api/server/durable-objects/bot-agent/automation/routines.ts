@@ -56,6 +56,7 @@ import {
   setWatchState,
   toRoutine,
   updateRoutine,
+  watchStateCurrent,
 } from "@vex/server/routines/routine-store"
 import { recentReported } from "@vex/server/tools/reported-store"
 import { webFetch } from "@vex/server/tools/web-fetch"
@@ -180,16 +181,29 @@ export function runRoutineNow(host: BotHost, input: RoutineIdInput) {
 
   // The run's id is minted and stored now, so a restart before its turn starts still logs it.
   const at = Date.now()
+  const clientId = runClientId(row.id, at)
 
-  setRunClientId(host.storage, row.id, runClientId(row.id, at))
+  setRunClientId(host.storage, row.id, clientId)
 
   host.waitUntil(
     (async () => {
-      const prompt = row.watch
-        ? ((await checkWatch(host, row, true).catch(() => null))?.prompt ?? row.prompt)
-        : routinePrompt(host, row)
+      if (!row.watch) {
+        await fireRoutine(host, row, at, routinePrompt(host, row))
 
-      await fireRoutine(host, row, at, prompt)
+        return
+      }
+
+      const check = await checkWatch(host, row, true).catch(() => null)
+
+      if (check === "stale" || !watchCheckCurrent(host, row, check) || check?.prompt === null) {
+        host.sql`UPDATE routines SET run_client_id = NULL WHERE id = ${row.id}
+          AND thread_id = ${row.thread_id} AND created_at = ${row.created_at}
+          AND run_client_id = ${clientId}`
+
+        return
+      }
+
+      await fireRoutine(host, row, at, check === null ? row.prompt : check.prompt)
     })(),
   )
 
@@ -268,28 +282,58 @@ export async function runRoutine(
   }
 
   // A watch runs the bot only when its page changed; a first check just records the page.
-  const check = await checkWatch(host, row, false).catch(() => {
+  const check = await checkWatch(host, row, false).catch(() => null)
+
+  if (check === "stale" || !watchCheckCurrent(host, row, check)) return
+
+  if (check === null) {
     recordRoutineRun(host.storage, row.id, {
       at: Date.now(),
       outcome: "watch_failed",
       note: "Could not check the watch source. Check its URL or command.",
     })
 
-    return null
-  })
+    return
+  }
 
-  if (check?.prompt) await fireRoutine(host, row, payload.at, check.prompt)
+  if (check.prompt !== null) {
+    await fireRoutine(host, row, payload.at, check.prompt)
+
+    return
+  }
+
+  recordRoutineRun(host.storage, row.id, {
+    at: check.at,
+    outcome: row.watch_hash === null ? "baseline" : "unchanged",
+    note: null,
+  })
+}
+
+interface WatchCheck {
+  at: number
+  hash: string
+  text: string
+  prompt: string | null
+}
+
+function watchCheckCurrent(host: BotHost, row: RoutineRow, check: WatchCheck | null): boolean {
+  return watchStateCurrent(
+    host.storage,
+    check === null
+      ? row
+      : { ...row, watch_hash: check.hash, watch_text: check.text, checked_at: check.at },
+  )
 }
 
 /**
  * Fetches a watch routine's page and compares it with the last check. Returns the prompt for a
- * run when the page changed (or always, when `force`), else null. Saves what it saw either way.
+ * run when the page changed (or always, when `force`), else null. A superseded check saves nothing.
  */
 export async function checkWatch(
   host: BotHost,
   row: RoutineRow,
   force: boolean,
-): Promise<{ prompt: string | null }> {
+): Promise<WatchCheck | "stale"> {
   const watch = RoutineWatch.parse(JSON.parse(row.watch ?? "null"))
 
   const text = watchText(
@@ -297,24 +341,22 @@ export async function checkWatch(
   )
 
   const hash = await sha256Text(text)
-  const now = Date.now()
+  // Even identical results checked in the same millisecond must advance the baseline snapshot.
+  const at = Math.max(Date.now(), (row.checked_at ?? -1) + 1)
+  const accepted = setWatchState(host.storage, row, { hash, text, at })
 
-  setWatchState(host.storage, row.id, { hash, text, at: now })
+  if (!accepted) return "stale"
 
   const changed = row.watch_hash !== null && row.watch_hash !== hash
 
-  if (!changed && !force) {
-    recordRoutineRun(host.storage, row.id, {
-      at: now,
-      outcome: row.watch_hash === null ? "baseline" : "unchanged",
-      note: null,
-    })
-
-    return { prompt: null }
-  }
-
   return {
-    prompt: watchPrompt(row.prompt, watchSource(watch), lineDiff(row.watch_text ?? "", text), text),
+    at,
+    hash,
+    text,
+    prompt:
+      changed || force
+        ? watchPrompt(row.prompt, watchSource(watch), lineDiff(row.watch_text ?? "", text), text)
+        : null,
   }
 }
 

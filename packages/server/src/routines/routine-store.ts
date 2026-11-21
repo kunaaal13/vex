@@ -242,19 +242,50 @@ export function updateRoutine(
   )
 }
 
-/** What a watch check saw: the page's text and its hash, kept for the next comparison. */
+type WatchSnapshot = Pick<
+  RoutineRow,
+  "id" | "thread_id" | "created_at" | "watch" | "watch_hash" | "watch_text" | "checked_at"
+>
+
+const WATCH_SNAPSHOT = `id = ? AND thread_id = ? AND created_at = ? AND watch IS ?
+  AND watch_hash IS ? AND watch_text IS ? AND checked_at IS ?`
+
+function watchSnapshotBindings(row: WatchSnapshot) {
+  return [
+    row.id,
+    row.thread_id,
+    row.created_at,
+    row.watch,
+    row.watch_hash,
+    row.watch_text,
+    row.checked_at,
+  ] as const
+}
+
+/** Whether this exact watch source and baseline still belong to the same routine. */
+export function watchStateCurrent(storage: DurableObjectStorage, expected: WatchSnapshot): boolean {
+  const rows = storage.sql
+    .exec(`SELECT 1 FROM routines WHERE ${WATCH_SNAPSHOT}`, ...watchSnapshotBindings(expected))
+    .toArray()
+
+  return rows.length > 0
+}
+
+/** Saves the checked baseline only if the watch and its previous baseline still match. */
 export function setWatchState(
   storage: DurableObjectStorage,
-  id: number,
+  expected: WatchSnapshot,
   state: { hash: string; text: string; at: number },
-): void {
-  storage.sql.exec(
-    "UPDATE routines SET watch_hash = ?, watch_text = ?, checked_at = ? WHERE id = ?",
+): boolean {
+  const updated = storage.sql.exec(
+    `UPDATE routines SET watch_hash = ?, watch_text = ?, checked_at = ? WHERE ${WATCH_SNAPSHOT}`,
     state.hash,
     state.text,
     state.at,
-    id,
+    ...watchSnapshotBindings(expected),
   )
+
+  return updated.rowsWritten === 1
 }
 
 export function setRoutineNext(storage: DurableObjectStorage, id: number, nextAt: number | null) {

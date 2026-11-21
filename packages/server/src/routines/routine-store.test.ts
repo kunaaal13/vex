@@ -13,6 +13,9 @@ import {
   runsInFlight,
   runTurnFacts,
   setRunClientId,
+  setWatchState,
+  updateRoutine,
+  watchStateCurrent,
 } from "./routine-store"
 
 const cleanup: (() => void)[] = []
@@ -168,5 +171,118 @@ describe("runs in flight", () => {
     deleteRoutine(storage, id)
 
     expect(routineRuns(storage, insertRoutine(storage, fields, 1, 100, 0))).toEqual([])
+  })
+})
+
+const WATCH_FIELDS = {
+  name: "Fixture watch",
+  prompt: "Read the fixture",
+  schedule: { kind: "daily", time: "09:00" },
+  timezone: "UTC",
+  watch: { url: "https://first.test/status" },
+} as const
+
+function watchRow(storage: DurableObjectStorage, id: number) {
+  const row = routineRow(storage, id)
+
+  if (!row) throw new Error("Expected a fixture watch")
+
+  return row
+}
+
+describe("watch state compare-and-set", () => {
+  test("the current watch can save its first baseline", () => {
+    const storage = setup()
+    const id = insertRoutine(storage, WATCH_FIELDS, 1, 100, 1)
+    const expected = watchRow(storage, id)
+
+    expect(watchStateCurrent(storage, expected)).toBe(true)
+    expect(setWatchState(storage, expected, { hash: "initial", text: "fixture", at: 10 })).toBe(
+      true,
+    )
+
+    const saved = watchRow(storage, id)
+
+    expect(saved).toMatchObject({ watch_hash: "initial", watch_text: "fixture", checked_at: 10 })
+    expect(watchStateCurrent(storage, expected)).toBe(false)
+    expect(watchStateCurrent(storage, saved)).toBe(true)
+  })
+
+  test("editing or removing the watched source discards the previously prepared baseline", () => {
+    const storage = setup()
+    const id = insertRoutine(storage, WATCH_FIELDS, 1, 100, 1)
+    const original = watchRow(storage, id)
+
+    expect(setWatchState(storage, original, { hash: "initial", text: "fixture", at: 10 })).toBe(
+      true,
+    )
+
+    const expected = watchRow(storage, id)
+    const fetched = { hash: "older", text: "previous source", at: 20 }
+
+    updateRoutine(
+      storage,
+      id,
+      { ...WATCH_FIELDS, watch: { url: "https://second.test/status" } },
+      200,
+    )
+
+    const edited = watchRow(storage, id)
+
+    expect(edited).toMatchObject({ watch_hash: null, watch_text: null })
+    expect(setWatchState(storage, expected, fetched)).toBe(false)
+    expect(watchStateCurrent(storage, expected)).toBe(false)
+    expect(watchRow(storage, id)).toEqual(edited)
+
+    updateRoutine(storage, id, { ...WATCH_FIELDS, watch: null }, 300)
+
+    const removed = watchRow(storage, id)
+
+    expect(setWatchState(storage, edited, fetched)).toBe(false)
+    expect(watchRow(storage, id)).toEqual(removed)
+  })
+
+  test("a deleted routine and a later routine reusing its id both reject the old baseline", () => {
+    const storage = setup()
+    const id = insertRoutine(storage, WATCH_FIELDS, 1, 100, 1)
+    const expected = watchRow(storage, id)
+    const fetched = { hash: "old", text: "earlier routine", at: 20 }
+
+    deleteRoutine(storage, id)
+
+    expect(setWatchState(storage, expected, fetched)).toBe(false)
+    expect(watchStateCurrent(storage, expected)).toBe(false)
+    expect(routineRow(storage, id)).toBeNull()
+    expect(insertRoutine(storage, WATCH_FIELDS, 1, 200, 2)).toBe(id)
+
+    const replacement = watchRow(storage, id)
+
+    expect(setWatchState(storage, expected, fetched)).toBe(false)
+    expect(watchRow(storage, id)).toEqual(replacement)
+  })
+
+  test("a winning check that saw identical content still invalidates older snapshots", () => {
+    const storage = setup()
+    const id = insertRoutine(storage, WATCH_FIELDS, 1, 100, 1)
+    const original = watchRow(storage, id)
+
+    expect(setWatchState(storage, original, { hash: "same", text: "same fixture", at: 10 })).toBe(
+      true,
+    )
+
+    const expected = watchRow(storage, id)
+
+    expect(setWatchState(storage, expected, { hash: "same", text: "same fixture", at: 11 })).toBe(
+      true,
+    )
+    expect(setWatchState(storage, expected, { hash: "older", text: "older fixture", at: 12 })).toBe(
+      false,
+    )
+    expect(watchStateCurrent(storage, expected)).toBe(false)
+    expect(watchRow(storage, id)).toMatchObject({
+      watch_hash: "same",
+      watch_text: "same fixture",
+      checked_at: 11,
+    })
   })
 })
