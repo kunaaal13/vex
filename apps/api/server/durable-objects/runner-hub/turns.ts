@@ -157,7 +157,6 @@ export class RunnerTurns {
 
       case "turn.steered": {
         this.steerRequests.get(message.steerId)?.(message.outcome)
-        this.steerRequests.delete(message.steerId)
         break
       }
     }
@@ -247,10 +246,7 @@ export class RunnerTurns {
 
   /** Prevent queued starts from replaying after the account loses access. */
   cancelAll(): void {
-    for (const [turnId, turn] of this.turns) {
-      turn.cancelled = true
-      this.send(turn.runnerId, { type: "turn.cancel", turnId })
-    }
+    for (const [turnId, turn] of this.turns) this.requestCancel(turnId, turn)
   }
 
   /** Whether this runner has a turn running or waiting, including one reconnecting after a drop. */
@@ -267,8 +263,17 @@ export class RunnerTurns {
 
     if (isUndefined(turnId) || !turn) return
 
+    this.requestCancel(turnId, turn)
+  }
+
+  private requestCancel(turnId: string, turn: PendingTurn): void {
     turn.cancelled = true
-    this.send(turn.runnerId, { type: "turn.cancel", turnId })
+
+    try {
+      this.send(turn.runnerId, { type: "turn.cancel", turnId })
+    } catch {
+      // The cancel stays recorded if the socket closed during delivery. Reconnect resends it.
+    }
   }
 
   /**
@@ -287,11 +292,22 @@ export class RunnerTurns {
     const steerId = crypto.randomUUID()
 
     return new Promise<SteerOutcome>((resolve) => {
-      this.steerRequests.set(steerId, resolve)
-      this.send(turn.runnerId, { type: "turn.steer", turnId, steerId, text })
-      setTimeout(() => {
-        if (this.steerRequests.delete(steerId)) resolve("failed")
-      }, STEER_ANSWER_MS)
+      let timeout: ReturnType<typeof setTimeout> | undefined
+
+      const settle = (outcome: SteerOutcome) => {
+        clearTimeout(timeout)
+
+        if (this.steerRequests.delete(steerId)) resolve(outcome)
+      }
+
+      this.steerRequests.set(steerId, settle)
+      timeout = setTimeout(() => settle("failed"), STEER_ANSWER_MS)
+
+      try {
+        this.send(turn.runnerId, { type: "turn.steer", turnId, steerId, text })
+      } catch {
+        settle("failed")
+      }
     })
   }
 
@@ -382,7 +398,7 @@ export class RunnerTurns {
     this.keepAlive(turnId)
 
     if (turn.cancelled) {
-      this.send(turn.runnerId, { type: "turn.cancel", turnId })
+      this.requestCancel(turnId, turn)
 
       return
     }
