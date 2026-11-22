@@ -60,3 +60,19 @@ export function macSigning(
 
   return publish ? "refused" : "ad-hoc"
 }
+
+/** Whether electron-builder can start notarization with its configured credential method. */
+export function macNotarizationConfigured(env: Readonly<Record<string, string | undefined>>) {
+  const { APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID } = env
+  const { APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER } = env
+
+  if (APPLE_ID || APPLE_APP_SPECIFIC_PASSWORD) {
+    return Boolean(APPLE_ID && APPLE_APP_SPECIFIC_PASSWORD && APPLE_TEAM_ID)
+  }
+
+  if (APPLE_API_KEY || APPLE_API_KEY_ID || APPLE_API_ISSUER) {
+    return Boolean(APPLE_API_KEY && APPLE_API_KEY_ID && APPLE_API_ISSUER)
+  }
+
+  return Boolean(env.APPLE_KEYCHAIN_PROFILE)
+}
