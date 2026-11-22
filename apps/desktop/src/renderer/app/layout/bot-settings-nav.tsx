@@ -1,6 +1,7 @@
-import { Link } from "@tanstack/react-router"
+import { Link, useRouter } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
 import { cn } from "cn"
+import { useEffect } from "react"
 
 import { BOT_SETTINGS_GROUPS, BOT_SETTINGS_SECTIONS } from "@/shared/lib/bot-settings-sections"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
@@ -12,6 +13,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from "@/shared/ui/sidebar"
 
 const ACTIVE_ROW = {
@@ -24,7 +26,17 @@ const ACTIVE_ROW = {
  * settings sections in their groups (the page keeps its full width for the open one).
  */
 export function BotSettingsNav({ bot, rowClassName }: { bot: Bot; rowClassName: string }) {
+  const router = useRouter()
+  const { openMobile, setOpenMobile } = useSidebar()
   const botId = bot.id
+
+  useEffect(() => {
+    if (!openMobile) return undefined
+
+    // The history blocker resolves before the router loads a destination. Keep the drawer
+    // open when a user cancels navigation to preserve their place in the menu.
+    return router.subscribe("onBeforeNavigate", () => setOpenMobile(false))
+  }, [openMobile, router, setOpenMobile])
 
   return (
     <SidebarContent>
@@ -33,7 +45,7 @@ export function BotSettingsNav({ bot, rowClassName }: { bot: Bot; rowClassName: 
           <SidebarMenuItem>
             <SidebarMenuButton
               tooltip={`Back to ${bot.name}`}
-              className={cn(rowClassName, "gap-2.5 text-foreground")}
+              className={cn(rowClassName, "gap-2.5 text-foreground max-md:min-h-11")}
               render={
                 <Link to="/bots/$botId" params={{ botId }} aria-label={`Back to ${bot.name}`} />
               }
@@ -55,7 +67,7 @@ export function BotSettingsNav({ bot, rowClassName }: { bot: Bot; rowClassName: 
                     <SidebarMenuItem key={to}>
                       <SidebarMenuButton
                         tooltip={label}
-                        className={rowClassName}
+                        className={cn(rowClassName, "max-md:min-h-11")}
                         render={
                           <Link
                             to={to}
