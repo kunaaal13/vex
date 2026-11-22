@@ -89,7 +89,7 @@ Composio's responses are external data. Every payload is parsed by a zod schema 
 - `listPlugins` returns `[]` and the Plugins screen shows only the person's own servers, exactly as before plugins existed.
 - `connectPlugin` throws `ComposioUnconfigured` with a sentence saying the deployment has no key.
 
-Settings → Plugins reports a Composio failure. When a turn starts, `attached()` logs the failure and lets the turn use its other tools.
+Settings → Plugins reports a catalog failure. If the MCP transport fails while the catalog works, Apps still shows the toolkit and account state. A bot can use Composio tools after the transport connects. `attached()` logs connection failures and lets a turn use its other tools.
 
 The project key stays in the Worker secret and in the live fetch function. The managed MCP connection uses the SDK's in-memory client. After hibernation, Vex reads its existing session URL and server id and opens a fresh transport on first use.
 

@@ -216,6 +216,7 @@ export async function checkConnections(directory: string) {
   let pluginCallback = ""
   let pluginSessions = 0
   let oldCatalogStatus = 200
+  let replacementTransportStatus = 200
   const verifiedPluginLinks = new Set<string>()
   let tinyfishRequests = 0
   let exaRequests = 0
@@ -247,6 +248,10 @@ export async function checkConnections(directory: string) {
         }
 
         if (url.pathname.startsWith("/mcp/")) {
+          if (url.pathname.endsWith("/replacement_session") && replacementTransportStatus !== 200) {
+            return new Response(null, { status: replacementTransportStatus })
+          }
+
           if (request.method === "GET") return new Response(null, { status: 405 })
 
           return connectorResponse(McpRequest.parse(await request.json()), [
@@ -786,6 +791,7 @@ export async function checkConnections(directory: string) {
     assert.equal(pluginSessions, 1)
 
     oldCatalogStatus = 404
+    replacementTransportStatus = 503
     const recovered = await Promise.all([searchPlugins("gmail"), searchPlugins("mail")])
 
     for (const response of recovered) {
@@ -796,6 +802,15 @@ export async function checkConnections(directory: string) {
       assert.equal(plugin?.state, "connected")
     }
 
+    const unavailablePlugin = McpServerSummary.array()
+      .parse(await (await worker.fetch(mcpUrl, { headers })).json())
+      .find((server) => server.plugin)
+
+    assert.ok(unavailablePlugin)
+    assert.notEqual(unavailablePlugin.state, "ready")
+    replacementTransportStatus = 200
+    assert.equal((await searchPlugins("gmail")).status, 200)
+
     const repairedServers = McpServerSummary.array().parse(
       await (await worker.fetch(mcpUrl, { headers })).json(),
     )
@@ -805,6 +820,7 @@ export async function checkConnections(directory: string) {
     assert.equal(pluginDisconnects, 1)
     assert.ok(repaired)
     assert.notEqual(repaired.id, originalPlugin.id)
+    assert.equal(repaired.state, "ready")
     assert.equal(
       repairedServers.some((server) => server.id === originalPlugin.id),
       false,
@@ -814,7 +830,9 @@ export async function checkConnections(directory: string) {
       await pluginStore.exec("SELECT server_id FROM bot_mcp_servers WHERE bot_id = ?", botId),
       [],
     )
-    console.log("PASS a missing Composio session rebuilds the catalog without reusing bot access")
+    console.log(
+      "PASS Composio restores its catalog and tool access separately without reusing grants",
+    )
 
     const connectTreg = {
       method: "POST",
