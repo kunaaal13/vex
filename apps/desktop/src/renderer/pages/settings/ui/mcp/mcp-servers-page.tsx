@@ -1,7 +1,12 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { FEATURED_MCP_SERVERS } from "@vex/core/connectors/mcp/directory"
-import type { ConnectMcpServerInput, McpDirectoryEntry } from "@vex/core/connectors/mcp/schema"
+import type {
+  ConnectMcpServerInput,
+  McpDirectoryEntry,
+  McpServerSummary,
+} from "@vex/core/connectors/mcp/schema"
+import { nativeConnectorOf } from "@vex/core/connectors/native/catalog"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -109,6 +114,16 @@ function Connectors({ query }: { query: string }) {
     if (server.authUrl) window.location.assign(server.authUrl)
   }
 
+  function signIn(server: McpServerSummary) {
+    if (nativeConnectorOf(server.url) && server.authUrl) {
+      window.location.assign(server.authUrl)
+
+      return
+    }
+
+    connection.mutate({ name: server.name, url: server.url })
+  }
+
   async function onPick(entry: McpDirectoryEntry) {
     if (entry.auth === "token") {
       const tokenDraft: NonNullable<CustomDraft> = { name: entry.id, url: entry.url }
@@ -136,6 +151,8 @@ function Connectors({ query }: { query: string }) {
       {!query || visible.length > 0 ? (
         <ConnectedList
           servers={servers.data ? visible : null}
+          onSignIn={signIn}
+          signingIn={busyId}
           onRemove={actions.disconnectMcpServer}
         />
       ) : null}

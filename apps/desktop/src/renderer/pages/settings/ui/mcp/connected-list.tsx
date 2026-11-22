@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
 import { ExpandableText } from "@/shared/ui/expandable-text"
-import { LogIn, MoreHorizontal, Unplug } from "@/shared/ui/icons"
+import { MoreHorizontal, Unplug } from "@/shared/ui/icons"
 import {
   SettingsCard,
   SettingsRow,
@@ -49,9 +49,13 @@ function stateLabel(server: McpServerSummary): string {
 /** The user's connected servers, each with its state, sign-in and disconnect. */
 export function ConnectedList({
   servers,
+  onSignIn,
+  signingIn,
   onRemove,
 }: {
   servers: McpServerSummary[] | null
+  onSignIn: (server: McpServerSummary) => void
+  signingIn: string | null
   onRemove: (serverId: string) => Promise<void>
 }) {
   const alert = useAlert()
@@ -108,8 +112,11 @@ export function ConnectedList({
                       <Button
                         variant="outline"
                         size="sm"
-                        render={<a href={server.authUrl}>Sign in</a>}
-                      />
+                        disabled={signingIn === server.name}
+                        onClick={() => onSignIn(server)}
+                      >
+                        {signingIn === server.name ? "Connecting…" : "Sign in"}
+                      </Button>
                     ) : null}
                     <DropdownMenu>
                       <IconTooltip label={`More for ${server.name}`}>
@@ -126,19 +133,6 @@ export function ConnectedList({
                         </DropdownMenuTrigger>
                       </IconTooltip>
                       <DropdownMenuContent align="end" className="w-44">
-                        {server.authUrl ? (
-                          <DropdownMenuItem
-                            render={
-                              <a
-                                href={server.authUrl}
-                                aria-label={`Sign in to ${server.name} again`}
-                              />
-                            }
-                          >
-                            <LogIn aria-hidden="true" />
-                            Sign in again
-                          </DropdownMenuItem>
-                        ) : null}
                         <DropdownMenuItem
                           variant="destructive"
                           onSelect={() => void onDisconnect(server)}
