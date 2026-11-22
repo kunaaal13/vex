@@ -29,8 +29,8 @@ export interface ManagedReaperDeps {
   readonly storage: ReaperStorage
   /** Whether the account has a cloud computer that is not removed yet. */
   hasComputer(): boolean
-  /** Whether the account still pays for it; throws when that cannot be answered now. */
-  access(): Promise<boolean>
+  /** Whether the account still pays for it, or null if billing cannot confirm. */
+  access(): Promise<boolean | null>
   /** Deletes the machine and clears the bots that used it. */
   remove(): Promise<void>
   now(): number
