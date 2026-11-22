@@ -62,8 +62,8 @@ Every row is built from what Composio publishes for that toolkit, so adding an a
 
 `unavailable` is the only row that says a thing cannot be connected, and it is set from Composio's own answer: no `composio_managed_auth_schemes` means no auth config exists, so the link endpoint would refuse. A row never offers a control for a flow that does not exist.
 
-**Apps** shows the managed catalog by connection state. A row can say **Add key** for a toolkit
-that asks for a key. **Connectors** holds MCP, Treg, and local Obsidian vaults. The search field
+**Apps** shows the managed catalog and the Obsidian vault plugin. A row can say **Add key** for a
+toolkit that asks for a key. **Connectors** holds MCP connections such as Treg. The search field
 looks across both views. Both web and desktop render bundled brand marks and use initials for
 apps without a bundled mark. A connectable app can show **Reconnect** when its previous connection
 ended.
@@ -129,7 +129,7 @@ Vex checks each named action and its inputs before it sends the call. Choose **a
 
 ## Obsidian
 
-In **Settings → Plugins → Obsidian**, connect the absolute vault folder on an online paired computer. The folder must be under that computer’s home folder and contain `.obsidian`. Choose the bots that can use it. Access starts read-only, and enabling writes still applies Vex's normal permission rules. Changes to a bot's access take effect on its next tool call. Disconnecting leaves the vault on the computer.
+In **Settings → Plugins → Apps**, open **Obsidian** and connect the absolute vault folder on an online paired computer. The folder must be under that computer’s home folder and contain `.obsidian`. Choose the bots that can use it. Access starts read-only, and enabling writes still applies Vex's normal permission rules. Changes to a bot's access take effect on its next tool call. Disconnecting leaves the vault on the computer.
 
 Bots can list, search, and read Markdown notes, Bases, and Canvas files. With write access they can create and edit those files. Vex checks the revision before replacing a file. A bot can use web fetch and save a Markdown note with the source URL. Search reports when it reaches its scan limits.
 

@@ -142,6 +142,7 @@ export function SettingsRow({
   logoShape,
   control,
   children,
+  density = "comfortable",
   className,
 }: {
   title: ReactNode
@@ -155,14 +156,20 @@ export function SettingsRow({
   logoShape?: "square" | "round" | undefined
   control?: ReactNode
   children?: ReactNode
+  density?: "comfortable" | "compact"
   className?: string
 }) {
   return (
-    <div className={cn("p-4", className)}>
+    <div className={cn(density === "compact" ? "px-3 py-2.5" : "p-4", className)}>
       {/* Wraps instead of stacking at a breakpoint: a small control (a ⋯ menu, a switch) stays
           beside the title on a phone, and a wide one drops under it only when it does not fit. */}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
-        <div className="flex min-w-0 grow basis-60 items-start gap-3">
+        <div
+          className={cn(
+            "flex min-w-0 grow items-start gap-3",
+            density === "compact" ? "basis-36" : "basis-60",
+          )}
+        >
           <RowMark icon={icon} logo={logo} logoShape={logoShape} />
           <div className="min-w-0 flex-1 space-y-0.5">
             <h3 className="text-md font-medium break-words text-foreground">{title}</h3>

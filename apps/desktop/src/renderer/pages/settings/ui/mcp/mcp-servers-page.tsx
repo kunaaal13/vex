@@ -28,7 +28,6 @@ import { ErrorState, LoadingState } from "@/shared/ui/state-view"
 import { ConnectedList } from "./connected-list"
 import { type CustomDraft, CustomServerDialog } from "./custom-server-dialog"
 import { Directory } from "./directory"
-import { ObsidianSection } from "./obsidian-vaults"
 import { PluginApps } from "./plugin-apps"
 
 const creditDate = new Intl.DateTimeFormat(undefined, {
@@ -159,7 +158,6 @@ function Connectors({ query }: { query: string }) {
 
     return label.toLowerCase().includes(needle)
   })
-  const showObsidian = "obsidian local vault notes markdown".includes(needle)
 
   async function connect(input: ConnectMcpServerInput) {
     const server = await actions.connectMcpServer(input)
@@ -226,7 +224,6 @@ function Connectors({ query }: { query: string }) {
           onRemove={actions.disconnectMcpServer}
         />
       ) : null}
-      {showObsidian ? <ObsidianSection /> : null}
       <Directory query={query} connectedUrls={connectedUrls} busyId={busyId} onPick={onPick} />
       {!query ? (
         <Button variant="outline" className="mt-4" onClick={() => setDraft({ name: "", url: "" })}>
