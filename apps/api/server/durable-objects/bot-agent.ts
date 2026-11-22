@@ -96,7 +96,7 @@ import { Agent, type Connection, type ConnectionContext } from "agents"
 
 import { closeSessionSockets } from "../transport/agent-sockets"
 import {
-  SocketSessionHash,
+  SocketSessionTarget,
   authorizeAgentMessage,
   sessionCallable as callable,
   agentSessionReady,
@@ -309,10 +309,11 @@ export class BotAgent extends Agent<Env> {
   }
 
   /** Closes this bot's sockets after their session ended; running turns continue. */
-  disconnectSessions(input?: string): void {
-    const tokenHash = SocketSessionHash.parse(input)
+  async disconnectSessions(input: SocketSessionTarget): Promise<void> {
+    const target = SocketSessionTarget.parse(input)
+    const owner = parseBotAgentName(this.name)
 
-    closeAgentSessions(this.getConnections(), tokenHash)
+    if (owner) await closeAgentSessions(this.env, owner.userId, this.getConnections(), target)
   }
 
   /** Closes sockets and stops running turns when the user's account is disabled. */

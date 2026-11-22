@@ -15,7 +15,7 @@ import { listPeople, setLimit } from "@vex/server/usage/monthly-turns"
 import { type Agent, type Connection, getAgentByName } from "agents"
 
 import { closeSessionSockets } from "../../transport/agent-sockets"
-import { closeAgentSessions } from "../../transport/agents"
+import { closeAgentSessions, type SocketSessionTarget } from "../../transport/agents"
 
 interface AccountCapabilities {
   env: Pick<
@@ -78,37 +78,30 @@ export class HubAccount {
   }
 
   /**
-   * Closes the sockets for one ended credential, or closes every socket after account-wide events.
-   * Running turns and runners continue.
+   * Closes the selected account, bot, and room sockets while turns and runners continue.
    */
-  async disconnectSessions(tokenHash?: string): Promise<void> {
+  async disconnectSessions(target: SocketSessionTarget): Promise<void> {
     await this.deps.start()
-    let localFailed = false
 
-    try {
-      closeAgentSessions(this.deps.getConnections(), tokenHash)
-    } catch {
-      localFailed = true
-    }
-
-    const children = await Promise.allSettled([
+    const closed = await Promise.allSettled([
+      closeAgentSessions(this.deps.env, this.deps.name(), this.deps.getConnections(), target),
       ...this.deps
         .listBots()
         .map(async (bot) =>
           (
             await getAgentByName(this.deps.env.BOT_AGENT, botAgentName(this.deps.name(), bot.id))
-          ).disconnectSessions(tokenHash),
+          ).disconnectSessions(target),
         ),
       ...this.deps
         .listRooms()
         .map(async (room) =>
           (
             await getAgentByName(this.deps.env.ROOM_AGENT, roomAgentName(this.deps.name(), room.id))
-          ).disconnectSessions(tokenHash),
+          ).disconnectSessions(target),
         ),
     ])
 
-    if (localFailed || children.some((result) => result.status === "rejected")) {
+    if (closed.some((result) => result.status === "rejected")) {
       throw new Error("Could not close all agent sessions")
     }
   }

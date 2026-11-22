@@ -949,14 +949,14 @@ export async function accountSessionAccess(
 
 /** A background alert can outlive the short WorkOS access token, up to local session expiry. */
 export async function accountSessionCanNotify(
-  env: WorkosEnv,
+  env: Pick<WorkosEnv, "DB">,
   userId: string,
   tokenHash: string,
 ): Promise<boolean> {
   return Boolean(await accountSessionRow(env, userId, tokenHash))
 }
 
-function accountSessionRow(env: WorkosEnv, userId: string, tokenHash: string) {
+function accountSessionRow(env: Pick<WorkosEnv, "DB">, userId: string, tokenHash: string) {
   return drizzle(env.DB)
     .select({ accessExpiresAt: workosSessions.accessExpiresAt })
     .from(workosSessions)

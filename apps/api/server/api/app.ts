@@ -13,7 +13,7 @@ import { HTTPException } from "hono/http-exception"
 import { z } from "zod"
 
 import { clearLandingHint } from "../auth/landing-cookie"
-import { disconnectSessions } from "../auth/workos"
+import { disconnectEndedSessions } from "../auth/workos"
 import { type ApiEnv, noStore, requireUser, versionGate } from "./context"
 import { v1 } from "./reads"
 import { attachments } from "./routes/attachments"
@@ -62,7 +62,7 @@ export const api = new Hono<ApiEnv>()
   .post("/auth/sign-out", async (c) => {
     const signedOut = await signOutWorkos(c.req.raw, c.env)
 
-    if (signedOut) c.executionCtx.waitUntil(disconnectSessions(c.env, signedOut.userId))
+    if (signedOut) c.executionCtx.waitUntil(disconnectEndedSessions(c.env, signedOut.userId))
 
     deleteCookie(c, WORKOS_SESSION_COOKIE, {
       path: "/",

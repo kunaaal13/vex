@@ -255,12 +255,9 @@ async function disableAccount(env: Env, userId: string) {
   if (failed) throw new Error("Could not complete account disconnection")
 }
 
-/**
- * Close the account's open sockets after its session ended, so every device reconnects on the
- * credential it holds now. Running turns and runners are left alone.
- */
-export async function disconnectSessions(env: Env, userId: string) {
-  await env.USER_HUB.getByName(userId).disconnectSessions()
+/** Close sockets whose credentials ended. Other devices can keep using their sessions. */
+export async function disconnectEndedSessions(env: Env, userId: string) {
+  await env.USER_HUB.getByName(userId).disconnectSessions("ended")
 }
 
 /** WorkOS hosted browser, desktop, callback and signed event routes. */
@@ -301,7 +298,7 @@ export function workosRoutes(pages: SignInPages) {
 
         const userId = await vexUserIdForWorkos(c.env, event.data.userId)
 
-        if (userId) await disconnectSessions(c.env, userId)
+        if (userId) await disconnectEndedSessions(c.env, userId)
       }
 
       // A deleted identity must not keep reaching Vex through a grant, a runner or a schedule.
