@@ -117,7 +117,9 @@ Use an org-scoped token from a dedicated Vex Treg workspace with no personal pro
 
 ## Your Composio workspace
 
-In **Settings → Plugins → Connectors**, pick **Composio Connect** and sign in to your workspace. Connect apps in Composio, then enable the connector for the bots that need it. Vex lists app discovery and named actions from your workspace. If the browser sign-in expires, select **Sign in** on the connector again.
+In **Settings → Plugins → Connectors**, pick **Composio Connect**. Sign in to your workspace or paste its `ck_` consumer key from **Sessions & API Key** in Composio. Connect apps in Composio, then enable the connector for the bots that need it. Vex lists app discovery and named actions from your workspace. If the browser sign-in expires, select **Sign in** on the connector again.
+
+Vex seals a pasted key under the user's storage key and sends it only to Composio Connect's HTTPS MCP endpoint. Developer project keys (`ak_`) are for a separate Composio API. Personal Composio uses the person's workspace.
 
 ## Executor
 

@@ -141,6 +141,11 @@ export class SealedMcpOAuthProvider extends DurableObjectOAuthClientProvider {
     return super.clientMetadata
   }
 
+  /** Reads the current slot without opening its credential. */
+  hasStoredTokens(): boolean {
+    return this.storage.kv.get(this.tokenKey(this.clientId)) !== undefined
+  }
+
   override async tokens(
     context?: OAuthClientInformationContext,
   ): Promise<StoredOAuthTokens | undefined> {

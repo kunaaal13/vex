@@ -32,6 +32,12 @@ const WEB_QUERY = "fixture public source"
 const COMPOSIO_CONNECT_ORIGIN = new URL(COMPOSIO_CONNECT_URL).origin
 const COMPOSIO_LOGIN_ORIGIN = "https://login.composio.dev"
 const PERSONAL_COMPOSIO_TOKEN = "fixture-personal-composio"
+const COMPOSIO_CONSUMER_KEY = "ck_fixture_workspace"
+const PERSONAL_COMPOSIO_TOOLS = [
+  "COMPOSIO_SEARCH_TOOLS",
+  "COMPOSIO_REMOTE_WORKBENCH",
+  "COMPOSIO_MULTI_EXECUTE_TOOL",
+]
 
 const FIXTURE_REPLY = "Reply from the provider fixture"
 const STOP_PROMPT = "Pause this fixture response before sending text."
@@ -338,6 +344,22 @@ export async function checkConnections(directory: string) {
       }
 
       if (url.origin === COMPOSIO_CONNECT_ORIGIN) {
+        const key = request.headers.get("x-consumer-api-key")
+
+        if (key) {
+          assert.equal(request.url, COMPOSIO_CONNECT_URL)
+          assert.equal(auth, null)
+          assert.equal(request.headers.get("x-api-key"), null)
+
+          if (key !== COMPOSIO_CONSUMER_KEY) {
+            return new Response("Provider echoed " + key, { status: 401 })
+          }
+
+          if (request.method !== "POST") return new Response(null, { status: 405 })
+
+          return connectorResponse(McpRequest.parse(await request.json()), PERSONAL_COMPOSIO_TOOLS)
+        }
+
         if (url.pathname === "/.well-known/oauth-protected-resource") {
           return Response.json({
             resource: COMPOSIO_CONNECT_URL,
@@ -374,11 +396,7 @@ export async function checkConnections(directory: string) {
 
         assert.equal(auth, `Bearer ${PERSONAL_COMPOSIO_TOKEN}`)
 
-        return connectorResponse(McpRequest.parse(await request.json()), [
-          "COMPOSIO_SEARCH_TOOLS",
-          "COMPOSIO_REMOTE_WORKBENCH",
-          "COMPOSIO_MULTI_EXECUTE_TOOL",
-        ])
+        return connectorResponse(McpRequest.parse(await request.json()), PERSONAL_COMPOSIO_TOOLS)
       }
 
       if (url.origin === COMPOSIO_LOGIN_ORIGIN) {
@@ -841,6 +859,70 @@ export async function checkConnections(directory: string) {
       false,
     )
     console.log("PASS authenticated HTTP connects and disconnects a connector")
+
+    const connectComposioKey = (key: string) =>
+      worker.fetch(mcpUrl, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "composio-connect",
+          url: COMPOSIO_CONNECT_URL,
+          composioConnectKey: key,
+        }),
+      })
+    const priorOutbound = outbound.length
+    const rejectedDeveloperKey = await connectComposioKey("ak_fixture_developer")
+
+    assert.equal(rejectedDeveloperKey.status, 400)
+    await rejectedDeveloperKey.text()
+    assert.equal(outbound.length, priorOutbound)
+
+    const rejectedConsumerKey = await connectComposioKey("ck_fixture_invalid")
+
+    assert.equal(rejectedConsumerKey.status, 500)
+    assert.equal((await rejectedConsumerKey.text()).includes("ck_fixture_invalid"), false)
+    assert.ok(outbound.slice(priorOutbound).every((origin) => origin === COMPOSIO_CONNECT_ORIGIN))
+
+    const keyConnection = await connectComposioKey(COMPOSIO_CONSUMER_KEY)
+
+    assert.equal(keyConnection.status, 201, await keyConnection.clone().text())
+    const keyed = McpServerSummary.parse(await keyConnection.json())
+
+    assert.equal(keyed.state, "ready")
+    assert.equal(keyed.authUrl, null)
+    assert.deepEqual(
+      keyed.tools.map((tool) => tool.name),
+      ["COMPOSIO_SEARCH_TOOLS", "COMPOSIO_MULTI_EXECUTE_TOOL"],
+    )
+    assert.deepEqual(
+      await storage.exec("SELECT id FROM cf_agents_mcp_servers WHERE id = ?", keyed.id),
+      [],
+    )
+    await mf.unsafeEvictDurableObject(FIXTURE.worker, "UserHub", {
+      name: USER,
+      webSockets: "hibernate",
+    })
+    const restoredKeyedServers = await worker.fetch(mcpUrl, { headers })
+    const restoredKeyed = McpServerSummary.array()
+      .parse(await restoredKeyedServers.json())
+      .find((server) => server.id === keyed.id)
+
+    assert.equal(restoredKeyed?.state, "ready")
+    assert.deepEqual(restoredKeyed.tools, keyed.tools)
+
+    const removedKey = await worker.fetch(`${mcpUrl}/${keyed.id}`, { method: "DELETE", headers })
+
+    assert.equal(removedKey.status, 200)
+    await removedKey.text()
+    const afterKeyRemoval = await worker.fetch(mcpUrl, { headers })
+
+    assert.equal(
+      McpServerSummary.array()
+        .parse(await afterKeyRemoval.json())
+        .some((server) => server.id === keyed.id),
+      false,
+    )
+    console.log("PASS Composio Connect requires a consumer key and keeps its tools after a wake")
 
     const personal = await callSocket(hub, crypto.randomUUID(), "connectMcpServer", [
       { name: "composio-connect", url: COMPOSIO_CONNECT_URL },

@@ -407,6 +407,7 @@ export class UserHub extends Agent<Env> {
       storage: this.ctx.storage,
       sql: this.sql.bind(this),
       mcp: this.mcp,
+      attachWithFetch: this.attachMcpWithFetch.bind(this),
       addMcpServer: this.addMcpServer.bind(this),
       removeMcpServer: (...args) => this.removeMcpServer(...args),
       getMcpServers: () => this.connectorMcpServers(),
@@ -427,29 +428,34 @@ export class UserHub extends Agent<Env> {
       composio: composioClientOf(this.env),
       origin: this.env.VEX_ORIGIN,
       connectMcpServer: async (id, url, fetch) => {
-        // The hub owns this server's durable identity. The SDK's in-memory connect path
-        // keeps its credential and transport out of the SDK registry and restore workflow.
-        try {
-          await this.mcp.connect(url, {
-            reconnect: { id },
-            transport: { type: "streamable-http", fetch },
-          })
-
-          if (this.mcp.mcpConnections[id]?.connectionState === "ready") return
-        } catch {
-          // The SDK may include part of a remote response in its error.
+        if (!(await this.attachMcpWithFetch(id, url, fetch))) {
+          throw new Error("Could not connect to Composio's plugin server.")
         }
-
-        if (this.mcp.mcpConnections[id]) {
-          await this.mcp.closeConnection(id).catch(() => {
-            // Shutdown can also report provider error text.
-          })
-        }
-
-        throw new Error("Could not connect to Composio's plugin server.")
       },
       getMcpServers: () => this.connectorMcpServers(),
     }))
+  }
+
+  /** The hub's sealed connections supply their own fetch for each SDK attachment. */
+  private async attachMcpWithFetch(
+    id: string,
+    url: string,
+    fetch: (url: string | URL, init?: RequestInit) => Promise<Response>,
+  ): Promise<boolean> {
+    try {
+      await this.mcp.connect(url, {
+        reconnect: { id },
+        transport: { type: "streamable-http", fetch },
+      })
+
+      if (this.mcp.mcpConnections[id]?.connectionState === "ready") return true
+    } catch {
+      // The SDK may include part of a remote response in its error.
+    }
+
+    if (this.mcp.mcpConnections[id]) await this.mcp.closeConnection(id).catch(() => {})
+
+    return false
   }
 
   private connectorMcpServers(): ReturnType<Agent<Env>["getMcpServers"]> {
@@ -1253,7 +1259,9 @@ export class UserHub extends Agent<Env> {
   }
 
   @callable()
-  listMcpServers(): McpServerSummary[] {
+  async listMcpServers(): Promise<McpServerSummary[]> {
+    await this.connectors.attachComposioKey()
+
     return this.connectors.listMcpServers()
   }
 

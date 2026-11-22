@@ -1,5 +1,6 @@
 import { type McpToolListing, mcpToolDefs } from "@vex/core/connectors/mcp/catalog"
 import {
+  COMPOSIO_CONNECT_NAME,
   COMPOSIO_CONNECT_URL,
   EXECUTOR_MCP_URL,
   FEATURED_MCP_SERVERS,
@@ -27,6 +28,7 @@ import type {
   SetBotToolInput,
 } from "@vex/core/connectors/mcp/schema"
 import {
+  ComposioConnectKey,
   ExecutorMcpCall,
   type McpDirectoryEntry,
   type McpDirectorySkills,
@@ -93,6 +95,8 @@ function isPersonalComposio(url: string): boolean {
 // The SDK restores a credential provider from callback_url. A URN cannot match an HTTP callback.
 const BEARER_RESTORE_MARKER = "urn:vex:mcp:bearer"
 const SDK_BEARER_HEADER = "$.transport.requestInit.headers.Authorization"
+const COMPOSIO_KEY_SERVER_ID = "composio-connect-consumer-key"
+const COMPOSIO_KEY_ERROR = "Could not connect with this Composio Connect key."
 
 const EXECUTOR_ORIGIN = new URL(EXECUTOR_MCP_URL).origin
 const EXECUTOR_TOOLS = new Set(["skills", "search", "describe", "call"])
@@ -123,8 +127,18 @@ export interface HubConnectorsDependencies {
   }
   mcp: Pick<
     Agent<Env>["mcp"],
-    "waitForConnections" | "callTool" | "registerServer" | "connectToServer" | "discoverIfConnected"
+    | "waitForConnections"
+    | "callTool"
+    | "registerServer"
+    | "connectToServer"
+    | "discoverIfConnected"
+    | "mcpConnections"
   >
+  attachWithFetch(
+    id: string,
+    url: string,
+    request: (url: string | URL, init?: RequestInit) => Promise<Response>,
+  ): Promise<boolean>
   addMcpServer: Agent<Env>["addMcpServer"]
   removeMcpServer: Agent<Env>["removeMcpServer"]
   getMcpServers: Agent<Env>["getMcpServers"]
@@ -151,6 +165,8 @@ type NativeGrantPreparation = PreparedNativeGrant | { stale: true } | undefined
 export class HubConnectors {
   private readonly skillsChecked = new Set<string>()
   private readonly changingNames = new Set<string>()
+  private attachingComposioKey: Promise<boolean> | undefined
+  private composioKeyFailed = false
 
   constructor(private readonly deps: HubConnectorsDependencies) {}
 
@@ -164,7 +180,8 @@ export class HubConnectors {
     const pendingSignIn =
       existing?.state === "authenticating" &&
       existing.url === new URL(url).href &&
-      !input.bearerToken
+      !input.bearerToken &&
+      !input.composioConnectKey
 
     if ((!native && this.changingNames.has(name)) || (existing && !pendingSignIn)) {
       throw new Error(`A server named ${name} is already connected`)
@@ -190,6 +207,26 @@ export class HubConnectors {
 
   /** Adds a remote MCP server through the agents SDK; returns its id. */
   private async addRemote(input: ConnectMcpServerInput): Promise<string> {
+    if (input.composioConnectKey) {
+      if (
+        input.name !== COMPOSIO_CONNECT_NAME ||
+        new URL(input.url).href !== COMPOSIO_CONNECT_URL ||
+        input.bearerToken
+      ) {
+        throw new Error("Use this key only for Composio Connect.")
+      }
+
+      const provider = this.composioKeyProvider()
+
+      await provider.saveTokens({ access_token: input.composioConnectKey, token_type: "Bearer" })
+
+      if (await this.attachComposioKey()) return COMPOSIO_KEY_SERVER_ID
+
+      await provider.invalidateCredentials("all")
+
+      throw new Error(COMPOSIO_KEY_ERROR)
+    }
+
     if (input.bearerToken) {
       return this.addBearerServer(input.name, new URL(input.url), input.bearerToken)
     }
@@ -206,6 +243,77 @@ export class HubConnectors {
       bearerOnly: true,
       keys: () => this.deps.openingKeys(),
     })
+  }
+
+  private composioKeyProvider(): SealedMcpOAuthProvider {
+    const provider = this.bearerProvider()
+
+    provider.serverId = COMPOSIO_KEY_SERVER_ID
+
+    return provider
+  }
+
+  /** The sealed slot is the durable record. The SDK holds only the live connection. */
+  composioKeyServer(): ConnectorServer | undefined {
+    if (!this.composioKeyProvider().hasStoredTokens()) return undefined
+
+    const connection = this.deps.mcp.mcpConnections[COMPOSIO_KEY_SERVER_ID]
+
+    return {
+      name: COMPOSIO_CONNECT_NAME,
+      url: COMPOSIO_CONNECT_URL,
+      state: connection?.connectionState ?? (this.composioKeyFailed ? "failed" : "connecting"),
+      authUrl: null,
+      error: this.composioKeyFailed ? COMPOSIO_KEY_ERROR : null,
+    }
+  }
+
+  /** Remakes the exact-URL transport when settings or an opted-in bot needs it after a wake. */
+  async attachComposioKey(): Promise<boolean> {
+    const provider = this.composioKeyProvider()
+
+    if (!provider.hasStoredTokens()) return false
+
+    if (this.attachingComposioKey) return this.attachingComposioKey
+
+    if (this.deps.mcp.mcpConnections[COMPOSIO_KEY_SERVER_ID]?.connectionState === "ready")
+      return true
+
+    this.attachingComposioKey = this.deps.attachWithFetch(
+      COMPOSIO_KEY_SERVER_ID,
+      COMPOSIO_CONNECT_URL,
+      async (url, init) => {
+        if (String(url) !== COMPOSIO_CONNECT_URL) throw new Error(COMPOSIO_KEY_ERROR)
+
+        const key = ComposioConnectKey.safeParse((await provider.tokens())?.access_token)
+
+        if (!key.success || !provider.hasStoredTokens()) throw new Error(COMPOSIO_KEY_ERROR)
+
+        const headers = new Headers(init?.headers)
+
+        headers.delete("authorization")
+        headers.set("x-consumer-api-key", key.data)
+
+        const response = await fetch(COMPOSIO_CONNECT_URL, { ...init, headers, redirect: "manual" })
+
+        if (response.ok) return response
+
+        await response.body?.cancel()
+
+        // No provider error body or redirect location reaches the SDK.
+        return new Response(null, { status: response.status < 400 ? 502 : response.status })
+      },
+    )
+
+    try {
+      const ready = await this.attachingComposioKey
+
+      this.composioKeyFailed = !ready
+
+      return ready
+    } finally {
+      this.attachingComposioKey = undefined
+    }
   }
 
   /** Seal old SDK header credentials before the SDK can restore them as request options. */
@@ -311,6 +419,10 @@ export class HubConnectors {
       }
     }
 
+    const composioKey = this.composioKeyServer()
+
+    if (composioKey) servers[COMPOSIO_KEY_SERVER_ID] = composioKey
+
     const grants = new Map(
       this.deps.sql<{ server_id: string; auth_url: string | null; signed_in: number }>`
         SELECT server_id, auth_url, ciphertext IS NOT NULL AS signed_in FROM mcp_grants`.map(
@@ -328,6 +440,8 @@ export class HubConnectors {
       }
 
       const server = servers[tool.serverId]
+
+      if (tool.serverId === COMPOSIO_KEY_SERVER_ID && !server) continue
 
       if (server && isPersonalComposio(server.url) && !PLUGIN_META_TOOLS.has(tool.name)) continue
 
@@ -472,6 +586,10 @@ export class HubConnectors {
     if (name) this.changingNames.add(name)
 
     try {
+      if (serverId === COMPOSIO_KEY_SERVER_ID) {
+        await this.composioKeyProvider().invalidateCredentials("all")
+      }
+
       await this.deps.removeMcpServer(serverId)
       this.clearBotServerSettings(serverId)
     } finally {
@@ -555,6 +673,10 @@ export class HubConnectors {
    * so the BotAgent parses them at its edge. DO RPC for the bot's own BotAgent.
    */
   async toolsForBot(botId: number): Promise<string> {
+    const serverIds = this.serverIdsOf(botId)
+
+    if (serverIds.includes(COMPOSIO_KEY_SERVER_ID)) await this.attachComposioKey()
+
     await this.deps.mcp.waitForConnections({ timeout: 10_000 })
 
     const state = this.connectorState()
@@ -583,6 +705,10 @@ export class HubConnectors {
     call: { serverId: string; toolName: string; argsJson: string },
   ): Promise<ToolResultText> {
     this.assertMcpToolAllowed(botId, call)
+
+    if (call.serverId === COMPOSIO_KEY_SERVER_ID && !(await this.attachComposioKey())) {
+      throw new Error(COMPOSIO_KEY_ERROR)
+    }
 
     const originalNative = this.nativeConnectors().get(call.serverId)
 
@@ -616,13 +742,13 @@ export class HubConnectors {
       return run(native.connector, call.toolName, JSON.parse(call.argsJson), grant.accessToken)
     }
 
-    const server = this.deps.getMcpServers().servers[call.serverId]
+    const server = this.connectorState().servers[call.serverId]
 
     if (!server) throw new Error("That server is no longer connected")
 
     const args = JsonValue.parse(JSON.parse(call.argsJson))
 
-    if (isHostedExecutor(server.server_url) && call.toolName === "call") {
+    if (isHostedExecutor(server.url) && call.toolName === "call") {
       const request = ExecutorMcpCall.safeParse(args)
 
       if (!request.success) throw new Error("Name each Executor action and its inputs.")
@@ -653,17 +779,20 @@ export class HubConnectors {
       throw new Error("That action is unavailable through Vex plugins.")
     }
 
-    const server = this.deps.getMcpServers().servers[call.serverId]
+    const serverUrl =
+      call.serverId === COMPOSIO_KEY_SERVER_ID
+        ? COMPOSIO_CONNECT_URL
+        : this.deps.getMcpServers().servers[call.serverId]?.server_url
 
-    if (server && isPersonalComposio(server.server_url) && !PLUGIN_META_TOOLS.has(call.toolName)) {
+    if (serverUrl && isPersonalComposio(serverUrl) && !PLUGIN_META_TOOLS.has(call.toolName)) {
       throw new Error("Vex supports discovery and named app actions on this Composio connection.")
     }
 
-    if (server && isHostedExecutor(server.server_url) && !EXECUTOR_TOOLS.has(call.toolName)) {
+    if (serverUrl && isHostedExecutor(serverUrl) && !EXECUTOR_TOOLS.has(call.toolName)) {
       throw new Error("Vex supports discovery and named app actions on this Executor connection.")
     }
 
-    if (server && isTregCatalog(server.server_url) && !TREG_CATALOG_TOOLS.has(call.toolName)) {
+    if (serverUrl && isTregCatalog(serverUrl) && !TREG_CATALOG_TOOLS.has(call.toolName)) {
       throw new Error("Vex supports catalog lookups and data reads on this Treg connection.")
     }
   }

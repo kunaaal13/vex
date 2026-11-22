@@ -1,4 +1,4 @@
-import { ConnectMcpServerInput } from "@vex/core/connectors/mcp/schema"
+import { ComposioConnectKey, ConnectMcpServerInput } from "@vex/core/connectors/mcp/schema"
 import type { z } from "zod"
 
 import { useAppForm } from "@/shared/hooks/use-app-form"
@@ -14,7 +14,7 @@ import {
 } from "@/shared/ui/dialog"
 
 /** What the custom-server dialog opens with: blank, or a directory entry that needs a token. */
-export type CustomDraft = { name: string; url: string; tokenHint?: string } | null
+export type CustomDraft = { name: string; url: string; tokenHint?: string; composio?: true } | null
 
 /** Connects any remote MCP server by URL, with an optional bearer token. */
 export function CustomServerDialog({
@@ -39,10 +39,11 @@ export function CustomServerDialog({
     defaultValues: { name: draft?.name ?? "", url: draft?.url ?? "", token: "" },
     onSubmit: async ({ value: { name, url, token }, formApi }) => {
       const input: z.input<typeof ConnectMcpServerInput> = { name, url }
-      const bearerToken = token.trim()
+      const key = token.trim()
 
       // The schema trims the token, so a whitespace-only one is no token at all.
-      if (bearerToken) input.bearerToken = bearerToken
+      if (draft?.composio) input.composioConnectKey = key
+      else if (key) input.bearerToken = key
 
       await connection.submit(ConnectMcpServerInput.parse(input))
       formApi.reset()
@@ -50,6 +51,7 @@ export function CustomServerDialog({
   })
 
   const connecting = connection.isPending
+  const composio = draft?.composio
 
   return (
     <Dialog
@@ -62,10 +64,17 @@ export function CustomServerDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{draft?.name ? `Connect ${draft.name}` : "Custom connector"}</DialogTitle>
+          <DialogTitle>
+            {composio
+              ? "Composio Connect"
+              : draft?.name
+                ? `Connect ${draft.name}`
+                : "Custom connector"}
+          </DialogTitle>
           <DialogDescription>
-            Any remote MCP server over streamable HTTP. Leave the token empty for servers that sign
-            you in themselves.
+            {composio
+              ? "Sign in to your workspace or paste a key from Sessions & API Key."
+              : "Any remote MCP server over streamable HTTP. Leave the token empty for servers that sign you in themselves."}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -76,44 +85,50 @@ export function CustomServerDialog({
             void form.handleSubmit().catch(() => undefined)
           }}
         >
-          <form.AppField
-            name="name"
-            validators={{
-              onBlur: ConnectMcpServerInput.shape.name,
-              onSubmit: ConnectMcpServerInput.shape.name,
-            }}
-          >
-            {(field) => (
-              <field.TextField
-                label="Name"
-                placeholder="my-server"
-                required
-                readOnly={connecting}
-              />
-            )}
-          </form.AppField>
-          <form.AppField
-            name="url"
-            validators={{
-              onBlur: ConnectMcpServerInput.shape.url,
-              onSubmit: ConnectMcpServerInput.shape.url,
-            }}
-          >
-            {(field) => (
-              <field.TextField
-                label="URL"
-                type="url"
-                placeholder="https://example.com/mcp"
-                required
-                readOnly={connecting}
-              />
-            )}
-          </form.AppField>
+          {!composio ? (
+            <>
+              <form.AppField
+                name="name"
+                validators={{
+                  onBlur: ConnectMcpServerInput.shape.name,
+                  onSubmit: ConnectMcpServerInput.shape.name,
+                }}
+              >
+                {(field) => (
+                  <field.TextField
+                    label="Name"
+                    placeholder="my-server"
+                    required
+                    readOnly={connecting}
+                  />
+                )}
+              </form.AppField>
+              <form.AppField
+                name="url"
+                validators={{
+                  onBlur: ConnectMcpServerInput.shape.url,
+                  onSubmit: ConnectMcpServerInput.shape.url,
+                }}
+              >
+                {(field) => (
+                  <field.TextField
+                    label="URL"
+                    type="url"
+                    placeholder="https://example.com/mcp"
+                    required
+                    readOnly={connecting}
+                  />
+                )}
+              </form.AppField>
+            </>
+          ) : null}
           <form.AppField
             name="token"
             validators={{
               // Only a server that needs a token demands one; a blank stays valid elsewhere.
               onSubmit: ({ value }) => {
+                if (composio) return ComposioConnectKey.safeParse(value).error?.issues[0]?.message
+
                 if (!draft?.tokenHint || value.trim()) return undefined
 
                 return "Add the token this server needs"
@@ -122,10 +137,16 @@ export function CustomServerDialog({
           >
             {(field) => (
               <field.TextField
-                label={draft?.tokenHint ? "Bearer token" : "Bearer token (optional)"}
+                label={
+                  composio
+                    ? "Composio Connect key"
+                    : draft?.tokenHint
+                      ? "Bearer token"
+                      : "Bearer token (optional)"
+                }
                 type="password"
                 autoComplete="off"
-                required={Boolean(draft?.tokenHint)}
+                required={Boolean(composio || draft?.tokenHint)}
                 readOnly={connecting}
               />
             )}
@@ -134,8 +155,19 @@ export function CustomServerDialog({
             <p className="text-xs text-muted-foreground">{draft.tokenHint}</p>
           ) : null}
           <DialogFooter>
-            <Button type="submit" disabled={connecting}>
-              {connecting ? "Connecting…" : "Connect"}
+            {composio ? (
+              <Button
+                type="button"
+                disabled={connecting}
+                onClick={() =>
+                  void connection.submit({ name: draft.name, url: draft.url }).catch(() => {})
+                }
+              >
+                Sign in with Composio
+              </Button>
+            ) : null}
+            <Button type="submit" variant={composio ? "outline" : "default"} disabled={connecting}>
+              {connecting ? "Connecting…" : composio ? "Use key" : "Connect"}
             </Button>
           </DialogFooter>
         </form>

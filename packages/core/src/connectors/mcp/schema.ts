@@ -4,6 +4,13 @@ import { BotId } from "../../bots/schema"
 
 /** One MCP tool on one of the user's servers, as `Bot.toolsOff` lists it. */
 export const mcpToolKey = (serverId: string, toolName: string) => `${serverId}/${toolName}`
+
+export const ComposioConnectKey = z
+  .string()
+  .trim()
+  .max(4000)
+  .regex(/^ck_[!-~]+$/, "Enter a Composio Connect key that starts with ck_")
+
 /** A remote MCP server to connect, once per user; bots then opt in per server. */
 export const ConnectMcpServerInput = z.object({
   name: z
@@ -13,6 +20,7 @@ export const ConnectMcpServerInput = z.object({
   url: z.url(),
   /** Optional static bearer token for servers without OAuth. */
   bearerToken: z.string().trim().min(1).max(4000).optional(),
+  composioConnectKey: ComposioConnectKey.optional(),
 })
 
 export type ConnectMcpServerInput = z.infer<typeof ConnectMcpServerInput>

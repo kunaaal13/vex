@@ -1,6 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { FEATURED_MCP_SERVERS } from "@vex/core/connectors/mcp/directory"
+import {
+  COMPOSIO_CONNECT_NAME,
+  COMPOSIO_CONNECT_URL,
+  FEATURED_MCP_SERVERS,
+} from "@vex/core/connectors/mcp/directory"
 import type {
   ConnectMcpServerInput,
   McpDirectoryEntry,
@@ -125,6 +129,12 @@ function Connectors({ query }: { query: string }) {
   }
 
   async function onPick(entry: McpDirectoryEntry) {
+    if (entry.url === COMPOSIO_CONNECT_URL) {
+      setDraft({ name: COMPOSIO_CONNECT_NAME, url: entry.url, composio: true })
+
+      return
+    }
+
     if (entry.auth === "token") {
       const tokenDraft: NonNullable<CustomDraft> = { name: entry.id, url: entry.url }
 
