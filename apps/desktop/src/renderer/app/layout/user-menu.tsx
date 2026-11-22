@@ -57,7 +57,7 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
   }
 
   return (
-    <SidebarMenuItem className="min-w-0 flex-1">
+    <SidebarMenuItem className="min-w-0 flex-1 group-data-[collapsible=icon]:w-full">
       <DropdownMenu>
         <DropdownMenuTrigger
           render={

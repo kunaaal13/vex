@@ -14,10 +14,10 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import type { SessionUser } from "@/shared/auth/session"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppBadge } from "@/shared/hooks/use-app-badge"
+import { useAppSidebar } from "@/shared/hooks/use-app-sidebar"
 import { useAppViewport } from "@/shared/hooks/use-app-viewport"
 import { useNow } from "@/shared/hooks/use-now"
 import { useOnChange } from "@/shared/hooks/use-on-change"
-import { useStoredState } from "@/shared/hooks/use-stored-state"
 import { TAB_PAGES } from "@/shared/lib/screen-transition"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
@@ -54,7 +54,7 @@ import {
 } from "@/shared/ui/sidebar"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
-import { SHELL_ROOT, SIDEBAR_KEY, SIDEBAR_SIZES, SidebarCollapsed } from "./app-shell-frame"
+import { SHELL_ROOT, SIDEBAR_SIZES } from "./app-shell-frame"
 import { BotRoster } from "./bot-roster"
 import { BotSettingsNav } from "./bot-settings-nav"
 import { CommandPalette } from "./command-palette"
@@ -99,8 +99,9 @@ function SidebarGlyph({ className }: { className?: string }) {
 
 /** The small sidebar button: the same size and glyph wherever it sits. */
 function SidebarToggle({ className }: { className?: string }) {
-  const { state, toggleSidebar } = useSidebar()
-  const label = state === "collapsed" ? "Expand sidebar" : "Collapse sidebar"
+  const { isMobile, state, toggleSidebar } = useSidebar()
+  const desktopLabel = state === "collapsed" ? "Expand sidebar" : "Collapse sidebar"
+  const label = isMobile ? "Close sidebar" : desktopLabel
 
   return (
     <IconButton
@@ -120,9 +121,9 @@ function SidebarToggle({ className }: { className?: string }) {
  * the title bar beside the traffic lights instead (`TitleBarToggle`), so it never moves.
  */
 function SidebarTopBar({ onSearch }: { onSearch: () => void }) {
-  const { state } = useSidebar()
+  const { isMobile, state } = useSidebar()
 
-  if (state === "collapsed")
+  if (!isMobile && state === "collapsed")
     return <SidebarToggle className="mx-auto in-data-[desktop=darwin]:hidden" />
 
   return (
@@ -226,7 +227,7 @@ export function AppShell({ user }: { user: SessionUser }) {
 
   useAppBadge(needsYou)
 
-  const [collapsed, setCollapsed] = useStoredState(SIDEBAR_KEY, SidebarCollapsed, false)
+  const [collapsed, setCollapsed] = useAppSidebar()
 
   async function onDeleteRoom(room: Room) {
     const remove = await alert.confirm({
