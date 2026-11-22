@@ -69,7 +69,8 @@ jobs:
 
   package-linux:
     if: inputs.package_linux == true
-    runs-on: ${{ inputs.linux_arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    # AppImage uses unprivileged user namespaces for Chromium's sandbox on 22.04.
+    runs-on: ${{ inputs.linux_arch == 'arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -97,6 +98,7 @@ jobs:
           test -s "$metadata"
           sha256sum "${images[0]}" | tee SHA256SUMS
           "./${images[0]}" --appimage-extract > /dev/null
+          grep -Fxq 'Exec=AppRun %U' squashfs-root/vex.desktop
           test -s squashfs-root/resources/app.asar
           test -s squashfs-root/resources/app-update.yml
           runtime=squashfs-root/resources/runtime/node_modules
@@ -120,18 +122,25 @@ jobs:
           vex_gui_dir=$(mktemp -d "$RUNNER_TEMP/vex-window.XXXXXX")
           export XDG_CONFIG_HOME="$vex_gui_dir/config" XDG_CACHE_HOME="$vex_gui_dir/cache" XDG_DATA_HOME="$vex_gui_dir/data"
           vex_log="$XDG_CONFIG_HOME/Vex/logs/main.log"
-          squashfs-root/vex --url https://127.0.0.1:1 >"$vex_gui_dir/process.log" 2>&1 &
+          refused_status=0
+          squashfs-root/vex --no-sandbox >"$vex_gui_dir/refused.log" 2>&1 || refused_status=$?
+          test "$refused_status" -eq 1
+          grep -Fq 'Vex requires the Chromium sandbox.' "$vex_gui_dir/refused.log"
+          test ! -e "$vex_log"
+          unshare -Ur true
+          squashfs-root/AppRun --url https://127.0.0.1:1 >"$vex_gui_dir/process.log" 2>&1 &
           vex_pid=$!
           trap 'kill -TERM "$vex_pid" 2>/dev/null || true; cat "$vex_gui_dir/process.log"; test ! -f "$vex_log" || cat "$vex_log"' EXIT
           for ((attempt=0; attempt<60; attempt++)); do
             if ! kill -0 "$vex_pid" 2>/dev/null; then exit 1; fi
             vex_window=$(xwininfo -root -tree | awk '/Vex"/ && !found {print $1; found=1}')
-            if [[ -n "$vex_window" ]] && xwininfo -id "$vex_window" | grep -Fq 'Map State: IsViewable'; then
+            if [[ -n "$vex_window" ]] && [[ -s "$vex_log" ]] && xwininfo -id "$vex_window" | grep -Fq 'Map State: IsViewable'; then
+              renderer=$(pgrep -n -f -- "^$PWD/squashfs-root/vex --type=renderer")
+              grep -Eq '^Seccomp:[[:space:]]+2$' "/proc/$renderer/status"
               kill -TERM "$vex_pid"
               wait "$vex_pid"
-              test -s "$vex_log"
               if grep -E "Could not load app://|The page's process is gone: (crashed|oom|launch-failed|abnormal-exit)|uncaughtException|unhandledRejection" "$vex_log"; then exit 1; fi
-              printf 'The offline desktop window opened and exited cleanly.\n'
+              printf 'The offline desktop window opened with a seccomp-filtered renderer and exited cleanly.\n'
               exit 0
             fi
             sleep 0.5

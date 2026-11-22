@@ -143,6 +143,8 @@ try {
         target: ["AppImage"],
         category: "Utility",
       },
+      // Legacy AppImage tooling puts --no-sandbox in the desktop entry by default.
+      appImage: { executableArgs: [] },
       // `vex://invite/<code>` links from invite pages open the app. `kriyabot://` stays declared:
       // invite links and Google sign-in callbacks already sent use it, and the app still answers.
       protocols: [{ name: "Vex", schemes: ["vex", "kriyabot"] }],
