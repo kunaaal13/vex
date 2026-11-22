@@ -62,7 +62,7 @@ import { MobileTabBar } from "./mobile-tab-bar"
 import { PlanUsage } from "./plan-usage"
 import { ProjectNav } from "./project-nav"
 import { RouteFocus } from "./route-focus"
-import { SettingsNav } from "./settings-nav"
+import { PhoneSettingsMenu, SettingsNav } from "./settings-nav"
 import { ACTIVE_ROW, MenuRow, NewRow, RAIL, RailFace } from "./sidebar-rows"
 import { UpdateReady } from "./update-ready"
 import { UserMenu } from "./user-menu"
@@ -443,7 +443,7 @@ export function AppShell({ user }: { user: SessionUser }) {
       <SidebarInset className="min-h-0 overflow-hidden bg-app-content">
         {ownBar ? null : (
           <div className="flex h-11 items-center border-b border-app-surface-divider px-2 md:hidden">
-            <SidebarTrigger />
+            {inSettings ? <PhoneSettingsMenu /> : <SidebarTrigger />}
           </div>
         )}
         {state.error ? (
