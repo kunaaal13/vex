@@ -46,7 +46,7 @@ export const BOT_SETTINGS_SECTIONS: readonly {
     icon: LayoutTemplate,
     group: "Sharing",
   },
-  { to: "/bots/$botId/settings/engine", label: "Engine", icon: Cpu, group: "Advanced" },
+  { to: "/bots/$botId/settings/engine", label: "Model", icon: Cpu, group: "Advanced" },
   {
     to: "/bots/$botId/settings/tools",
     label: "Permissions, apps and keys",
