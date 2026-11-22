@@ -162,13 +162,18 @@ jobs:
           $exe = Join-Path $env:RUNNER_TEMP 'vex-preview/Vex.exe'
           $profile = Join-Path $env:APPDATA 'Vex'
           $log = Join-Path $profile 'logs/main.log'
+          $windowState = Join-Path $profile 'window-state.json'
           # A disposable runner profile can exercise native window close without an idle prompt.
           New-Item -ItemType Directory -Path $profile -Force | Out-Null
-          Set-Content -LiteralPath (Join-Path $profile 'quit-prefs.json') -Value '{"askOnQuit":false}'
+          Set-Content -LiteralPath (Join-Path $profile 'quit-prefs.json') -Encoding utf8NoBOM -Value '{"askOnQuit":false}'
 
-          function Read-ProtocolCommand([string]$scheme) {
-            $key = Get-Item -LiteralPath "HKCU:\Software\Classes\$scheme\shell\open\command" -ErrorAction SilentlyContinue
-            if ($key) { $key.GetValue('') }
+          function Test-ProtocolRegistration([string]$scheme, [string]$expected) {
+            $path = "HKCU:\Software\Classes\$scheme"
+            $entry = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+            if (-not $entry -or 'URL Protocol' -notin $entry.GetValueNames()) { return $false }
+
+            $command = Get-Item -LiteralPath "$path\shell\open\command" -ErrorAction SilentlyContinue
+            return $null -ne $command -and $command.GetValue('') -eq $expected
           }
 
           $expected = '"{0}" "%1"' -f (Get-Item $exe).FullName
@@ -180,15 +185,24 @@ jobs:
               $app.Refresh()
               if ($app.HasExited) { throw "Vex exited during startup with $($app.ExitCode)." }
               $window = $app.MainWindowHandle
-              $protocols = (Read-ProtocolCommand 'vex') -eq $expected -and
-                (Read-ProtocolCommand 'kriyabot') -eq $expected
-            } until (($window -ne [IntPtr]::Zero -and $protocols) -or [DateTime]::UtcNow -ge $deadline)
+              # The packaged renderer requests the session even when the local API is offline.
+              $rendererStarted = (Test-Path -LiteralPath $log) -and
+                (Select-String -LiteralPath $log -Pattern '/api/v1/session: net::ERR_CONNECTION_REFUSED' -Quiet)
+              $protocols = (Test-ProtocolRegistration 'vex' $expected) -and
+                (Test-ProtocolRegistration 'kriyabot' $expected)
+            } until (($window -ne [IntPtr]::Zero -and $rendererStarted -and $protocols) -or
+              [DateTime]::UtcNow -ge $deadline)
             if ($window -eq [IntPtr]::Zero) { throw 'Vex did not open a desktop window.' }
+            if (-not $rendererStarted) { throw 'The packaged renderer did not start an offline session check.' }
             if (-not $protocols) { throw 'The Vex deep-link handlers do not point to the installed app.' }
-            if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(15000) -or $app.ExitCode -ne 0) {
-              throw 'Vex did not exit cleanly after the desktop window closed.'
+            if (-not $app.CloseMainWindow()) { throw 'Windows could not send Vex the close request.' }
+            if (-not $app.WaitForExit(15000)) {
+              $app.Refresh()
+              $savedState = Test-Path -LiteralPath $windowState
+              throw "Vex did not exit within 15 seconds. Window title: '$($app.MainWindowTitle)'. Window state saved: $savedState."
             }
-            if (Select-String -LiteralPath $log -Pattern 'Could not load app://|process is gone: (crashed|oom|launch-failed|abnormal-exit)|uncaughtException|unhandledRejection') {
+            if ($app.ExitCode -ne 0) { throw "Vex exited after the close request with code $($app.ExitCode)." }
+            if (Select-String -LiteralPath $log -Pattern 'Could not load app://|process is gone: (?!clean-exit\b)|The page stopped responding|uncaughtException|unhandledRejection|Quit did not finish') {
               throw 'The installed desktop logged a renderer or main process failure.'
             }
             Write-Output 'Vex opened, registered its deep links, and closed cleanly.'
