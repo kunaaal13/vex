@@ -310,6 +310,15 @@ export async function checkConnections(directory: string) {
       if (request.url === TREG_MCP_URL) {
         if (request.method !== "POST") return new Response(null, { status: 405 })
 
+        if (auth === "Bearer fixture-expired-treg") {
+          return new Response(null, {
+            status: 401,
+            headers: {
+              "WWW-Authenticate": 'Bearer resource_metadata="https://oauth.fixture.test/metadata"',
+            },
+          })
+        }
+
         assert.equal(auth, "Bearer fixture-treg-token")
 
         return tregResponse(McpRequest.parse(await request.json()))
@@ -621,6 +630,22 @@ export async function checkConnections(directory: string) {
     ])
 
     assert.equal(treg.success, true, treg.error ?? "Treg could not connect")
+    const tregId = McpServerSummary.parse(treg.result).id
+    const storage = await mf.unsafeGetDurableObjectStorage(FIXTURE.worker, "UserHub", {
+      name: USER,
+    })
+    const [storedTreg] = await storage.exec(
+      "SELECT instr(server_options, ?) AS raw FROM cf_agents_mcp_servers WHERE id = ?",
+      "fixture-treg-token",
+      tregId,
+    )
+
+    assert.deepEqual(
+      storedTreg,
+      { raw: 0 },
+      "MCP connection metadata must only hold public options",
+    )
+
     const mcpServers = await worker.fetch(`${FIXTURE.origin}/api/v1/mcp-servers`, { headers })
 
     assert.equal(mcpServers.status, 200)
@@ -633,7 +658,57 @@ export async function checkConnections(directory: string) {
       connected.tools.map((tool) => tool.name),
       ["catalog_search", "catalog_call_read"],
     )
-    console.log("PASS Treg connects through MCP and exposes catalog search and data reads")
+
+    await storage.exec(
+      `INSERT INTO cf_agents_mcp_servers (id, name, server_url, callback_url, server_options)
+       VALUES ('legacy-treg', 'legacy-treg', ?, ?, ?)`,
+      TREG_MCP_URL,
+      `${FIXTURE.origin}/agents/user-hub/${USER}/callback`,
+      JSON.stringify({
+        transport: { requestInit: { headers: { Authorization: "Bearer fixture-treg-token" } } },
+      }),
+    )
+    await mf.unsafeEvictDurableObject(FIXTURE.worker, "UserHub", {
+      name: USER,
+      webSockets: "hibernate",
+    })
+    const readyIds = new Set<string>()
+
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const restored = await worker.fetch(`${FIXTURE.origin}/api/v1/mcp-servers`, { headers })
+      const servers = McpServerSummary.array().parse(await restored.json())
+
+      for (const server of servers) {
+        if (server.state === "ready") readyIds.add(server.id)
+      }
+
+      if (readyIds.has(tregId) && readyIds.has("legacy-treg")) break
+
+      await Bun.sleep(25)
+    }
+
+    assert.ok(readyIds.has(tregId), "Could not reconnect with a sealed bearer token")
+    assert.ok(readyIds.has("legacy-treg"), "Could not reconnect an older bearer-token connector")
+    const [storedLegacyTreg] = await storage.exec(
+      "SELECT instr(server_options, ?) AS raw FROM cf_agents_mcp_servers WHERE id = 'legacy-treg'",
+      "fixture-treg-token",
+    )
+
+    assert.deepEqual(storedLegacyTreg, { raw: 0 }, "An older connector must seal its token")
+    console.log("PASS Treg finds catalog tools and restores both new and migrated bearer tokens")
+
+    const expiredTreg = await callSocket(hub, crypto.randomUUID(), "connectMcpServer", [
+      { name: "expired-treg", url: TREG_MCP_URL, bearerToken: "fixture-expired-treg" },
+    ])
+
+    assert.equal(expiredTreg.success, false)
+    assert.equal(expiredTreg.error, "The MCP server could not connect with this bearer token.")
+    assert.equal(outbound.includes("https://oauth.fixture.test"), false)
+    assert.deepEqual(
+      await storage.exec("SELECT id FROM cf_agents_mcp_servers WHERE name = 'expired-treg'"),
+      [],
+    )
+    console.log("PASS a rejected static token does not start OAuth or leave a connector")
 
     const old = await callSocket(editor, crypto.randomUUID(), "setCustomProvider", [
       { baseUrl: CUSTOM, model: "old-model", key: OLD_KEY },

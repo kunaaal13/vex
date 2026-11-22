@@ -239,6 +239,13 @@ export type { AppliedStandingRule } from "./user-hub/standing-rules"
 
 /** Per-user Durable Object facade: validates RPC inputs and composes owner-local workflows. */
 export class UserHub extends Agent<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env)
+
+    // The SDK restores its MCP connections before the host's onStart hook.
+    void ctx.blockConcurrencyWhile(() => this.connectors.sealLegacyBearerTokens())
+  }
+
   private computersInstance: HubComputers | undefined
   private get computers(): HubComputers {
     return (this.computersInstance ??= new HubComputers({
