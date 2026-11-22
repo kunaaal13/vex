@@ -1,5 +1,6 @@
 import { type McpToolListing, mcpToolDefs } from "@vex/core/connectors/mcp/catalog"
 import {
+  EXECUTOR_MCP_URL,
   FEATURED_MCP_SERVERS,
   MCP_REGISTRY_URL,
   registryEntries,
@@ -25,6 +26,7 @@ import type {
   SetBotToolInput,
 } from "@vex/core/connectors/mcp/schema"
 import {
+  ExecutorMcpCall,
   type McpDirectoryEntry,
   type McpDirectorySkills,
   type McpServerSummary,
@@ -85,6 +87,13 @@ const TREG_CATALOG_TOOLS = new Set([
 // The SDK restores a credential provider from callback_url. A URN cannot match an HTTP callback.
 const BEARER_RESTORE_MARKER = "urn:vex:mcp:bearer"
 const SDK_BEARER_HEADER = "$.transport.requestInit.headers.Authorization"
+
+const EXECUTOR_ORIGIN = new URL(EXECUTOR_MCP_URL).origin
+const EXECUTOR_TOOLS = new Set(["skills", "search", "describe", "call"])
+
+function isHostedExecutor(url: string): boolean {
+  return URL.parse(url)?.origin === EXECUTOR_ORIGIN
+}
 
 function isTregCatalog(url: string): boolean {
   return url === TREG_MCP_URL || url === TREG_MCP_URL.slice(0, -1)
@@ -309,6 +318,15 @@ export class HubConnectors {
       }
 
       const server = servers[tool.serverId]
+
+      if (server && isHostedExecutor(server.url)) {
+        if (!EXECUTOR_TOOLS.has(tool.name)) continue
+
+        if (tool.name === "call") {
+          tools.push({ ...tool, callRouter: "executor", annotations: { readOnlyHint: false } })
+          continue
+        }
+      }
 
       if (server && isTregCatalog(server.url)) {
         if (!TREG_CATALOG_TOOLS.has(tool.name)) continue
@@ -575,10 +593,18 @@ export class HubConnectors {
       return run(native.connector, call.toolName, JSON.parse(call.argsJson), grant.accessToken)
     }
 
-    if (!this.deps.getMcpServers().servers[call.serverId])
-      throw new Error("That server is no longer connected")
+    const server = this.deps.getMcpServers().servers[call.serverId]
+
+    if (!server) throw new Error("That server is no longer connected")
 
     const args = JsonValue.parse(JSON.parse(call.argsJson))
+
+    if (isHostedExecutor(server.server_url) && call.toolName === "call") {
+      const request = ExecutorMcpCall.safeParse(args)
+
+      if (!request.success) throw new Error("Name each Executor action and its inputs.")
+    }
+
     const result = await this.deps.mcp.callTool({
       serverId: call.serverId,
       name: call.toolName,
@@ -605,6 +631,10 @@ export class HubConnectors {
     }
 
     const server = this.deps.getMcpServers().servers[call.serverId]
+
+    if (server && isHostedExecutor(server.server_url) && !EXECUTOR_TOOLS.has(call.toolName)) {
+      throw new Error("Vex supports discovery and named app actions on this Executor connection.")
+    }
 
     if (server && isTregCatalog(server.server_url) && !TREG_CATALOG_TOOLS.has(call.toolName)) {
       throw new Error("Vex supports catalog lookups and data reads on this Treg connection.")

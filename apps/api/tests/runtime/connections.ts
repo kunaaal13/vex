@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 
 import { ThreadReplay } from "@vex/core/chat/history-schema"
-import { TREG_MCP_URL } from "@vex/core/connectors/mcp/directory"
+import { EXECUTOR_MCP_URL, TREG_MCP_URL } from "@vex/core/connectors/mcp/directory"
 import { McpServerSummary } from "@vex/core/connectors/mcp/schema"
 import { EngineLoginStatus } from "@vex/core/engines/login-schema"
 import { ModelInfo } from "@vex/core/engines/models-schema"
@@ -34,7 +34,7 @@ const McpRequest = z.object({
   method: z.string(),
 })
 
-function tregResponse(request: z.infer<typeof McpRequest>): Response {
+function connectorResponse(request: z.infer<typeof McpRequest>, tools: string[]): Response {
   const reply = (result: JsonValue) =>
     Response.json({ jsonrpc: "2.0", id: request.id ?? null, result })
 
@@ -49,18 +49,16 @@ function tregResponse(request: z.infer<typeof McpRequest>): Response {
       return reply({
         protocolVersion: "2025-03-26",
         capabilities: { tools: {} },
-        serverInfo: { name: "fixture-treg", version: "1" },
+        serverInfo: { name: "fixture-connector", version: "1" },
       })
     case "tools/list":
       return reply({
-        tools: ["catalog_search", "catalog_call_read", "catalog_call_write", "catalog_request"].map(
-          (name) => ({ name, inputSchema: { type: "object" } }),
-        ),
+        tools: tools.map((name) => ({ name, inputSchema: { type: "object" } })),
       })
     case "notifications/initialized":
       return new Response(null, { status: 202 })
     default:
-      throw new Error(`Unexpected Treg fixture request: ${request.method}`)
+      throw new Error(`Unexpected connector fixture request: ${request.method}`)
   }
 }
 
@@ -321,7 +319,26 @@ export async function checkConnections(directory: string) {
 
         assert.equal(auth, "Bearer fixture-treg-token")
 
-        return tregResponse(McpRequest.parse(await request.json()))
+        return connectorResponse(McpRequest.parse(await request.json()), [
+          "catalog_search",
+          "catalog_call_read",
+          "catalog_call_write",
+          "catalog_request",
+        ])
+      }
+
+      if (request.url === EXECUTOR_MCP_URL) {
+        if (request.method !== "POST") return new Response(null, { status: 405 })
+
+        assert.equal(auth, "Bearer fixture-own-executor")
+
+        return connectorResponse(McpRequest.parse(await request.json()), [
+          "search",
+          "describe",
+          "call",
+          "execute",
+          "resume",
+        ])
       }
 
       if (request.url === "https://api.anthropic.com/v1/models?limit=100") {
@@ -663,12 +680,17 @@ export async function checkConnections(directory: string) {
       "MCP connection metadata must only hold public options",
     )
 
+    const executor = await callSocket(hub, crypto.randomUUID(), "connectMcpServer", [
+      { name: "executor", url: EXECUTOR_MCP_URL, bearerToken: "fixture-own-executor" },
+    ])
+
+    assert.equal(executor.success, true, executor.error ?? "Executor could not connect")
+
     const mcpServers = await worker.fetch(`${FIXTURE.origin}/api/v1/mcp-servers`, { headers })
 
     assert.equal(mcpServers.status, 200)
-    const connected = McpServerSummary.array()
-      .parse(await mcpServers.json())
-      .find((server) => server.url === TREG_MCP_URL)
+    const initialServers = McpServerSummary.array().parse(await mcpServers.json())
+    const connected = initialServers.find((server) => server.url === TREG_MCP_URL)
 
     assert.equal(connected?.state, "ready")
     assert.deepEqual(
@@ -739,6 +761,15 @@ export async function checkConnections(directory: string) {
       false,
     )
     console.log("PASS authenticated HTTP connects and disconnects a connector")
+
+    const executorServer = initialServers.find((server) => server.url === EXECUTOR_MCP_URL)
+
+    assert.equal(executorServer?.state, "ready")
+    assert.deepEqual(
+      executorServer.tools.map((tool) => tool.name),
+      ["search", "describe", "call"],
+    )
+    console.log("PASS Executor uses the owner's bearer token and exposes named calls")
 
     const old = await callSocket(editor, crypto.randomUUID(), "setCustomProvider", [
       { baseUrl: CUSTOM, model: "old-model", key: OLD_KEY },

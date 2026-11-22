@@ -8,7 +8,12 @@ export type ToolEffect = z.infer<typeof ToolEffect>
 /** Where a tool runs. Built-ins run in the BotAgent; MCP tools run on a server the UserHub holds. */
 export const ToolOrigin = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("builtin") }),
-  z.object({ kind: z.literal("mcp"), serverId: z.string(), toolName: z.string() }),
+  z.object({
+    kind: z.literal("mcp"),
+    serverId: z.string(),
+    toolName: z.string(),
+    callRouter: z.literal("executor").optional(),
+  }),
 ])
 
 export type ToolOrigin = z.infer<typeof ToolOrigin>

@@ -7,6 +7,9 @@ export const MCP_REGISTRY_URL = "https://registry.modelcontextprotocol.io/v0/ser
 /** Treg’s catalog connector, authorized by the user for their own Treg team. */
 export const TREG_MCP_URL = "https://treg.to/mcp/v2/"
 
+/** Hosted OAuth endpoint for a user's Executor workspace. */
+export const EXECUTOR_MCP_URL = "https://mcp.executor.sh/mcp"
+
 const cloudflare = (id: string, title: string, description: string): McpDirectoryEntry => ({
   id: `cloudflare-${id}`,
   title: `Cloudflare ${title}`,
@@ -388,8 +391,8 @@ export const FEATURED_MCP_SERVERS: readonly McpDirectoryEntry[] = [
   vendor(
     "executor",
     "Executor",
-    "https://mcp.executor.sh/mcp",
-    "Use the tools from your Executor workspace. Add a custom server for your own endpoint.",
+    EXECUTOR_MCP_URL,
+    "Use apps from your own Executor workspace.",
     "developer",
   ),
   {
