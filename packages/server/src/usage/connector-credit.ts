@@ -36,6 +36,11 @@ const Charge = z
   .string()
   .regex(/^\d{1,10}$/)
   .transform(Number)
+const UnchargedRefusal = z.object({ error: z.enum(["route_max_cost", "insufficient_balance"]) })
+const UnchargedResponse = z.union([
+  UnchargedRefusal,
+  z.object({ detail: UnchargedRefusal }).transform(({ detail }) => detail),
+])
 
 /** The remaining included credit after accounting for settled charges and outstanding holds. */
 export function connectorCreditBalance(sql: SqlStorage, now = Date.now()) {
@@ -113,11 +118,36 @@ export async function fundedDomainMetrics(
       return { ok: false, output: NO_RESULT }
     }
 
-    const providerId = ProviderCallId.safeParse(response.headers.get("X-Treg-Call-Id"))
-    const charge = Charge.safeParse(
+    const callHeader = response.headers.get("X-Treg-Call-Id")
+    const chargeHeader =
       response.headers.get("X-Treg-Original-Cost-Micro") ??
-        response.headers.get("X-Treg-Cost-Micro"),
-    )
+      response.headers.get("X-Treg-Cost-Micro")
+
+    if (
+      response.status === 402 &&
+      response.headers.get("X-Treg-Error") === "1" &&
+      callHeader === null &&
+      chargeHeader === null
+    ) {
+      const body = await readBoundedText(response, 8 * 1024)
+      const refusal = UnchargedResponse.safeParse(JSON.parse(body))
+
+      if (!refusal.success) return { ok: false, output: NO_RESULT }
+
+      // Treg rejected the call before charging. Keep the ledger row for idempotency.
+      sql.exec("UPDATE connector_credit_calls SET microdollars = 0 WHERE id = ?", id)
+
+      return {
+        ok: false,
+        output:
+          refusal.data.error === "route_max_cost"
+            ? "The current price exceeds the limit for this Treg lookup."
+            : "Included Treg lookups are temporarily unavailable.",
+      }
+    }
+
+    const providerId = ProviderCallId.safeParse(callHeader)
+    const charge = Charge.safeParse(chargeHeader)
 
     if (providerId.success) {
       // Treg returns its final charge in a header. Keep the hold if the response is incomplete.
