@@ -1,4 +1,5 @@
 import { ComposioConnectKey, ConnectMcpServerInput } from "@vex/core/connectors/mcp/schema"
+import { useRef } from "react"
 import type { z } from "zod"
 
 import { useAppForm } from "@/shared/hooks/use-app-form"
@@ -52,6 +53,8 @@ export function CustomServerDialog({
   onClose: () => void
   onConnect: (input: ConnectMcpServerInput) => Promise<void>
 }) {
+  const tokenInput = useRef<HTMLInputElement>(null)
+
   // The token travels in the submitted values, never as a retained mutation variable.
   const connection = useSecretMutation({
     mutationFn: onConnect,
@@ -71,7 +74,14 @@ export function CustomServerDialog({
       if (draft?.workspace === "composio") input.composioConnectKey = key
       else if (key) input.bearerToken = key
 
-      await connection.submit(ConnectMcpServerInput.parse(input))
+      try {
+        await connection.submit(ConnectMcpServerInput.parse(input))
+      } catch (cause) {
+        if (key && document.activeElement === document.body) tokenInput.current?.focus()
+
+        throw cause
+      }
+
       formApi.reset()
     },
   })
@@ -164,6 +174,7 @@ export function CustomServerDialog({
                   workspace?.keyLabel ??
                   (draft?.tokenHint ? "Bearer token" : "Bearer token (optional)")
                 }
+                ref={tokenInput}
                 type="password"
                 autoComplete="off"
                 required={Boolean(workspace || draft?.tokenHint)}
