@@ -117,6 +117,12 @@ Use an org-scoped token from a dedicated Vex Treg workspace with no personal pro
 
 In **Settings → Plugins → Connectors**, pick **Composio Connect** and sign in to your workspace. Connect apps in Composio, then enable the connector for the bots that need it. Vex lists app discovery and named actions from your workspace.
 
+## Executor
+
+Pick **Executor** in **Settings → Plugins → Connectors** to use apps from your own Executor workspace. Choose the apps to share when you sign in. For an organization token, use **Add custom connector** with the MCP address from that organization's Connections page and paste the token in the bearer token field.
+
+Vex checks each named action and its inputs before it sends the call. Choose **automatic** in Executor to let Vex handle approvals for those calls. Executor usage goes to your own workspace, outside the included connector credit.
+
 ## Obsidian
 
 In **Settings → Plugins → Obsidian**, connect the absolute vault folder on an online paired computer. The folder must be under that computer’s home folder and contain `.obsidian`. Choose the bots that can use it. Access starts read-only, and enabling writes still applies Vex's normal permission rules. Changes to a bot's access take effect on its next tool call. Disconnecting leaves the vault on the computer.

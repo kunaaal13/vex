@@ -1,5 +1,5 @@
 import { mcpToolKey } from "@vex/core/connectors/mcp/schema"
-import type { ToolDef, ToolEffect } from "@vex/core/tools/schema"
+import type { ToolDef, ToolEffect, ToolOrigin } from "@vex/core/tools/schema"
 import { isObject } from "@vex/core/utils/guards"
 
 /** The slice of an MCP `Tool` this module reads (agents SDK `getMcpServers().tools`). */
@@ -11,6 +11,7 @@ export interface McpToolListing {
   annotations?:
     | { readOnlyHint?: boolean | undefined; destructiveHint?: boolean | undefined }
     | undefined
+  callRouter?: "executor" | undefined
 }
 
 /** Leading verbs that name a tool which only reads: `get_issue`, `listFiles`, `search-docs`. */
@@ -201,13 +202,17 @@ export function mcpToolDefs(
     if (seen.has(name)) continue
 
     seen.add(name)
+    const origin: ToolOrigin = { kind: "mcp", serverId: listing.serverId, toolName: listing.name }
+
+    if (listing.callRouter) origin.callRouter = listing.callRouter
+
     defs.push({
       name,
       description: listing.description ?? `${listing.name} on ${serverName}`,
       inputSchema: isObject(listing.inputSchema) ? listing.inputSchema : { type: "object" },
       effect: effectOf(listing.annotations, listing.name, serverName),
       actionClass: `mcp:${serverName}`,
-      origin: { kind: "mcp", serverId: listing.serverId, toolName: listing.name },
+      origin,
     })
   }
 
