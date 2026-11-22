@@ -6,6 +6,7 @@ import {
 import { identify } from "@vex/server/auth/workos"
 import { isDisabled } from "@vex/server/usage/monthly-turns"
 
+import { ReturnTo } from "../auth/workos"
 import { page } from "../pages/page"
 
 /** What one returning sign-in carries back to the hub that started it. */
@@ -56,24 +57,47 @@ function landing(origin: string, error?: "expired" | "failed" | "account") {
  * Asks the browser to sign in to Vex and come back here with the same answer. The code is bound to
  * the hub's PKCE verifier, so carrying it through sign-in does not let anyone else redeem it.
  */
-function signInFirst(answer: GrantAnswer) {
-  const back = new URLSearchParams({ state: answer.state })
-
-  if (answer.code) back.set("code", answer.code)
-
-  if (answer.error) back.set("error", answer.error)
-
-  const target = encodeURIComponent(`/${FIXED_CLIENT_CALLBACK_PATH}?${back}`)
+function signInFirst(callback: string) {
+  const returnTo = ReturnTo.safeParse(callback)
+  const target = encodeURIComponent(returnTo.data ?? "/settings/mcp?tab=connectors")
+  const heading = returnTo.success ? "Sign in to finish connecting" : "Sign in to reconnect"
+  const message = returnTo.success
+    ? "Use the Vex account that started the connection."
+    : "Start a new connection from Settings → Plugins after you sign in."
   const response = page(
-    "Sign in to finish connecting",
-    `<h1>Sign in to finish connecting</h1><p>Use the Vex account that started the connection.</p><a class="button" href="/sign-in?redirect=${target}">Sign in</a>`,
+    heading,
+    `<h1>${heading}</h1><p>${message}</p><a class="button" href="/sign-in?redirect=${target}">Sign in</a>`,
     401,
   )
 
-  response.headers.set("Cache-Control", "no-store")
   response.headers.set("Referrer-Policy", "no-referrer")
 
   return response
+}
+
+/** Prompts a signed-out browser to resume a successful remote connector callback. */
+export function remoteSignInPrompt(request: Request, url: URL): Response | null {
+  if (
+    request.method !== "GET" ||
+    request.headers.has("Authorization") ||
+    request.headers.has("Upgrade") ||
+    !/^\/agents\/user-hub\/[^/]+\/callback$/.test(url.pathname) ||
+    url.searchParams.has("error")
+  ) {
+    return null
+  }
+
+  const state = url.searchParams.get("state")
+  const code = url.searchParams.get("code")
+
+  if (!state || !parseSignInState(state) || !code) return null
+
+  const back = new URLSearchParams({ state, code })
+  const issuer = url.searchParams.get("iss")
+
+  if (issuer !== null) back.set("iss", issuer)
+
+  return signInFirst(`${url.pathname}?${back}`)
 }
 
 /**
@@ -97,7 +121,15 @@ export async function mcpSignInCallback(
   const answer = { state, code: url.searchParams.get("code"), error: url.searchParams.get("error") }
   const browser = await deps.browserUser(request)
 
-  if (!browser) return signInFirst(answer)
+  if (!browser) {
+    const back = new URLSearchParams({ state })
+
+    if (answer.code) back.set("code", answer.code)
+
+    if (answer.error) back.set("error", answer.error)
+
+    return signInFirst(`/${FIXED_CLIENT_CALLBACK_PATH}?${back}`)
+  }
 
   if (browser !== owner) return landing(origin, "account")
 
