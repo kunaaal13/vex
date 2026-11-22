@@ -56,7 +56,7 @@ import { runNativeTool } from "@vex/server/connectors/native/tools"
 import type { BrowserSiteRow } from "@vex/server/database/user-hub"
 import { fetchSkillBundle } from "@vex/server/skills/skill-fetch"
 import { openWithAny, seal } from "@vex/server/vault/sealing"
-import { type AddMcpServerOptions, type Agent, type AgentMcpOAuthProvider } from "agents"
+import { type Agent, type AgentMcpOAuthProvider } from "agents"
 
 import { agentMcpOAuthProvider } from "./mcp-oauth-provider"
 
@@ -88,6 +88,10 @@ function isPersonalComposio(url: string): boolean {
   return URL.parse(url)?.origin === COMPOSIO_CONNECT_ORIGIN
 }
 
+// The SDK restores a credential provider from callback_url. A URN cannot match an HTTP callback.
+const BEARER_RESTORE_MARKER = "urn:vex:mcp:bearer"
+const SDK_BEARER_HEADER = "$.transport.requestInit.headers.Authorization"
+
 function isTregCatalog(url: string): boolean {
   return url === TREG_MCP_URL || url === TREG_MCP_URL.slice(0, -1)
 }
@@ -108,7 +112,10 @@ export interface HubConnectorsDependencies {
     GOOGLE_AGENT_CLIENT_ID?: string
     GOOGLE_AGENT_CLIENT_SECRET?: string
   }
-  mcp: Pick<Agent<Env>["mcp"], "waitForConnections" | "callTool">
+  mcp: Pick<
+    Agent<Env>["mcp"],
+    "waitForConnections" | "callTool" | "registerServer" | "connectToServer" | "discoverIfConnected"
+  >
   addMcpServer: Agent<Env>["addMcpServer"]
   removeMcpServer: Agent<Env>["removeMcpServer"]
   getMcpServers: Agent<Env>["getMcpServers"]
@@ -170,15 +177,88 @@ export class HubConnectors {
 
   /** Adds a remote MCP server through the agents SDK; returns its id. */
   private async addRemote(input: ConnectMcpServerInput): Promise<string> {
-    const options: AddMcpServerOptions = { callbackHost: this.deps.env.VEX_ORIGIN }
-
     if (input.bearerToken) {
-      options.transport = { headers: { Authorization: `Bearer ${input.bearerToken}` } }
+      return this.addBearerServer(input.name, new URL(input.url), input.bearerToken)
     }
 
-    const { id } = await this.deps.addMcpServer(input.name, input.url, options)
+    const { id } = await this.deps.addMcpServer(input.name, input.url, {
+      callbackHost: this.deps.env.VEX_ORIGIN,
+    })
 
     return id
+  }
+
+  private bearerProvider(): SealedMcpOAuthProvider {
+    return new SealedMcpOAuthProvider(this.deps.storage, this.deps.name, BEARER_RESTORE_MARKER, {
+      bearerOnly: true,
+      keys: () => this.deps.openingKeys(),
+    })
+  }
+
+  /** Seal old SDK header credentials before the SDK can restore them as request options. */
+  async sealLegacyBearerTokens(): Promise<void> {
+    const rows = this.deps.sql<{ id: string; server_url: string; authorization: string }>`
+      SELECT id, server_url, json_extract(server_options, ${SDK_BEARER_HEADER}) AS authorization
+      FROM cf_agents_mcp_servers
+      WHERE json_valid(server_options)
+        AND json_extract(server_options, ${SDK_BEARER_HEADER}) GLOB 'Bearer ?*'`
+
+    for (const row of rows) {
+      const url = URL.parse(row.server_url)
+      const provider = this.bearerProvider()
+
+      provider.serverId = row.id
+
+      if (url?.protocol === "https:" && !url.username && !url.password) {
+        await provider.saveTokens({
+          access_token: row.authorization.slice("Bearer ".length),
+          token_type: "Bearer",
+        })
+      }
+
+      // Write the seal first. If a wake is interrupted, the old row is picked up on the next wake.
+      this.deps.sql`
+        UPDATE cf_agents_mcp_servers
+        SET callback_url = ${BEARER_RESTORE_MARKER}, client_id = ${provider.clientId}, auth_url = NULL,
+            server_options = json_remove(server_options, ${SDK_BEARER_HEADER})
+        WHERE id = ${row.id}`
+    }
+  }
+
+  private async addBearerServer(name: string, url: URL, token: string): Promise<string> {
+    if (url.protocol !== "https:" || url.username || url.password) {
+      throw new Error("Use an HTTPS connector URL without a username or password.")
+    }
+
+    const id = randomToken(12)
+    const provider = this.bearerProvider()
+
+    provider.serverId = id
+
+    try {
+      await provider.saveTokens({ access_token: token, token_type: "Bearer" })
+      await this.deps.mcp.registerServer(id, {
+        name,
+        url: url.href,
+        callbackUrl: BEARER_RESTORE_MARKER,
+        clientId: provider.clientId,
+        transport: { authProvider: agentMcpOAuthProvider(provider) },
+      })
+      const connected = await this.deps.mcp.connectToServer(id)
+
+      if (connected.state === "connected") {
+        const discovered = await this.deps.mcp.discoverIfConnected(id)
+
+        if (discovered?.success) return id
+      }
+    } catch {
+      // Provider responses can echo secrets. Only report the connection result.
+    }
+
+    await provider.invalidateCredentials("all")
+    await this.deps.removeMcpServer(id)
+
+    throw new Error("The MCP server could not connect with this bearer token.")
   }
 
   /** The native connectors the user added, by id. */
@@ -548,6 +628,8 @@ export class HubConnectors {
    * without dynamic client registration.
    */
   createMcpOAuthProvider(callbackUrl: string): AgentMcpOAuthProvider {
+    if (callbackUrl === BEARER_RESTORE_MARKER) return agentMcpOAuthProvider(this.bearerProvider())
+
     const provider = new SealedMcpOAuthProvider(this.deps.storage, this.deps.name, callbackUrl, {
       keys: () => this.deps.openingKeys(),
     })
