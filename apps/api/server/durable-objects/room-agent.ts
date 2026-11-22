@@ -38,7 +38,7 @@ import { z } from "zod"
 import { closeSessionSockets } from "../transport/agent-sockets"
 import {
   SocketSessionHash,
-  agentSessionLive,
+  authorizeAgentMessage,
   sessionCallable as callable,
   agentSessionReady,
   agentSessionTags,
@@ -114,13 +114,14 @@ export class RoomAgent extends Agent<Env, RoomState> {
       return
     }
 
-    const signedIn = await agentSessionLive(this.env, owner.userId, this.ctx.getTags(socket))
+    const signedIn = await authorizeAgentMessage(
+      this.env,
+      owner.userId,
+      socket,
+      this.ctx.getTags(socket),
+    )
 
-    if (!signedIn) {
-      socket.close(1008, "Session ended")
-
-      return
-    }
+    if (!signedIn) return
 
     await this.lifecycle.webSocketMessage(socket, message)
   }
