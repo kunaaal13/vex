@@ -8,7 +8,7 @@ import { setLandingHint } from "../auth/landing-cookie"
 import { runnerDevicePages } from "../auth/runner-device"
 import { welcomeDoorFor, welcomeRoutes } from "../auth/welcome"
 import { type SignInPages, signInRoute, workosRoutes } from "../auth/workos"
-import { pluginVerifier } from "../plugins/verifier"
+import { pluginVerifier, webPluginsPath } from "../plugins/verifier"
 import { escape, page } from "./page"
 
 /** The desktop app's link scheme. */
@@ -141,7 +141,8 @@ export const pages = new Hono<{ Bindings: Env }>()
   // Connect Link lands here too, carrying `plugin=<toolkit>` and its own `status`, because a
   // browser cannot open the app's own Settings route and a page that exists can hand it back.
   .get("/server-connected", (c) => {
-    const plugin = !isUndefined(c.req.query("plugin"))
+    const toolkit = c.req.query("plugin")
+    const plugin = !isUndefined(toolkit)
     const failed = !isUndefined(c.req.query("error")) || c.req.query("status") === "failed"
     const heading = failed ? "Sign-in didn't finish" : plugin ? "Sign-in sent" : "Server connected"
 
@@ -156,15 +157,15 @@ export const pages = new Hono<{ Bindings: Env }>()
     const fallbackToDesktop = !getCookie(c, WORKOS_SESSION_COOKIE)
     const desktop = surface === "desktop" || (surface !== "web" && fallbackToDesktop)
     const tab = plugin ? "" : "?tab=connectors"
-    const browserSettings = "/settings/mcp" + tab
+    const browserSettings = plugin ? webPluginsPath(toolkit) : "/settings/mcp" + tab
     const settings = desktop ? MCP_SETTINGS_LINK + tab : browserSettings
 
     return page(
       heading,
       `<h1>${heading}</h1>
 <p>${message}</p>
-<a class="button" href="${settings}">Open Vex</a>
-${desktop ? `<a class="link" href="${browserSettings}">Open in browser</a>${legacyLink(settings)}` : ""}`,
+<a class="button" href="${escape(settings)}">Open Vex</a>
+${desktop ? `<a class="link" href="${escape(browserSettings)}">Open in browser</a>${legacyLink(settings)}` : ""}`,
       200,
       desktop ? settings : undefined,
     )
