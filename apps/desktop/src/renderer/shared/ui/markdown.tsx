@@ -18,6 +18,7 @@ import { useCodeHighlighter } from "@/shared/hooks/use-code-highlighter"
 import { protectLiteralMarkdownDollars } from "@/shared/lib/markdown-dollars"
 import {
   codeHeaderHtml,
+  displayMathHtml,
   type GithubAlertKind,
   githubAlertHtml,
   hardLineBreaks,
@@ -76,6 +77,7 @@ const BASE_COMPONENTS = {
   img: imageHtml,
   blockquote: (html: string) => githubAlertHtml(html, alertTitle),
   table: (html: string) => `<div class="table-scroll">${html}</div>`,
+  svg: displayMathHtml,
   div: (html: string) => codeHeaderHtml(html, codeActions),
 } satisfies Components
 
