@@ -27,7 +27,7 @@ export function PluginApps({ query }: { query: string }) {
   const text = query.trim()
   const settled = useDebouncedValue(text, 250)
   const searching = text !== ""
-  const catalog = useQuery(hubQueries.plugins(userId))
+  const catalog = useQuery({ ...hubQueries.plugins(userId), enabled: !searching })
   const matches = useQuery(hubQueries.pluginSearch(userId, settled))
   const alert = useAlert()
 
