@@ -10,7 +10,7 @@ export function SettingsLayout() {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <PageBody>
+        <PageBody className="pt-6 sm:pt-6 md:pt-16">
           {user.onboarding === "later" ? (
             <Button variant="outline" size="sm" className="mb-5" render={<Link to="/onboarding" />}>
               Continue setup
