@@ -187,9 +187,9 @@ export class RunnerHub extends DurableObject<Env> {
 
     if (!allowed) throw new Error("An active Vex subscription is required.")
 
+    await this.armReaper(Date.now() + MANAGED_ACCESS_CHECK_MS)
     await this.managed.provision()
     this.configureManagedTurns()
-    await this.armReaper(Date.now() + MANAGED_ACCESS_CHECK_MS)
 
     if (!this.managedTurns) throw new Error("Your Vex cloud computer is not ready yet.")
 
