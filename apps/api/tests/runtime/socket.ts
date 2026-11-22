@@ -49,6 +49,7 @@ export function callSocket(
     | "deleteSecret"
     | "setCustomProvider"
     | "connectMcpServer"
+    | "setBotServers"
     | "connectPlugin"
     | "disconnectPlugin"
     | "installTemplate"

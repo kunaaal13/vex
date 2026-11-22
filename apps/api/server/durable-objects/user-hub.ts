@@ -431,11 +431,13 @@ export class UserHub extends Agent<Env> {
       sql: this.sql.bind(this),
       composio: composioClientOf(this.env),
       origin: this.env.VEX_ORIGIN,
+      transaction: (run) => this.ctx.storage.transactionSync(run),
       connectMcpServer: async (id, url, fetch) => {
         if (!(await this.attachMcpWithFetch(id, url, fetch))) {
           throw new Error("Could not connect to Composio's plugin server.")
         }
       },
+      removeMcpServer: (id) => this.removeMcpServer(id),
       getMcpServers: () => this.connectorMcpServers(),
     }))
   }

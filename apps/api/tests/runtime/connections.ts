@@ -9,6 +9,7 @@ import {
 import { McpServerSummary } from "@vex/core/connectors/mcp/schema"
 import { EngineLoginStatus } from "@vex/core/engines/login-schema"
 import { ModelInfo } from "@vex/core/engines/models-schema"
+import { PluginRow } from "@vex/core/plugins/schema"
 import type { JsonValue } from "@vex/core/utils/json"
 import { ApiKeySummary } from "@vex/core/vault/key-schema"
 import { Response } from "miniflare"
@@ -213,6 +214,8 @@ export async function checkConnections(directory: string) {
   let pluginOwner = "other-fixture-user"
   let pluginDisconnects = 0
   let pluginCallback = ""
+  let pluginSessions = 0
+  let oldCatalogStatus = 200
   const verifiedPluginLinks = new Set<string>()
   let tinyfishRequests = 0
   let exaRequests = 0
@@ -234,15 +237,27 @@ export async function checkConnections(directory: string) {
           const body = z.object({ user_id: z.string() }).parse(await request.json())
 
           assert.equal(body.user_id, USER)
+          pluginSessions++
+          const session = pluginSessions === 1 ? "composio_fixture_session" : "replacement_session"
 
           return Response.json({
-            session_id: "composio_fixture_session",
-            mcp: { type: "http", url: "https://backend.composio.dev/mcp/fixture" },
+            session_id: session,
+            mcp: { type: "http", url: `https://backend.composio.dev/mcp/${session}` },
           })
         }
 
-        if (url.pathname === "/api/v3.1/tool_router/session/composio_fixture_session/toolkits") {
-          assert.equal(url.searchParams.get("toolkit_slugs"), "gmail")
+        if (url.pathname.startsWith("/mcp/")) {
+          if (request.method === "GET") return new Response(null, { status: 405 })
+
+          return connectorResponse(McpRequest.parse(await request.json()), [
+            "COMPOSIO_SEARCH_TOOLS",
+          ])
+        }
+
+        if (url.pathname.endsWith("/toolkits")) {
+          if (url.pathname.includes("/composio_fixture_session/") && oldCatalogStatus !== 200) {
+            return new Response(null, { status: oldCatalogStatus })
+          }
 
           return Response.json({
             items: [
@@ -741,6 +756,66 @@ export async function checkConnections(directory: string) {
     console.log("PASS managed plugin disconnect requires account ownership and can be repeated")
 
     const mcpUrl = `${FIXTURE.origin}/api/v1/mcp-servers`
+    const pluginUrl = `${FIXTURE.origin}/api/v1/plugins`
+    const pluginStore = await mf.unsafeGetDurableObjectStorage(FIXTURE.worker, "UserHub", {
+      name: USER,
+    })
+
+    pluginActive = true
+
+    const initialCatalog = await worker.fetch(pluginUrl, { headers })
+
+    assert.equal(initialCatalog.status, 200)
+    assert.equal(PluginRow.array().parse(await initialCatalog.json()).length, 1)
+    const originalPlugin = McpServerSummary.array()
+      .parse(await (await worker.fetch(mcpUrl, { headers })).json())
+      .find((server) => server.plugin)
+
+    assert.ok(originalPlugin)
+    const [assignedBot] = await pluginStore.exec("SELECT id FROM bots ORDER BY id LIMIT 1")
+    const botId = z.number().parse(assignedBot?.id)
+    const optIn = await callSocket(hub, crypto.randomUUID(), "setBotServers", [
+      { botId, serverIds: [originalPlugin.id] },
+    ])
+
+    assert.equal(optIn.success, true)
+    const searchPlugins = (value: string) => worker.fetch(`${pluginUrl}?q=${value}`, { headers })
+
+    oldCatalogStatus = 503
+    assert.equal((await searchPlugins("gmail")).status, 500)
+    assert.equal(pluginSessions, 1)
+
+    oldCatalogStatus = 404
+    const recovered = await Promise.all([searchPlugins("gmail"), searchPlugins("mail")])
+
+    for (const response of recovered) {
+      assert.equal(response.status, 200)
+      const [plugin] = PluginRow.array().parse(await response.json())
+
+      assert.equal(plugin?.id, "gmail")
+      assert.equal(plugin?.state, "connected")
+    }
+
+    const repairedServers = McpServerSummary.array().parse(
+      await (await worker.fetch(mcpUrl, { headers })).json(),
+    )
+    const repaired = repairedServers.find((server) => server.plugin)
+
+    assert.equal(pluginSessions, 2)
+    assert.equal(pluginDisconnects, 1)
+    assert.ok(repaired)
+    assert.notEqual(repaired.id, originalPlugin.id)
+    assert.equal(
+      repairedServers.some((server) => server.id === originalPlugin.id),
+      false,
+    )
+    assert.equal(repaired.url, "https://backend.composio.dev/mcp/replacement_session")
+    assert.deepEqual(
+      await pluginStore.exec("SELECT server_id FROM bot_mcp_servers WHERE bot_id = ?", botId),
+      [],
+    )
+    console.log("PASS a missing Composio session rebuilds the catalog without reusing bot access")
+
     const connectTreg = {
       method: "POST",
       body: JSON.stringify({
