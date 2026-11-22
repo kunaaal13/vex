@@ -139,7 +139,8 @@ jobs:
               grep -Eq '^Seccomp:[[:space:]]+2$' "/proc/$renderer/status"
               printf 'The offline desktop window opened with a seccomp-filtered renderer.\n'
               read -r vex_window <<< "$vex_windows"
-              xdotool windowfocus --sync "$vex_window" key --clearmodifiers ctrl+q
+              # A fresh profile asks before quitting. A second Quit answers that prompt.
+              xdotool windowfocus --sync "$vex_window" key --clearmodifiers --delay 250 ctrl+q ctrl+q
               wait "$vex_pid"
               if grep -E "Could not load app://|The page's process is gone: (crashed|oom|launch-failed|abnormal-exit)|uncaughtException|unhandledRejection" "$vex_log"; then exit 1; fi
               printf 'The offline desktop exited cleanly.\n'
