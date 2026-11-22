@@ -111,6 +111,8 @@ In **Settings → Plugins → Connectors**, pick **Treg**. Choose your team when
 
 When `TREG_FUNDED_TOKEN` is configured, a subscriber can ask a bot to look up Moz metrics for one public domain through Vex's Treg workspace. It uses the account's included connector credit and requires no Treg login. The $1 limit resets at the start of each UTC month. This first version offers only the single-domain lookup. Composio Instant is disabled until Vex can reserve a reliable upper bound for each supported call.
 
+Settings → Plugins shows the remaining included balance after charges and outstanding holds, rounded down to cents. The balance appears for paid accounts when Vex offers the funded lookup. A charge above its reservation pauses included lookups until reconciliation.
+
 Use an org-scoped token from a dedicated Vex Treg workspace with no personal provider connections. Keep it in Worker secrets. Verify the fixed single-target lookup, rejection above the per-call ceiling, and charge headers in staging before adding the production binding. UserHub reserves credit before dispatch and keeps the reservation if the provider outcome is unknown. If Treg reports more than the reserved amount, Vex blocks further funded calls for that account pending reconciliation. The personal Treg connector continues to use the selected team's credits.
 
 ## Your Composio workspace

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 
-import { monthOf } from "@vex/server/usage/monthly-turns"
+import { monthEnd, monthOf } from "@vex/server/usage/monthly-turns"
 import { Response } from "miniflare"
 import { z } from "zod"
 
@@ -50,6 +50,31 @@ export async function checkConnectorCredit(directory: string) {
 
   try {
     await seedOwnerSession(db, { userId: USER, email: FIXTURE.email, token: FIXTURE.token })
+    const creditUrl = `${FIXTURE.origin}/api/v1/plugins/credit`
+    const creditSchema = z
+      .object({
+        limitMicrodollars: z.number().int(),
+        remainingMicrodollars: z.number().int(),
+        resetsAt: z.number().int(),
+        paused: z.boolean(),
+      })
+      .strict()
+      .nullable()
+
+    async function readCredit(token: string = FIXTURE.token) {
+      const response = await worker.fetch(creditUrl, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+
+      assert.equal(response.status, 200)
+      assert.match(response.headers.get("Cache-Control") ?? "", /no-store/)
+
+      return creditSchema.parse(await response.json())
+    }
+
+    assert.equal((await worker.fetch(creditUrl)).status, 401)
+    assert.equal(await readCredit(), null)
+
     const roster = await worker.fetch(`${FIXTURE.origin}/api/v1/bots`, {
       headers: { Authorization: `Bearer ${FIXTURE.token}` },
     })
@@ -84,6 +109,21 @@ export async function checkConnectorCredit(directory: string) {
       .bind(FIXTURE.email, "member_connector_fixture", USER, Date.now() + 86_400_000, Date.now())
       .run()
 
+    const otherToken = "fixture-unpaid-connector-session"
+
+    await seedOwnerSession(db, {
+      userId: "fixture_other_connector_user",
+      email: "other-connector@example.test",
+      token: otherToken,
+    })
+    assert.equal(await readCredit(otherToken), null)
+    assert.deepEqual(await readCredit(), {
+      limitMicrodollars: 1_000_000,
+      remainingMicrodollars: 1_000_000,
+      resetsAt: monthEnd(Date.now()),
+      paused: false,
+    })
+
     const store = await mf.unsafeGetDurableObjectStorage(FIXTURE.worker, "UserHub", { name: USER })
 
     await store.exec(
@@ -97,6 +137,7 @@ export async function checkConnectorCredit(directory: string) {
     assert.equal(unknown.output, "Treg did not return domain metrics.")
     assert.match((await lookup("unknown")).output, /already sent/)
     assert.equal(requests.length, 1, `Unexpected outbound origins: ${outbound.join(", ")}`)
+    assert.equal((await readCredit())?.remainingMicrodollars, 10_000)
 
     const results = await Promise.all([lookup("first"), lookup("second")])
     const passed = results.find((result) => result.ok)
@@ -118,6 +159,7 @@ export async function checkConnectorCredit(directory: string) {
     )
 
     assert.equal(credit?.used, 996_667)
+    assert.equal((await readCredit())?.remainingMicrodollars, 3_333)
 
     // Rehearse an overcharge with room left in the account so the provider mismatch, not the cap, stops it.
     await store.exec("UPDATE connector_credit_calls SET microdollars = 10 WHERE id = 'earlier'")
@@ -127,9 +169,15 @@ export async function checkConnectorCredit(directory: string) {
       /included connector credit is unavailable/i,
     )
     assert.equal(requests.length, 3)
+    assert.deepEqual(await readCredit(), {
+      limitMicrodollars: 1_000_000,
+      remainingMicrodollars: 0,
+      resetsAt: monthEnd(Date.now()),
+      paused: true,
+    })
     assert.deepEqual(outbound, [])
     console.log(
-      "PASS paid connector credit holds uncertain costs and admits only one concurrent lookup",
+      "PASS paid connector credit reports holds, settled spend and pauses to the owning account",
     )
   } finally {
     await mf.dispose()
