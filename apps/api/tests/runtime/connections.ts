@@ -702,9 +702,14 @@ export async function checkConnections(directory: string) {
     const webReturn = await worker.fetch(callback.href)
     const webPage = await webReturn.text()
 
-    assert.match(webPage, /href="\/settings\/mcp"/)
+    assert.match(webPage, /href="\/settings\/mcp\?toolkit=gmail"/)
     assert.match(webPage, /Sign-in didn't finish/)
     assert.doesNotMatch(webPage, /href="vex:\/\/settings\/mcp"/)
+
+    callback.searchParams.set("plugin", "invalid toolkit")
+    const invalidReturn = await worker.fetch(callback.href)
+
+    assert.match(await invalidReturn.text(), /href="\/settings\/mcp"/)
     console.log("PASS plugin OAuth returns to the app or browser that opened it")
 
     const verificationUrl = new URL("/plugins/verify", await mf.ready)
@@ -746,7 +751,7 @@ export async function checkConnections(directory: string) {
     const inChat = await completePlugin("fixture-chat-session-uri", FIXTURE.origin, true)
 
     assert.equal(inChat.status, 303)
-    assert.equal(inChat.headers.get("Location"), "/settings/mcp")
+    assert.equal(inChat.headers.get("Location"), "/settings/mcp?toolkit=gmail")
     console.log(
       "PASS deferred plugin sign-in uses the authenticated owner and the saved app surface",
     )

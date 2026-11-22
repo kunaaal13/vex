@@ -5,6 +5,14 @@ import { z } from "zod"
  * parsed here before the app reads a field, and unknown extra keys are dropped by zod.
  */
 
+/** The toolkit slug Vex accepts in a Connect Link or Plugins return path. */
+export const PluginSlug = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9_-]{1,64}$/, "Use a Composio toolkit slug")
+
+export type PluginSlug = z.infer<typeof PluginSlug>
+
 /** The connected account a session reports for a toolkit, when the user already connected one. */
 export const ComposioConnectedAccount = z.object({
   id: z.string().min(1),

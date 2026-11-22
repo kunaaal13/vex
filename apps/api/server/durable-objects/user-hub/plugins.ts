@@ -1,6 +1,6 @@
 import { pluginRowOf, pluginSections } from "@vex/core/plugins/catalog"
 import { isComposioMcpUrl } from "@vex/core/plugins/composio"
-import type { PluginRow } from "@vex/core/plugins/schema"
+import { type PluginRow, PluginSlug } from "@vex/core/plugins/schema"
 import { errorMessage } from "@vex/core/utils/errors"
 import {
   type ComposioClient,
@@ -18,14 +18,6 @@ export type HubPluginsSql = (
   strings: TemplateStringsArray,
   ...values: (string | number | boolean | null)[]
 ) => Record<string, unknown>[]
-
-/** The toolkit slug a Connect Link names: Composio's own alphabet, before it is put in a URL. */
-export const PluginSlug = z
-  .string()
-  .trim()
-  .regex(/^[A-Za-z0-9_-]{1,64}$/, "Use a Composio toolkit slug")
-
-export type PluginSlug = z.infer<typeof PluginSlug>
 
 /** What the Plugins screen asks for when it reads rows: the text typed into its search, if any. */
 export const ListPluginsInput = z.object({ search: z.string().trim().max(64).optional() })

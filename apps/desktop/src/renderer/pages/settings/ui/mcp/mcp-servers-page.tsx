@@ -39,8 +39,14 @@ const creditDate = new Intl.DateTimeFormat(undefined, {
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
 
 /** Apps and custom connectors have distinct browsing and connection flows. */
-export function McpServersPage({ tab }: { tab: "apps" | "connectors" }) {
-  const [query, setQuery] = useState("")
+export function McpServersPage({
+  tab,
+  initialSearch,
+}: {
+  tab: "apps" | "connectors"
+  initialSearch: string
+}) {
+  const [query, setQuery] = useState(initialSearch)
   const text = query.trim()
   const searching = text !== ""
 
@@ -54,7 +60,7 @@ export function McpServersPage({ tab }: { tab: "apps" | "connectors" }) {
           render={
             <Link
               to="/settings/mcp"
-              search={{}}
+              search={(current) => ({ toolkit: current.toolkit })}
               aria-current={tab === "apps" ? "page" : undefined}
             />
           }
@@ -67,7 +73,7 @@ export function McpServersPage({ tab }: { tab: "apps" | "connectors" }) {
           render={
             <Link
               to="/settings/mcp"
-              search={{ tab: "connectors" }}
+              search={(current) => ({ tab: "connectors", toolkit: current.toolkit })}
               aria-current={tab === "connectors" ? "page" : undefined}
             />
           }
