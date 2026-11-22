@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 
-import { userErrorText } from "@vex/core/chat/user-errors"
+import { readUserError, userErrorText } from "@vex/core/chat/user-errors"
 import { ActionCategory, standingRuleCovers } from "@vex/core/protocol/permissions"
 import { argsHash } from "@vex/core/rules/context"
 import type { JsonValue } from "@vex/core/utils/json"
@@ -316,6 +316,16 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
     ),
     "the chat did not explain why the expired request could not run",
   )
+
+  const [failedReply] = await storage.exec(
+    "SELECT text FROM messages WHERE thread_id = ? AND status = 'error' ORDER BY first_seq DESC LIMIT 1",
+    expired.threadId,
+  )
+  const failure = readUserError(z.string().parse(failedReply?.text))
+
+  assert.equal(failure.reply, "The permission request expired. Ask for it again.")
+  assert.ok(failure.ref)
+  assert.equal(failure.message, "This reply stopped early.")
 
   assert.deepEqual(
     await storage.exec(
