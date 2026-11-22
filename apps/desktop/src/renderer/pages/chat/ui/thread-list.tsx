@@ -88,13 +88,13 @@ export function NewChatButton({ bot, chats }: { bot: Bot; chats: BotThreads }) {
     <Button
       variant="outline"
       size="sm"
-      className="h-7 gap-1 rounded-full px-2.5 max-sm:w-7 max-sm:px-0"
+      className="h-7 gap-1 rounded-full px-2.5 @max-3xl:w-11 @max-3xl:px-0"
       aria-label="New chat"
       data-analytics-action="new_chat"
       onClick={() => void newChat()}
     >
       <Plus aria-hidden="true" />
-      <span className="max-sm:hidden">New chat</span>
+      <span className="@max-3xl:hidden">New chat</span>
     </Button>
   )
 }
