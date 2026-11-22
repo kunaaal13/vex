@@ -259,8 +259,8 @@ export async function isDisabled(env: BuyerEnv, userId: string, send?: WhopSend)
   return (await accountRefusal(env, userId, Date.now(), send)) !== null
 }
 
-/** Whether the account has a paid Whop grant for a Vex-managed computer. */
-export async function hasPaidComputerAccess(env: BuyerEnv, userId: string): Promise<boolean> {
+/** Whether the account is enabled and has an active Whop purchase grant. */
+export async function hasPaidAccess(env: BuyerEnv, userId: string): Promise<boolean> {
   const db = await accountUsageAuthority(env, userId)
 
   if (!db) return false

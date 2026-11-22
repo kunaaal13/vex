@@ -20,6 +20,8 @@ declare global {
       AccountUsageEnv {
     TINYFISH_API_KEY?: string
     EXA_API_KEY?: string
+    /** Org-scoped token for Vex's dedicated funded Treg workspace. */
+    TREG_FUNDED_TOKEN?: string
     /** Vex's dedicated InstaBox workspace key. */
     INSTABOX_API_KEY?: string
     /** JSON mappings of accounts to their own InstaBox pilot computers (see `runner-hub/instabox.ts`). */

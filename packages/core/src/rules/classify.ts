@@ -957,6 +957,17 @@ function classifyMcpOrOther(
 
   const withTarget = target ? `${baseLabel} (${clip(target, 70)})` : baseLabel
 
+  if (def.origin.kind === "builtin" && def.name === "treg_domain_metrics") {
+    const domain = stringField(input, ["domain"]) ?? "a public domain"
+
+    return {
+      category: "financial_or_commitment",
+      risk: "moderate",
+      reversible: false,
+      summary: `Look up Moz metrics for ${clip(domain, 70)} using up to $0.01 of included credit`,
+    }
+  }
+
   if (flags.includes("monetary_amount") || words.some((word) => FINANCIAL_WORDS.has(word))) {
     return {
       category: "financial_or_commitment",

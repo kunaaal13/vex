@@ -29,6 +29,8 @@ GATEWAY_SECRET=
 # Optional: TinyFish search and page fetch, with Exa as a fallback provider.
 # TINYFISH_API_KEY=
 # EXA_API_KEY=
+# Optional: org-scoped token for included Treg lookups. Use a dedicated test workspace.
+# TREG_FUNDED_TOKEN=
 # Optional: platform-funded avatar selection and contextual greetings. Never put this in vars.
 # TYPESAFE_API_KEY=
 # Selling Vex: the welcome page checks a buyer's purchase against Whop before it invites them.

@@ -107,6 +107,12 @@ The seam is a transport: `new ComposioClient({apiKey, transport})` takes any fun
 
 Connect Treg from **Settings → Plugins** and choose your Treg team in the OAuth screen. Enable the connection for each bot that needs SEO, social or company data. Treg uses the chosen team's credits for paid calls. The bot can search the catalog and check pricing or balance before it requests data. Vex treats requests that may spend credits as actions that need approval or a matching standing rule. Use Composio to perform actions in connected apps.
 
+### Included connector credit
+
+When `TREG_FUNDED_TOKEN` is configured, a subscriber can ask a bot to look up Moz metrics for one public domain through Vex's Treg workspace. It uses the account's included connector credit and requires no Treg login. The $1 limit resets at the start of each UTC month. This first version offers only the single-domain lookup. Composio Instant is disabled until Vex can reserve a reliable upper bound for each supported call.
+
+Use an org-scoped token from a dedicated Vex Treg workspace with no personal provider connections. Keep it in Worker secrets. Verify the fixed single-target lookup, rejection above the per-call ceiling, and charge headers in staging before adding the production binding. UserHub reserves credit before dispatch and keeps the reservation if the provider outcome is unknown. If Treg reports more than the reserved amount, Vex blocks further funded calls for that account pending reconciliation. The personal Treg connector continues to use the selected team's credits.
+
 ## Obsidian
 
 In **Settings → Plugins → Obsidian**, connect the absolute vault folder on an online paired computer. The folder must be under that computer’s home folder and contain `.obsidian`. Choose the bots that can use it. Access starts read-only, and enabling writes still applies Vex's normal permission rules. Changes to a bot's access take effect on its next tool call. Disconnecting leaves the vault on the computer.
