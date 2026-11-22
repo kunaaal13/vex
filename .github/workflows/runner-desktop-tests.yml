@@ -23,6 +23,10 @@ on:
       - .github/workflows/runner-desktop-tests.yml
   workflow_dispatch:
     inputs:
+      package_windows:
+        description: Build private Windows installer previews
+        type: boolean
+        default: false
       package_linux:
         description: Build a private Linux package preview
         type: boolean
@@ -50,7 +54,7 @@ env:
 
 jobs:
   test:
-    if: inputs.package_linux != true
+    if: inputs.package_linux != true && inputs.package_windows != true
     strategy:
       fail-fast: false
       matrix:
@@ -71,6 +75,98 @@ jobs:
       # Unit tests and the CLI service smoke; the workerd runtime suite stays on Linux.
       - run: bun run --filter @vex/runner test
       - run: bun run --filter @vex/runner-cli test
+
+  package-windows:
+    if: inputs.package_windows == true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arch: x64
+            triple: x86_64-pc-windows-msvc
+          - os: windows-11-arm
+            arch: arm64
+            triple: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      VEX_PACKAGE_ARCH: ${{ matrix.arch }}
+      VEX_CODEX_TRIPLE: ${{ matrix.triple }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Verify native Bun and install dependencies
+        run: |
+          if ((bun -p 'process.arch') -ne $env:VEX_PACKAGE_ARCH) {
+            throw 'Bun must match the preview architecture.'
+          }
+          bun install --frozen-lockfile
+      - name: Verify release mode requires a signature
+        if: matrix.arch == 'x64'
+        env:
+          VEX_PUBLISH: "1"
+        run: |
+          # No upload credentials are available and --dir only builds the unpacked app.
+          $PSNativeCommandUseErrorActionPreference = $false
+          $buildLog = bun run --cwd apps/desktop package -- --dir 2>&1
+          $buildStatus = $LASTEXITCODE
+          $buildLog | Write-Output
+          if ($buildStatus -eq 0 -or -not ($buildLog -match 'App is not signed.*forceCodeSigning')) {
+            throw 'Release packaging did not refuse the missing Windows signing credentials.'
+          }
+          exit 0
+      - name: Build the Windows installer without publishing
+        env:
+          VEX_PUBLISH: "0"
+        run: bun run --cwd apps/desktop package
+      - name: Install and verify the bundled runtime
+        working-directory: apps/desktop/release
+        run: |
+          $installers = @(Get-ChildItem -File 'Vex*Setup*.exe')
+          if ($installers.Count -ne 1) { throw 'Expected one Windows installer.' }
+          $installer = $installers[0]
+          $installDir = Join-Path $env:RUNNER_TEMP 'vex-preview'
+          $install = Start-Process $installer.FullName -ArgumentList '/S', "/D=$installDir" -PassThru -Wait
+          if ($install.ExitCode -ne 0) { throw "Windows installer exited with $($install.ExitCode)." }
+          Get-Item "$installDir/resources/app.asar",
+            "$installDir/resources/app.asar.unpacked/windows/dock-hover-$env:VEX_PACKAGE_ARCH.exe" |
+            ForEach-Object { if ($_.Length -eq 0) { throw "Empty file: $($_.Name)" } }
+          if (Test-Path "$installDir/resources/app-update.yml") {
+            throw 'The unsigned preview must have no auto-update feed.'
+          }
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          $stdout = Join-Path $env:RUNNER_TEMP 'vex-electron-arch.txt'
+          $app = Start-Process "$installDir/Vex.exe" -ArgumentList '-p', 'process.arch' `
+            -RedirectStandardOutput $stdout -PassThru -Wait
+          Remove-Item Env:ELECTRON_RUN_AS_NODE
+          if ($app.ExitCode -ne 0 -or (Get-Content $stdout -Raw).Trim() -ne $env:VEX_PACKAGE_ARCH) {
+            throw 'Installed Electron has the wrong architecture or failed to run.'
+          }
+          $runtime = "$installDir/resources/runtime/node_modules"
+          & "$runtime/@anthropic-ai/claude-agent-sdk-win32-$env:VEX_PACKAGE_ARCH/claude.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled Claude failed to run.' }
+          & "$runtime/@openai/codex-win32-$env:VEX_PACKAGE_ARCH/vendor/$env:VEX_CODEX_TRIPLE/bin/codex.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled Codex failed to run.' }
+          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($installer.Name)" | Tee-Object -FilePath SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vex-windows-${{ matrix.arch }}-preview-${{ github.sha }}
+          path: |
+            apps/desktop/release/Vex*Setup*.exe
+            apps/desktop/release/Vex*Setup*.exe.blockmap
+            apps/desktop/release/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
 
   package-linux:
     if: inputs.package_linux == true

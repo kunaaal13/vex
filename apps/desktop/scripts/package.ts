@@ -35,6 +35,7 @@ const manifest = z
 
 // VEX_PUBLISH=1 uploads to a draft GitHub release and needs GH_TOKEN.
 const publish = (Bun.env.VEX_PUBLISH ?? Bun.env.KRIYABOT_PUBLISH) === "1"
+const unpackedOnly = Bun.argv.includes("--dir")
 const debPreview = Bun.argv.includes("--deb")
 const productionUrl = "https://app.tryvex.cc"
 const appUrl = Bun.env.VEX_URL ?? Bun.env.KRIYABOT_URL ?? productionUrl
@@ -164,7 +165,12 @@ try {
         onlyLoadAppFromAsar: true,
       },
       mac,
-      win: { icon: join(root, "build", "icon.png"), target: ["nsis"] },
+      win: {
+        // Built from icon.png to avoid converting it during Windows packaging.
+        icon: join(root, "build", "icon.ico"),
+        target: ["nsis"],
+        forceCodeSigning: publish,
+      },
       linux: {
         icon: join(root, "build", "icon.png"),
         target: [debPreview ? "deb" : "AppImage"],
@@ -176,9 +182,9 @@ try {
       // `vex://invite/<code>` links from invite pages open the app. `kriyabot://` stays declared:
       // invite links and Google sign-in callbacks already sent use it, and the app still answers.
       protocols: [{ name: "Vex", schemes: ["vex", "kriyabot"] }],
-      afterSign:
-        publish && process.platform === "darwin"
-          ? async ({ appOutDir }) => {
+      afterSign: publish
+        ? async ({ appOutDir, electronPlatformName }) => {
+            if (electronPlatformName === "darwin") {
               const app = join(appOutDir, "Vex.app")
               const signature = await Bun.$`codesign -d --verbose=4 ${app}`.quiet()
 
@@ -188,13 +194,25 @@ try {
 
               await Bun.$`codesign --verify --deep --strict ${app}`
               await Bun.$`xcrun stapler validate ${app}`
+            } else if (electronPlatformName === "win32" && !unpackedOnly) {
+              const feed = await Bun.file(join(appOutDir, "resources", "app-update.yml")).text()
+              const name = z.string().trim().min(1)
+              const updater = z.object({ publisherName: z.union([name, z.array(name).min(1)]) })
+
+              if (!updater.safeParse(Bun.YAML.parse(feed)).success) {
+                throw new Error("The Vex release is missing a Windows update publisher identity.")
+              }
             }
-          : null,
-      publish: { provider: "github", owner: "kunaaal13", repo: "vex" },
+          }
+        : null,
+      publish:
+        process.platform === "win32" && !publish
+          ? null
+          : { provider: "github", owner: "kunaaal13", repo: "vex" },
     },
     publish: publish ? "always" : "never",
     // `--dir`: an unpacked app only, for a quick local check.
-    dir: Bun.argv.includes("--dir"),
+    dir: unpackedOnly,
   })
 } finally {
   rmSync(stage, { recursive: true, force: true })
