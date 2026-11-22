@@ -233,6 +233,17 @@ jobs:
           test "$(ELECTRON_RUN_AS_NODE=1 "$app_dir/vex" -p 'process.arch')" = "$VEX_PACKAGE_ARCH"
           "$claude" --version
           "$codex" --version
+          vex_codex_smoke=$(mktemp -d "$RUNNER_TEMP/vex-codex-sandbox.XXXXXX")
+          CODEX_HOME="$vex_codex_smoke" ELECTRON_RUN_AS_NODE=1 "$app_dir/vex" -e '
+            const { spawnSync } = require("node:child_process")
+            const [codex, workspace] = process.argv.slice(1)
+            const result = spawnSync(codex, [
+              "sandbox", "-C", workspace, "--permission-profile", ":read-only", "--", "/usr/bin/true"
+            ], { stdio: "inherit", timeout: 20000 })
+            if (result.error) throw result.error
+            process.exit(result.status ?? 1)
+          ' "$codex" "$vex_codex_smoke"
+          printf 'Packaged Codex started its read-only sandbox.\n'
           printf 'VEX_APP_BIN=%s\nVEX_APP_LAUNCHER=%s\n' "$app_dir/vex" "$launcher" >> "$GITHUB_ENV"
       - name: Open and close the packaged desktop window
         working-directory: apps/desktop/release
