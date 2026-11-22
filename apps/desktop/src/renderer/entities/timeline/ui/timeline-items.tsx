@@ -199,11 +199,16 @@ export const ToolChip = memo(function ToolChip({
   loadDetail?: ToolDetailLoader | undefined
 }) {
   const [loaded, setLoaded] = useState<LoadedDetail>({ kind: "idle" })
+  const [hasOpened, setHasOpened] = useState(false)
 
   async function onToggle(event: SyntheticEvent<HTMLDetailsElement>) {
+    if (!event.currentTarget.open) return
+
+    setHasOpened(true)
+
     const fresh = loaded.kind === "loaded" && loaded.status === call.status
 
-    if (!event.currentTarget.open || !call.clipped || !loadDetail || fresh) return
+    if (!call.clipped || !loadDetail || fresh) return
 
     if (loaded.kind === "loading") return
 
@@ -220,6 +225,7 @@ export const ToolChip = memo(function ToolChip({
 
   const activity = activityOf(call)
   const Icon = ACTIVITY_ICON[activity]
+  const deferDiff = activity === "edit" && call.diffs.length > 0 && !hasOpened
 
   return (
     <details
@@ -232,7 +238,7 @@ export const ToolChip = memo(function ToolChip({
         <CallStatus call={call} />
         <RowChevron />
       </summary>
-      <CallDetails call={call} loaded={loaded} />
+      {deferDiff ? null : <CallDetails call={call} loaded={loaded} />}
     </details>
   )
 })

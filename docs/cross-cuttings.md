@@ -92,10 +92,6 @@ Each entry names the work it removes and where it lives.
    invocations and is awaited before the CLI is spawned, though its deadline is a second or more
    away. Hand it to `runAcpTurn` as a promise started before the prompt. Where:
    `packages/engines/src/acp/checkpoints.ts`, `packages/runner/src/runner.ts`.
-6. **Closed edit rows render their whole diff.** A tool chip's `<details>` mounts `CallDetails`
-   while closed, so a 1,500-line edit renders all 1,246 diff lines (23,000 shadow nodes) on chat
-   open: ~780 ms of long tasks on an M1. Mounting the diff on first open would move that cost to the
-   expand. Where: `entities/timeline/ui/timeline-items.tsx`.
 
 ## Rooms
 
