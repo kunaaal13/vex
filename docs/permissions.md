@@ -49,6 +49,9 @@ With no Cloud Guardian judgment, a call is allowed without review only when the 
 untrusted content: after a web page or an email, even a clean read asks (or stops a background
 run), because nothing has checked whether that content is steering it.
 
+History search and history read return past messages as untrusted context. Later writes wait for
+those results before the permission gate evaluates the write.
+
 ## Why an allow was allowed
 
 A reviewer may veto or ask. It may not grant: "the model thought it was fine" is not a record
