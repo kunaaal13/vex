@@ -201,7 +201,7 @@ export class HubPlugins {
 
     const toolkits = await this.readCatalog(composio, search)
 
-    await this.attachSession()
+    await this.attached()
     const now = Date.now()
     const pending = new Set(
       this.deps.sql`SELECT toolkit, created_at FROM composio_links`.flatMap((row) => {
