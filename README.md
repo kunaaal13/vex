@@ -32,10 +32,22 @@ Theme colors, presets and app icons.
 
 ## Development
 
-Copy `apps/api/.dev.vars.example` to `apps/api/.dev.vars` and fill in its local secrets before
-starting the Worker, including the WorkOS Staging client id and API key ([WorkOS setup](docs/workos.md)).
-`OWNER_EMAIL` names the address whose first sign-in creates the owner, so sign in with that address,
-or ask an owner for an invitation. There is no local bootstrap account.
+### Desktop with the hosted API
+
+Use this path for desktop and renderer changes. Sign in with a Vex account that has access to the hosted app. This path needs no local Worker or Worker secrets.
+
+```sh
+bun install
+VEX_URL=https://app.tryvex.cc bun run desktop
+```
+
+### Local Worker
+
+Copy `apps/api/.dev.vars.example` to `apps/api/.dev.vars`. Set `OWNER_EMAIL`, `WORKOS_CLIENT_ID`,
+`WORKOS_API_KEY`, `WORKOS_COOKIE_PASSWORD`, `MASTER_KEY`, and `GATEWAY_SECRET`. Use the WorkOS
+Staging environment and follow its [local setup](docs/workos.md#local-setup) for credentials and D1
+migrations. The template describes the optional feature settings. Sign in as `OWNER_EMAIL` to create
+the first owner, or use an invitation from an owner.
 
 ```sh
 bun install

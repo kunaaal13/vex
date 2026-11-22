@@ -2,13 +2,9 @@
 
 The Vex app for macOS and Linux: Vex's UI in a sandboxed window, served by the app itself, with this computer's runner (`@vex/runner`) built into the main process. Bots set to "Runs on: <this computer>" take their Codex and Claude Code turns here, with the computer's own CLI logins. Architecture: [Runtime and ownership](../../docs/architecture.md#runtime-and-ownership).
 
-```sh
-bun run dev                        # the API (apps/api), at http://localhost:3000
-bun run desktop                    # this app against it, with hot reload (VEX_URL=… for another API)
-VEX_URL=https://… bun run --filter @vex/desktop package               # release/ (dmg, zip / AppImage)
-bun run --filter @vex/desktop package -- --dir                        # unpacked app only
-bun run shots                                                         # every screen before and after, light and dark, offscreen
-```
+From the repository root, run `bun install` and `VEX_URL=https://app.tryvex.cc bun run desktop`. Sign in with an authorized Vex account. For API changes, follow the [local Worker setup](../../README.md#local-worker), then run `bun run desktop` against that Worker.
+
+`bun run --filter @vex/desktop package` builds for `https://app.tryvex.cc` by default. Set `VEX_URL` to package for a different API. Add `-- --dir` to build only the unpacked app in `release/`.
 
 ## Screenshots without a window
 

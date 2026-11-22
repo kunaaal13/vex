@@ -1,7 +1,7 @@
 /**
  * Packages the desktop app for this machine's OS and CPU into `release/`:
  *
- * 1. Builds `dist/` (set `VEX_URL` to bake in the production address).
+ * 1. Builds `dist/` for the hosted app, or for the origin in `VEX_URL`.
  * 2. Stages the app (`dist/` plus a minimal package.json; everything else is bundled) and a
  *    runtime folder with the ACP adapters and their native CLIs, installed flat by Bun.
  * 3. Runs electron-builder: the adapters go to `Resources/runtime`, outside the asar, since the
@@ -29,19 +29,14 @@ const manifest = z
   .object({ version: z.string() })
   .parse(await Bun.file(join(root, "package.json")).json())
 
-const appUrl = Bun.env.VEX_URL ?? Bun.env.KRIYABOT_URL
-
 // VEX_PUBLISH=1 uploads to a draft GitHub release and needs GH_TOKEN.
 const publish = (Bun.env.VEX_PUBLISH ?? Bun.env.KRIYABOT_PUBLISH) === "1"
 const productionUrl = "https://app.tryvex.cc"
+const appUrl = Bun.env.VEX_URL ?? Bun.env.KRIYABOT_URL ?? productionUrl
 
-if (publish && URL.parse(appUrl ?? "")?.href !== `${productionUrl}/`) {
+if (publish && URL.parse(appUrl)?.href !== `${productionUrl}/`) {
   console.error(`Set VEX_URL=${productionUrl} before publishing Vex.`)
   process.exit(1)
-}
-
-if (!appUrl) {
-  console.warn("VEX_URL is not set: the app will open http://localhost:3000 by default.")
 }
 
 // The Windows hover helpers are committed executables: ship only the bytes their checksums name.
@@ -63,9 +58,7 @@ if (signing === "refused") {
   process.exit(1)
 }
 
-const buildDesktop = Bun.$`bun ${join(import.meta.dir, "build.ts")}`
-
-await (publish ? buildDesktop.env({ ...Bun.env, VEX_URL: productionUrl }) : buildDesktop)
+await Bun.$`bun ${join(import.meta.dir, "build.ts")}`.env({ ...Bun.env, VEX_URL: appUrl })
 
 // Staged outside the repo, so Bun treats the runtime as its own project, not a workspace member.
 const stage = mkdtempSync(join(tmpdir(), "vex-desktop-"))
