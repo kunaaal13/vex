@@ -6,7 +6,7 @@ import { greetingName } from "@/features/account-name"
 import { api } from "@/shared/api/api-client"
 import { forgetSession, type SessionUser } from "@/shared/auth/session"
 import { Button } from "@/shared/ui/button"
-import { Cloud, Monitor } from "@/shared/ui/icons"
+import { MessageSquareText, Monitor } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 import { PageBody } from "@/shared/ui/page-body"
@@ -64,11 +64,11 @@ export function OnboardingPage({ user }: { user: SessionUser }) {
           align="center"
           size="hero"
           spaceAfter="none"
-          title={step === "name" ? "Welcome to Vex" : "Where should your bots run?"}
+          title={step === "name" ? "Welcome to Vex" : "How do you want to start?"}
           description={
             step === "name"
               ? "Set up your account before you start working with Vector."
-              : "Start on a Vex cloud computer, or connect a computer you already use."
+              : undefined
           }
         />
         {step === "name" ? (
@@ -102,7 +102,7 @@ export function OnboardingPage({ user }: { user: SessionUser }) {
               disabled={save.isPending}
               onClick={() => save.mutate({ status: "complete", to: "/" })}
             >
-              <Cloud aria-hidden="true" /> Start with a Vex cloud computer
+              <MessageSquareText aria-hidden="true" /> Start with Vector
             </Button>
             <Button
               variant="outline"
