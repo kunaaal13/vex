@@ -553,48 +553,47 @@ export function Conversation({
               Drop files to attach them
             </div>
           ) : null}
-          <ChatHeader
-            bot={bot}
-            thread={thread}
-            chats={chats}
-            project={chatProject}
-            busy={busy}
-            activity={activity}
-            changedFiles={chatChanged}
-            onReviewChanges={
-              latestChanges
-                ? () => setChangesTarget({ seq: latestChanges.seq, scope: "chat", path: null })
-                : null
-            }
-            bringingBack={bringBackHere.isPending}
-            onBringBack={() => bringBackHere.mutate()}
-            reopenSide={side ? undefined : latestSide}
-            onOpenSide={(opened) => setSide({ kind: "open", thread: opened })}
-            advanced={advanced}
-            onOpenPin={openPin}
-          />
-          <FindInChat
-            className="absolute top-[calc(var(--app-header-height)+0.5rem)] right-3 z-20"
-            onOpenChange={setFinding}
-          />
+          <div className="@container relative shrink-0">
+            <ChatHeader
+              bot={bot}
+              thread={thread}
+              chats={chats}
+              project={chatProject}
+              busy={busy}
+              activity={activity}
+              changedFiles={chatChanged}
+              onReviewChanges={
+                latestChanges
+                  ? () => setChangesTarget({ seq: latestChanges.seq, scope: "chat", path: null })
+                  : null
+              }
+              bringingBack={bringBackHere.isPending}
+              onBringBack={() => bringBackHere.mutate()}
+              reopenSide={side ? undefined : latestSide}
+              onOpenSide={(opened) => setSide({ kind: "open", thread: opened })}
+              advanced={advanced}
+              onOpenPin={openPin}
+            />
+            <FindInChat className="absolute top-full right-3 z-20 mt-2" onOpenChange={setFinding} />
 
-          {/* Floats over the transcript's faded top edge, inside the chat column, so a failed
+            {/* Floats over the transcript's faded top edge, inside the chat column, so a failed
               refresh never pushes the conversation down. */}
-          {chats.error ? (
-            <div className="pointer-events-none absolute inset-x-0 top-(--app-header-height) z-10 px-4">
-              <div
-                role="alert"
-                className="pointer-events-auto mx-auto flex w-full max-w-(--app-chat-max-width) flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-destructive-edge bg-destructive-tint px-3 py-1.5 text-md text-destructive"
-              >
-                <p className="min-w-0 flex-1">
-                  Could not refresh the chat list. Showing the last one loaded.
-                </p>
-                <Button variant="outline" size="xs" onClick={() => void chats.retry()}>
-                  Try again
-                </Button>
+            {chats.error ? (
+              <div className="pointer-events-none absolute inset-x-0 top-full z-10 px-4">
+                <div
+                  role="alert"
+                  className="pointer-events-auto mx-auto flex w-full max-w-(--app-chat-max-width) flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-destructive-edge bg-destructive-tint px-3 py-1.5 text-md text-destructive"
+                >
+                  <p className="min-w-0 flex-1">
+                    Could not refresh the chat list. Showing the last one loaded.
+                  </p>
+                  <Button variant="outline" size="xs" onClick={() => void chats.retry()}>
+                    Try again
+                  </Button>
+                </div>
               </div>
-            </div>
-          ) : null}
+            ) : null}
+          </div>
 
           {shown === "empty" ? (
             <EmptyState
