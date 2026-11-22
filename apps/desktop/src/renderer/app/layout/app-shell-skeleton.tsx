@@ -1,5 +1,5 @@
+import { useAppSidebar } from "@/shared/hooks/use-app-sidebar"
 import { useAppViewport } from "@/shared/hooks/use-app-viewport"
-import { useStoredState } from "@/shared/hooks/use-stored-state"
 import {
   Sidebar,
   SidebarContent,
@@ -14,7 +14,7 @@ import {
 } from "@/shared/ui/sidebar"
 import { Skeleton } from "@/shared/ui/skeleton"
 
-import { SHELL_ROOT, SIDEBAR_KEY, SIDEBAR_SIZES, SidebarCollapsed } from "./app-shell-frame"
+import { SHELL_ROOT, SIDEBAR_SIZES } from "./app-shell-frame"
 
 /** How many rows the rail holds before the bot and room lists arrive. */
 const RAIL_ROWS = [0, 1, 2, 3]
@@ -40,7 +40,7 @@ function TopBarSkeleton({ collapsed }: { collapsed: boolean }) {
 export function AppShellSkeleton() {
   useAppViewport()
 
-  const [collapsed, setCollapsed] = useStoredState(SIDEBAR_KEY, SidebarCollapsed, false)
+  const [collapsed, setCollapsed] = useAppSidebar()
 
   return (
     <SidebarProvider
