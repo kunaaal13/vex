@@ -3,7 +3,7 @@ import { sha256Text } from "@vex/core/utils/hash"
 import { mintPairToken } from "@vex/server/auth/pair-token"
 import { z } from "zod"
 
-import type { ManagedInstaBox } from "./managed-instabox"
+import type { ManagedInstaBox, ManagedRunnerRelease } from "./managed-instabox"
 import type { RunnerRegistry } from "./registry"
 import { PilotReservation } from "./reservation"
 
@@ -37,6 +37,7 @@ export class ManagedComputer {
     private readonly storage: DurableObjectStorage,
     private readonly registry: RunnerRegistry,
     private readonly provider: ManagedInstaBox | null,
+    private readonly release: ManagedRunnerRelease | null,
     private readonly origin: string,
     private readonly gatewaySecret: string,
     private readonly userId: string,
@@ -51,7 +52,9 @@ export class ManagedComputer {
 
   /** Current state for the Computers page. */
   status(): ManagedComputerStatus {
-    if (!this.computer) return { state: this.provider ? "available" : "unavailable" }
+    if (!this.computer) {
+      return { state: this.provider && this.release ? "available" : "unavailable" }
+    }
 
     const { runnerId, removeKey, ready } = this.computer
 
@@ -86,6 +89,10 @@ export class ManagedComputer {
 
   /** Creates the machine on demand and pairs it. Retries resume the same provider operation. */
   async provision(): Promise<void> {
+    const release = this.release
+
+    if (!release) throw new Error("Vex cloud computer setup is unavailable.")
+
     const provider = this.requireProvider()
 
     if (this.busy) throw new Error("Your cloud computer is already being updated.")
@@ -109,7 +116,7 @@ export class ManagedComputer {
       const { code } = this.registry.createPairCode(computer.runnerId)
       const token = await mintPairToken(this.gatewaySecret, this.userId, code)
 
-      await provider.bootstrap(machineId, this.origin, token)
+      await provider.bootstrap(machineId, this.origin, release, token)
 
       if (!this.registry.rows().some((runner) => runner.id === computer.runnerId)) {
         throw new Error("The cloud computer did not pair. Try setting it up again.")
