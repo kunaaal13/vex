@@ -137,7 +137,11 @@ try {
         onlyLoadAppFromAsar: true,
       },
       mac,
-      win: { icon: join(root, "build", "icon.png"), target: ["nsis"] },
+      win: {
+        icon: join(root, "build", "icon.png"),
+        target: ["nsis"],
+        forceCodeSigning: publish,
+      },
       linux: {
         icon: join(root, "build", "icon.png"),
         target: ["AppImage"],
