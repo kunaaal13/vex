@@ -187,14 +187,21 @@ test("a turn of a disabled account is ended gently: its adapter's stdin closes b
   const script = join(scratch, "adapter.cjs")
 
   cleanups.push(() => rmSync(scratch, { recursive: true, force: true }))
-  // A fake adapter: says it started, never answers, and records how it was asked to stop.
+  // A fake adapter: installs its handlers, then signals readiness. Rename the completed
+  // marker so the parent cannot read an empty file between open and write.
   writeFileSync(
     script,
     `const fs = require("fs")
-fs.writeFileSync(${JSON.stringify(join(scratch, "started"))}, "")
-process.on("SIGTERM", () => { fs.writeFileSync(${JSON.stringify(record)}, "sigterm"); process.exit(0) })
-process.stdin.on("end", () => { fs.writeFileSync(${JSON.stringify(record)}, "stdin"); process.exit(0) })
+const record = ${JSON.stringify(record)}
+function finish(how) {
+  fs.writeFileSync(record + ".tmp", how)
+  fs.renameSync(record + ".tmp", record)
+  process.exit(0)
+}
+process.on("SIGTERM", () => finish("sigterm"))
+process.stdin.on("end", () => finish("stdin"))
 process.stdin.resume()
+fs.writeFileSync(${JSON.stringify(join(scratch, "started"))}, "")
 `,
   )
 
