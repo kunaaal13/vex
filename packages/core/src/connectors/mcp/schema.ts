@@ -17,6 +17,16 @@ export const ConnectMcpServerInput = z.object({
 
 export type ConnectMcpServerInput = z.infer<typeof ConnectMcpServerInput>
 
+const ExecutorAction = z.strictObject({
+  path: z.string().regex(/^tools(?:\.[a-zA-Z0-9_-]+){2,}$/),
+  input: z.json().optional(),
+})
+
+/** Executor's direct call names each action and its inputs. */
+export const ExecutorMcpCall = z.strictObject({
+  calls: z.union([ExecutorAction, z.array(ExecutorAction).min(1)]),
+})
+
 export const DisconnectMcpServerInput = z.object({ serverId: z.string().min(1) })
 
 export type DisconnectMcpServerInput = z.infer<typeof DisconnectMcpServerInput>
