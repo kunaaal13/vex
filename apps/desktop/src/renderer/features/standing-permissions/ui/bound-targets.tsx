@@ -17,8 +17,8 @@ export function BoundTargets({ rule }: { rule: StandingPermission }) {
   return (
     <>
       {shown.map((glob) => (
-        <Badge key={glob} variant="outline" size="sm" className="max-w-48">
-          <span className="truncate" title={glob}>
+        <Badge key={glob} variant="outline" size="sm" className="max-w-full">
+          <span className="min-w-0 break-all whitespace-normal" title={glob}>
             {glob}
           </span>
         </Badge>
@@ -30,6 +30,7 @@ export function BoundTargets({ rule }: { rule: StandingPermission }) {
           render={
             <button
               type="button"
+              className="focus-visible:focus-ring pointer-coarse:min-h-11"
               title={rest.join(", ")}
               aria-label={`Show the ${rest.length} more targets: ${rest.join(", ")}`}
               onClick={() => setExpanded(true)}

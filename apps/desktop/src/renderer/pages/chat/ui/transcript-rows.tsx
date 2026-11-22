@@ -18,7 +18,7 @@ import { rowAt, trimCut } from "../model/transcript-trim"
 
 const OVERSCAN = 1000
 const RAPID_OVERSCAN = 250
-const GAP = 20
+const GAP = 12
 const ROW = "data-transcript-row"
 const RAPID_VIEWPORT_MS = 40
 const SCROLL_SETTLE_MS = 100
@@ -579,7 +579,7 @@ export function TranscriptRows({
       ref={content}
       data-transcript-rows=""
       data-transcript-windowed={virtual ? "" : undefined}
-      className="grid min-w-0 grid-cols-1 gap-5 [&_[data-message-seq]]:[content-visibility:visible]"
+      className="grid min-w-0 grid-cols-1 gap-3 [&_[data-message-seq]]:[content-visibility:visible]"
       onFocus={() => setFocused(true)}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)

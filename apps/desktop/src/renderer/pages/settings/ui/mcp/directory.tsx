@@ -148,14 +148,16 @@ function DirectoryRow({
       onClick={() => void onPick(entry)}
       aria-label={`Connect ${entry.title}`}
       title={`${entry.description || entry.title} · ${auth}${skillNote}`}
-      className="group flex w-full min-w-0 cursor-pointer items-center gap-3 px-4 py-3 text-left transition-colors outline-none hover:bg-hover focus-visible:focus-ring-inset disabled:cursor-wait"
+      className="group flex w-full min-w-0 cursor-pointer items-center gap-3 px-4 py-3 text-start transition-colors outline-none hover:bg-hover focus-visible:focus-ring-inset disabled:cursor-wait"
     >
       <SettingsLogo>
         <ServiceLogo name={entry.title} url={entry.url} />
       </SettingsLogo>
       <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="truncate text-md font-medium text-foreground">{entry.title}</span>
-        <span className="truncate text-xs text-muted-foreground">{entry.description || auth}</span>
+        <span className="text-md font-medium break-words text-foreground">{entry.title}</span>
+        <span className="text-xs leading-relaxed break-words text-muted-foreground">
+          {entry.description || auth}
+        </span>
       </span>
       {busy ? (
         <Loader2

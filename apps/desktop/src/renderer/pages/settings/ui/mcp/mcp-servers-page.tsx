@@ -31,7 +31,7 @@ export function McpServersPage({ tab }: { tab: "apps" | "connectors" }) {
       <SettingsHeader title="Plugins" description="Connect apps and tools your bots can use." />
       <nav aria-label="Plugin sections" className="mb-5 flex gap-2">
         <Button
-          variant={tab === "apps" ? "default" : "ghost"}
+          variant={tab === "apps" ? "secondary" : "ghost"}
           size="sm"
           render={
             <Link
@@ -44,7 +44,7 @@ export function McpServersPage({ tab }: { tab: "apps" | "connectors" }) {
           Apps
         </Button>
         <Button
-          variant={tab === "connectors" ? "default" : "ghost"}
+          variant={tab === "connectors" ? "secondary" : "ghost"}
           size="sm"
           render={
             <Link
@@ -60,13 +60,13 @@ export function McpServersPage({ tab }: { tab: "apps" | "connectors" }) {
       <div className="relative mb-5">
         <Search
           aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+          className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
         />
         <Input
           type="search"
           aria-label="Search apps and connectors"
           placeholder="Search apps and connectors"
-          className="pl-9"
+          className="ps-9"
           value={query}
           maxLength={64}
           onChange={(event) => setQuery(event.currentTarget.value)}

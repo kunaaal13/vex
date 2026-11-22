@@ -274,29 +274,28 @@ export function ModelsPage() {
         <SettingsSection title="Connected">
           <SettingsCard>
             {shownConnected.map((item) => (
-              <div key={item.id} className="flex min-h-14 items-center gap-3 p-4">
-                <SettingsLogo>
-                  <EngineLogo engine={item.id} />
-                </SettingsLogo>
-                <span className="grid min-w-0 flex-1 gap-0.5">
-                  <span className="truncate text-md font-medium text-foreground">{item.label}</span>
-                  <span className="truncate text-md text-muted-foreground">{item.detail}</span>
-                </span>
-                {item.removable ? (
-                  <ConnectedMenu
-                    busy={removal.isPending || customRemoval.isPending}
-                    onReplace={
-                      item.connection?.kind === "credential" && item.connection.enrollmentPaused
-                        ? null
-                        : () =>
-                            item.connection ? setConnecting(item.connection) : setCustomOpen(true)
-                    }
-                    onRemove={() =>
-                      item.connection ? void onRemove(item.connection) : void onRemoveCustom()
-                    }
-                  />
-                ) : null}
-              </div>
+              <SettingsRow
+                key={item.id}
+                logo={<EngineLogo engine={item.id} />}
+                title={item.label}
+                description={item.detail}
+                control={
+                  item.removable ? (
+                    <ConnectedMenu
+                      busy={removal.isPending || customRemoval.isPending}
+                      onReplace={
+                        item.connection?.kind === "credential" && item.connection.enrollmentPaused
+                          ? null
+                          : () =>
+                              item.connection ? setConnecting(item.connection) : setCustomOpen(true)
+                      }
+                      onRemove={() =>
+                        item.connection ? void onRemove(item.connection) : void onRemoveCustom()
+                      }
+                    />
+                  ) : null
+                }
+              />
             ))}
           </SettingsCard>
         </SettingsSection>
@@ -475,12 +474,14 @@ function AvailableRow({ id, label, onOpen }: { id: string; label: string; onOpen
     <button
       type="button"
       onClick={onOpen}
-      className="flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-hover focus-visible:focus-ring-inset"
+      className="flex min-h-12 w-full items-center gap-3 px-4 py-3 text-start transition-colors hover:bg-hover focus-visible:focus-ring-inset"
     >
       <SettingsLogo>
         <EngineLogo engine={id} />
       </SettingsLogo>
-      <span className="min-w-0 flex-1 truncate text-md font-medium text-foreground">{label}</span>
+      <span className="min-w-0 flex-1 text-md font-medium break-words text-foreground">
+        {label}
+      </span>
       <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
     </button>
   )

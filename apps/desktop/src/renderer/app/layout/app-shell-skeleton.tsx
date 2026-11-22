@@ -1,7 +1,8 @@
+import { cn } from "cn"
+
 import { useAppViewport } from "@/shared/hooks/use-app-viewport"
 import { useStoredState } from "@/shared/hooks/use-stored-state"
 import {
-  Sidebar,
   SidebarContent,
   SidebarGroup,
   SidebarHeader,
@@ -14,20 +15,24 @@ import {
 } from "@/shared/ui/sidebar"
 import { Skeleton } from "@/shared/ui/skeleton"
 
-import { SHELL_ROOT, SIDEBAR_KEY, SIDEBAR_SIZES, SidebarCollapsed } from "./app-shell-frame"
+import {
+  FLAT_CONTENT,
+  SHELL_ROOT,
+  SIDEBAR_KEY,
+  SIDEBAR_SIZES,
+  SidebarCollapsed,
+} from "./app-shell-frame"
+import { ShellSidebar, TitleBarToggle } from "./sidebar-header"
 
 /** How many rows the rail holds before the bot and room lists arrive. */
 const RAIL_ROWS = [0, 1, 2, 3]
 
-/** The sidebar's top row: search and the sidebar button, or the button alone in the closed rail. */
-function TopBarSkeleton({ collapsed }: { collapsed: boolean }) {
-  if (collapsed) return <Skeleton className="mx-auto size-7 rounded-md" />
-
+/** The persistent search action and sidebar button before account data arrives. */
+function TopBarSkeleton() {
   return (
-    <div className="flex min-w-0 items-center gap-0.5 px-1">
-      <div className="mr-auto" />
-      <Skeleton className="size-8 rounded-lg" />
-      <Skeleton className="size-7 rounded-md" />
+    <div className="flex min-w-0 items-center gap-1 px-1">
+      <Skeleton className="h-8 min-w-0 flex-1 rounded-md" />
+      <Skeleton className="size-7 rounded-md in-data-[desktop=darwin]:hidden" />
     </div>
   )
 }
@@ -49,23 +54,26 @@ export function AppShellSkeleton() {
       style={SIDEBAR_SIZES}
       className={SHELL_ROOT}
     >
-      <Sidebar collapsible="icon" variant="inset">
+      <ShellSidebar>
         <SidebarHeader className="h-(--app-header-height) justify-center py-0 in-data-[desktop=darwin]:-mt-2">
-          <TopBarSkeleton collapsed={collapsed} />
+          <TopBarSkeleton />
         </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
             <SidebarMenu>
               {RAIL_ROWS.map((row) => (
                 <SidebarMenuItem key={row}>
-                  <SidebarMenuSkeleton showIcon className="h-10" />
+                  <SidebarMenuSkeleton
+                    showIcon
+                    className="h-8 gap-2 rounded-md pointer-coarse:min-h-11"
+                  />
                 </SidebarMenuItem>
               ))}
             </SidebarMenu>
           </SidebarGroup>
         </SidebarContent>
-      </Sidebar>
-      <SidebarInset className="min-h-0 overflow-hidden bg-app-content">
+      </ShellSidebar>
+      <SidebarInset className={cn("min-h-0 overflow-hidden bg-app-content", FLAT_CONTENT)}>
         {/* Phones get the shell's own header, so the frame keeps its height and its toggle. */}
         <div className="flex h-11 items-center border-b border-app-surface-divider px-2 md:hidden">
           <SidebarTrigger />
@@ -73,6 +81,7 @@ export function AppShellSkeleton() {
         {/* No `data-route-view`: nothing of a page exists yet, and that mark means a page does. */}
         <div className="flex min-h-0 flex-1 flex-col" />
       </SidebarInset>
+      <TitleBarToggle />
     </SidebarProvider>
   )
 }

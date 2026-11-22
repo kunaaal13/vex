@@ -111,3 +111,92 @@ test("a mark for a turn the transcript no longer holds asks the chat to load tha
   expect(releases).toBe(1)
   expect(loads).toEqual([2])
 })
+
+test("the peek gives its reply full width and preserves bookmark actions", async () => {
+  const question = {
+    ...ask(1),
+    text: "A longer question that can wrap without pushing the bookmark away",
+  }
+  const reply: ChatMessage = {
+    ...ask(1),
+    role: "assistant",
+    text: "A useful reply preview spans two lines rather than losing its context in a single truncated line.",
+    firstSeq: 4,
+    lastSeq: 4,
+  }
+  const messages = [question, reply]
+  const toggles: number[] = []
+
+  render(
+    <ChatOutline
+      outline={messages}
+      shown={messages}
+      turnTimes={NO_TIMES}
+      scroller={createRef<HTMLElement>()}
+      atEnd
+      onTogglePin={(seq) => toggles.push(seq)}
+      onJump={ignore}
+      onLoadThrough={async () => true}
+    />,
+  )
+  const mark = screen.getByRole("button", { name: `Jump to: ${question.text}` })
+
+  fireEvent.click(mark)
+  const popup = await screen.findByRole("dialog", { name: "Message preview" })
+
+  expect(popup.className).toContain("p-3")
+  expect(popup.className).toContain("rounded-lg")
+  expect(popup.className).toContain("shadow-sm!")
+  const preview = screen.getByText(reply.text)
+
+  expect(preview.className).toContain("line-clamp-2")
+  expect(preview.className).not.toContain("truncate")
+  expect(preview.parentElement === popup).toBe(true)
+  const bookmark = screen.getByRole("button", { name: "Bookmark message" })
+
+  expect(bookmark.getAttribute("aria-pressed")).toBe("false")
+  fireEvent.click(bookmark)
+  expect(toggles).toEqual([question.firstSeq])
+  fireEvent.keyDown(mark, { key: "b" })
+  expect(toggles).toEqual([question.firstSeq, question.firstSeq])
+})
+
+test("a short rail keeps compact contiguous targets instead of spreading its marks", () => {
+  render(outline(held, held))
+  const rail = screen.getByRole("toolbar", { name: "Conversation outline" })
+  const first = screen.getByRole("button", { name: "Jump to: Question 4" })
+  const second = screen.getByRole("button", { name: "Jump to: Question 5" })
+
+  expect(rail.style.height).toBe("40px")
+  expect(first.style.top).toBe("10px")
+  expect(second.style.top).toBe("30px")
+  expect(first.style.height).toBe("20px")
+  expect(second.style.height).toBe("20px")
+  expect(first.querySelector("span")?.className).toContain("w-6")
+})
+
+test("compact rail spacing keeps long outlines virtualized and keyboard destinations reachable", async () => {
+  const many = Array.from({ length: 100 }, (_, index) => ask(index + 1))
+
+  render(outline(many, many))
+  const rail = screen.getByRole("toolbar", { name: "Conversation outline" })
+
+  expect(rail.querySelectorAll("button").length).toBeLessThan(many.length)
+  await act(async () => {
+    fireEvent.keyDown(rail, { key: "End" })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+  })
+  const last = screen.getByRole("button", { name: "Jump to: Question 100" })
+
+  expect(last.tabIndex).toBe(0)
+  expect(last.style.top).toBe("1990px")
+  expect(document.activeElement === last).toBe(true)
+  await act(async () => {
+    fireEvent.keyDown(rail, { key: "Home" })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+  })
+  const first = screen.getByRole("button", { name: "Jump to: Question 1" })
+
+  expect(first.tabIndex).toBe(0)
+  expect(document.activeElement === first).toBe(true)
+})

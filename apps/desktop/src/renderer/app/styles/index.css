@@ -5,7 +5,7 @@
  * own five colours, and a chosen preset writes the same names as inline styles on <html>. Every
  * colour a component reads is a semantic token here; no component holds a colour of its own.
  *
- * One accent, and it is silver: no hue means anything on its own, and state is carried by
+ * A lime action accent over midnight neutrals: state is carried by
  * brightness, shape and words. The orange Vex shipped before lives on as the `vex-orange` preset.
  *
  * Compatibility decisions:
@@ -90,9 +90,9 @@
   /* ── Shape ───────────────────────────────────────────── */
   /* The radius scale steps off this base, so a rounder or squarer Vex moves here. Two sizes are
    * set by hand: the user message bubble and the composer sit a step off the scale. */
-  --radius: 0.625rem;
-  --radius-user-message: 1rem;
-  --composer-radius: 1.2rem;
+  --radius: 0.5rem;
+  --radius-user-message: 0.75rem;
+  --composer-radius: 0.75rem;
   --scroll-edge-fade-size: 1.5rem;
 
   /* ── Layout ──────────────────────────────────────────── */
@@ -155,8 +155,8 @@
   --muted: #ebebeb;
   --track: #dbdbdb;
   --muted-foreground: #5a5a5a;
-  --primary: #2e2e2e;
-  --primary-foreground: #f7f7f7;
+  --primary: #727b00;
+  --primary-foreground: #ffffff;
   --destructive: #b42318;
   --destructive-foreground: #ffffff;
   --hover: rgb(46 46 46 / 0.06);
@@ -191,8 +191,8 @@
   --status-open: #176a30;
   --status-merged: #0964b3;
   --status-neutral: #5a5a5a;
-  --brand: #8a8a8f;
-  --brand-text: #69696c;
+  --brand: #727b00;
+  --brand-text: #656c00;
   --app-shell: #f7f7f7;
   --app-content: #f7f7f7;
   --sidebar: #f7f7f7;
@@ -228,20 +228,20 @@
   @variant dark {
     color-scheme: dark;
 
-    --background: #0a0a0a;
+    --background: #08090a;
     --foreground: #f2f2f2;
-    --card: #111111;
+    --card: #0f1011;
     --card-foreground: #f2f2f2;
-    --secondary: #111111;
+    --secondary: #0f1011;
     --secondary-foreground: #f2f2f2;
-    --control: #111111;
-    --popover: #181818;
+    --control: #0f1011;
+    --popover: #161718;
     --popover-foreground: #f2f2f2;
-    --muted: #181818;
-    --track: #2a2a2a;
-    --muted-foreground: #9a9a9a;
-    --primary: #f2f2f2;
-    --primary-foreground: #0a0a0a;
+    --muted: #161718;
+    --track: #292a2a;
+    --muted-foreground: #99999a;
+    --primary: #e4f222;
+    --primary-foreground: #000000;
     --destructive: #f2706b;
     --destructive-foreground: #000000;
     --hover: rgb(242 242 242 / 0.06);
@@ -259,9 +259,9 @@
     --border: rgb(242 242 242 / 0.14);
     --border-light: rgb(242 242 242 / 0.14);
     --border-heavy: rgb(242 242 242 / 0.26);
-    --input: rgb(242 242 242 / 0.373);
-    --ring: rgb(242 242 242 / 0.386);
-    --thumb: rgb(242 242 242 / 0.463);
+    --input: rgb(242 242 242 / 0.371);
+    --ring: rgb(242 242 242 / 0.384);
+    --thumb: rgb(242 242 242 / 0.466);
     --success: #3fb950;
     --success-foreground: #000000;
     --warning: #d29922;
@@ -275,16 +275,16 @@
     --status-failure: #f2706b;
     --status-open: #3fb950;
     --status-merged: #7dd3fc;
-    --status-neutral: #9a9a9a;
-    --brand: #c8c8cc;
-    --brand-text: #c8c8cc;
-    --app-shell: #0a0a0a;
-    --app-content: #0a0a0a;
-    --sidebar: #0a0a0a;
+    --status-neutral: #99999a;
+    --brand: #e4f222;
+    --brand-text: #e4f222;
+    --app-shell: #08090a;
+    --app-content: #08090a;
+    --sidebar: #08090a;
     --sidebar-foreground: #f2f2f2;
     --sidebar-primary: #f2f2f2;
-    --sidebar-primary-foreground: #0a0a0a;
-    --composer-surface: #0a0a0a;
+    --sidebar-primary-foreground: #08090a;
+    --composer-surface: #08090a;
     --dot-ink: rgb(242 242 242 / 0.55);
     --dither-ink: rgb(242 242 242 / 0.24);
     --app-shadow-control: 0 1px 2px rgb(0 0 0 / 0.24);
@@ -329,9 +329,9 @@
 
   /* Radius: multiplicative scale (sm-xl equal Vex's current px; 2xl-4xl differ). */
   --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  --radius-md: 0.375rem;
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-xl: 0.75rem;
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
@@ -962,6 +962,19 @@ html:active-view-transition-type(tab) {
     100% 100%;
   mask-repeat: no-repeat, no-repeat;
   mask-composite: intersect;
+}
+
+/* Static grain shares the dither ink and vignette, including preset and reduced-motion support. */
+.ambient-grain {
+  --dither-artwork: url("../../shared/assets/backgrounds/grain.svg");
+  -webkit-mask-size:
+    160px 160px,
+    100% 100%;
+  -webkit-mask-repeat: repeat, no-repeat;
+  mask-size:
+    160px 160px,
+    100% 100%;
+  mask-repeat: repeat, no-repeat;
 }
 
 .ambient-dot-preview {

@@ -52,7 +52,7 @@ export function RoutineForm({
       }}
     >
       <fieldset disabled={saving}>
-        <div className="grid gap-3 px-6 pt-6">
+        <div className="grid gap-4 px-4 pt-4">
           <form.Subscribe
             selector={(state) => ({
               schedule: state.values.schedule,
@@ -65,10 +65,10 @@ export function RoutineForm({
           <form.AppField name="name" validators={{ onBlur: SaveRoutineInput.shape.name }}>
             {(field) => (
               <field.TextField
-                label="Routine title"
+                label="Routine name"
                 autoComplete="off"
                 maxLength={80}
-                placeholder="Routine title"
+                placeholder="Weekly issue summary"
                 required
               />
             )}
@@ -77,26 +77,26 @@ export function RoutineForm({
             {(field) => (
               <field.Textarea
                 label="Prompt"
-                placeholder="Add a prompt, e.g. summarise my open Linear issues due this week"
+                placeholder="Summarise my open Linear issues due this week"
                 required
-                className="min-h-56"
+                rows={5}
               />
             )}
           </form.AppField>
         </div>
-        <div className="mx-6 grid gap-1 border-t pt-3">
+        <div className="mx-4 mt-4 grid gap-1">
           <form.AppField name="stopWhen">
             {(field) => (
               <field.TextField
                 label="Stop when (optional)"
                 autoComplete="off"
                 maxLength={500}
-                placeholder="e.g. the PR is merged, or the price drops below ₹50,000"
+                placeholder="The pull request is merged"
               />
             )}
           </form.AppField>
         </div>
-        <p className="mx-6 mt-3 border-t pt-3 text-xs text-muted-foreground">
+        <p className="mx-4 mt-4 text-xs text-muted-foreground">
           Runs in its own chat. While you are away the bot only reads; anything that needs your OK
           is skipped.
         </p>
@@ -124,7 +124,7 @@ export function RoutineForm({
                   type="button"
                   variant="ghost"
                   aria-pressed={field.state.value}
-                  className={cn(PILL, field.state.value && "bg-accent text-foreground")}
+                  className={cn(PILL, field.state.value && "bg-secondary text-foreground")}
                   onClick={() => field.handleChange(!field.state.value)}
                 >
                   <MessageCircleQuestion aria-hidden="true" />
@@ -139,7 +139,10 @@ export function RoutineForm({
                   variant="ghost"
                   aria-pressed={field.state.value === "run"}
                   title="A run due while the bot was asleep or down: skip it, or run it once when the bot is back"
-                  className={cn(PILL, field.state.value === "run" && "bg-accent text-foreground")}
+                  className={cn(
+                    PILL,
+                    field.state.value === "run" && "bg-secondary text-foreground",
+                  )}
                   onClick={() => field.handleChange(field.state.value === "run" ? "skip" : "run")}
                 >
                   <History aria-hidden="true" />
@@ -154,7 +157,10 @@ export function RoutineForm({
                   variant="ghost"
                   aria-pressed={field.state.value === "skip"}
                   title="A run stopped by the engine's usage limit: run it again once the limit resets, or skip it"
-                  className={cn(PILL, field.state.value === "skip" && "bg-accent text-foreground")}
+                  className={cn(
+                    PILL,
+                    field.state.value === "skip" && "bg-secondary text-foreground",
+                  )}
                   onClick={() => field.handleChange(field.state.value === "skip" ? "wait" : "skip")}
                 >
                   <Gauge aria-hidden="true" />
@@ -165,13 +171,13 @@ export function RoutineForm({
               )}
             </form.Field>
           </div>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ms-auto flex items-center gap-2">
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancel
             </Button>
             <Button type="submit" disabled={saving}>
-              {saving ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-              {routineId === null ? "Create" : "Save"}
+              {saving ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : null}
+              {routineId === null ? "Create routine" : "Save routine"}
             </Button>
           </div>
         </div>

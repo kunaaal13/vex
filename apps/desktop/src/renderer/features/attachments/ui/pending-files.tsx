@@ -24,11 +24,11 @@ export function PendingFiles({ files }: { files: Attachments }) {
         </div>
       ) : null}
       {files.error ? (
-        <p role="alert" className="flex items-center gap-2 text-xs text-destructive">
+        <p role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">
           {files.error}
           <button
             type="button"
-            className="cursor-pointer text-muted-foreground underline underline-offset-2 hover:text-foreground"
+            className="cursor-pointer text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:focus-ring pointer-coarse:min-h-11"
             onClick={files.dismissError}
           >
             Dismiss

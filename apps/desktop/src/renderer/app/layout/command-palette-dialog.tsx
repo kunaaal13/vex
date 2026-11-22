@@ -46,6 +46,7 @@ export function CommandPaletteDialog({
     <CommandDialog
       open={open}
       onOpenChange={onOpenChange}
+      className="rounded-xl shadow-none"
       title="Go to"
       description="Jump to a bot, room, chat or setting, or start something new."
     >
@@ -82,6 +83,8 @@ function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }
     <Command>
       <CommandInput
         ref={searchInput}
+        aria-label="Search commands"
+        className="text-base sm:text-md"
         placeholder="Search, or ask Vector to set something up…"
         value={query}
         onValueChange={setQuery}
@@ -100,7 +103,7 @@ function PaletteItems({ userId, onDone }: { userId: string; onDone: () => void }
           vectorAction.current?.focus()
         }}
       />
-      <CommandList>
+      <CommandList className="overscroll-contain">
         <CommandEmpty>Nothing matches.</CommandEmpty>
         {vector && !searching ? (
           <CommandGroup heading="Vector">

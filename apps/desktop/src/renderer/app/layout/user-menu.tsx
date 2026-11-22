@@ -69,23 +69,23 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
         >
           <span
             aria-hidden="true"
-            className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-2xs font-medium text-primary-foreground uppercase group-data-[collapsible=icon]:size-8"
+            className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-2xs font-medium text-primary-foreground uppercase group-data-[collapsible=icon]:size-8"
           >
             {name.slice(0, 1)}
           </span>
-          <span className="min-w-0 truncate text-md text-foreground">{name}</span>
+          <span className="min-w-0 truncate text-foreground">{name}</span>
           <ChevronsUpDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent
           side={isMobile ? "top" : "right"}
           align="end"
           sideOffset={10}
-          className="w-64 p-1.5"
+          className="w-64 overscroll-contain rounded-xl p-1.5 shadow-none"
         >
           <div className="flex items-center gap-3 px-2 pt-1.5 pb-2.5">
             <span
               aria-hidden="true"
-              className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-sm font-medium text-primary-foreground uppercase shadow-sm"
+              className="grid size-8 shrink-0 place-items-center rounded-full bg-hover text-md font-medium text-foreground uppercase"
             >
               {name.slice(0, 1)}
             </span>
@@ -155,9 +155,9 @@ export function UserMenu({ user, className }: { user: SessionUser; className: st
         </DropdownMenuContent>
       </DropdownMenu>
       <Dialog open={nameOpen} onOpenChange={setNameOpen}>
-        <DialogContent>
+        <DialogContent className="overscroll-contain rounded-xl shadow-none sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>Edit name</DialogTitle>
+            <DialogTitle className="text-xl tracking-normal">Edit name</DialogTitle>
           </DialogHeader>
           <AccountNameForm initialName={profileName} onSaved={() => setNameOpen(false)} />
         </DialogContent>

@@ -29,10 +29,10 @@ import {
   DialogTitle,
 } from "@/shared/ui/dialog"
 import { ExpandableText } from "@/shared/ui/expandable-text"
-import { Loader2, Plus, ShieldCheck, Webhook as WebhookIcon } from "@/shared/ui/icons"
+import { ChevronRight, Loader2, Plus, ShieldCheck, Webhook as WebhookIcon } from "@/shared/ui/icons"
 import { Label } from "@/shared/ui/label"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
-import { SettingsEmptyState, SettingsList } from "@/shared/ui/settings-panel"
+import { SettingsCard, SettingsEmptyState } from "@/shared/ui/settings-panel"
 import { Switch } from "@/shared/ui/switch"
 
 import { WebhookFiltersDialog } from "./webhook-filters-dialog"
@@ -157,7 +157,7 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
           </Button>
         </SettingsEmptyState>
       ) : (
-        <SettingsList>
+        <ul className="grid gap-3">
           {hooks?.map((hook) => (
             <WebhookRow
               key={hook.id}
@@ -171,7 +171,7 @@ export function WebhooksCard({ userId, bot }: { userId: string; bot: Bot }) {
               onDelete={() => void onDelete(hook)}
             />
           ))}
-        </SettingsList>
+        </ul>
       )}
       {error ? (
         <p className="text-xs text-destructive" role="alert">
@@ -256,72 +256,78 @@ function WebhookRow({
   const filters = filterCount(hook.filters)
 
   return (
-    <li className="grid gap-2 p-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-2">
-          <WebhookIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="truncate text-md font-medium">{hook.name}</span>
-          {hook.preset === "custom" ? null : <Badge variant="outline">{sender.label}</Badge>}
-          {hook.signed ? (
-            <Badge variant="secondary">
-              <ShieldCheck aria-hidden="true" /> Signed
-            </Badge>
-          ) : null}
-          {sender.senderSecret && !hook.signed ? (
-            <Badge variant="destructive">Needs its signing secret</Badge>
-          ) : null}
-          {filters > 0 ? (
-            <Badge variant="outline">
-              {filters} {filters === 1 ? "filter" : "filters"}
-            </Badge>
-          ) : null}
-        </span>
-        <span className="text-xs text-muted-foreground">
-          {hook.lastAt
-            ? `Last delivery ${new Date(hook.lastAt).toLocaleString()}`
-            : "No deliveries yet"}
-        </span>
-      </div>
-      <ExpandableText className="text-xs text-muted-foreground">{hook.instruction}</ExpandableText>
-      <DeliveriesLog botId={botId} hook={hook} />
-      <div className="flex flex-wrap items-center gap-1">
-        <Button
-          size="sm"
-          variant="ghost"
-          render={<Link to="/bots/$botId" params={{ botId }} search={{ thread: hook.threadId }} />}
-        >
-          Open chat
-        </Button>
-        <Button disabled={busy} size="sm" variant="ghost" onClick={onFilters}>
-          Filters…
-        </Button>
-        <Button disabled={busy} size="sm" variant="ghost" onClick={onRotate}>
-          New URL
-        </Button>
-        {sender.senderSecret ? (
-          <Button disabled={busy} size="sm" variant="ghost" onClick={onPasteSecret}>
-            {hook.signed ? "Replace signing secret" : "Paste signing secret"}
+    <li>
+      <SettingsCard className="grid gap-3 divide-y-0 rounded-xl p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <span className="flex min-w-0 flex-wrap items-center gap-2">
+            <WebhookIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="text-sm font-medium break-words">{hook.name}</span>
+            {hook.preset === "custom" ? null : <Badge variant="outline">{sender.label}</Badge>}
+            {hook.signed ? (
+              <Badge variant="secondary">
+                <ShieldCheck aria-hidden="true" /> Signed
+              </Badge>
+            ) : null}
+            {sender.senderSecret && !hook.signed ? (
+              <Badge variant="secondary">Needs its signing secret</Badge>
+            ) : null}
+            {filters > 0 ? (
+              <Badge variant="outline">
+                {filters} {filters === 1 ? "filter" : "filters"}
+              </Badge>
+            ) : null}
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {hook.lastAt
+              ? `Last delivery ${new Date(hook.lastAt).toLocaleString()}`
+              : "No deliveries yet"}
+          </span>
+        </div>
+        <ExpandableText className="text-sm leading-relaxed text-muted-foreground">
+          {hook.instruction}
+        </ExpandableText>
+        <DeliveriesLog botId={botId} hook={hook} />
+        <div className="flex flex-wrap items-center gap-1 [&>a]:underline [&>a]:decoration-foreground/25 [&>a]:underline-offset-4 [&>button]:underline [&>button]:decoration-foreground/25 [&>button]:underline-offset-4">
+          <Button
+            size="sm"
+            variant="ghost"
+            render={
+              <Link to="/bots/$botId" params={{ botId }} search={{ thread: hook.threadId }} />
+            }
+          >
+            Open chat
           </Button>
-        ) : (
-          <Button disabled={busy} size="sm" variant="ghost" onClick={() => onSigning(true)}>
-            {hook.signed ? "New signing secret" : "Require signature"}
+          <Button disabled={busy} size="sm" variant="ghost" onClick={onFilters}>
+            Filters…
           </Button>
-        )}
-        {hook.signed && !sender.senderSecret ? (
-          <Button disabled={busy} size="sm" variant="ghost" onClick={() => onSigning(false)}>
-            Stop checking signatures
+          <Button disabled={busy} size="sm" variant="ghost" onClick={onRotate}>
+            New URL
           </Button>
-        ) : null}
-        <Button
-          size="sm"
-          variant="ghost"
-          className="text-muted-foreground hover:text-destructive"
-          disabled={busy}
-          onClick={onDelete}
-        >
-          Delete
-        </Button>
-      </div>
+          {sender.senderSecret ? (
+            <Button disabled={busy} size="sm" variant="ghost" onClick={onPasteSecret}>
+              {hook.signed ? "Replace signing secret" : "Paste signing secret"}
+            </Button>
+          ) : (
+            <Button disabled={busy} size="sm" variant="ghost" onClick={() => onSigning(true)}>
+              {hook.signed ? "New signing secret" : "Require signature"}
+            </Button>
+          )}
+          {hook.signed && !sender.senderSecret ? (
+            <Button disabled={busy} size="sm" variant="ghost" onClick={() => onSigning(false)}>
+              Stop checking signatures
+            </Button>
+          ) : null}
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-muted-foreground hover:text-destructive"
+            disabled={busy}
+            onClick={onDelete}
+          >
+            Delete
+          </Button>
+        </div>
+      </SettingsCard>
     </li>
   )
 }
@@ -416,7 +422,7 @@ function CreateWebhookDialog({
 
                     if (picked.success) pickPreset(picked.data)
                   }}
-                  className="justify-self-start"
+                  className="max-w-full flex-wrap justify-self-start"
                 >
                   {WebhookPresets.options.map((option) => (
                     <SegmentedControlItem key={option} value={option} disabled={busy}>
@@ -496,8 +502,8 @@ function CreateWebhookDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={busy}>
-              {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-              Create
+              {busy ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : null}
+              Create webhook
             </Button>
           </div>
         </form>
@@ -513,15 +519,15 @@ interface DeliveryLook {
 }
 
 const DELIVERY_OUTCOME = {
-  accepted: { label: "Ran", dot: "bg-success" },
-  linked: { label: "Went to the chat that follows it", dot: "bg-success" },
-  duplicate: { label: "Repeat, ignored", dot: "bg-muted-foreground/50" },
-  ignored: { label: "Ignored", dot: "bg-muted-foreground/50" },
-  busy: { label: "Busy, sender told to retry", dot: "bg-warning" },
-  paused: { label: "Skipped: the bot was paused", dot: "bg-muted-foreground/50" },
-  unsigned: { label: "Rejected: not signed", dot: "bg-destructive" },
-  bad_signature: { label: "Rejected: wrong signature", dot: "bg-destructive" },
-  stale: { label: "Rejected: too old to trust", dot: "bg-destructive" },
+  accepted: { label: "Ran", dot: "bg-muted-foreground" },
+  linked: { label: "Went to the chat that follows it", dot: "bg-muted-foreground" },
+  duplicate: { label: "Repeat, ignored", dot: "bg-muted-foreground" },
+  ignored: { label: "Ignored", dot: "bg-muted-foreground" },
+  busy: { label: "Busy, sender told to retry", dot: "bg-muted-foreground" },
+  paused: { label: "Skipped: the bot was paused", dot: "bg-muted-foreground" },
+  unsigned: { label: "Rejected: not signed", dot: "bg-muted-foreground" },
+  bad_signature: { label: "Rejected: wrong signature", dot: "bg-muted-foreground" },
+  stale: { label: "Rejected: too old to trust", dot: "bg-muted-foreground" },
 } satisfies Record<WebhookDelivery["outcome"], DeliveryLook>
 
 /** The newest delivery's outcome, and the recent ones on demand, each run linking to the chat. */
@@ -533,16 +539,20 @@ function DeliveriesLog({ botId, hook }: { botId: Bot["id"]; hook: Webhook }) {
 
   return (
     <details className="group text-xs text-muted-foreground">
-      <summary className="flex cursor-pointer items-center gap-2 select-none hover:text-foreground">
+      <summary className="flex cursor-pointer items-start gap-2 rounded-sm text-start leading-relaxed hover:text-foreground focus-visible:focus-ring">
+        <ChevronRight
+          className="mt-0.5 size-3.5 shrink-0 group-open:rotate-90"
+          aria-hidden="true"
+        />
         <span
-          className={cn("size-2 rounded-full", DELIVERY_OUTCOME[last.outcome].dot)}
+          className={cn("mt-1.5 size-2 shrink-0 rounded-full", DELIVERY_OUTCOME[last.outcome].dot)}
           aria-hidden="true"
         />
         Last delivery: {DELIVERY_OUTCOME[last.outcome].label}, {new Date(last.at).toLocaleString()}
       </summary>
-      <ul className="mt-2 grid gap-1 pl-4">
+      <ul className="mt-2 grid gap-2 ps-4">
         {deliveries.map((delivery) => (
-          <li key={delivery.id} className="flex items-center gap-2">
+          <li key={delivery.id} className="flex flex-wrap items-start gap-2 leading-relaxed">
             <span
               className={cn(
                 "size-1.5 shrink-0 rounded-full",
@@ -557,7 +567,7 @@ function DeliveriesLog({ botId, hook }: { botId: Bot["id"]; hook: Webhook }) {
                 to="/bots/$botId"
                 params={{ botId }}
                 search={{ thread: hook.threadId }}
-                className="underline-offset-2 hover:text-foreground hover:underline"
+                className="underline decoration-foreground/25 underline-offset-4 hover:text-foreground focus-visible:focus-ring"
               >
                 Open chat
               </Link>

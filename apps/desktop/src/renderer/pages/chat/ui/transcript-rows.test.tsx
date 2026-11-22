@@ -28,13 +28,13 @@ afterEach(() => {
   globalThis.cancelAnimationFrame = frames.cancel
 })
 
-/** 100 rows of 230px, 20px apart: row n starts at n * 250 and carries seq n * 3 + 1. */
+/** 100 rows of 238px, 12px apart: row n starts at n * 250 and carries seq n * 3 + 1. */
 const ROWS: TranscriptRow[] = Array.from({ length: 100 }, (_, index) => ({
   key: `r${index}`,
   seq: index * 3 + 1,
   content: <p>Row {index}</p>,
   keep: false,
-  estimate: 230,
+  estimate: 238,
 }))
 
 const seqOfRow = (index: number) => index * 3 + 1

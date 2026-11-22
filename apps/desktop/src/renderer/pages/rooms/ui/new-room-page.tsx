@@ -5,6 +5,7 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
+import { AmbientBackground } from "@/shared/ui/effects/ambient-background"
 import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
 import { SettingsEmptyState } from "@/shared/ui/settings-panel"
 
@@ -21,9 +22,9 @@ export function NewRoomPage() {
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto grid w-full max-w-xl gap-8 px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
+      <AmbientBackground dotMask="[mask-image:radial-gradient(ellipse_75%_65%_at_50%_42%,#000_30%,transparent_78%)]" />
+      <div className="relative mx-auto grid w-full max-w-xl gap-6 px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
         <PageHeader
-          align="center"
           spaceAfter="none"
           title="New room"
           description="Chat with several bots in one place."

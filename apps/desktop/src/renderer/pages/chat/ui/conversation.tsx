@@ -664,7 +664,7 @@ export function Conversation({
           <input {...files.inputProps} />
           <ReplyAnnouncement messages={outline} name={bot.name} turn={liveTurnTimes.at(-1)} />
           {files.dragging ? (
-            <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-brand/60 bg-background/80 text-md font-medium backdrop-blur-sm">
+            <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-xl border-2 border-dashed border-input bg-card text-sm font-medium">
               Drop files to attach them
             </div>
           ) : null}
@@ -712,12 +712,12 @@ export function Conversation({
             <div className="@container relative flex min-h-0 flex-1 flex-col">
               <section
                 ref={scroller}
-                className="relative flex-1 overflow-y-auto mask-[linear-gradient(to_bottom,transparent,black_1.5rem)] [&:has([data-transcript-windowed])]:[overflow-anchor:none]"
+                className="relative flex-1 overflow-y-auto [&:has([data-transcript-windowed])]:[overflow-anchor:none]"
                 aria-label="Conversation"
               >
                 <div
                   ref={content}
-                  className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-5 py-6 pr-4 pl-12 text-[13px] leading-5 @min-[52rem]:pl-4"
+                  className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-3 py-5 pr-4 pl-12 text-md leading-relaxed @min-[52rem]:pl-4"
                 >
                   {hasEarlier ? (
                     <Button

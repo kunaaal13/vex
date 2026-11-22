@@ -31,14 +31,10 @@ import {
 } from "@/shared/ui/sidebar"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
-import { ACTIVE_ROW, RAIL } from "./sidebar-rows"
+import { ACTIVE_ROW, NAV_ROW } from "./sidebar-rows"
 
 /** Project rows: one line like a bot's, a folder glyph and the name. */
-const ROW = cn(
-  "h-10 text-[14px]/5",
-  RAIL,
-  "group-data-[collapsible=icon]:pl-[13px]! [&>svg:first-child]:mx-1 group-data-[collapsible=icon]:[&>svg:first-child]:mx-0",
-)
+const ROW = cn(NAV_ROW, "[&>svg:first-child]:mx-0.5")
 
 /** A project with an update's pin or archive applied, for the optimistic row. */
 function withChanges(project: Project, input: UpdateProjectInput): Project {
@@ -173,7 +169,7 @@ function ProjectRow({
             />
           }
         >
-          <Folder aria-hidden="true" className="size-4.5! shrink-0 text-muted-foreground" />
+          <Folder aria-hidden="true" className="size-4! shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1 truncate">{project.name}</span>
           {project.pinned ? (
             <Pin aria-label="Pinned" className="size-3 shrink-0 text-muted-foreground" />

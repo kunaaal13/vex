@@ -7,7 +7,6 @@ import {
   type SecretSummary,
   SecretValue,
 } from "@vex/core/vault/schema"
-import { cn } from "cn"
 
 import { useAppForm } from "@/shared/hooks/use-app-form"
 import { useSecretMutation } from "@/shared/hooks/use-secret-mutation"
@@ -62,20 +61,15 @@ export function SecretCardView({
   const saving = save.isPending
 
   return (
-    <div className="ml-10">
-      <div
-        className={cn(
-          "grid max-w-xl gap-2.5 rounded-xl border p-3",
-          open ? "border-warning/40 bg-warning/5" : "opacity-70",
-        )}
-      >
+    <div className="ms-10">
+      <div className="grid max-w-xl gap-2.5 rounded-xl border border-border bg-card p-3">
         <p className="flex items-center gap-2 text-sm">
           <KeyRound className="size-4 shrink-0 text-warning" aria-hidden="true" />
-          <span className="min-w-0">
+          <span className="min-w-0 break-words">
             Needs <span className="font-medium">{name}</span>
           </span>
         </p>
-        <p className="text-sm whitespace-pre-wrap">{card.detail}</p>
+        <p className="text-md leading-relaxed break-words whitespace-pre-wrap">{card.detail}</p>
         {open && provideSecret ? (
           <form
             className="grid gap-2.5"
@@ -97,12 +91,12 @@ export function SecretCardView({
                 />
               )}
             </form.AppField>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs leading-relaxed text-muted-foreground">
               Encrypted for your account and sent only to that address. The bot never sees it;
               replace or delete it in the bot's settings.
             </p>
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" size="sm" disabled={saving}>
+              <Button type="submit" variant="outline" size="sm" disabled={saving}>
                 {saving ? "Saving…" : "Save"}
               </Button>
               <Button
@@ -121,7 +115,9 @@ export function SecretCardView({
           </form>
         ) : null}
         {open && !provideSecret ? (
-          <p className="text-xs text-muted-foreground">Open this bot's own chat to enter it.</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Open this bot's own chat to enter it.
+          </p>
         ) : null}
         {card.state === "open" ? null : (
           <Badge variant={card.state === "allowed" ? "secondary" : "outline"}>

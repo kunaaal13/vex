@@ -108,7 +108,7 @@ function RunnerItem({
             aria-hidden="true"
             className={cn(
               "size-1.5 shrink-0 rounded-full",
-              choice.online ? "bg-emerald-500" : "bg-muted-foreground/50",
+              choice.online ? "bg-success" : "bg-muted-foreground/50",
             )}
           />
           {runnerNote(choice)}

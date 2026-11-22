@@ -101,7 +101,7 @@ function SkillForm({
         void form.handleSubmit().catch(() => undefined)
       }}
     >
-      <DialogHeader className="shrink-0 border-b border-border-light p-5 pb-4">
+      <DialogHeader className="shrink-0 p-5 pb-4">
         <DialogTitle>{isNew ? "New skill" : editing.skill.name}</DialogTitle>
         <DialogDescription>
           {isNew
@@ -109,7 +109,7 @@ function SkillForm({
             : "What bots read when this skill applies. Switch to Edit to change it."}
         </DialogDescription>
       </DialogHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto p-5">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">
         <fieldset disabled={saving}>
           <form.Field name="markdown">
             {(field) => (
@@ -123,7 +123,7 @@ function SkillForm({
           </form.Field>
         </fieldset>
       </div>
-      <DialogFooter className="shrink-0 items-center border-t border-border-light px-5 py-3">
+      <DialogFooter className="shrink-0 items-center px-5 py-3">
         <Button type="button" variant="ghost" onClick={onClose}>
           {dirty ? "Discard" : "Close"}
         </Button>

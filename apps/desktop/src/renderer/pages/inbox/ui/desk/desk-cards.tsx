@@ -27,7 +27,10 @@ import { ago } from "../../model/ago"
 import { wakeTime } from "../../model/inbox-actions"
 import type { useDeskActions } from "../../model/use-desk-actions"
 
-type DeskActions = ReturnType<typeof useDeskActions>
+interface DeskActions {
+  act: Pick<ReturnType<typeof useDeskActions>["act"], "isPending" | "mutate">
+  update: Pick<ReturnType<typeof useDeskActions>["update"], "isPending" | "mutate">
+}
 
 /** Drafts longer than this many lines (or characters) start folded, with "Show all". */
 const DRAFT_LINES = 4
@@ -76,7 +79,11 @@ export function DeskTask({
   const busy = desk.act.isPending || desk.update.isPending
   const snoozeUntil = snoozePresets(new Date(now))[0]?.until ?? now + 3 * 60 * 60_000
 
-  const run = (action: DeskAction) => desk.act.mutate({ card, action })
+  const run = (action: DeskAction) => {
+    if (busy) return
+
+    desk.act.mutate({ card, action })
+  }
   const snooze = (until: number) => desk.update.mutate({ type: "snooze", cardId: card.id, until })
   const dismiss = () => desk.update.mutate({ type: "dismiss", cardId: card.id })
 
@@ -91,67 +98,70 @@ export function DeskTask({
     <article
       ref={ref}
       aria-label={`${bot?.name ?? "A bot"}: ${card.title}`}
-      className={cn(
-        "group/card relative grid animate-in gap-3 rounded-2xl border bg-card p-4 shadow-xs duration-300 fade-in-0 slide-in-from-top-1",
-        "transition-[border-color,box-shadow]",
-        active
-          ? "border-warning/70 ring-3 ring-warning/15"
-          : "border-warning/30 hover:border-warning/50",
-      )}
+      aria-busy={busy}
+      className="group/card relative grid gap-3 p-3"
     >
       <CardHeader card={card} bot={bot} now={now} active={active}>
         <CardTools card={card} now={now} busy={busy} onSnooze={snooze} onDismiss={dismiss} />
       </CardHeader>
-      <CardBody card={card} />
-      {drafts.map((action) => (
-        <Draft key={action.id} action={action} />
-      ))}
-      <footer className="flex flex-wrap items-center gap-2">
+      <div className="grid min-w-0 gap-2 sm:ps-10">
+        <Markdown text={card.found} className="text-md text-foreground" />
+        {drafts.map((action) => (
+          <Draft key={action.id} action={action} />
+        ))}
         {decision ? (
-          <ul className="grid w-full gap-2" aria-label="Choices">
-            {card.actions.map((action) => (
-              <li key={action.id} className="min-w-0">
-                <DecisionChoice action={action} busy={busy} onChoose={run} />
-              </li>
-            ))}
-          </ul>
+          <div className="grid gap-3">
+            <CardSources sources={card.sources} />
+            <ul className="grid w-full gap-2" aria-label="Choices">
+              {card.actions.map((action) => (
+                <li key={action.id} className="min-w-0">
+                  <DecisionChoice action={action} busy={busy} onChoose={run} />
+                </li>
+              ))}
+            </ul>
+          </div>
         ) : (
-          <>
-            {primary ? (
-              <Button
-                {...{ [ROVING_ITEM]: "" }}
-                size="sm"
-                disabled={busy}
-                onClick={() => run(primary)}
-              >
-                {primary.label}
-                <Kbd className="ml-0.5 h-4 min-w-4 bg-primary-foreground/15 text-2xs text-primary-foreground">
-                  A
-                </Kbd>
-              </Button>
-            ) : null}
-            {others.map((action) => (
-              <Button
-                key={action.id}
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => run(action)}
-              >
-                {action.label}
-              </Button>
-            ))}
-          </>
+          <footer className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+            <CardSources sources={card.sources} />
+            <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+              <KeyHints
+                active={active}
+                hints={[
+                  ["S", "snooze"],
+                  ["X", "dismiss"],
+                  ["O", "chat"],
+                ]}
+              />
+              {others.map((action) => (
+                <Button
+                  key={action.id}
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => run(action)}
+                  className="h-auto min-h-8 whitespace-normal"
+                >
+                  {action.label}
+                </Button>
+              ))}
+              {primary ? (
+                <Button
+                  {...{ [ROVING_ITEM]: "" }}
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => run(primary)}
+                  className="h-auto min-h-8 whitespace-normal"
+                >
+                  {primary.label}
+                  <Kbd className="ms-0.5 h-4 min-w-4 bg-primary-foreground/15 text-2xs text-primary-foreground">
+                    A
+                  </Kbd>
+                </Button>
+              ) : null}
+            </div>
+          </footer>
         )}
-        <KeyHints
-          active={active}
-          hints={[
-            ["S", "snooze"],
-            ["X", "dismiss"],
-            ["O", "chat"],
-          ]}
-        />
-      </footer>
+      </div>
     </article>
   )
 }
@@ -177,12 +187,12 @@ function DecisionChoice({
       onClick={() => onChoose(action)}
       aria-labelledby={`${id}-label`}
       aria-describedby={`${id}-impact${recommendation ? ` ${id}-recommendation` : ""}`}
-      className="h-auto min-h-11 w-full flex-col items-start justify-start gap-1 rounded-xl px-3 py-2.5 text-left wrap-anywhere whitespace-normal"
+      className="h-auto min-h-11 w-full flex-col items-start justify-start gap-0.5 rounded-md px-3 py-2 text-left wrap-anywhere whitespace-normal"
     >
-      <span id={`${id}-label`} className="text-sm font-medium">
+      <span id={`${id}-label`} className="text-md font-medium">
         {action.label}
       </span>
-      <span id={`${id}-impact`} className="text-sm leading-snug text-muted-foreground">
+      <span id={`${id}-impact`} className="text-md leading-snug text-muted-foreground">
         {action.prompt}
       </span>
       {recommendation ? (
@@ -228,9 +238,9 @@ export function DeskNote({
       ref={ref}
       aria-label={`${bot?.name ?? "A bot"}: ${card.title}`}
       className={cn(
-        "group/card relative grid animate-in rounded-xl duration-300 fade-in-0 transition-colors",
-        active ? "bg-secondary" : "hover:bg-secondary/60",
-        open ? "gap-3 bg-secondary/40 p-3" : "px-2 py-2",
+        "group/card relative grid transition-colors",
+        active ? "bg-hover" : "hover:bg-hover",
+        open ? "gap-3 p-3" : "min-h-16 px-3 py-2",
       )}
     >
       <div className="flex items-center gap-3">
@@ -239,12 +249,12 @@ export function DeskNote({
           type="button"
           aria-expanded={open}
           aria-label={open ? `Hide ${card.title}` : `Show ${card.title}`}
-          className="absolute inset-0 cursor-pointer rounded-xl outline-none focus-visible:focus-ring"
+          className="absolute inset-0 cursor-pointer outline-none focus-visible:focus-ring-inset"
           onClick={() => setOpen((value) => !value)}
         />
         {bot ? <BotAvatar avatar={bot.avatar} size={28} /> : <span className="block size-7" />}
         <span className="grid min-w-0 flex-1 gap-0.5">
-          <span className="truncate text-md font-medium">{card.title}</span>
+          <span className="truncate text-sm font-medium">{card.title}</span>
           <span className="truncate text-xs text-muted-foreground">
             <span className="text-foreground">{bot?.name ?? "A bot"}</span> · {card.why}
           </span>
@@ -253,7 +263,9 @@ export function DeskNote({
           <span
             className={cn(
               "flex items-center gap-0.5 transition-opacity",
-              active || open ? "opacity-100" : "opacity-0 group-hover/card:opacity-100",
+              active || open
+                ? "opacity-100"
+                : "opacity-0 group-hover/card:opacity-100 pointer-coarse:opacity-100",
             )}
           >
             <CardTools card={card} now={now} busy={busy} onSnooze={snooze} onDismiss={dismiss} />
@@ -305,17 +317,19 @@ function CardHeader({
   children: ReactNode
 }) {
   return (
-    <header className="flex items-start gap-3">
+    <header className="flex items-start gap-2.5">
       {bot ? <BotAvatar avatar={bot.avatar} size={32} /> : <span className="block size-8" />}
-      <div className="grid min-w-0 flex-1 gap-1">
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">{bot?.name ?? "A bot"}</span>
-          <span aria-hidden="true">·</span>
-          <time dateTime={new Date(card.createdAt).toISOString()} className="tabular-nums">
-            {ago(card.createdAt, now)}
-          </time>
-        </p>
-        <h3 className="text-sm leading-snug font-medium text-balance">{card.title}</h3>
+      <div className="grid min-w-0 flex-1 gap-0.5">
+        <div className="grid gap-1">
+          <h3 className="text-sm leading-snug font-medium text-balance">{card.title}</h3>
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span>{bot?.name ?? "A bot"}</span>
+            <span aria-hidden="true">·</span>
+            <time dateTime={new Date(card.createdAt).toISOString()} className="tabular-nums">
+              {ago(card.createdAt, now)}
+            </time>
+          </p>
+        </div>
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
           <CornerDownRight className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
           <span>{card.why}</span>
@@ -335,29 +349,36 @@ function CardHeader({
   )
 }
 
-/** What the bot found, then its sources as site chips. */
+/** What the bot found, with sources retained in an expanded note. */
 function CardBody({ card }: { card: DeskCard }) {
   return (
     <>
-      <Markdown text={card.found} className="text-sm text-foreground" />
-      {card.sources.length > 0 ? (
-        <ul className="relative flex flex-wrap gap-1.5" aria-label="Sources">
-          {card.sources.map((source) => (
-            <li key={source.url}>
-              <a
-                href={source.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-1.5 rounded-full border bg-background/60 py-0.5 pr-2.5 pl-1.5 text-xs transition-colors hover:bg-secondary"
-              >
-                <SiteFavicon url={source.url} className="size-3.5" />
-                {source.label}
-              </a>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <Markdown text={card.found} className="text-md text-foreground" />
+      <CardSources sources={card.sources} />
     </>
+  )
+}
+
+/** Supporting sources stay separate from the task's action, or below a note's finding. */
+function CardSources({ sources }: { sources: DeskCard["sources"] }) {
+  if (sources.length === 0) return null
+
+  return (
+    <ul className="relative flex min-w-0 flex-wrap gap-x-4 gap-y-2" aria-label="Sources">
+      {sources.map((source) => (
+        <li key={source.url} className="min-w-0">
+          <a
+            href={source.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-sm text-xs text-muted-foreground underline decoration-foreground/25 underline-offset-4 hover:text-foreground hover:decoration-foreground focus-visible:focus-ring pointer-coarse:min-h-11"
+          >
+            <SiteFavicon url={source.url} className="size-3.5 shrink-0" />
+            <span className="break-words">{source.label}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
   )
 }
 

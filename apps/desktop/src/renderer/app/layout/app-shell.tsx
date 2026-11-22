@@ -28,19 +28,9 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/shared/ui/context-menu"
-import {
-  CalendarClock,
-  House,
-  Inbox,
-  Plus,
-  Search,
-  Settings,
-  Trash2,
-  UsersRound,
-} from "@/shared/ui/icons"
+import { CalendarClock, House, Inbox, Plus, Settings, Trash2, UsersRound } from "@/shared/ui/icons"
 import { RoomAvatar } from "@/shared/ui/room-avatar"
 import {
-  Sidebar,
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
@@ -54,11 +44,16 @@ import {
   SidebarMenuItem,
   SidebarProvider,
   SidebarTrigger,
-  useSidebar,
 } from "@/shared/ui/sidebar"
 import { IconTooltip, Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 
-import { SHELL_ROOT, SIDEBAR_KEY, SIDEBAR_SIZES, SidebarCollapsed } from "./app-shell-frame"
+import {
+  FLAT_CONTENT,
+  SHELL_ROOT,
+  SIDEBAR_KEY,
+  SIDEBAR_SIZES,
+  SidebarCollapsed,
+} from "./app-shell-frame"
 import { BotRoster } from "./bot-roster"
 import { BotSettingsNav } from "./bot-settings-nav"
 import { CommandPalette } from "./command-palette"
@@ -67,109 +62,16 @@ import { PlanUsage } from "./plan-usage"
 import { ProjectNav } from "./project-nav"
 import { RouteFocus } from "./route-focus"
 import { SettingsNav } from "./settings-nav"
-import { ACTIVE_ROW, NewRow, RAIL, RailFace } from "./sidebar-rows"
+import { ShellSidebar, SidebarTopBar, TitleBarToggle } from "./sidebar-header"
+import { ACTIVE_ROW, NAV_ROW, NewRow, RailFace } from "./sidebar-rows"
 import { UpdateReady } from "./update-ready"
 import { UserMenu } from "./user-menu"
 
 /** Room rows match the bot rows. */
-const ROW = cn("h-10 text-[14px]/5 font-medium text-sidebar-foreground", RAIL)
+const ROW = NAV_ROW
 
-/** Icon rows (Inbox, Settings): larger glyphs in the collapsed rail. */
-const ICON_ROW = cn(
-  RAIL,
-  "h-10 text-[14px]/5 group-data-[collapsible=icon]:pl-3! [&>svg]:mx-[5px] [&>svg]:size-4 group-data-[collapsible=icon]:[&>svg]:mx-0 group-data-[collapsible=icon]:[&>svg]:size-5",
-)
-
-/** The sidebar glyph: a rounded frame with its left panel filled. */
-function SidebarGlyph({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
-      <rect
-        x="1.75"
-        y="2.75"
-        width="12.5"
-        height="10.5"
-        rx="2.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M4.5 2.75h2v10.5h-2a2.75 2.75 0 0 1-2.75-2.75v-5A2.75 2.75 0 0 1 4.5 2.75Z"
-        fill="currentColor"
-      />
-    </svg>
-  )
-}
-
-/** The small sidebar button: the same size and glyph wherever it sits. */
-function SidebarToggle({ className }: { className?: string }) {
-  const { state, toggleSidebar } = useSidebar()
-  const label = state === "collapsed" ? "Expand sidebar" : "Collapse sidebar"
-
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <button
-            type="button"
-            onClick={toggleSidebar}
-            aria-label={label}
-            className={cn(
-              "grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:focus-ring",
-              className,
-            )}
-          />
-        }
-      >
-        <SidebarGlyph className="size-3.5" />
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{label} ⌘B</TooltipContent>
-    </Tooltip>
-  )
-}
-
-/**
- * The sidebar's top row: search and, off macOS, the sidebar button. On macOS the button sits in
- * the title bar beside the traffic lights instead (`TitleBarToggle`), so it never moves.
- */
-function SidebarTopBar({ onSearch }: { onSearch: () => void }) {
-  const { state } = useSidebar()
-
-  if (state === "collapsed")
-    return <SidebarToggle className="mx-auto in-data-[desktop=darwin]:hidden" />
-
-  return (
-    <div className="flex min-w-0 items-center gap-0.5 px-1">
-      <div className="mr-auto" />
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              onClick={onSearch}
-              aria-label="Search"
-              data-analytics-action="open_search"
-              className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:focus-ring"
-            />
-          }
-        >
-          <Search className="size-4" aria-hidden="true" />
-        </TooltipTrigger>
-        <TooltipContent side="bottom">Search ⌘K</TooltipContent>
-      </Tooltip>
-      <SidebarToggle className="in-data-[desktop=darwin]:hidden" />
-    </div>
-  )
-}
-
-/** macOS: the sidebar button in the title bar, right of the traffic lights, open or collapsed. */
-function TitleBarToggle() {
-  return (
-    <div className="fixed top-2 left-[calc(var(--desktop-traffic-lights-width)+12px)] z-30 hidden [-webkit-app-region:no-drag] in-data-[desktop=darwin]:md:block">
-      <SidebarToggle />
-    </div>
-  )
-}
+/** Icon rows align a 16px glyph with the 20px bot and room marks. */
+const ICON_ROW = cn(NAV_ROW, "[&>svg]:mx-0.5 [&>svg]:size-4")
 
 /** The signed-in app: the sidebar (bots, rooms, inbox) beside the selected screen. */
 export function AppShell({ user }: { user: SessionUser }) {
@@ -286,8 +188,9 @@ export function AppShell({ user }: { user: SessionUser }) {
   const vector = state.bots?.find((bot) => bot.kind === "vector") ?? null
 
   const appNav = (
-    <SidebarContent>
+    <SidebarContent className="gap-3">
       <SidebarGroup>
+        <SidebarGroupLabel>Workspace</SidebarGroupLabel>
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
@@ -310,7 +213,7 @@ export function AppShell({ user }: { user: SessionUser }) {
             </SidebarMenuButton>
             {needsYou > 0 ? (
               <SidebarMenuBadge
-                className="bg-warning/16 text-warning-text"
+                className="bg-sidebar-selected text-sidebar-foreground"
                 aria-label={`${needsYou} need you`}
               >
                 {needsYou}
@@ -331,12 +234,12 @@ export function AppShell({ user }: { user: SessionUser }) {
             <SidebarMenuItem>
               <SidebarMenuButton
                 tooltip="Vector: set up anything"
-                className={cn(RAIL, "h-10 text-[14px]/5 font-medium text-sidebar-foreground")}
+                className={NAV_ROW}
                 render={
                   <Link to="/bots/$botId" params={{ botId: vector.id }} activeProps={ACTIVE_ROW} />
                 }
               >
-                <RailFace avatar={vector.avatar} size={26} />
+                <RailFace avatar={vector.avatar} size={20} />
                 <span>Vector</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -377,9 +280,10 @@ export function AppShell({ user }: { user: SessionUser }) {
                     />
                   }
                 >
-                  <span className="flex size-[26px] shrink-0 items-center justify-center group-data-[collapsible=icon]:size-7">
+                  <span className="flex size-5 shrink-0 items-center justify-center">
                     <RoomAvatar
                       avatars={room.botIds.flatMap((id) => botsById.get(id)?.avatar ?? [])}
+                      size={20}
                     />
                   </span>
                   <span className="truncate">{room.name}</span>
@@ -414,7 +318,7 @@ export function AppShell({ user }: { user: SessionUser }) {
       style={SIDEBAR_SIZES}
       className={SHELL_ROOT}
     >
-      <Sidebar collapsible="icon" variant="inset">
+      <ShellSidebar>
         <SidebarHeader className="h-(--app-header-height) justify-center py-0 in-data-[desktop=darwin]:-mt-2">
           <SidebarTopBar onSearch={() => setPaletteOpen(true)} />
         </SidebarHeader>
@@ -450,7 +354,7 @@ export function AppShell({ user }: { user: SessionUser }) {
                           <Link
                             to="/settings"
                             aria-label="Settings"
-                            className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                            className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground pointer-coarse:size-11"
                             activeProps={{ className: "bg-sidebar-selected text-foreground" }}
                           />
                         }
@@ -465,9 +369,17 @@ export function AppShell({ user }: { user: SessionUser }) {
             </SidebarFooter>
           )}
         </PlanUsage>
-      </Sidebar>
+      </ShellSidebar>
 
-      <SidebarInset className="min-h-0 overflow-hidden bg-app-content">
+      <SidebarInset
+        className={cn(
+          "min-h-0 overflow-hidden bg-app-content",
+          FLAT_CONTENT,
+          collapsed
+            ? "md:[&_[data-app-bar]]:pl-14! in-data-[desktop=darwin]:md:[&_[data-app-bar]]:pl-[132px]!"
+            : null,
+        )}
+      >
         {ownBar ? null : (
           <div className="flex h-11 items-center border-b border-app-surface-divider px-2 md:hidden">
             <SidebarTrigger />

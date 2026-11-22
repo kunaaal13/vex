@@ -20,6 +20,7 @@ import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
+import { AmbientBackground } from "@/shared/ui/effects/ambient-background"
 import { ArrowLeft, Pause, Trash2 } from "@/shared/ui/icons"
 import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
 import {
@@ -85,7 +86,8 @@ export function BotSettingsLayout({ botId }: { botId: number }) {
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto w-full max-w-3xl px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
+      <AmbientBackground dotMask="[mask-image:radial-gradient(ellipse_75%_65%_at_50%_42%,#000_30%,transparent_78%)]" />
+      <div className="relative mx-auto w-full max-w-3xl px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
         <nav aria-label={`${bot.name} settings`} className="mb-6 md:hidden">
           <div className="mb-3 flex items-center gap-3">
             <IconTooltip label={`Back to ${bot.name}`}>
@@ -108,7 +110,7 @@ export function BotSettingsLayout({ botId }: { botId: number }) {
                   to={to}
                   params={{ botId }}
                   activeOptions={{ exact: true }}
-                  className="flex h-8 items-center gap-2 rounded-md px-2.5 text-md whitespace-nowrap text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                  className="flex h-8 items-center gap-2 rounded-md px-2.5 text-md whitespace-nowrap text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:focus-ring-inset"
                   activeProps={ACTIVE_TAB}
                 >
                   <Icon className="size-4" aria-hidden="true" />
@@ -151,12 +153,7 @@ function Section({
 
   return (
     <section aria-label={title} className={cn(form ? "mx-auto w-full max-w-xl" : null)}>
-      <PageHeader
-        title={title}
-        description={description}
-        action={action}
-        align={form ? "center" : "start"}
-      />
+      <PageHeader title={title} description={description} action={action} align="start" />
       {children(bot)}
     </section>
   )
@@ -171,7 +168,7 @@ export function BotProfilePage({ botId }: { botId: number }) {
             Vector's name, look and instructions are built in.
           </SettingsEmptyState>
         ) : (
-          <div className="grid gap-12">
+          <div className="grid gap-8">
             <ProfileForm key={bot.id} bot={bot} />
             <SettingsSection title="Background work" className="not-first:mt-0">
               <PauseCard bot={bot} />
@@ -433,7 +430,7 @@ function ProfileForm({ bot }: { bot: Bot }) {
     >
       <fieldset className="grid gap-6" disabled={save.isPending}>
         {stale ? (
-          <output className="flex flex-wrap items-center gap-2 text-xs text-warning">
+          <output className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             This profile changed elsewhere. Your draft has not changed.
             <Button type="button" variant="outline" size="sm" onClick={() => void loadLatest()}>
               Load latest profile
@@ -445,8 +442,8 @@ function ProfileForm({ bot }: { bot: Bot }) {
           onFocusCapture={cancelCountdown}
           onPointerDownCapture={cancelCountdown}
         >
-          <div className="flex justify-center">
-            <BotAvatar avatar={bot.avatar} size={88} />
+          <div className="flex justify-start">
+            <BotAvatar avatar={bot.avatar} size={48} />
           </div>
           <form.AppField name="name" validators={{ onBlur: CreateBotInput.shape.name }}>
             {(field) => <field.TextField label="Name" maxLength={40} required />}
@@ -472,8 +469,7 @@ function ProfileForm({ bot }: { bot: Bot }) {
         <Button
           ref={saveButton}
           type="submit"
-          size="lg"
-          className="order-2 w-full"
+          className="order-2 justify-self-start"
           disabled={save.isPending}
         >
           {save.isPending ? "Saving…" : "Save profile"}

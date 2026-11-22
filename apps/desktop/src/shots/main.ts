@@ -516,6 +516,20 @@ async function capture(
 
       await load()
 
+      // A closed-sidebar capture must not change the frame of the next screen or appearance.
+      if (!route.source) {
+        const sidebar = await window.webContents.executeJavaScript(
+          'localStorage.getItem("vex-sidebar-collapsed")',
+        )
+
+        if (sidebar !== null) {
+          await window.webContents.executeJavaScript(
+            'localStorage.removeItem("vex-sidebar-collapsed")',
+          )
+          await load()
+        }
+      }
+
       // A saved colour scheme in the profile outranks the system, so one screen's seed would
       // otherwise decide the appearance of every screen captured after it. A page answered from a
       // string has no storage to read.
@@ -552,8 +566,10 @@ async function capture(
       // A first-frame capture photographs the screen while the data is still on its way.
       await wait(route.firstFrame ? route.firstFrame.at : SETTLE_MS)
 
-      if (route.click) {
-        const miss = await clickRoute(window.webContents, route.click)
+      const click = viewport === "wide" ? (route.desktopClick ?? route.click) : route.click
+
+      if (click) {
+        const miss = await clickRoute(window.webContents, click)
 
         if (miss) add(miss)
 
@@ -624,7 +640,9 @@ async function capture(
 
     if (isBlank(image)) failures.push("the capture is one flat colour")
 
-    if (!route.source && !landed.startsWith(`${PAGE_ORIGIN}${route.path}`)) {
+    const expectedPath = route.expectedPath ?? route.path
+
+    if (!route.source && !landed.startsWith(`${PAGE_ORIGIN}${expectedPath}`)) {
       failures.push(`landed on ${landed.replace(PAGE_ORIGIN, "") || "/"}`)
     }
 
@@ -1170,6 +1188,10 @@ process.on("unhandledRejection", fail)
 process.on("warning", (warning) => console.error(warning.message))
 
 registerPageScheme()
+
+// Closing the capture window starts async socket cleanup; only the explicit exit after writing
+// the manifests may finish the pass. Otherwise Electron can quit successfully with PNGs but no JSON.
+app.on("window-all-closed", () => {})
 
 // A harness leaves nothing on screen: not a window, not a Dock icon, not a menu bar.
 if (process.platform === "darwin") app.setActivationPolicy("accessory")

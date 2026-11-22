@@ -46,10 +46,10 @@ export function QuietPicker({
         <ChevronDown className="opacity-60" aria-hidden="true" />
       </PopoverTrigger>
       <PopoverContent align="start" className="grid w-72 gap-3">
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
           <input
             type="checkbox"
-            className="size-4 accent-primary"
+            className="size-4 accent-foreground"
             checked={value !== null}
             onChange={(event) => onChange(event.target.checked ? quiet : null)}
           />

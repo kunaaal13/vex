@@ -37,7 +37,7 @@ export function WatchPicker({
         {watch ? `Watching ${watchLabel(watch)}` : "Watch something"}
         <ChevronDown className="opacity-60" aria-hidden="true" />
       </PopoverTrigger>
-      <PopoverContent align="start" className="grid w-96 gap-3">
+      <PopoverContent align="start" className="grid w-96 max-w-[calc(100vw-2rem)] gap-3">
         <div className="grid gap-2">
           <Label htmlFor="routine-watch-kind">Run only when this changes</Label>
           <Select
@@ -76,7 +76,7 @@ export function WatchPicker({
             value={value.command}
             onChange={(event) => onChange({ ...value, command: event.target.value })}
             placeholder="git -C repo log -1 --oneline"
-            className="font-mono text-xs"
+            className="font-mono"
           />
         ) : null}
         <p className="text-xs text-muted-foreground">

@@ -27,9 +27,7 @@ export function AuthLayout({
             <VexLockup />
           </div>
           <header className="auth-enter grid justify-items-center gap-2 text-center [--auth-step:1]">
-            <h1 className="font-display text-[2rem] leading-[1.1] font-medium tracking-[-0.025em] text-balance">
-              {title}
-            </h1>
+            <h1 className="font-display text-xl leading-snug font-medium text-balance">{title}</h1>
             {description ? (
               <p className="max-w-[40ch] text-sm leading-normal text-balance text-muted-foreground">
                 {description}

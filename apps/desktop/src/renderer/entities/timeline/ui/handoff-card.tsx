@@ -1,7 +1,6 @@
 import type { ApprovalCard } from "@vex/core/chat/cards"
 import type { AnswerInput } from "@vex/core/rules/schema"
 import { errorMessage } from "@vex/core/shared/errors"
-import { cn } from "cn"
 import { useState } from "react"
 
 import { haptic } from "@/shared/lib/haptics"
@@ -63,20 +62,15 @@ export function HandoffCardView({
   }
 
   return (
-    <div className="ml-10">
-      <div
-        className={cn(
-          "grid max-w-xl gap-2.5 rounded-xl border p-3",
-          open ? "border-info/40 bg-info/5" : "opacity-70",
-        )}
-      >
+    <div className="ms-10">
+      <div className="grid max-w-xl gap-2.5 rounded-xl border border-border bg-card p-3">
         <p className="flex items-center gap-2 text-sm font-medium">
           <Icon className="size-4 shrink-0 text-info" aria-hidden="true" />
           {teach ? "Show the bot how" : "Take over the browser"}
         </p>
-        <p className="text-sm whitespace-pre-wrap">{card.detail}</p>
+        <p className="text-md leading-relaxed break-words whitespace-pre-wrap">{card.detail}</p>
         {open ? (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs leading-relaxed text-muted-foreground">
             {teach
               ? "The bot records the pages you open, what you click and what you type. Passwords and codes are hidden."
               : "The bot sees the page when you finish, not what you type."}{" "}
@@ -87,7 +81,7 @@ export function HandoffCardView({
         {open ? (
           <div className="flex flex-wrap gap-2">
             {openBrowser ? (
-              <Button size="sm" disabled={opening} onClick={() => void openTab()}>
+              <Button size="sm" variant="outline" disabled={opening} onClick={() => void openTab()}>
                 <ExternalLink aria-hidden="true" />
                 {opening ? "Opening…" : "Open the browser"}
               </Button>

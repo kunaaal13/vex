@@ -4,12 +4,12 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
 import { cardNeedsUser } from "@vex/core/desk/desk"
-import { botStatus, needsYouCount } from "@vex/core/inbox/inbox"
+import { needsYouCount } from "@vex/core/inbox/inbox"
 import type { InboxItem } from "@vex/core/inbox/schema"
 import { type ReactNode, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { z } from "zod"
 
-import { rosterFace, StatusDot } from "@/entities/bot"
+import { StatusDot } from "@/entities/bot"
 import { greetingName } from "@/features/account-name"
 import { readGreetingContext } from "@/features/contextual-greetings"
 import { useHubActions } from "@/shared/api/hub"
@@ -22,6 +22,7 @@ import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { AmbientBackground } from "@/shared/ui/effects/ambient-background"
 import { ArrowRight } from "@/shared/ui/icons"
+import { SettingsCard } from "@/shared/ui/settings-panel"
 
 import {
   chooseGreeting,
@@ -31,7 +32,7 @@ import {
   roleLine,
 } from "../model/greeting"
 import type { GreetingPeriod } from "../model/greeting"
-import { homeBots } from "../model/home-bots"
+import { homeActivityTime, homeBots, homeConversation } from "../model/home-bots"
 import { homeStart } from "../model/home-start"
 import { HomeComposerDraft, type HomeDraft, VECTOR_PENDING_DRAFT } from "./home-composer-draft"
 
@@ -69,13 +70,13 @@ function HomeGreeting({
   }, [line, setHistory])
 
   return (
-    <h1 className="font-display text-[30px] leading-tight font-medium tracking-[-0.02em] text-balance break-words text-foreground sm:text-[34px]">
+    <h1 className="font-display text-xl leading-snug font-medium break-words text-foreground">
       {formatGreeting(line, name)}
     </h1>
   )
 }
 
-/** "3 things need you": a quiet pill to the Inbox, shown only while something waits. */
+/** The attention summary links to Inbox only while something waits. */
 function NeedsYou({ count }: { count: number }) {
   if (count === 0) return null
 
@@ -84,7 +85,7 @@ function NeedsYou({ count }: { count: number }) {
   return (
     <Link
       to="/inbox"
-      className="group inline-flex h-7 items-center gap-2 justify-self-center rounded-full bg-warning/10 px-3 text-md text-foreground transition-colors hover:bg-warning/16"
+      className="group inline-flex min-h-11 items-center gap-2 justify-self-start rounded-md px-2 text-sm text-foreground transition-colors hover:bg-hover focus-visible:focus-ring"
     >
       <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
       {label}
@@ -97,33 +98,53 @@ function NeedsYou({ count }: { count: number }) {
 }
 
 const SHORTCUT =
-  "flex min-h-12 w-full min-w-0 items-center gap-3 rounded-lg px-3 text-left text-sm text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:focus-ring"
+  "flex min-h-16 w-full min-w-0 items-center gap-3 px-3 py-2 text-start text-sm text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:focus-ring-inset"
 
-/** A bot's face, status and role link back to its chat. */
-function BotShortcut({ bot, inbox }: { bot: Bot; inbox: readonly InboxItem[] }) {
-  const role = roleLine(bot.role)
-  const activity = rosterFace(inbox, bot.id, bot.paused)
+/** A conversation shortcut keeps its preview, status and destination on the same thread. */
+function BotShortcut({ bot, inbox, now }: { bot: Bot; inbox: readonly InboxItem[]; now: number }) {
+  const conversation = homeConversation(bot.id, inbox)
+  const item = conversation?.item
+  const title = item?.threadTitle.trim() || bot.name
+  const preview = item ? roleLine(item.text) : ""
+  const label = conversation?.label ?? (bot.paused ? "Paused" : null)
 
   return (
     <li>
-      <Link
-        to="/bots/$botId"
-        params={{ botId: bot.id }}
-        title={role ? `${bot.name} — ${role}` : bot.name}
-        className={SHORTCUT}
-      >
-        <span className="relative shrink-0">
-          <BotAvatar avatar={bot.avatar} size={32} />
-          <StatusDot
-            status={activity === "error" ? "failed" : botStatus(inbox, bot.id)}
-            className="ring-app-content"
-          />
-        </span>
-        <span className="max-w-40 shrink-0 truncate text-sm font-medium text-foreground">
-          {bot.name}
-        </span>
-        {role ? <span className="hidden min-w-0 truncate sm:inline">{role}</span> : null}
-      </Link>
+      <SettingsCard className="rounded-xl">
+        <Link
+          to="/bots/$botId"
+          params={{ botId: bot.id }}
+          search={{ thread: item?.threadId }}
+          title={item ? `${title} — ${bot.name}` : bot.name}
+          className={SHORTCUT}
+        >
+          <span aria-hidden="true" className="relative shrink-0">
+            <BotAvatar avatar={bot.avatar} size={32} />
+            <StatusDot status={conversation?.status ?? null} className="ring-app-content" />
+          </span>
+          <span className="grid min-w-0 flex-1 gap-0.5">
+            <span className="truncate text-sm font-medium text-foreground">{title}</span>
+            {item ? (
+              <span className="truncate text-xs">
+                <span>{bot.name}</span>
+                {preview ? <span> · {preview}</span> : null}
+              </span>
+            ) : null}
+          </span>
+          <span className="grid shrink-0 justify-items-end gap-0.5 text-2xs">
+            {item ? (
+              <time
+                dateTime={new Date(item.at).toISOString()}
+                title={new Date(item.at).toLocaleString()}
+                className="tabular-nums"
+              >
+                {homeActivityTime(item.at, now)}
+              </time>
+            ) : null}
+            {label ? <span>{label}</span> : null}
+          </span>
+        </Link>
+      </SettingsCard>
     </li>
   )
 }
@@ -136,17 +157,16 @@ export function BotShortcuts({
   bots: readonly Bot[]
   inbox: readonly InboxItem[]
 }) {
+  const now = useNow(60_000)
+
   if (bots.length === 0) return null
 
   return (
-    <nav
-      aria-label="Your bots"
-      className="mx-auto grid w-fit max-w-full grid-cols-[minmax(0,1fr)] gap-1"
-    >
-      <h2 className="px-2 text-xs text-muted-foreground">Jump back in</h2>
-      <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
+    <nav aria-label="Your bots" className="grid min-w-0 gap-3">
+      <h2 className="text-sm font-medium text-foreground">Jump back in</h2>
+      <ul className="grid gap-3">
         {bots.slice(0, 3).map((bot) => (
-          <BotShortcut key={bot.id} bot={bot} inbox={inbox} />
+          <BotShortcut key={bot.id} bot={bot} inbox={inbox} now={now} />
         ))}
       </ul>
     </nav>
@@ -164,7 +184,7 @@ function StartBlock({
   children: ReactNode
 }) {
   return (
-    <div className="grid justify-items-center gap-2 text-center">
+    <div className="grid justify-items-start gap-2">
       <h2 className="text-md font-medium text-foreground">{title}</h2>
       <p className="max-w-sm text-md text-balance text-muted-foreground">{line}</p>
       <div className="mt-1">{children}</div>
@@ -231,14 +251,10 @@ export function HomePage({ user }: { user: SessionUser }) {
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
       <AmbientBackground dotMask="[mask-image:radial-gradient(ellipse_75%_65%_at_50%_42%,#000_30%,transparent_78%)]" />
-      <div className="relative mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 sm:px-6">
-        {/* Bottom padding lifts the greeting and box a little above the middle. */}
-        <section
-          aria-label={vector ? "Ask Vector" : "Home"}
-          className="grid flex-1 content-center gap-7 pt-12 pb-[max(3rem,10vh)]"
-        >
-          <NeedsYou count={needsYou} />
-          <div className="min-w-0 text-center">
+      <div className="relative mx-auto my-auto w-full max-w-3xl shrink-0 px-4 py-12 sm:px-6 sm:py-16">
+        <section aria-label={vector ? "Ask Vector" : "Home"} className="grid min-w-0 gap-6">
+          <header className="grid min-w-0 gap-1">
+            <p className="text-xs text-muted-foreground">Home</p>
             <HomeGreeting
               key={`${userId}:${period}`}
               name={name}
@@ -246,7 +262,7 @@ export function HomePage({ user }: { user: SessionUser }) {
               hour={hour}
               period={period}
             />
-          </div>
+          </header>
           {showDraft ? <HomeComposerDraft draft={pendingDraft} /> : null}
           {vector ? (
             <Suspense fallback={null}>
@@ -276,6 +292,7 @@ export function HomePage({ user }: { user: SessionUser }) {
               </Button>
             </StartBlock>
           ) : null}
+          <NeedsYou count={needsYou} />
           {yours ? <BotShortcuts bots={yours} inbox={inboxItems} /> : null}
         </section>
       </div>

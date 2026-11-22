@@ -452,7 +452,7 @@ export function LogoTile({
   return (
     <span
       className={cn(
-        "inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-border/60 bg-background [&>svg]:size-5 [&>img]:size-5",
+        "inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-secondary [&>svg]:size-4 [&>img]:size-4",
         className,
       )}
     >

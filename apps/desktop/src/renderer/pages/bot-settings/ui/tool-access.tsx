@@ -35,26 +35,23 @@ import { Switch } from "@/shared/ui/switch"
 
 const FILTER_FROM = 8
 
-const VERDICT_META: Record<
-  PermissionVerdict,
-  { label: string; variant: "success" | "info" | "warning" | "error" }
-> = {
-  allow: { label: "Allowed", variant: "success" },
-  ask: { label: "Asked first", variant: "info" },
-  deny_with_alternative: { label: "Picked safer step", variant: "warning" },
-  hard_block: { label: "Blocked", variant: "error" },
-}
+const VERDICT_LABEL = {
+  allow: "Allowed",
+  ask: "Asked first",
+  deny_with_alternative: "Picked safer step",
+  hard_block: "Blocked",
+} satisfies Record<PermissionVerdict, string>
 
 function verdictIcon(verdict: PermissionVerdict) {
   switch (verdict) {
     case "allow":
-      return <CircleCheck className="text-success" aria-hidden="true" />
+      return <CircleCheck className="text-muted-foreground" aria-hidden="true" />
     case "ask":
-      return <ShieldQuestion className="text-info" aria-hidden="true" />
+      return <ShieldQuestion className="text-muted-foreground" aria-hidden="true" />
     case "deny_with_alternative":
-      return <TriangleAlert className="text-warning-text" aria-hidden="true" />
+      return <TriangleAlert className="text-muted-foreground" aria-hidden="true" />
     default:
-      return <ShieldAlert className="text-destructive" aria-hidden="true" />
+      return <ShieldAlert className="text-muted-foreground" aria-hidden="true" />
   }
 }
 
@@ -109,7 +106,7 @@ function ServerTools({
   const onCount = tools.filter((tool) => isOn(tool.name)).length
 
   return (
-    <div className="mt-2.5 ml-11 rounded-lg border border-border bg-background/40">
+    <div className="mt-3 border-t border-border pt-1 sm:ms-11">
       <button
         type="button"
         aria-expanded={open}
@@ -117,7 +114,7 @@ function ServerTools({
         className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:focus-ring"
       >
         <ChevronRight
-          className={cn("size-3.5 transition-transform", open && "rotate-90")}
+          className={cn("size-3.5 motion-safe:transition-transform", open && "rotate-90")}
           aria-hidden="true"
         />
         <span className="flex-1">Customize actions</span>
@@ -143,7 +140,7 @@ function ServerTools({
               />
             </div>
           ) : null}
-          <ul className="max-h-72 divide-y divide-border overflow-y-auto">
+          <ul className="max-h-72 divide-y divide-border overflow-y-auto overscroll-contain">
             {shown.map((tool) => {
               const on = isOn(tool.name)
 
@@ -244,7 +241,7 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
         action={
           <Link
             to="/settings/mcp"
-            className="text-xs text-muted-foreground transition-colors hover:text-foreground"
+            className="text-xs text-muted-foreground underline decoration-foreground/25 underline-offset-4 transition-colors hover:text-foreground focus-visible:focus-ring"
           >
             Manage apps
           </Link>
@@ -347,7 +344,7 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
         ) : (
           <SettingsCard>
             {recentAudits.slice(0, 15).map((entry) => {
-              const meta = VERDICT_META[entry.verdict]
+              const label = VERDICT_LABEL[entry.verdict]
 
               return (
                 <SettingsRow
@@ -363,8 +360,8 @@ export function ToolAccess({ userId, bot }: { userId: string; bot: Bot }) {
                         </span>
                       ) : null}
                       <span className="flex flex-wrap items-center gap-1.5">
-                        <Badge variant={meta.variant} size="sm">
-                          {meta.label}
+                        <Badge variant="secondary" size="sm">
+                          {label}
                         </Badge>
                         <span className="text-2xs text-muted-foreground">
                           {formatAuditTime(entry.createdAt)}

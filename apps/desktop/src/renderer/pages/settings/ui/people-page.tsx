@@ -56,10 +56,10 @@ function PersonRow({
       logo={<>{(person.name || person.email).slice(0, 1)}</>}
       logoShape="round"
       title={
-        <span className="flex items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2">
           {person.name || person.email}
           {person.role && person.role !== "member" ? (
-            <span className="rounded bg-secondary px-1.5 py-0.5 text-3xs font-medium text-muted-foreground capitalize">
+            <span className="rounded bg-secondary px-1.5 py-0.5 text-2xs font-medium text-muted-foreground capitalize">
               {person.role}
             </span>
           ) : null}
@@ -68,8 +68,8 @@ function PersonRow({
       }
       description={person.email}
       status={
-        <SettingsStatus tone={person.disabled ? "muted" : "success"}>
-          {person.disabled ? "Paused" : "Active"} · {usage}
+        <SettingsStatus>
+          {person.disabled ? "Paused" : "Active"} · <span className="tabular-nums">{usage}</span>
           {over ? " · at the limit" : ""}
         </SettingsStatus>
       }
@@ -130,7 +130,7 @@ export function PeoplePage({ userId }: { userId: string }) {
     <>
       <SettingsHeader
         title="People"
-        description="Everyone in this workspace, their recent activity, what they used this month, and their monthly limits."
+        description="Manage workspace access and monthly usage limits."
       />
       <SettingsSection title="Invite someone">
         <SettingsCard>

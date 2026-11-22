@@ -11,7 +11,7 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground [a&]:hover:bg-primary/90",
+        default: "bg-accent text-accent-foreground [a&]:hover:bg-hover",
         secondary: "bg-secondary text-secondary-foreground [a&]:hover:bg-secondary/90",
         outline: "border-border bg-popover text-foreground [a&]:hover:bg-hover",
         ghost: "text-muted-foreground [a&]:hover:bg-hover",

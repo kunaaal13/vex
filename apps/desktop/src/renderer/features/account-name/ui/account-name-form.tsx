@@ -51,6 +51,7 @@ export function AccountNameForm({
       <div className="flex gap-2">
         <Input
           id={fieldId}
+          className="min-w-0 text-base sm:text-md"
           name="name"
           autoComplete="name"
           value={name}

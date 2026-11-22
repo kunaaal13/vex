@@ -49,7 +49,12 @@ test("boot ignores old cached tokens and uses the new cache", () => {
   expect(painted.has("--background")).toBe(false)
   expect(values.has("vex-theme-variables-v3")).toBe(false)
 
-  values.set("vex-theme-variables-v4", JSON.stringify({ light: { "--background": "#123456" } }))
+  values.set("vex-theme-variables-v4", JSON.stringify({ light: { "--primary": "red" } }))
+  runInNewContext(source, context)
+  expect(painted.has("--primary")).toBe(false)
+  expect(values.has("vex-theme-variables-v4")).toBe(false)
+
+  values.set("vex-theme-variables-v5", JSON.stringify({ light: { "--background": "#123456" } }))
   runInNewContext(source, context)
   expect(painted.get("--background")).toBe("#123456")
 })
@@ -76,7 +81,7 @@ test("runtime clears old boot tokens, keeps unrelated inline styles and refreshe
   expect(style.getPropertyValue("--info-on-fill")).toBe("")
   expect(style.getPropertyValue("--background")).toBe("")
   expect(style.getPropertyValue("--unrelated")).toBe("kept")
-  expect(JSON.parse(window.localStorage.getItem("vex-theme-variables-v4") ?? "null")).toEqual({
+  expect(JSON.parse(window.localStorage.getItem("vex-theme-variables-v5") ?? "null")).toEqual({
     light: null,
     dark: null,
   })

@@ -6,7 +6,7 @@ import { useState } from "react"
 import { Sidebar, SidebarMenuButton, SidebarProvider } from "@/shared/ui/sidebar"
 import { renderPage } from "@/tests/app-harness"
 
-import { RAIL } from "./sidebar-rows"
+import { ACTIVE_ROW, NAV_ROW, RAIL } from "./sidebar-rows"
 
 afterEach(cleanup)
 
@@ -44,4 +44,36 @@ test("a collapsing rail keeps the same named row and fades its label in place", 
   expect(view.getByRole("link", { name: "Home" })).toBe(row)
   expect(row.firstElementChild?.textContent).toBe("Icon")
   expect(row.lastElementChild?.textContent).toBe("Home")
+})
+
+function CompactNavigation() {
+  return (
+    <SidebarProvider>
+      <SidebarMenuButton className={NAV_ROW} isActive render={HOME_LINK}>
+        <span aria-hidden="true">Icon</span>
+        <span>Home</span>
+      </SidebarMenuButton>
+    </SidebarProvider>
+  )
+}
+
+test("navigation density overrides shared defaults without losing touch targets or neutral selection", async () => {
+  const view = await renderPage(CompactNavigation)
+  const row = view.getByRole("link", { name: "Home" })
+
+  for (const utility of [
+    "h-8",
+    "gap-2",
+    "rounded-md",
+    "text-[13px]/4",
+    "pointer-coarse:min-h-11",
+    "data-active:before:bg-sidebar-selected",
+  ]) {
+    expect(row.className.split(" ")).toContain(utility)
+  }
+
+  expect(row.className.split(" ")).not.toContain("rounded-lg")
+  expect(row.className.split(" ")).not.toContain("text-[13.5px]/4")
+  expect(row.getAttribute("data-active")).toBe("true")
+  expect(ACTIVE_ROW.className).toBe("font-medium text-foreground")
 })

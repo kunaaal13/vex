@@ -2,6 +2,8 @@ import { lazy, Suspense } from "react"
 
 import { apiOrigin, desktopBridge } from "@/shared/lib/desktop"
 import { Button } from "@/shared/ui/button"
+import { Delayed } from "@/shared/ui/delayed"
+import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
 
 import { SettingsHeader } from "./settings-layout"
 
@@ -15,20 +17,36 @@ export function SecurityPage() {
     <>
       <SettingsHeader title="Security" />
       {desktop ? (
-        <Button
-          render={
-            <a
-              href={`${apiOrigin()}/settings/security`}
-              target="_blank"
-              rel="noreferrer"
-              aria-label="Open security settings"
+        <SettingsSection title="Account access">
+          <SettingsCard>
+            <SettingsRow
+              title="Sign-in security"
+              description="Manage your account security in your browser."
+              control={
+                <Button
+                  render={
+                    <a
+                      href={`${apiOrigin()}/settings/security`}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label="Open security settings"
+                    />
+                  }
+                >
+                  Open security settings
+                </Button>
+              }
             />
+          </SettingsCard>
+        </SettingsSection>
+      ) : (
+        <Suspense
+          fallback={
+            <Delayed>
+              <p className="text-sm text-muted-foreground">Loading security settings…</p>
+            </Delayed>
           }
         >
-          Open security settings
-        </Button>
-      ) : (
-        <Suspense fallback={<p>Loading security settings…</p>}>
           <SecurityWidget />
         </Suspense>
       )}

@@ -6,8 +6,8 @@ import { type BackgroundStyle, useBackgroundStyle } from "@/shared/hooks/use-bac
 import { AmbientDots } from "./ambient-dots"
 
 /**
- * The ambient texture behind Home and empty chats: none, the dot matrix field, or the dithered
- * artwork. It draws in the theme's own ink at a tokenised strength, so a preset tints its own
+ * The ambient texture behind Home and empty chats: none, the dot matrix field, dithered artwork
+ * or a static grain. It draws in the theme's own ink at a tokenised strength, so a preset tints its own
  * background and the layer fades out before it reaches anything anyone has to read.
  */
 export function AmbientBackground({ dotMask }: { dotMask: string }) {
@@ -35,10 +35,14 @@ export function AmbientTexture({
       {hasShownDots ? (
         <AmbientDots enabled={style === "dots"} className={cn(dotMask, className)} />
       ) : null}
-      {style === "dither" ? (
+      {style === "dither" || style === "grain" ? (
         <div
           aria-hidden="true"
-          className={cn("ambient-texture pointer-events-none absolute inset-0", className)}
+          className={cn(
+            "ambient-texture pointer-events-none absolute inset-0",
+            style === "grain" && "ambient-grain",
+            className,
+          )}
         />
       ) : null}
     </>
@@ -58,8 +62,17 @@ export function TextureSample({
 }) {
   if (style === "plain") return null
 
-  if (style === "dither")
-    return <div aria-hidden="true" className={cn("ambient-texture absolute inset-0", className)} />
+  if (style === "dither" || style === "grain")
+    return (
+      <div
+        aria-hidden="true"
+        className={cn(
+          "ambient-texture absolute inset-0",
+          style === "grain" && "ambient-grain",
+          className,
+        )}
+      />
+    )
 
   return (
     <div aria-hidden="true" className={cn("ambient-dot-preview absolute inset-0", className)} />

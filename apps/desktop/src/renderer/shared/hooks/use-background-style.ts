@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react"
 import { z } from "zod"
 
 /** The ambient texture behind Home and empty chats. Dot matrix is Vex's own. */
-export const BACKGROUND_STYLES = ["plain", "dots", "dither"] as const
+export const BACKGROUND_STYLES = ["plain", "dots", "dither", "grain"] as const
 
 export type BackgroundStyle = (typeof BACKGROUND_STYLES)[number]
 
@@ -11,6 +11,7 @@ export const BACKGROUND_STYLE_NAMES: Record<BackgroundStyle, string> = {
   plain: "Plain",
   dots: "Dot matrix",
   dither: "Dither",
+  grain: "Grain",
 }
 
 const DEFAULT_STYLE: BackgroundStyle = "dots"

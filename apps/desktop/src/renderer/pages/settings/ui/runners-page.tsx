@@ -26,7 +26,12 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
 import { Check, Copy, Laptop, MoreHorizontal, Plus } from "@/shared/ui/icons"
-import { SettingsEmptyState, SettingsList, SettingsStatus } from "@/shared/ui/settings-panel"
+import {
+  SettingsEmptyState,
+  SettingsList,
+  SettingsRow,
+  SettingsStatus,
+} from "@/shared/ui/settings-panel"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { SettingsHeader } from "./settings-layout"
@@ -166,39 +171,45 @@ export function RunnersPage() {
         <ThisComputerCard runner={desktop.runner} status={desktop.status} />
         {cloudState !== "unavailable" || cloudBusy ? (
           <SettingsList>
-            <li className="flex min-h-14 flex-wrap items-center gap-3 p-4">
-              <Laptop aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-              <span className="grid min-w-0 flex-1 gap-0.5">
-                <span className="font-medium">Vex cloud computer</span>
-                <span className="text-xs text-muted-foreground">
-                  {cloudRunner ? detailLine(cloudRunner) : "One computer for all your bots"}
-                </span>
-              </span>
-              {cloudState === "ready" ? (
-                <SettingsStatus tone={cloudRunner?.online ? "success" : "muted"}>
-                  {cloudRunner?.online ? "Online" : "Starts on demand"}
-                </SettingsStatus>
-              ) : null}
-              {cloudState === "available" || cloudState === "setting-up" ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={cloudBusy}
-                  onClick={() => provisionCloud.mutate()}
-                >
-                  {cloudState === "setting-up" ? "Continue setup" : "Set up"}
-                </Button>
-              ) : null}
-              {cloudRunnerId ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={cloudBusy}
-                  onClick={() => void onRemoveCloud()}
-                >
-                  {cloudState === "removing" ? "Continue removal" : "Remove"}
-                </Button>
-              ) : null}
+            <li>
+              <SettingsRow
+                icon={<Laptop aria-hidden="true" />}
+                title="Vex cloud computer"
+                description={
+                  cloudRunner ? detailLine(cloudRunner) : "One computer for all your bots"
+                }
+                status={
+                  cloudState === "ready" ? (
+                    <SettingsStatus>
+                      {cloudRunner?.online ? "Online" : "Starts on demand"}
+                    </SettingsStatus>
+                  ) : null
+                }
+                control={
+                  <>
+                    {cloudState === "available" || cloudState === "setting-up" ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={cloudBusy}
+                        onClick={() => provisionCloud.mutate()}
+                      >
+                        {cloudState === "setting-up" ? "Continue setup" : "Set up"}
+                      </Button>
+                    ) : null}
+                    {cloudRunnerId ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={cloudBusy}
+                        onClick={() => void onRemoveCloud()}
+                      >
+                        {cloudState === "removing" ? "Continue removal" : "Remove"}
+                      </Button>
+                    ) : null}
+                  </>
+                }
+              />
             </li>
           </SettingsList>
         ) : null}
@@ -210,34 +221,37 @@ export function RunnersPage() {
         {pairedRunners && pairedRunners.length > 0 ? (
           <SettingsList>
             {pairedRunners.map((runner) => (
-              <li
-                key={runner.id}
-                className="flex min-h-14 items-center gap-3 p-4 text-md transition-colors hover:bg-hover"
-              >
-                <Laptop aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                <span className="grid min-w-0 flex-1 gap-0.5">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="truncate font-medium">{runner.name}</span>
-                    {runner.id === thisComputerId ? (
-                      <Badge variant="secondary">This computer</Badge>
-                    ) : null}
-                  </span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {detailLine(runner)}
-                  </span>
-                </span>
-                <SettingsStatus tone={runner.online ? "success" : "muted"}>
-                  {runner.online ? "Online" : "Offline"}
-                </SettingsStatus>
-                {runner.outdated ? (
-                  <SettingsStatus tone="warning">Update needed</SettingsStatus>
-                ) : null}
-                <RunnerMenu
-                  name={runner.name}
-                  busy={deletion.isPending || uninstalling.isPending}
-                  onRemove={() => void onDelete(runner)}
-                  canUninstall={runner.online && runner.capabilities.includes("uninstall-service")}
-                  onUninstall={() => void onUninstall(runner)}
+              <li key={runner.id}>
+                <SettingsRow
+                  icon={<Laptop aria-hidden="true" />}
+                  title={
+                    <span className="flex flex-wrap items-center gap-2">
+                      {runner.name}
+                      {runner.id === thisComputerId ? (
+                        <Badge variant="secondary">This computer</Badge>
+                      ) : null}
+                    </span>
+                  }
+                  description={detailLine(runner)}
+                  status={
+                    <span className="flex flex-wrap items-center gap-3">
+                      <SettingsStatus>{runner.online ? "Online" : "Offline"}</SettingsStatus>
+                      {runner.outdated ? (
+                        <SettingsStatus tone="warning">Update needed</SettingsStatus>
+                      ) : null}
+                    </span>
+                  }
+                  control={
+                    <RunnerMenu
+                      name={runner.name}
+                      busy={deletion.isPending || uninstalling.isPending}
+                      onRemove={() => void onDelete(runner)}
+                      canUninstall={
+                        runner.online && runner.capabilities.includes("uninstall-service")
+                      }
+                      onUninstall={() => void onUninstall(runner)}
+                    />
+                  }
                 />
               </li>
             ))}
@@ -370,7 +384,7 @@ function PairDialog({
         <output className="flex items-center gap-2 text-xs text-muted-foreground">
           {online ? (
             <>
-              <Check className="size-3.5 text-success" aria-hidden="true" /> Computer online.
+              <Check className="size-3.5" aria-hidden="true" /> Computer online.
             </>
           ) : (
             "Waiting for the computer to connect."

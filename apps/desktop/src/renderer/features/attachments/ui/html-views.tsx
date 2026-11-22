@@ -220,7 +220,7 @@ function ViewFullScreen({
             <button
               type="button"
               onClick={() => setZoom(1)}
-              className="h-6 min-w-11 cursor-pointer rounded-sm text-xs tabular-nums hover:bg-hover hover:text-foreground"
+              className="h-6 min-w-11 cursor-pointer rounded-sm text-xs tabular-nums hover:bg-hover hover:text-foreground focus-visible:focus-ring pointer-coarse:min-h-11"
             >
               {Math.round(zoom * 100)}%
             </button>
@@ -235,11 +235,11 @@ function ViewFullScreen({
           </ToolButton>
         </div>
         {/* The view on a dotted canvas, in a card at reading width, centred. */}
-        <div className="min-h-0 flex-1 overflow-auto bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-size-[16px_16px]">
+        <div className="min-h-0 flex-1 overflow-auto overscroll-contain bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-size-[16px_16px]">
           <div className="mx-auto w-full max-w-4xl px-6 py-10">
             {/* The frame lays out at 1/zoom of the card and is scaled back up to fill it. */}
             <div
-              className="overflow-hidden rounded-xl border bg-background p-4 shadow-lg"
+              className="overflow-hidden rounded-xl border bg-background p-4"
               style={{ height: height * zoom + 32 }}
             >
               {open ? (
@@ -286,7 +286,7 @@ function HtmlViewFrame({ view }: { view: HtmlView }) {
           height === null ? "opacity-0" : "opacity-100",
         )}
       />
-      <div className="absolute top-1 right-0 flex items-center gap-0.5 rounded-lg border bg-popover/90 p-0.5 opacity-0 shadow-xs backdrop-blur-sm transition-opacity duration-150 group-hover/view:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+      <div className="absolute top-1 right-0 flex items-center gap-0.5 rounded-lg border bg-popover p-0.5 opacity-0 shadow-control transition-opacity duration-150 group-hover/view:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
         <ToolButton label="Full screen" onClick={() => setFullScreen(true)}>
           <Maximize2 aria-hidden="true" />
         </ToolButton>

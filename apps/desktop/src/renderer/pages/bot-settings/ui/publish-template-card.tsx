@@ -109,8 +109,8 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
   if (publication.isPending) return null
 
   return (
-    <div className="grid gap-12">
-      <div className="grid gap-8">
+    <div className="grid gap-8">
+      <div className="grid gap-4">
         <form
           key={bot.id}
           onSubmit={(event) => {
@@ -155,7 +155,7 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
                   label="Tagline"
                   maxLength={120}
                   required
-                  placeholder="One line on what it does"
+                  placeholder="Turn meeting notes into clear next steps"
                 />
               )}
             </form.AppField>
@@ -169,7 +169,7 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
                   rows={4}
                   maxLength={2000}
                   required
-                  placeholder="What it does, what to give it, what comes back"
+                  placeholder="Share meeting notes to get a summary, decisions and follow-up tasks."
                 />
               )}
             </form.AppField>
@@ -184,7 +184,7 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
                       name={field.name}
                       aria-label={`Starter prompt ${slot + 1}`}
                       maxLength={300}
-                      placeholder="An example first message"
+                      placeholder="Summarise these meeting notes"
                       value={field.state.value}
                       onBlur={field.handleBlur}
                       onChange={(event) => field.handleChange(event.target.value)}
@@ -194,14 +194,14 @@ export function PublishTemplateCard({ bot }: { bot: Bot }) {
               ))}
             </fieldset>
             {error ? <p className="text-md text-destructive">{error}</p> : null}
-            <Button type="submit" size="lg" className="w-full" disabled={saving}>
+            <Button type="submit" className="justify-self-start" disabled={saving}>
               {submitLabel(saving, published !== null)}
             </Button>
           </fieldset>
         </form>
-        <p className="text-center text-md text-muted-foreground">
+        <p className="text-md text-muted-foreground">
           <Link to="/bots/gallery" className={QUIET_LINK}>
-            See it in the gallery
+            Open template gallery
           </Link>
         </p>
       </div>

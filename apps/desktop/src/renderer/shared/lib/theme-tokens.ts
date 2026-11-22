@@ -49,22 +49,21 @@ export type ThemeColors = Record<ThemeVariant, VariantTheme>
 /**
  * Vex's own colours, mirroring the defaults in index.css.
  *
- * One accent, and it is silver. No hue means anything on its own: state is carried by brightness,
- * shape and words. The neutral ramp sits at hue 240 with zero saturation, so the greys read cool
- * and metallic rather than muddy. This is the look the design system was built around; the orange
- * that shipped before it lives on as the `vex-orange` preset.
+ * Midnight neutrals with a restrained lime action accent. Selection remains a neutral wash;
+ * semantic states keep their own labels and hues. Presets and custom colours use this same
+ * derivation, including the texture ink and accessible on-fill text.
  */
 const VEX_COLORS: Record<ThemeVariant, ChromeTheme> = {
   light: {
-    accent: "#8a8a8f",
+    accent: "#727b00",
     surface: "#f7f7f7",
     ink: "#2e2e2e",
     contrast: 0,
     semanticColors: { diffAdded: "#176a30", diffRemoved: "#b42318", skill: "#a07c10" },
   },
   dark: {
-    accent: "#c8c8cc",
-    surface: "#0a0a0a",
+    accent: "#e4f222",
+    surface: "#08090a",
     ink: "#f2f2f2",
     contrast: 0,
     semanticColors: { diffAdded: "#3fb950", diffRemoved: "#f2706b", skill: "#e8c547" },
@@ -504,8 +503,8 @@ export function deriveVariables(colors: ChromeTheme, variant: ThemeVariant) {
     "--muted-foreground": textSecondary,
 
     // Actions.
-    "--primary": foreground,
-    "--primary-foreground": colors.surface,
+    "--primary": colors.accent,
+    "--primary-foreground": onFill(parseHex(colors.accent)),
     "--destructive": destructive,
     "--destructive-foreground": onFill(parseHex(destructive)),
 

@@ -104,7 +104,7 @@ export function Slider({
       )}
     >
       <SliderPrimitive.Control
-        className="flex w-full cursor-grab items-center py-0.5 group-data-pressed/slider:cursor-grabbing data-disabled:cursor-not-allowed"
+        className="flex w-full cursor-grab items-center py-0.5 group-data-pressed/slider:cursor-grabbing data-disabled:cursor-not-allowed pointer-coarse:min-h-11"
         onPointerDown={(event) => {
           if (!disabled && event.button === 0) setPressed(true)
         }}

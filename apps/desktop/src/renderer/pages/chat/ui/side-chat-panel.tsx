@@ -70,9 +70,9 @@ function SidePanelFrame({
     <aside
       ref={root}
       aria-label="Side chat"
-      className="my-3 mr-3 flex w-[min(28rem,42vw)] shrink-0 animate-in flex-col overflow-hidden rounded-2xl border border-border-light bg-app-content shadow-xl duration-200 fade-in slide-in-from-right-4"
+      className="my-3 mr-3 flex w-[min(28rem,42vw)] shrink-0 flex-col overflow-hidden rounded-xl border border-border-light bg-app-content motion-safe:animate-in motion-safe:duration-200 motion-safe:fade-in motion-safe:slide-in-from-right-4"
     >
-      <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border-light pr-2 pl-4">
+      <header className="flex h-10 shrink-0 items-center gap-1.5 border-b border-border-light pr-2 pl-4">
         <SideChat className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h2>
         {actions}
@@ -163,7 +163,7 @@ function NewSideChat({
     <SidePanelFrame title="Side chat" onClose={onClose}>
       <div className="grid flex-1 place-content-center gap-2 p-8 text-center">
         <SideChat className="mx-auto size-6 text-muted-foreground" aria-hidden="true" />
-        <p className="text-md font-medium">Ask something on the side</p>
+        <p className="text-sm font-medium">Ask something on the side</p>
         <p className="text-sm text-pretty text-muted-foreground">
           The side chat knows this chat so far. This chat keeps going; bring back what you learn
           when you are done.
@@ -274,10 +274,10 @@ function OpenSideChat({
     >
       <section
         ref={scroller}
-        className="min-h-0 flex-1 overflow-y-auto [&:has([data-transcript-windowed])]:[overflow-anchor:none]"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain [&:has([data-transcript-windowed])]:[overflow-anchor:none]"
         aria-label="Side conversation"
       >
-        <div ref={content} className="grid grid-cols-1 gap-5 px-4 py-5">
+        <div ref={content} className="grid grid-cols-1 gap-3 px-4 py-4">
           <p className="text-center text-2xs text-muted-foreground">
             Knows “{parentTitle}” up to here
           </p>

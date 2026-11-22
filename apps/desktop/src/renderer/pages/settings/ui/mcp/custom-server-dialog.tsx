@@ -60,7 +60,7 @@ export function CustomServerDialog({
         }
       }}
     >
-      <DialogContent>
+      <DialogContent className="overscroll-contain">
         <DialogHeader>
           <DialogTitle>{draft?.name ? `Connect ${draft.name}` : "Custom connector"}</DialogTitle>
           <DialogDescription>
@@ -131,7 +131,7 @@ export function CustomServerDialog({
             )}
           </form.AppField>
           {draft?.tokenHint ? (
-            <p className="text-xs text-muted-foreground">{draft.tokenHint}</p>
+            <p className="text-xs leading-relaxed text-muted-foreground">{draft.tokenHint}</p>
           ) : null}
           <DialogFooter>
             <Button type="submit" disabled={connecting}>

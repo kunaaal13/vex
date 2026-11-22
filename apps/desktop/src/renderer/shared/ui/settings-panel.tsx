@@ -24,8 +24,8 @@ export function SectionHeading({
   action?: ReactNode
 }) {
   return (
-    <div className="flex min-h-7 items-center justify-between gap-2">
-      <div className="min-w-0 space-y-0.5">
+    <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
+      <div className="min-w-0 flex-1 space-y-0.5">
         <h2
           className={cn(
             "flex items-center gap-2 text-sm font-medium",
@@ -42,7 +42,9 @@ export function SectionHeading({
         </h2>
         {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
       </div>
-      {action ? <div className="flex items-center gap-1.5">{action}</div> : null}
+      {action ? (
+        <div className="flex max-w-full flex-wrap items-center gap-1.5">{action}</div>
+      ) : null}
     </div>
   )
 }
@@ -93,7 +95,7 @@ export function SettingsCard({
   return (
     <div
       className={cn(
-        "divide-y divide-border overflow-hidden rounded-lg border bg-card",
+        "divide-y divide-border overflow-hidden rounded-xl border bg-card",
         tone === "warning" ? "border-warning/20" : "border-border",
         className,
       )}
@@ -158,14 +160,14 @@ export function SettingsRow({
   className?: string
 }) {
   return (
-    <div className={cn("p-4", className)}>
+    <div className={cn("px-3 py-3", className)}>
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 flex-1 items-start gap-3">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
           <RowMark icon={icon} logo={logo} logoShape={logoShape} />
           <div className="min-w-0 flex-1 space-y-0.5">
             <h3 className="text-md font-medium break-words text-foreground">{title}</h3>
             {description ? (
-              <ExpandableText className="text-md text-muted-foreground">
+              <ExpandableText className="text-xs leading-relaxed text-muted-foreground">
                 {description}
               </ExpandableText>
             ) : null}
@@ -173,7 +175,7 @@ export function SettingsRow({
           </div>
         </div>
         {control ? (
-          <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
+          <div className="flex w-full min-w-0 shrink-0 flex-wrap items-center gap-2 sm:w-auto sm:max-w-1/2 sm:justify-end">
             {control}
           </div>
         ) : null}
@@ -198,7 +200,7 @@ function RowMark({
   if (!icon) return null
 
   return (
-    <span className="flex h-5 w-4 shrink-0 items-center justify-center text-muted-foreground">
+    <span className="flex h-5 w-4 shrink-0 items-center justify-center text-muted-foreground [&>svg]:size-4">
       {icon}
     </span>
   )

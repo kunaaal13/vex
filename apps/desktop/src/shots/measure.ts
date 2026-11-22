@@ -5,6 +5,9 @@
  * Both are plain JavaScript strings with no template literals, so they read as one block.
  */
 
+/** Full visible text for assertions; sidebar content must not truncate a page's own state. */
+export const PAGE_TEXT = 'document.body.innerText.replace(/\\s+/g, " ").trim()'
+
 /**
  * Measures the document's overflow, its content column and gutters, every clipped box, every text
  * colour pair against its background, and the boxes of the controls a person aims at.
@@ -442,7 +445,8 @@ export const MEASURE = `(() => {
     ink: inkBoxes,
     boxes,
     styles,
-    text: document.body.innerText.replace(/\\s+/g, " ").trim().slice(0, 200),
+    // Assertions need page content even when a long sidebar precedes it.
+    text: ${PAGE_TEXT},
   }
 })()`
 

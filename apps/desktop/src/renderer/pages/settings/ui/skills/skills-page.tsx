@@ -75,7 +75,7 @@ export function SkillsPage() {
     <>
       <SettingsHeader
         title="Skills"
-        description="Instructions bots load when a task matches. A skill switched on for every bot is in every chat."
+        description="Instructions bots load when a task matches. Switch a skill on to include it in every chat."
         action={
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button />}>
@@ -124,8 +124,8 @@ export function SkillsPage() {
             ))}
           </SettingsCard>
         ) : null}
-        <p className="flex items-center gap-1.5 px-1 pt-1 text-xs text-muted-foreground">
-          <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
+        <p className="flex items-start gap-1.5 pt-2 text-xs leading-relaxed text-muted-foreground">
+          <Sparkles className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           Ask any bot to “turn this into a skill”; it drafts one and asks before saving.
         </p>
       </SettingsSection>

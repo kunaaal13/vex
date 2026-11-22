@@ -5,6 +5,7 @@ import { z } from "zod"
 import { Button } from "@/shared/ui/button"
 import { UserPlus } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
+import { Label } from "@/shared/ui/label"
 
 const InviteResponse = z.object({ email: z.string() })
 
@@ -58,9 +59,11 @@ export function InviteLink() {
           void send()
         }}
       >
-        <div className="flex gap-2">
+        <Label htmlFor="invite-email">Email address</Label>
+        <div className="flex flex-wrap gap-2">
           <Input
-            aria-label="Email address"
+            id="invite-email"
+            className="min-w-0 flex-1 basis-48"
             type="email"
             autoComplete="email"
             placeholder="name@company.com"

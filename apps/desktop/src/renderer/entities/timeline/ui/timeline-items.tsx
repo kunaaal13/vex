@@ -60,12 +60,17 @@ import { QuestionCardView } from "./question-card"
 import { type ProvideSecret, SecretCardView } from "./secret-card"
 
 /** Timeline items sit under the bot's text, past its 28px avatar and the 12px gap. */
-const INDENT = "ml-10"
+const INDENT = "ms-10"
 
 /** A running call spins; a failed one says so and why; a finished one shows nothing extra. */
 function CallStatus({ call }: { call: ToolCallView }) {
   if (call.status === "running") {
-    return <Loader2 className="size-3 shrink-0 animate-spin" aria-label="running" />
+    return (
+      <Loader2
+        className="size-3 shrink-0 animate-spin motion-reduce:animate-none"
+        aria-label="running"
+      />
+    )
   }
 
   if (call.status === "ok") return null
@@ -75,7 +80,9 @@ function CallStatus({ call }: { call: ToolCallView }) {
   return (
     <>
       <span className="shrink-0 text-destructive">failed</span>
-      {reason ? <span className="min-w-0 truncate text-muted-foreground">· {reason}</span> : null}
+      {reason ? (
+        <span className="min-w-0 break-words text-muted-foreground">· {reason}</span>
+      ) : null}
     </>
   )
 }
@@ -91,7 +98,7 @@ type LoadedDetail =
   | { kind: "failed"; message: string }
 
 const CODE =
-  "max-h-64 overflow-auto rounded-lg bg-chat-code-surface px-3 py-2 font-mono text-2xs break-all whitespace-pre-wrap"
+  "max-h-64 overflow-auto rounded-lg border border-border-light bg-chat-code-surface px-3 py-2 font-mono text-xs leading-relaxed text-foreground break-words whitespace-pre-wrap"
 
 /**
  * A call's body when its row is opened: an edit's diffs, a command with its output, or the
@@ -103,7 +110,7 @@ function CallDetails({ call, loaded }: { call: ToolCallView; loaded: LoadedDetai
 
   if (activity === "edit" && call.diffs.length > 0) {
     return (
-      <div className="mt-1.5 mb-1 grid max-w-2xl gap-2">
+      <div className="ms-1.5 mt-1.5 mb-2 grid max-w-2xl min-w-0 gap-2">
         {call.diffs.map((diff) => (
           <div key={diff.path} className="overflow-hidden rounded-lg border border-border-light">
             <TextDiff path={diff.path} oldText={diff.oldText} newText={diff.newText} />
@@ -115,16 +122,16 @@ function CallDetails({ call, loaded }: { call: ToolCallView; loaded: LoadedDetai
 
   const notes = (
     <>
-      {loaded.kind === "loading" ? <p className="text-3xs">Loading the whole call…</p> : null}
+      {loaded.kind === "loading" ? <p className="text-xs">Loading the whole call…</p> : null}
       {loaded.kind === "failed" ? (
-        <p className="text-3xs text-destructive">{loaded.message}</p>
+        <p className="text-xs text-destructive">{loaded.message}</p>
       ) : null}
     </>
   )
 
   if (activity === "run") {
     return (
-      <div className="mt-1.5 mb-1 grid max-w-2xl gap-1.5">
+      <div className="ms-1.5 mt-1.5 mb-2 grid max-w-2xl min-w-0 gap-1.5">
         <pre className={CODE}>
           <span className="text-muted-foreground select-none">$ </span>
           {callLabel(call)}
@@ -136,7 +143,7 @@ function CallDetails({ call, loaded }: { call: ToolCallView; loaded: LoadedDetai
   }
 
   return (
-    <div className="mt-1.5 mb-1 grid max-w-2xl gap-1.5">
+    <div className="ms-1.5 mt-1.5 mb-2 grid max-w-2xl min-w-0 gap-1.5">
       <pre className={CODE}>{detail.input}</pre>
       {detail.output === null ? null : <pre className={CODE}>{detail.output}</pre>}
       {notes}
@@ -171,13 +178,13 @@ function callLabel(call: ToolCallView): string {
 }
 
 const ROW =
-  "group/row flex w-full max-w-full min-w-0 cursor-pointer list-none items-center gap-2 rounded-md border-b border-border-light px-1.5 py-[5px] text-[13px] text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:focus-ring [&::-webkit-details-marker]:hidden"
+  "group/row inline-flex w-fit max-w-full min-w-0 cursor-pointer list-none flex-wrap items-center gap-x-1.5 gap-y-1 rounded-md px-1.5 py-1 text-md leading-relaxed text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:focus-ring [&::-webkit-details-marker]:hidden"
 
-/** The disclosure mark at a row's end: shown on hover or while open. */
+/** The always-visible disclosure mark at a row's end rotates while open. */
 function RowChevron() {
   return (
     <ChevronRight
-      className="size-3 shrink-0 opacity-0 transition-[transform,opacity] group-open:rotate-90 group-open:opacity-100 group-hover/row:opacity-100"
+      className="size-3 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none"
       aria-hidden="true"
     />
   )
@@ -222,14 +229,14 @@ export const ToolChip = memo(function ToolChip({
 
   return (
     <details
-      className={cn(!nested && INDENT, "group min-w-0")}
+      className={cn(!nested && INDENT, "group min-w-0 py-0.5")}
       onToggle={(event) => void onToggle(event)}
     >
       <summary className={ROW}>
         <Icon className="size-3.5 shrink-0" aria-hidden="true" />
-        <span className="truncate">{callLabel(call)}</span>
-        <CallStatus call={call} />
+        <span className="min-w-0 break-words">{callLabel(call)}</span>
         <RowChevron />
+        <CallStatus call={call} />
       </summary>
       <CallDetails call={call} loaded={loaded} />
     </details>
@@ -260,12 +267,12 @@ export function NoteLine({ title, text }: { title: string; text: string }) {
     <div
       className={cn(
         INDENT,
-        "grid min-w-0 gap-0.5 border-l-2 border-border-light py-0.5 pl-2.5 text-xs text-muted-foreground",
+        "grid min-w-0 gap-0.5 border-s-2 border-border-light py-0.5 ps-2.5 text-xs text-muted-foreground",
       )}
     >
       <p className="flex min-w-0 items-center gap-1.5 font-medium">
         <BringBack className="size-3.5 shrink-0" aria-hidden="true" />
-        <span className="truncate">From the side chat “{title}”</span>
+        <span className="min-w-0 break-words">From the side chat “{title}”</span>
       </p>
       <p className="min-w-0 break-words whitespace-pre-line">{text}</p>
     </div>
@@ -320,13 +327,14 @@ export function SubagentRun({
 
   return (
     <details
-      className={cn(!nested && INDENT, "group min-w-0")}
+      className={cn(!nested && INDENT, "group min-w-0 border-s border-border-light py-0.5 ps-2")}
       open={opened || waiting}
       onToggle={(event) => setOpened(event.currentTarget.open)}
     >
       <summary className={ROW}>
         <UsersRound className="size-3.5 shrink-0" aria-hidden="true" />
-        <span className="truncate">{call.subagent?.task || "Subagent"}</span>
+        <span className="min-w-0 break-words">{call.subagent?.task || "Subagent"}</span>
+        <RowChevron />
         <span
           className={cn(
             "shrink-0 text-muted-foreground tabular-nums",
@@ -336,11 +344,13 @@ export function SubagentRun({
           {subagentStatus(call, own.length)}
         </span>
         {call.status === "running" ? (
-          <Loader2 className="size-3 shrink-0 animate-spin" aria-hidden="true" />
+          <Loader2
+            className="size-3 shrink-0 animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
         ) : null}
-        <RowChevron />
       </summary>
-      <div className="mt-0.5 ml-1.5 grid min-w-0 border-l border-border-light pl-3">
+      <div className="ms-1.5 mt-1 mb-1 grid min-w-0 gap-0.5 ps-3">
         {items.map((item) => {
           if (item.kind === "card") return renderCard?.(item.card)
 
@@ -384,13 +394,13 @@ export function ToolRun({
   const Icon = kinds.size === 1 && only ? ACTIVITY_ICON[only] : Wrench
 
   return (
-    <details className={cn(INDENT, "group min-w-0")}>
+    <details className={cn(INDENT, "group min-w-0 border-s border-border-light py-0.5 ps-2")}>
       <summary className={ROW}>
         <Icon className="size-3.5 shrink-0" aria-hidden="true" />
-        <span className="truncate">{summarizeActivity(calls, toolLabel)}</span>
+        <span className="min-w-0 break-words">{summarizeActivity(calls, toolLabel)}</span>
         <RowChevron />
       </summary>
-      <div className="mt-0.5 ml-1.5 grid min-w-0 border-l border-border-light pl-3">
+      <div className="ms-1.5 mt-1 mb-1 grid min-w-0 gap-0.5 ps-3">
         {calls.map((call) => (
           <ToolChip key={call.callId} call={call} nested loadDetail={loadDetail} />
         ))}
@@ -476,7 +486,7 @@ export function PlanCard({ plan }: { plan: PlanView }) {
 
   return (
     <div className={INDENT}>
-      <div className="grid max-w-xl gap-2 rounded-xl border p-3">
+      <div className="grid max-w-xl gap-2 rounded-xl border border-border bg-card p-3">
         <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
           <ListChecks className="size-3.5" aria-hidden="true" />
           Plan · {done} of {plan.entries.length} done
@@ -487,7 +497,7 @@ export function PlanCard({ plan }: { plan: PlanView }) {
               <span className="mt-0.5">{PLAN_ICON[entry.status]}</span>
               <span
                 className={cn(
-                  "min-w-0",
+                  "min-w-0 break-words leading-relaxed",
                   entry.status === "completed" && "text-muted-foreground line-through",
                 )}
               >
@@ -502,7 +512,8 @@ export function PlanCard({ plan }: { plan: PlanView }) {
 }
 
 /** The footer's icon buttons: always shown, quiet until hovered. */
-const FOOTER_ACTION = "text-muted-foreground hover:text-foreground"
+const FOOTER_ACTION =
+  "h-6 w-auto gap-1.5 rounded-md px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground sm:h-6 sm:w-auto sm:text-xs pointer-coarse:h-11 pointer-coarse:min-w-11"
 
 /**
  * "Save as skill" in a turn's footer, after the bot suggested keeping the run (`skill_suggest`);
@@ -517,12 +528,7 @@ function SaveSkillButton({
 }) {
   return (
     <IconTooltip label={skill.reason}>
-      <Button
-        variant="ghost"
-        size="xs"
-        className={cn(FOOTER_ACTION, "h-6 px-1.5 text-2xs")}
-        onClick={() => onSave(skill)}
-      >
+      <Button variant="ghost" size="xs" className={FOOTER_ACTION} onClick={() => onSave(skill)}>
         <BookOpen aria-hidden="true" className="size-3" />
         Save as skill
       </Button>
@@ -557,8 +563,8 @@ export function TurnFooter({
   }
 
   return (
-    <div className={cn(INDENT, "-mt-2 flex h-6 items-center gap-0.5")}>
-      <p className="mr-1.5 text-2xs text-muted-foreground tabular-nums">
+    <div className={cn(INDENT, "-mt-2 flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1")}>
+      <p className="text-xs leading-6 text-muted-foreground tabular-nums empty:hidden">
         {time.endedAt !== null && !time.failed && time.endedAt - time.startedAt >= 1000
           ? `Worked for ${formatDuration(time.endedAt - time.startedAt)}`
           : null}
@@ -567,28 +573,19 @@ export function TurnFooter({
           : null}
       </p>
       {finished && copyText ? (
-        <CopyButton
-          text={copyText}
-          label="Copy reply"
-          className={cn(
-            FOOTER_ACTION,
-            "size-7 rounded-lg transition-colors duration-150 sm:size-7",
-          )}
-        />
+        <CopyButton text={copyText} label="Copy" presentation="label" className={FOOTER_ACTION} />
       ) : null}
       {finished && onBranch ? (
         <IconTooltip label="Branch from here: a new chat with everything up to this point">
           <Button
             variant="ghost"
-            size="icon-xs"
-            className={cn(
-              FOOTER_ACTION,
-              "size-7 rounded-lg transition-colors duration-150 sm:size-7",
-            )}
+            size="xs"
+            className={FOOTER_ACTION}
             aria-label="Branch from here"
             onClick={() => onBranch(time.turnId)}
           >
             <GitBranch aria-hidden="true" className="size-3" />
+            Branch
           </Button>
         </IconTooltip>
       ) : null}
@@ -617,8 +614,7 @@ export function QuickReplies({
           key={reply}
           variant="outline"
           size="xs"
-          corners="capsule"
-          className="px-2.5"
+          className="h-auto min-h-7 max-w-full bg-card px-2.5 py-1 text-start whitespace-normal"
           onClick={() => {
             haptic()
             onSend(reply)

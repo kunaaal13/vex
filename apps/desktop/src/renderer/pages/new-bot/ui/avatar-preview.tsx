@@ -18,7 +18,7 @@ export function AvatarPreview({ avatar, pending }: { avatar: OrbLook; pending: b
 
   return (
     <motion.div
-      className="relative size-22"
+      className="relative size-12"
       aria-hidden="true"
       initial={false}
       animate={pending ? MUTED : VISIBLE}
@@ -33,7 +33,7 @@ export function AvatarPreview({ avatar, pending }: { avatar: OrbLook; pending: b
           exit={HIDDEN}
           transition={reduced ? INSTANT : FADE_THROUGH}
         >
-          <BotAvatar avatar={avatar} size={88} />
+          <BotAvatar avatar={avatar} size={48} />
         </motion.div>
       </AnimatePresence>
     </motion.div>

@@ -117,7 +117,7 @@ function InstalledNotice({
       : `${bot.name} is set up.`
 
   return (
-    <div className="grid gap-4 overflow-y-auto p-5">
+    <div className="grid gap-4 overflow-y-auto overscroll-contain p-5">
       <DialogHeader className="items-center pe-0 text-center">
         <BotAvatar avatar={bot.avatar} size={72} />
         <DialogTitle>{bot.name} is ready</DialogTitle>
@@ -247,7 +247,7 @@ export function TemplateDialog({
               </div>
             </DialogHeader>
             {/* Only the details scroll; the name and the Add button stay in view. */}
-            <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto px-5 py-4">
+            <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto overscroll-contain px-5 py-4">
               <DialogDescription className="whitespace-pre-line">
                 {template.description}
               </DialogDescription>
@@ -267,7 +267,7 @@ export function TemplateDialog({
                 disabled={adding || unpublish.isPending}
                 onClick={() => install.mutate(template)}
               >
-                {adding ? "Adding…" : "Add"}
+                {adding ? "Adding bot…" : "Add bot"}
               </Button>
             </DialogFooter>
           </>

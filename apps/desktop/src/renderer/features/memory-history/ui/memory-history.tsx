@@ -42,7 +42,7 @@ function DiffView({ before, after }: { before: string; after: string }) {
   const addedKeys = occurrenceKeys(diff.added, "a:")
 
   return (
-    <pre className="max-h-56 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+    <pre className="max-h-56 overflow-auto overscroll-contain rounded-lg bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
       {diff.removed.map((line, index) => (
         <span key={removedKeys[index]} className="block text-destructive">
           − {line}
@@ -146,7 +146,7 @@ export function MemoryHistory({
           {entry ? (
             <div className="grid gap-4 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]">
               <ol
-                className="grid max-h-96 content-start gap-0.5 overflow-y-auto"
+                className="grid max-h-96 content-start gap-0.5 overflow-y-auto overscroll-contain p-0.5"
                 aria-label="Versions"
               >
                 {rows.map((row) => (
@@ -155,13 +155,13 @@ export function MemoryHistory({
                       type="button"
                       aria-current={row.id === entry.id}
                       className={cn(
-                        "grid w-full gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-secondary",
+                        "grid w-full gap-0.5 rounded-lg px-2.5 py-2 text-start transition-colors hover:bg-secondary focus-visible:focus-ring-inset pointer-coarse:min-h-11",
                         row.id === entry.id ? "bg-secondary" : "",
                       )}
                       onClick={() => setSelectedId(row.id)}
                     >
                       <span className="flex items-center justify-between gap-2 text-xs">
-                        <code className="truncate">{row.path}</code>
+                        <code className="min-w-0 break-all">{row.path}</code>
                         {row.body === null ? (
                           <span className="text-destructive">deleted</span>
                         ) : null}
@@ -173,7 +173,7 @@ export function MemoryHistory({
                   </li>
                 ))}
               </ol>
-              <div className="grid content-start gap-3">
+              <div className="grid min-w-0 content-start gap-3">
                 <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                   <span>
                     {actorName(entry.actor)}
@@ -184,7 +184,7 @@ export function MemoryHistory({
                       to="/bots/$botId"
                       params={{ botId: entry.source.botId }}
                       search={{ thread: entry.source.threadId }}
-                      className="text-link hover:underline"
+                      className="rounded-sm text-foreground underline underline-offset-3 focus-visible:focus-ring"
                     >
                       Open the chat
                     </Link>
@@ -198,8 +198,10 @@ export function MemoryHistory({
                   </p>
                 )}
                 <details className="text-xs">
-                  <summary className="cursor-pointer text-muted-foreground">Whole file</summary>
-                  <pre className="mt-2 max-h-60 overflow-auto rounded-lg bg-muted p-3 whitespace-pre-wrap">
+                  <summary className="cursor-pointer rounded-sm text-muted-foreground focus-visible:focus-ring">
+                    Whole file
+                  </summary>
+                  <pre className="mt-2 max-h-60 overflow-auto overscroll-contain rounded-lg bg-muted p-3 whitespace-pre-wrap">
                     {entry.body ?? "The file was deleted."}
                   </pre>
                 </details>

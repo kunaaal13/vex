@@ -130,7 +130,7 @@ export function StandingPermissionsPanel({
       <div className="grid gap-3">
         <form
           onSubmit={onSubmit}
-          className="grid gap-3 rounded-xl border border-border bg-card/40 p-3.5"
+          className="grid gap-3 rounded-xl border border-border bg-card p-3"
         >
           <div className="flex flex-col gap-2 sm:flex-row">
             <Input
@@ -139,7 +139,7 @@ export function StandingPermissionsPanel({
               placeholder={`e.g. ${RULE_EXAMPLES[effect]}`}
               aria-label="New standing rule"
               maxLength={400}
-              className="flex-1"
+              className="min-w-0 flex-1"
             />
             <Button
               type="submit"
@@ -171,7 +171,7 @@ export function StandingPermissionsPanel({
               </SegmentedControl>
             ) : (
               <Select value={target} onValueChange={setTarget} items={targetOptions}>
-                <SelectTrigger size="sm" aria-label="Applies to" className="w-44">
+                <SelectTrigger size="sm" aria-label="Applies to" className="w-44 max-w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

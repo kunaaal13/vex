@@ -16,10 +16,7 @@ import {
   SidebarMenuItem,
 } from "@/shared/ui/sidebar"
 
-const ACTIVE_ROW = {
-  "data-active": true,
-  className: "font-medium text-foreground",
-}
+import { ACTIVE_ROW } from "./sidebar-rows"
 
 /** The sidebar while settings is open: a way back to the app, then the sections in their groups. */
 export function SettingsNav({
@@ -37,7 +34,7 @@ export function SettingsNav({
   const pathname = useRouterState({ select: (state) => state.location.pathname })
 
   return (
-    <SidebarContent>
+    <SidebarContent className="gap-3">
       <SidebarGroup>
         <SidebarMenu>
           <SidebarMenuItem>

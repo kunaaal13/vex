@@ -6,6 +6,7 @@ import { greetingName } from "@/features/account-name"
 import { api } from "@/shared/api/api-client"
 import { forgetSession, type SessionUser } from "@/shared/auth/session"
 import { Button } from "@/shared/ui/button"
+import { AmbientBackground } from "@/shared/ui/effects/ambient-background"
 import { Cloud, Monitor } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
@@ -54,11 +55,18 @@ export function OnboardingPage({ user }: { user: SessionUser }) {
   }
 
   return (
-    <main className="flex min-h-0 flex-1 overflow-y-auto px-5 py-10 sm:px-8 sm:py-16">
-      <section className="m-auto grid w-full max-w-md gap-7" aria-labelledby="setup-title">
+    <main className="relative flex min-h-0 flex-1 overflow-y-auto px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
+      <AmbientBackground dotMask="[mask-image:radial-gradient(ellipse_75%_65%_at_50%_42%,#000_30%,transparent_78%)]" />
+      <section
+        className="relative m-auto grid w-full max-w-md gap-6 bg-background shadow-[0_0_40px_32px_var(--background)]"
+        aria-labelledby="setup-title"
+      >
         <VexLockup />
         <header className="grid gap-2">
-          <h1 id="setup-title" className="font-display text-3xl font-medium tracking-tight">
+          <h1
+            id="setup-title"
+            className="font-display text-xl leading-snug font-medium text-foreground"
+          >
             {step === "name" ? "Welcome to Vex" : "Where should your bots run?"}
           </h1>
           <p className="text-md text-muted-foreground">
@@ -68,13 +76,15 @@ export function OnboardingPage({ user }: { user: SessionUser }) {
           </p>
         </header>
         {step === "name" ? (
-          <form onSubmit={next} className="grid gap-3">
+          <form onSubmit={next} className="grid gap-2">
             <Label htmlFor={nameId}>
               Display name <span className="text-muted-foreground">(optional)</span>
             </Label>
             <Input
               id={nameId}
               name="name"
+              aria-invalid={invalidName || undefined}
+              aria-describedby={invalidName ? `${nameId}-error` : undefined}
               autoComplete="name"
               value={name}
               maxLength={DISPLAY_NAME_MAX_LENGTH}
@@ -82,7 +92,9 @@ export function OnboardingPage({ user }: { user: SessionUser }) {
               onChange={(event) => setName(event.currentTarget.value)}
             />
             {invalidName ? (
-              <p className="text-sm text-destructive">Enter a name without an email address.</p>
+              <p id={`${nameId}-error`} role="alert" className="text-xs text-destructive">
+                Enter a name without an email address.
+              </p>
             ) : null}
             <Button type="submit" disabled={save.isPending || invalidName} className="mt-2 w-full">
               Continue
@@ -97,7 +109,7 @@ export function OnboardingPage({ user }: { user: SessionUser }) {
               <Cloud aria-hidden="true" /> Start with Vex Cloud
             </Button>
             <Button
-              variant="outline"
+              variant="secondary"
               disabled={save.isPending}
               onClick={() => save.mutate({ status: "complete", to: "/settings/runners" })}
             >
@@ -105,7 +117,7 @@ export function OnboardingPage({ user }: { user: SessionUser }) {
             </Button>
           </div>
         )}
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+        <footer className="flex flex-wrap items-center justify-between gap-2 pt-1">
           {step === "computer" ? (
             <Button
               variant="ghost"
@@ -116,7 +128,7 @@ export function OnboardingPage({ user }: { user: SessionUser }) {
               Back
             </Button>
           ) : null}
-          <div className="ml-auto flex flex-wrap justify-end gap-2">
+          <div className="ms-auto flex flex-wrap justify-end gap-2">
             <Button
               variant="ghost"
               size="sm"
@@ -126,7 +138,7 @@ export function OnboardingPage({ user }: { user: SessionUser }) {
               Skip setup
             </Button>
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
               disabled={save.isPending}
               onClick={() => save.mutate({ status: "later", to: "/" })}

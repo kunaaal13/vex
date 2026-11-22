@@ -118,7 +118,7 @@ export function ChatRunnerPicker({
             aria-hidden="true"
             className={cn(
               "size-1.5 shrink-0 rounded-full",
-              here.online ? "bg-emerald-500" : "bg-muted-foreground/50",
+              here.online ? "bg-success" : "bg-muted-foreground/50",
             )}
           />
         ) : null}

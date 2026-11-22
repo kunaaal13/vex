@@ -6,14 +6,16 @@ import { CheckIcon, CopyIcon } from "@/shared/ui/icons"
 import { Button } from "./button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
 
-/** A small icon button that copies `text` and shows a check for a moment; `label` names it. */
+/** Copies `text` with brief feedback; `presentation="label"` also renders the accessible name. */
 export function CopyButton({
   text,
   label,
+  presentation = "icon",
   className,
 }: {
   text: string
   label: string
+  presentation?: "icon" | "label"
   className?: string
 }) {
   const [copied, setCopied] = useState(false)
@@ -51,7 +53,7 @@ export function CopyButton({
         render={
           <Button
             variant="ghost"
-            size="icon-xs"
+            size={presentation === "label" ? "xs" : "icon-xs"}
             className={className}
             onClick={() => void copy()}
             aria-label={copied ? "Copied" : label}
@@ -63,6 +65,7 @@ export function CopyButton({
         ) : (
           <CopyIcon aria-hidden="true" className="size-3" />
         )}
+        {presentation === "label" ? <span>{copied ? "Copied" : label}</span> : null}
       </TooltipTrigger>
       <TooltipContent>{copied ? "Copied" : label}</TooltipContent>
     </Tooltip>

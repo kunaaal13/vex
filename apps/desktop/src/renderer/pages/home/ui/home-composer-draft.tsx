@@ -15,7 +15,7 @@ export function HomeComposerDraft({ draft }: { draft: HomeDraft }) {
     <textarea
       aria-label={VECTOR_PROMPT}
       placeholder={VECTOR_PROMPT}
-      rows={1}
+      rows={3}
       value={draft.text ?? ""}
       onChange={(event) => draft.write(event.currentTarget.value || null)}
       onFocus={() => draft.setFocused(true)}

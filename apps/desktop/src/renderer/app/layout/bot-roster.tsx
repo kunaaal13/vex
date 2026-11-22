@@ -15,7 +15,6 @@ import {
   type RosterPatch,
   rosterFace,
   sectionNames,
-  StatusDot,
   updateCachedBot,
 } from "@/entities/bot"
 import { useHubActions } from "@/shared/api/hub"
@@ -36,6 +35,7 @@ import {
 } from "@/shared/ui/context-menu"
 import { Delayed } from "@/shared/ui/delayed"
 import {
+  TriangleAlert,
   Bell,
   BellOff,
   CalendarClock,
@@ -45,7 +45,9 @@ import {
   EyeOff,
   FolderInput,
   FolderPlus,
+  Loader2,
   MessageSquare,
+  MessageSquareText,
   Pause,
   Pencil,
   Pin,
@@ -53,6 +55,7 @@ import {
   Play,
   Plus,
   Settings2,
+  ShieldQuestion,
   Trash2,
   Undo2,
 } from "@/shared/ui/icons"
@@ -67,25 +70,39 @@ import {
 import { toast } from "@/shared/ui/toast"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
-import { ACTIVE_ROW, RAIL, RailFace } from "./sidebar-rows"
+import { ACTIVE_ROW, NAV_ROW, RailFace } from "./sidebar-rows"
 
 /** A bot row: one line (name only). */
-const BOT_ROW = cn("h-10 text-[14px]/5 font-medium text-sidebar-foreground", RAIL)
+const BOT_ROW = NAV_ROW
 
 /** A section or Hidden header: small muted text with a fold chevron; gone in the collapsed rail. */
 const FOLD_ROW =
-  "h-7 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden [&>svg]:size-3"
+  "h-8 gap-2 rounded-md pointer-coarse:min-h-11 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden [&>svg]:mx-0.5 [&>svg]:size-4"
 
 const FOLDED_KEY = "vex-roster-folded"
 const HIDDEN_OPEN_KEY = "vex-roster-hidden-open"
 const EMPTY_INBOX: readonly InboxItem[] = []
 
-/** Mirrors the screen-reader labels in StatusDot, so a row's name carries its status. */
+/** The row accessible name and trailing status tooltip share these labels. */
 const STATUS_LABEL = {
   waiting: "Waiting on you",
   working: "Working",
   unread: "New reply",
   failed: "Reply failed",
+} as const
+
+const STATUS_ICON = {
+  waiting: ShieldQuestion,
+  working: Loader2,
+  unread: MessageSquareText,
+  failed: TriangleAlert,
+} as const
+
+const STATUS_TONE = {
+  waiting: "text-warning",
+  working: "text-muted-foreground",
+  unread: "text-muted-foreground",
+  failed: "text-destructive",
 } as const
 
 /** What a bot row's menu can do; the roster owns the writes. */
@@ -232,8 +249,8 @@ export function BotRoster({
             <SidebarMenuButton
               tooltip="Create a bot"
               className={cn(
-                RAIL,
-                "h-10 text-[14px]/5 text-muted-foreground hover:text-foreground group-data-[collapsible=icon]:pl-3! [&>svg]:mx-[5px] [&>svg]:size-4 group-data-[collapsible=icon]:[&>svg]:mx-0 group-data-[collapsible=icon]:[&>svg]:size-5",
+                NAV_ROW,
+                "text-muted-foreground hover:text-foreground [&>svg]:mx-0.5 [&>svg]:size-4",
               )}
               render={<Link to="/bots/new" aria-label="Create a bot" />}
             >
@@ -333,7 +350,7 @@ function FoldGroup({
 }
 
 /** One bot in the roster, with its status dot, pause, mute and pin glyphs, and its context menu. */
-function BotRow({
+export function BotRow({
   bot,
   inbox,
   actions,
@@ -347,6 +364,7 @@ function BotRow({
   const status = botStatus(inbox, bot.id)
   const activity = rosterFace(inbox, bot.id, bot.paused)
   const dotStatus = activity === "error" ? "failed" : status
+  const StatusIcon = dotStatus ? STATUS_ICON[dotStatus] : null
   const label = dotStatus ? `${bot.name}, ${STATUS_LABEL[dotStatus]}` : bot.name
 
   return (
@@ -364,13 +382,22 @@ function BotRow({
             />
           }
         >
-          <span className="relative shrink-0">
-            <RailFace avatar={bot.avatar} size={26} />
-            <StatusDot status={dotStatus} />
-          </span>
-          <span className="truncate">{bot.name}</span>
-          {bot.muted || bot.pinned || bot.paused ? (
-            <span className="ml-auto flex shrink-0 items-center gap-1 text-muted-foreground">
+          <RailFace avatar={bot.avatar} size={20} />
+          <span className="min-w-0 truncate">{bot.name}</span>
+          {dotStatus || bot.muted || bot.pinned || bot.paused ? (
+            <span className="ms-auto flex shrink-0 items-center gap-1.5 text-muted-foreground">
+              {dotStatus && StatusIcon ? (
+                <span title={STATUS_LABEL[dotStatus]} className="inline-flex shrink-0">
+                  <StatusIcon
+                    aria-hidden="true"
+                    className={cn(
+                      "size-3.5",
+                      STATUS_TONE[dotStatus],
+                      dotStatus === "working" && "animate-spin motion-reduce:animate-none",
+                    )}
+                  />
+                </span>
+              ) : null}
               {bot.paused ? <Pause className="size-3" aria-label="Paused" /> : null}
               {bot.muted ? <BellOff className="size-3" aria-label="Notifications muted" /> : null}
               {bot.pinned ? <Pin className="size-3" aria-label="Pinned" /> : null}

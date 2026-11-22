@@ -83,7 +83,7 @@ function QuitQuestion({
   quitting: boolean
   answer: (answer: DesktopQuitAnswer) => void
 }) {
-  const popup = useRef<HTMLDivElement>(null)
+  const title = useRef<HTMLHeadingElement>(null)
   const quit = quitKey()
 
   const working = count > 0
@@ -97,14 +97,15 @@ function QuitQuestion({
 
   return (
     <Dialog open onOpenChange={(open) => !open && settle(false)}>
-      {/* Return answers Quit, as a native alert's default button would, while the dialog itself
-          holds the focus; a focused control keeps its own Return. */}
+      {/* Focus the static title to announce the question without ringing the entire popup.
+          Return still confirms from that starting point; focused controls keep their own Return. */}
       <DialogContent
-        ref={popup}
-        className="gap-4 focus-visible:focus-ring-inset sm:max-w-sm"
-        initialFocus={popup}
+        className="gap-4 overscroll-contain rounded-xl shadow-none sm:max-w-sm"
+        initialFocus={title}
         onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.target !== event.currentTarget) return
+          if (event.key !== "Enter") return
+
+          if (event.target !== title.current && event.target !== event.currentTarget) return
 
           event.preventDefault()
           settle(true)
@@ -112,7 +113,9 @@ function QuitQuestion({
       >
         <DialogHeader>
           <VexMark size={28} className="mb-2" />
-          <DialogTitle>{quitTitle(count)}</DialogTitle>
+          <DialogTitle ref={title} tabIndex={-1} className="text-xl tracking-normal outline-none">
+            {quitTitle(count)}
+          </DialogTitle>
           <DialogDescription>{quitDescription(count)}</DialogDescription>
         </DialogHeader>
         {working ? (
@@ -194,7 +197,7 @@ function QuietQuitToggle({ disabled }: { disabled: boolean }) {
   const preference = useDesktopQuitPreference()
 
   return (
-    <div className="mt-1 flex items-center justify-between gap-4 text-sm text-muted-foreground">
+    <div className="mt-1 flex items-center justify-between gap-4 text-md text-muted-foreground">
       <span aria-hidden="true">Quit without asking while no bot is running</span>
       <Switch
         aria-label="Quit without asking while no bot is running"

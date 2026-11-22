@@ -1,0 +1,13 @@
+.chat-composer .composer-box {
+  border-radius: var(--radius-xl);
+  background: var(--composer-surface);
+  box-shadow: none;
+}
+
+.chat-composer .composer-tool {
+  border-radius: var(--radius-md);
+}
+
+.chat-composer .composer-tool:not(.composer-tool-active) {
+  background: transparent;
+}

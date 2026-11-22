@@ -85,8 +85,8 @@ export function SecretsCard({ userId, bot }: { userId: string; bot: Bot }) {
               <li key={secret.name} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
                 <KeyRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <div className="grid min-w-0 flex-1 gap-0.5">
-                  <span className="truncate text-md font-medium">{secret.name}</span>
-                  <span className="truncate text-xs text-muted-foreground">
+                  <span className="text-sm font-medium break-words">{secret.name}</span>
+                  <span className="text-xs break-all text-muted-foreground">
                     {secret.origin} · {placementText(secret.placement)}
                   </span>
                 </div>

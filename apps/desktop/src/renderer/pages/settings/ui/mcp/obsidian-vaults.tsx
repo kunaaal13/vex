@@ -37,15 +37,15 @@ type VaultStatus = "connected" | "offline" | "outdated" | "unpaired" | "unknown"
 
 interface VaultStatusLook {
   label: string
-  tone: "success" | "muted" | "warning"
+  tone: "muted"
 }
 
 const STATUS = {
   unknown: { label: "Computer status unavailable", tone: "muted" },
-  connected: { label: "Connected", tone: "success" },
+  connected: { label: "Connected", tone: "muted" },
   offline: { label: "Computer offline", tone: "muted" },
-  outdated: { label: "Runner update needed", tone: "warning" },
-  unpaired: { label: "Computer not paired", tone: "warning" },
+  outdated: { label: "Runner update needed", tone: "muted" },
+  unpaired: { label: "Computer not paired", tone: "muted" },
 } satisfies Record<VaultStatus, VaultStatusLook>
 
 /** A vault is usable only while its paired, online runner advertises the Obsidian capability. */
@@ -169,7 +169,7 @@ function VaultRow({
           <Button
             variant="ghost"
             size="icon-sm"
-            className="rounded-full text-muted-foreground"
+            className="text-muted-foreground"
             aria-label={`Disconnect ${vault.name}`}
             disabled={busy}
             onClick={() => onDisconnect(vault)}
@@ -179,8 +179,10 @@ function VaultRow({
         </span>
       }
     >
-      <p className="text-xs text-muted-foreground">{accessLine(vault, bots, accessLoading)}</p>
-      {note ? <p className="pt-1 text-xs text-warning">{note}</p> : null}
+      <p className="pt-2 text-xs leading-relaxed break-words text-muted-foreground">
+        {accessLine(vault, bots, accessLoading)}
+      </p>
+      {note ? <p className="pt-1 text-xs text-muted-foreground">{note}</p> : null}
     </SettingsRow>
   )
 }
@@ -245,6 +247,7 @@ export function ObsidianSection() {
       count={vaults.data?.length}
       action={
         <Button
+          variant="outline"
           size="sm"
           disabled={bots === null || eligible.length === 0}
           onClick={() => setDraft({ kind: "connect" })}
@@ -265,7 +268,7 @@ export function ObsidianSection() {
         </Delayed>
       ) : null}
       {!runners.isPending && eligible.length === 0 ? (
-        <p className="text-xs text-warning">
+        <p className="text-xs text-muted-foreground">
           {runners.error
             ? "Could not load computers."
             : allRunners?.some((runner) => runner.capabilities.includes("obsidian"))

@@ -39,7 +39,11 @@ export function ChatSwitcher({
         <Button
           variant="ghost"
           size="sm"
-          className="max-w-[min(28rem,50vw)] min-w-0 justify-start gap-1 px-1.5 font-normal text-muted-foreground hover:text-foreground"
+          className="h-6 max-w-full min-w-0 shrink justify-start gap-1 px-1.5 font-medium text-foreground sm:h-6"
+          title={currentTitle.title}
+          aria-label={`Switch chat: ${currentTitle.title}`}
+          aria-haspopup="dialog"
+          aria-expanded={open}
           onClick={() => setOpen(true)}
         >
           <span className="truncate">{currentTitle.title}</span>
@@ -78,15 +82,14 @@ export function NewChatButton({ bot, chats }: { bot: Bot; chats: BotThreads }) {
 
   return (
     <Button
-      variant="outline"
-      size="sm"
-      className="h-7 gap-1 rounded-full px-2.5 max-sm:w-7 max-sm:px-0"
+      variant="ghost"
+      size="icon-sm"
+      title="New chat"
       aria-label="New chat"
       data-analytics-action="new_chat"
       onClick={() => void newChat()}
     >
       <Plus aria-hidden="true" />
-      <span className="max-sm:hidden">New chat</span>
     </Button>
   )
 }

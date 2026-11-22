@@ -121,7 +121,7 @@ export function QueuePanel({
 
   return (
     <ComposerTray label="Queued messages">
-      <div className="flex h-6 items-center gap-2 text-2xs text-muted-foreground">
+      <div className="flex h-6 items-center gap-2 text-2xs text-muted-foreground tabular-nums">
         <ListTodo className="size-3.5 shrink-0" aria-hidden="true" />
         <p className="min-w-0 flex-1 truncate">
           {queue.paused ? "Paused · " : null}
@@ -182,7 +182,7 @@ export function QueuePanel({
               <Button
                 variant="outline"
                 size="xs"
-                className="h-6 gap-1 rounded-full px-2.5 text-2xs"
+                className="h-6 gap-1 px-2 text-2xs"
                 title="Send this now: the bot takes it in while it works"
                 onClick={() => onSteer(item.id)}
               >

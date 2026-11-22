@@ -15,7 +15,6 @@ import { useThemeSync } from "@/shared/hooks/use-theme-sync"
 import { useWindowGlass } from "@/shared/hooks/use-window-glass"
 import { signInRoute } from "@/shared/lib/return-to"
 import { Button } from "@/shared/ui/button"
-import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
 import { TooltipProvider } from "@/shared/ui/tooltip"
 
 // Out of the way of the chat composer: middle of the right edge, shown on hover.
@@ -44,12 +43,12 @@ export function RootError({ error, reset }: { error: unknown; reset: () => void 
   return (
     <main data-error-page className="grid min-h-svh place-items-center px-4 py-12 sm:px-6">
       <div className="grid w-full max-w-md justify-items-center gap-6 text-center">
-        <PageHeader
-          align="center"
-          spaceAfter="none"
-          title={failure.signIn ? "Your session ended" : "This page could not load"}
-          description={<span className="break-words">{message}</span>}
-        />
+        <header className="grid gap-2">
+          <h1 className="font-display text-xl leading-snug font-medium text-foreground">
+            {failure.signIn ? "Your session ended" : "This page could not load"}
+          </h1>
+          <p className="text-md break-words text-muted-foreground">{message}</p>
+        </header>
         <div className="flex flex-wrap justify-center gap-2">
           {failure.signIn ? (
             <Button
@@ -66,7 +65,7 @@ export function RootError({ error, reset }: { error: unknown; reset: () => void 
           ) : (
             <Button onClick={() => void router.invalidate().then(reset)}>Try again</Button>
           )}
-          <Button variant="outline" onClick={() => window.location.reload()}>
+          <Button variant="secondary" onClick={() => window.location.reload()}>
             Reload the app
           </Button>
         </div>
@@ -80,10 +79,15 @@ function NotFound() {
   return (
     <main data-error-page className="grid min-h-svh place-items-center px-4 py-12 sm:px-6">
       <div className="grid w-full max-w-md justify-items-center gap-6 text-center">
-        <PageHeader align="center" spaceAfter="none" title="Page not found" />
+        <h1 className="font-display text-xl leading-snug font-medium text-foreground">
+          Page not found
+        </h1>
         <p className="text-md text-muted-foreground">
-          <Link to="/" className={QUIET_LINK}>
-            Back to your bots
+          <Link
+            to="/"
+            className="rounded-sm text-foreground underline underline-offset-4 outline-none focus-visible:focus-ring"
+          >
+            Back to Home
           </Link>
         </p>
       </div>

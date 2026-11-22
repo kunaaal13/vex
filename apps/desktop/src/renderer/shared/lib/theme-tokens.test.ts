@@ -33,6 +33,24 @@ describe("theme tokens", () => {
     expect(Object.keys(variables ?? {})).toContain("--track")
   })
 
+  test("primary actions follow each preset with readable on-fill text", () => {
+    for (const preset of ALL_PRESETS) {
+      for (const variant of ["light", "dark"] as const) {
+        const colors = preset[variant]
+
+        if (!colors) continue
+
+        const variables = deriveVariables(colors, variant)
+
+        expect(variables["--primary"]).toBe(colors.accent)
+        expect(
+          contrast(variables["--primary-foreground"], variables["--primary"]),
+        ).toBeGreaterThanOrEqual(4.5)
+        expect(variables["--sidebar-selected"]).not.toBe(colors.accent)
+      }
+    }
+  })
+
   test("contrast strengthens borders", () => {
     const soft = deriveVariables({ ...presetColors("kriyabot", "light"), contrast: 0 }, "light")
     const crisp = deriveVariables({ ...presetColors("kriyabot", "light"), contrast: 100 }, "light")
@@ -51,9 +69,9 @@ describe("theme tokens", () => {
     expect(light["--sidebar"]).toBe("#f7f7f7")
     expect(light["--background"]).toBe("#f7f7f7")
 
-    expect(dark["--app-shell"]).toBe("#0a0a0a")
-    expect(dark["--sidebar"]).toBe("#0a0a0a")
-    expect(dark["--background"]).toBe("#0a0a0a")
+    expect(dark["--app-shell"]).toBe("#08090a")
+    expect(dark["--sidebar"]).toBe("#08090a")
+    expect(dark["--background"]).toBe("#08090a")
   })
 
   test("the shell stays put when the contrast slider moves one step", () => {

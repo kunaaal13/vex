@@ -125,14 +125,14 @@ function LinkDetails({
           href={link.url}
           target="_blank"
           rel="noreferrer"
-          className="flex items-center gap-1 text-sm font-medium hover:underline"
+          className="flex min-w-0 items-center gap-1 rounded-sm text-sm font-medium underline underline-offset-3 focus-visible:focus-ring"
         >
-          {link.ref}
-          <ExternalLink aria-hidden="true" className="size-3.5 text-muted-foreground" />
+          <span className="min-w-0 break-all">{link.ref}</span>
+          <ExternalLink aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
         </a>
-        {link.title ? <p className="line-clamp-2 text-xs">{link.title}</p> : null}
-        <p className="text-xs text-muted-foreground">{label}</p>
-        <p className="text-xs text-muted-foreground">
+        {link.title ? <p className="text-xs leading-relaxed break-words">{link.title}</p> : null}
+        <p className="text-xs leading-relaxed text-muted-foreground">{label}</p>
+        <p className="text-xs leading-relaxed text-muted-foreground">
           {link.source === "branch" ? "Found from this chat's branch. " : ""}A failed check, a
           review, or a comment from someone with write access wakes this chat.
         </p>
@@ -141,7 +141,7 @@ function LinkDetails({
         <div className="flex items-start justify-between gap-3">
           <div className="grid gap-0.5">
             <Label htmlFor="chat-auto-fix">Auto-fix CI</Label>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs leading-relaxed text-muted-foreground">
               When a check fails and the chat is idle, the bot fixes it and pushes, up to{" "}
               {FIX_TRIES} tries in a row. It never merges.
               {link.autoFix && link.fixAttempts > 0 ? ` Tries so far: ${link.fixAttempts}.` : ""}
@@ -202,11 +202,13 @@ function LinkForm({
           readOnly={busy}
         />
         <Button type="submit" size="sm" disabled={busy || !url.trim()}>
-          {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+          {busy ? (
+            <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          ) : null}
           Link
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs leading-relaxed text-muted-foreground">
         A GitHub pull request or issue, or a Linear issue. Events reach this chat through a webhook
         with the GitHub or Linear preset on any of your bots.
       </p>

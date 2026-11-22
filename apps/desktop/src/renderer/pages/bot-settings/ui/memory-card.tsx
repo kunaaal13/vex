@@ -5,7 +5,6 @@ import type { MemoryRevision } from "@vex/core/memory/history-schema"
 import { ARCHIVE_FILE, MEMORY_CHAR_BUDGET } from "@vex/core/memory/rules"
 import { WriteMemoryInput } from "@vex/core/memory/schema"
 import { errorMessage } from "@vex/core/shared/errors"
-import { cn } from "cn"
 import { useState } from "react"
 
 import { MemoryHistory } from "@/features/memory-history"
@@ -144,17 +143,17 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
           <ul className="divide-y divide-border">
             {files.map((file) => (
               <li key={file.path} className="grid gap-2 px-3 py-2.5">
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <button
                     type="button"
-                    className="flex min-w-0 items-center gap-2 text-left hover:underline"
+                    className="flex min-w-0 items-center gap-2 text-start underline decoration-foreground/25 underline-offset-4 focus-visible:focus-ring"
                     onClick={() => setEditing({ path: file.path, isNew: false })}
                   >
                     <FileText
                       className="size-4 shrink-0 text-muted-foreground"
                       aria-hidden="true"
                     />
-                    <code className="truncate text-sm">{file.path}</code>
+                    <code className="text-sm break-all">{file.path}</code>
                     {file.path === MAIN_FILE ? (
                       <span className="shrink-0 text-xs text-muted-foreground">
                         in every prompt
@@ -191,7 +190,7 @@ export function MemoryCard({ userId, bot }: { userId: string; bot: Bot }) {
           if (!open) setEditing(null)
         }}
       >
-        <DialogContent className="sm:max-w-2xl">
+        <DialogContent className="overscroll-contain sm:max-w-2xl">
           {editing ? (
             <MemoryFile
               key={`${editing.path}:${editing.isNew}`}
@@ -360,7 +359,7 @@ function MemoryEditor({
               void form.handleSubmit().catch(() => undefined)
             }}
           >
-            {saving ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+            {saving ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : null}
             Save
           </Button>
         </div>
@@ -374,18 +373,14 @@ function MemoryGauge({ size }: { size: number }) {
   const share = Math.min(1, size / MEMORY_CHAR_BUDGET)
 
   return (
-    <div className="grid gap-1 pl-6">
+    <div className="grid gap-1 ps-6">
       <div className="h-1 overflow-hidden rounded-full bg-secondary">
         <div
-          className={cn(
-            "h-full rounded-full bg-muted-foreground/50",
-            share >= 0.8 && "bg-warning",
-            share >= 1 && "bg-destructive",
-          )}
+          className="h-full rounded-full bg-muted-foreground"
           style={{ width: `${Math.round(share * 100)}%` }}
         />
       </div>
-      <p className="text-2xs text-muted-foreground">
+      <p className="text-xs text-muted-foreground tabular-nums">
         {size.toLocaleString()} of {MEMORY_CHAR_BUDGET.toLocaleString()} characters
         {share >= 0.8 ? ` · past this, the oldest entries move to ${ARCHIVE_FILE}` : ""}
       </p>

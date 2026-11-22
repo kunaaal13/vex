@@ -211,7 +211,10 @@ export function SignInPage({
         inApp ? (
           "New to Vex? Sign up in the browser, by invite."
         ) : (
-          <a className="underline underline-offset-4" href="/welcome">
+          <a
+            className="rounded-sm text-foreground underline underline-offset-4 outline-none focus-visible:focus-ring"
+            href="/welcome"
+          >
             Already paid? Get access
           </a>
         )
@@ -224,10 +227,10 @@ export function SignInPage({
           void startSignIn()
         }}
       >
-        <Button ref={primary} size="xl" type="submit" disabled={finishing || handoff}>
+        <Button ref={primary} size="lg" type="submit" disabled={finishing || handoff}>
           {finishing ? (
             <>
-              <Loader2 className="animate-spin" aria-hidden="true" /> Signing in…
+              <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> Signing in…
             </>
           ) : inApp ? (
             "Sign in with browser"
@@ -241,9 +244,9 @@ export function SignInPage({
               <output>Waiting for your browser…</output>
               <Button
                 type="button"
-                variant="link"
+                variant="ghost"
                 size="chip"
-                className="text-sm text-foreground"
+                className="text-sm text-foreground underline underline-offset-4"
                 onClick={cancelSignIn}
               >
                 Cancel

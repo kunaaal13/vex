@@ -14,10 +14,7 @@ import {
   SidebarMenuItem,
 } from "@/shared/ui/sidebar"
 
-const ACTIVE_ROW = {
-  "data-active": true,
-  className: "font-medium text-foreground",
-}
+import { ACTIVE_ROW } from "./sidebar-rows"
 
 /**
  * The sidebar while a bot's settings are open: one row with the bot (back to its chat), then its
@@ -27,19 +24,19 @@ export function BotSettingsNav({ bot, rowClassName }: { bot: Bot; rowClassName: 
   const botId = bot.id
 
   return (
-    <SidebarContent>
+    <SidebarContent className="gap-3">
       <SidebarGroup>
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
               tooltip={`Back to ${bot.name}`}
-              className={cn(rowClassName, "gap-2.5 text-foreground")}
+              className={cn(rowClassName, "text-foreground")}
               render={
                 <Link to="/bots/$botId" params={{ botId }} aria-label={`Back to ${bot.name}`} />
               }
             >
               <ArrowLeft aria-hidden="true" className="text-muted-foreground" />
-              <BotAvatar avatar={bot.avatar} size={22} className="shrink-0" />
+              <BotAvatar avatar={bot.avatar} size={20} className="shrink-0" />
               <span className="truncate font-medium text-foreground">{bot.name}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>

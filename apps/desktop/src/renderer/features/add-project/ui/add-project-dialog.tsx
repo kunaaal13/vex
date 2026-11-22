@@ -132,7 +132,7 @@ export function AddProjectDialog({
 
   return (
     <Dialog open={open} onOpenChange={onDialogChange}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="max-h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain sm:max-w-xl">
         <form className="grid gap-4" onSubmit={onSubmit}>
           <DialogHeader>
             <DialogTitle>Add a project</DialogTitle>
@@ -184,8 +184,8 @@ export function AddProjectDialog({
                   </Button>
                 ) : null}
               </div>
-              <div className="overflow-hidden rounded-lg border">
-                <div className="flex items-center gap-1 border-b bg-muted/40 px-1.5 py-1">
+              <div className="overflow-hidden rounded-xl border bg-card">
+                <div className="flex items-center gap-1 border-b bg-card px-1.5 py-1">
                   <IconTooltip label="Up one folder">
                     <Button
                       type="button"
@@ -203,7 +203,10 @@ export function AddProjectDialog({
                   </span>
                   {folder?.branch ? <BranchChip branch={folder.branch} className="pr-1.5" /> : null}
                 </div>
-                <ul className="max-h-64 overflow-y-auto py-1" aria-label="Folders">
+                <ul
+                  className="max-h-64 overflow-y-auto overscroll-contain py-1"
+                  aria-label="Folders"
+                >
                   {listing.isPending ? (
                     <li className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
                       <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> Loading…
@@ -232,7 +235,7 @@ export function AddProjectDialog({
                     <li key={dir.path}>
                       <button
                         type="button"
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-secondary"
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-sm hover:bg-hover focus-visible:focus-ring-inset pointer-coarse:min-h-11"
                         onClick={() => setPath(dir.path)}
                       >
                         <Folder
@@ -268,7 +271,7 @@ export function AddProjectDialog({
           ) : null}
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={close}>
+            <Button type="button" variant="ghost" onClick={close}>
               Cancel
             </Button>
             <Button type="submit" disabled={!folder || atHome || add.isPending || problem !== null}>

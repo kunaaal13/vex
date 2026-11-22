@@ -21,6 +21,8 @@ import { ConnectionStrip } from "./connection-strip"
 import { QueuePanel } from "./queue-panel"
 import type { ColdResume } from "./use-cold-resume"
 
+import "./chat-composer.css"
+
 /* The strips and advanced-mode controls load with the state that shows them. */
 const SecondOpinionStrip = lazy(() =>
   import("./second-opinion-strip").then((module) => ({ default: module.SecondOpinionStrip })),
@@ -129,7 +131,7 @@ export function ComposerDock({
   }
 
   return (
-    <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+    <div className="chat-composer shrink-0 px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
       <form
         className="mx-auto grid w-full max-w-(--app-chat-max-width) grid-cols-1 gap-1.5"
         onSubmit={submitForm}
@@ -160,18 +162,6 @@ export function ComposerDock({
         ) : null}
         {stash.stashed ? <StashChip onRestore={stash.restore} /> : null}
         <div>
-          {/* Where the chat works, over the trays that hang off the composer's top edge,
-              so the composer's own row keeps to mode, model and send. */}
-          {cliBot && (!cloud || advanced || thread.project !== null || thread.runner !== null) ? (
-            <ChatPlaceRow
-              bot={bot}
-              thread={thread}
-              chats={chats}
-              cloud={cloud}
-              started={started}
-              busy={busy}
-            />
-          ) : null}
           {runnerMissing && (started || bot.runsOnly) ? (
             <p className="px-1.5 pb-1.5 text-xs text-muted-foreground">
               This chat needs a computer.{" "}
@@ -262,7 +252,18 @@ export function ComposerDock({
                 </>
               ) : null
             }
-          />
+          >
+            {cliBot && (!cloud || advanced || thread.project !== null || thread.runner !== null) ? (
+              <ChatPlaceRow
+                bot={bot}
+                thread={thread}
+                chats={chats}
+                cloud={cloud}
+                started={started}
+                busy={busy}
+              />
+            ) : null}
+          </Composer>
         </div>
       </form>
     </div>

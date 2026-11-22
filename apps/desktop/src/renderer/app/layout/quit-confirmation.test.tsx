@@ -90,10 +90,10 @@ test("an idle quit asks, with Quit ready for Return", async () => {
   expect(screen.getByRole("heading", { name: "Quit Vex? This computer disconnects" })).toBeDefined()
   expect(answers).toEqual([])
 
-  // No button opens with the focus ring; Return is read by the dialog itself.
-  await waitFor(() =>
-    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: /Quit/ })),
-  )
+  // Initial focus announces the static question, rather than ringing the popup perimeter.
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading")))
+  expect(screen.getByRole("dialog").className).not.toContain("focus-ring-inset")
+  expect(screen.getByRole("dialog").className).toContain("shadow-none")
 })
 
 test("running turns are named, counted, and timed beside a working mark", async () => {
@@ -119,7 +119,7 @@ test("Return quits, without a button carrying the focus ring", async () => {
 
   expect(document.activeElement).not.toBe(screen.getByRole("button", { name: /Quit Anyway/ }))
 
-  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Enter" })
+  fireEvent.keyDown(screen.getByRole("heading"), { key: "Enter" })
 
   await waitFor(() => expect(answers).toEqual([{ id: "quit-1", quit: true }]))
 })

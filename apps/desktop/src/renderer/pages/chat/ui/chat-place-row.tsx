@@ -18,7 +18,7 @@ const AddProjectDialog = lazy(() =>
 )
 
 /**
- * Where a CLI bot's chat works, in the row over the composer: before the first message, the
+ * Where a CLI bot's chat works, in the composer's context controls: before the first message, the
  * computer it runs on and its project (with the add-project dialog, whose new project it picks);
  * after, the project and its branch.
  */
@@ -67,14 +67,20 @@ export function ChatPlaceRow({
 
   if (started) {
     return thread.project ? (
-      <div className="flex min-w-0 items-center gap-1 px-1.5 pb-1.5">
+      <fieldset
+        aria-label="Chat context"
+        className="m-0 flex min-w-0 flex-wrap items-center gap-0.5 border-0 p-0"
+      >
         <BranchPicker botId={bot.id} threadId={thread.id} chat={thread.project} busy={busy} />
-      </div>
+      </fieldset>
     ) : null
   }
 
   return (
-    <div className="flex min-w-0 items-center gap-1 px-1.5 pb-1.5">
+    <fieldset
+      aria-label="Chat context"
+      className="m-0 flex min-w-0 flex-wrap items-center gap-0.5 border-0 p-0"
+    >
       <ChatRunnerPicker bot={bot} thread={thread} chats={chats} cloud={cloud} />
       <ChatProjectPicker
         bot={bot}
@@ -95,6 +101,6 @@ export function ChatPlaceRow({
           />
         </Suspense>
       ) : null}
-    </div>
+    </fieldset>
   )
 }

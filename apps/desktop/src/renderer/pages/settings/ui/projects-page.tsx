@@ -12,34 +12,41 @@ import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
 import { Folder, Pin, Plus } from "@/shared/ui/icons"
-import { SettingsEmptyState, SettingsList, SettingsSection } from "@/shared/ui/settings-panel"
+import { SettingsCard, SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
 
 import { SettingsHeader } from "./settings-layout"
 
 /** One project: its name and folder, the computer it is on, and its branch. */
 function ProjectRow({ project, runnerName }: { project: Project; runnerName: string }) {
   return (
-    <li className="flex min-h-14 items-center justify-between gap-3 p-4">
-      <span className="flex min-w-0 items-center gap-3">
-        <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span className="grid min-w-0 gap-0.5">
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-md font-medium">{project.name}</span>
-            {project.pinned ? (
-              <Pin className="size-3 shrink-0 text-muted-foreground" aria-label="Pinned" />
-            ) : null}
-            {project.archived ? <Badge variant="secondary">Archived</Badge> : null}
+    <li>
+      <SettingsCard>
+        <div className="flex min-h-14 items-center justify-between gap-3 p-4">
+          <span className="flex min-w-0 items-center gap-3">
+            <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="grid min-w-0 gap-0.5">
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="text-md font-medium break-words">{project.name}</span>
+                {project.pinned ? (
+                  <Pin className="size-3 shrink-0 text-muted-foreground" aria-label="Pinned" />
+                ) : null}
+                {project.archived ? <Badge variant="secondary">Archived</Badge> : null}
+              </span>
+              <span
+                className="truncate font-mono text-xs text-muted-foreground"
+                title={project.path}
+              >
+                {project.path}
+              </span>
+              <span className="flex min-w-0 items-center gap-3 text-xs text-muted-foreground">
+                <span className="break-words">{runnerName}</span>
+                {project.defaultBranch ? <BranchChip branch={project.defaultBranch} /> : null}
+              </span>
+            </span>
           </span>
-          <span className="truncate font-mono text-xs text-muted-foreground" title={project.path}>
-            {project.path}
-          </span>
-          <span className="flex min-w-0 items-center gap-3 text-xs text-muted-foreground">
-            <span className="truncate">{runnerName}</span>
-            {project.defaultBranch ? <BranchChip branch={project.defaultBranch} /> : null}
-          </span>
-        </span>
-      </span>
-      <ProjectMenu project={project} />
+          <ProjectMenu project={project} />
+        </div>
+      </SettingsCard>
     </li>
   )
 }
@@ -79,19 +86,19 @@ export function ProjectsPage() {
           <SettingsEmptyState>Add a folder for Codex or Claude Code bots.</SettingsEmptyState>
         ) : null}
         {active.length > 0 ? (
-          <SettingsList>
+          <ul className="grid gap-3">
             {active.map((project) => (
               <ProjectRow key={project.id} project={project} runnerName={runnerName(project)} />
             ))}
-          </SettingsList>
+          </ul>
         ) : null}
         {archived.length > 0 ? (
           <SettingsSection title="Archived">
-            <SettingsList>
+            <ul className="grid gap-3">
               {archived.map((project) => (
                 <ProjectRow key={project.id} project={project} runnerName={runnerName(project)} />
               ))}
-            </SettingsList>
+            </ul>
           </SettingsSection>
         ) : null}
         {projects.error ? (

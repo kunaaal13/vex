@@ -4,11 +4,17 @@ import { cn } from "cn"
 
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Plus } from "@/shared/ui/icons"
-import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/shared/ui/sidebar"
+import { SidebarMenuButton, SidebarMenuItem } from "@/shared/ui/sidebar"
 
 /** Keep the leading icon anchored while the other children fade under the closing edge. */
 export const RAIL =
   "group-data-[collapsible=icon]:h-11! group-data-[collapsible=icon]:w-full! group-data-[collapsible=icon]:p-2! [&>:first-child]:shrink-0 [&>:not(:first-child)]:transition-[opacity,visibility] [&>:not(:first-child)]:duration-150 motion-reduce:[&>:not(:first-child)]:transition-none group-data-[collapsible=icon]:[&>:not(:first-child)]:invisible group-data-[collapsible=icon]:[&>:not(:first-child)]:opacity-0"
+
+/** Compact desktop rows keep a full touch target and use the preset's neutral selection. */
+export const NAV_ROW = cn(
+  RAIL,
+  "h-8 gap-2 rounded-md text-[13px]/4 font-normal text-sidebar-foreground pointer-coarse:min-h-11",
+)
 
 /** Link props that mark the current page's row. */
 export const ACTIVE_ROW = {
@@ -16,22 +22,20 @@ export const ACTIVE_ROW = {
   className: "font-medium text-foreground",
 }
 
-/** A bot face in a sidebar row: row-sized when open, larger in the collapsed rail. */
+/** A bot face keeps its row size, including in a phone sheet opened after desktop collapse. */
 export function RailFace({ avatar, size }: { avatar: Bot["avatar"]; size: number }) {
-  const { state } = useSidebar()
-
-  return <BotAvatar avatar={avatar} size={state === "collapsed" ? 28 : size} className="shrink-0" />
+  return <BotAvatar avatar={avatar} size={size} className="shrink-0" />
 }
 
-/** The dashed "create" row closing a sidebar list (New bot, New room). */
+/** The quiet "create" row closing a sidebar list (New bot, New room). */
 export function NewRow({ to, label }: { to: "/bots/new" | "/rooms/new"; label: string }) {
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         tooltip={label}
         className={cn(
-          RAIL,
-          "h-10 border border-dashed border-border/70 text-[14px]/5 pl-[7px] text-muted-foreground hover:text-foreground group-data-[collapsible=icon]:pl-[11px]! [&>svg]:mx-1.5 [&>svg]:size-3.5 group-data-[collapsible=icon]:[&>svg]:mx-0 group-data-[collapsible=icon]:[&>svg]:size-5",
+          NAV_ROW,
+          "text-muted-foreground hover:text-foreground [&>svg]:mx-0.5 [&>svg]:size-4",
         )}
         render={<Link to={to} />}
       >

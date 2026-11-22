@@ -113,7 +113,7 @@ const COLORS_KEY = "vex-theme-colors"
  * version in the name is the token set it was written for, so a cache from an older set is ignored
  * rather than painted: it would carry names this build no longer sets or reads.
  */
-const VARIABLES_KEY = "vex-theme-variables-v4"
+const VARIABLES_KEY = "vex-theme-variables-v5"
 
 /** Refresh the boot cache on launch too, including when upgrading from an older token set. */
 function cacheVariables(next: ThemeColors): void {

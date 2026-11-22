@@ -60,11 +60,12 @@ function Member({
             <button
               type="button"
               aria-label={`${bot.name}, on the team`}
-              className="grid shrink-0 cursor-pointer place-items-center rounded-md transition-transform outline-none hover:-translate-y-0.5 focus-visible:focus-ring"
+              className="inline-flex min-h-8 min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-sm text-foreground hover:bg-hover focus-visible:focus-ring pointer-coarse:min-h-11"
             />
           }
         >
-          <BotAvatar avatar={bot.avatar} size={28} />
+          <BotAvatar avatar={bot.avatar} size={24} />
+          <span className="truncate">{bot.name}</span>
         </DropdownMenuTrigger>
       </IconTooltip>
       <DropdownMenuContent align="start" className="w-52">
@@ -153,7 +154,7 @@ function AddBotRow({
       {choice === "add" ? (
         <span
           aria-hidden="true"
-          className="grid size-7 shrink-0 place-items-center rounded-full border border-border text-muted-foreground transition-colors group-data-[selected=true]/command-item:border-transparent group-data-[selected=true]/command-item:bg-primary group-data-[selected=true]/command-item:text-primary-foreground"
+          className="grid size-7 shrink-0 place-items-center rounded-full border border-border text-muted-foreground transition-colors group-data-[selected=true]/command-item:border-transparent group-data-[selected=true]/command-item:bg-secondary group-data-[selected=true]/command-item:text-foreground"
         >
           <Plus className="size-3.5 opacity-100!" />
         </span>
@@ -161,7 +162,7 @@ function AddBotRow({
       {member ? (
         <span
           aria-hidden="true"
-          className="grid size-7 shrink-0 place-items-center rounded-full border border-border text-muted-foreground transition-colors group-data-[selected=true]/command-item:border-transparent group-data-[selected=true]/command-item:bg-destructive group-data-[selected=true]/command-item:text-destructive-foreground"
+          className="grid size-7 shrink-0 place-items-center rounded-full border border-border text-muted-foreground transition-colors group-data-[selected=true]/command-item:border-transparent group-data-[selected=true]/command-item:bg-secondary group-data-[selected=true]/command-item:text-foreground"
         >
           <Minus className="size-3.5 opacity-100!" />
         </span>
@@ -234,9 +235,9 @@ export function ProjectTeam({
     <section aria-label="Team" className="mb-6 flex flex-wrap items-center gap-3">
       <h2 className="text-xs font-medium text-muted-foreground">Team</h2>
       {team.length > 0 ? (
-        <ul className="flex items-center gap-1">
+        <ul className="flex min-w-0 flex-wrap items-center gap-2">
           {team.map((bot) => (
-            <li key={bot.id} className="flex">
+            <li key={bot.id} className="flex max-w-full min-w-0">
               <Member
                 bot={bot}
                 project={project}
@@ -265,7 +266,7 @@ export function ProjectTeam({
         <PopoverContent align="start" className="w-[28rem] max-w-[calc(100vw-2rem)] p-0">
           <Command>
             <CommandInput placeholder="Search bots" />
-            <CommandList className="max-h-96">
+            <CommandList className="max-h-96 overscroll-contain">
               <CommandEmpty>
                 {choices.length === 0 ? "No bots yet. Make one first." : "No bots match"}
               </CommandEmpty>

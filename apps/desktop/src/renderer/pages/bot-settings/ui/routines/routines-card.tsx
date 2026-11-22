@@ -224,24 +224,30 @@ function RoutineRow({
         routine.paused ? "opacity-80" : null,
       )}
     >
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="grid min-w-0 gap-1">
-          <span className="flex min-w-0 items-center gap-2">
+          <span className="flex min-w-0 flex-wrap items-center gap-2">
             <button
               type="button"
-              className="min-w-0 cursor-pointer truncate text-left text-md font-medium underline-offset-4 outline-none hover:underline focus-visible:underline"
+              className="min-w-0 cursor-pointer text-start text-sm font-medium break-words outline-none hover:text-foreground focus-visible:focus-ring"
               onClick={onEdit}
             >
               {routine.name}
             </button>
-            <Badge variant={routine.paused ? "warning" : "secondary"} className="shrink-0">
+            <Badge variant="secondary" className="shrink-0 tabular-nums">
               {routine.paused ? "Paused" : `Next ${whenNext(routine.nextAt)}`}
             </Badge>
           </span>
           <span className="text-xs text-muted-foreground">{scheduleLine(routine)}</span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Button disabled={busy} size="sm" variant="outline" onClick={() => onCommand("run")}>
+          <Button
+            disabled={busy}
+            size="sm"
+            variant="ghost"
+            className="underline decoration-foreground/25 underline-offset-4"
+            onClick={() => onCommand("run")}
+          >
             <Play aria-hidden="true" /> Run now
           </Button>
           <DropdownMenu>
@@ -290,13 +296,15 @@ function RoutineRow({
           </DropdownMenu>
         </div>
       </div>
-      <p className="line-clamp-2 text-md whitespace-pre-line text-muted-foreground">
+      <p className="text-sm leading-relaxed whitespace-pre-line text-muted-foreground">
         {routine.prompt}
       </p>
       {routine.stopWhen ? (
         <p className="text-xs text-muted-foreground">Stops when: {routine.stopWhen}</p>
       ) : null}
-      {routine.pausedReason ? <p className="text-xs text-warning">{routine.pausedReason}</p> : null}
+      {routine.pausedReason ? (
+        <p className="text-xs text-muted-foreground">{routine.pausedReason}</p>
+      ) : null}
       {routine.runs.length > 0 ? (
         <div className="border-t border-border pt-2.5">
           <RecentRuns runs={routine.runs} />

@@ -8,8 +8,8 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
 import { Dialog } from "@/shared/ui/dialog"
-import { ClipboardList } from "@/shared/ui/icons"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
+import { SettingsCard } from "@/shared/ui/settings-panel"
 
 import { needsUser } from "../../model/commitment-labels"
 import { useCommitments } from "../../model/use-commitments"
@@ -57,12 +57,10 @@ export function Commitments({ view }: { view: "all" | "needs" | "commitments" })
   if (view !== "commitments" && items.length === 0 && !selected) return null
 
   return (
-    <section className="grid gap-2" aria-label="Commitments">
-      <div className="flex items-center justify-between gap-2 px-2">
-        <h2 className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <ClipboardList className="size-3.5" aria-hidden="true" />
+    <section className="grid gap-3" aria-label="Commitments">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-1.5 text-sm font-medium text-foreground">
           {view === "needs" ? "Commitments that need you" : "Commitments"}
-          <span className="tabular-nums">{items.length}</span>
         </h2>
         {view === "commitments" ? (
           <SegmentedControl
@@ -92,14 +90,16 @@ export function Commitments({ view }: { view: "all" | "needs" | "commitments" })
             : "Ask a bot to track an outcome. It stays here until resolved or cancelled."}
         </p>
       ) : null}
-      <ul className="grid gap-px">
+      <ul className="grid gap-3">
         {items.map((item) => (
           <li key={item.id}>
-            <CommitmentRow
-              item={item}
-              bot={bots.data?.find((candidate) => candidate.id === item.botId)}
-              onOpen={() => setSelected(item)}
-            />
+            <SettingsCard className="rounded-xl">
+              <CommitmentRow
+                item={item}
+                bot={bots.data?.find((candidate) => candidate.id === item.botId)}
+                onOpen={() => setSelected(item)}
+              />
+            </SettingsCard>
           </li>
         ))}
       </ul>

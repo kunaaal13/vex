@@ -56,14 +56,25 @@ export function RoleChangeLine({ change, chatBotId }: { change: RoleChange; chat
   })
 
   return (
-    <div className="ml-10 flex min-w-0 flex-wrap items-center gap-x-1.5 py-0.5 text-xs text-muted-foreground">
+    <div className="ms-0 flex min-w-0 flex-wrap items-center gap-x-1.5 py-0.5 text-xs text-muted-foreground sm:ms-10">
       <ScrollText className="size-3.5 shrink-0" aria-hidden="true" />
       <span>Updated {whose} instructions</span>
-      <Button variant="ghost" size="chip" onClick={() => setViewing(true)}>
+      <Button
+        variant="ghost"
+        size="chip"
+        className="underline underline-offset-3"
+        onClick={() => setViewing(true)}
+      >
         View
       </Button>
       {state === "current" ? (
-        <Button variant="ghost" size="chip" disabled={undo.isPending} onClick={() => undo.mutate()}>
+        <Button
+          variant="ghost"
+          size="chip"
+          className="underline underline-offset-3"
+          disabled={undo.isPending}
+          onClick={() => undo.mutate()}
+        >
           Undo
         </Button>
       ) : null}

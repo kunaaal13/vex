@@ -1,5 +1,5 @@
 // Command palette on Vex's cmdk, inside a Base UI dialog. Vex keeps cmdk's built-in fuzzy
-// filter. Rounded-2xl squircle shell on the under-surface with a light hairline border, a
+// filter. 12px shell on the under-surface with a light hairline border, a
 // borderless search row, compact rounded rows that highlight with the hover fill, and capsule
 // shortcuts.
 
@@ -22,7 +22,7 @@ function Command({ className, ...props }: React.ComponentProps<typeof CommandPri
     <CommandPrimitive
       data-slot="command"
       className={cn(
-        "flex size-full flex-col overflow-hidden rounded-2xl bg-popover p-1 text-popover-foreground",
+        "flex size-full flex-col overflow-hidden rounded-xl bg-popover p-1 text-popover-foreground",
         className,
       )}
       {...props}
@@ -51,7 +51,7 @@ function CommandDialog({
         className={cn(
           // A column, so a list inside can take the leftover height and scroll there. The command
           // inside fills the dialog with no shape or fill of its own, so only one edge shows.
-          "top-[20vh] flex max-h-105 translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl bg-popover p-0 sm:max-w-xl [&_[data-slot=command]]:rounded-none [&_[data-slot=command]]:bg-transparent",
+          "top-[20vh] flex max-h-105 translate-y-0 flex-col gap-0 overflow-hidden rounded-xl bg-popover p-0 sm:max-w-xl [&_[data-slot=command]]:rounded-none [&_[data-slot=command]]:bg-transparent",
           className,
         )}
         showCloseButton={showCloseButton}
@@ -163,7 +163,7 @@ function CommandItem({
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "group/command-item relative flex min-h-8 cursor-default items-center gap-2 rounded-lg px-2 py-1 text-md outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-64 data-[selected=true]:bg-hover data-[selected=true]:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4",
+        "group/command-item relative flex min-h-8 cursor-default items-center gap-2 rounded-md px-2 py-1 text-md pointer-coarse:min-h-11 outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-64 data-[selected=true]:bg-hover data-[selected=true]:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}

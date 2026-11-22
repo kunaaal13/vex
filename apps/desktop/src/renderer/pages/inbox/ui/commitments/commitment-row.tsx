@@ -20,7 +20,7 @@ export function CommitmentRow({
     <button
       type="button"
       onClick={onOpen}
-      className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+      className="flex min-h-11 w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-hover focus-visible:focus-ring-inset"
     >
       {bot ? (
         <BotAvatar avatar={bot.avatar} size={32} />
@@ -28,13 +28,15 @@ export function CommitmentRow({
         <ClipboardList className="size-8 text-muted-foreground" aria-hidden="true" />
       )}
       <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="truncate text-md font-medium">{item.title}</span>
+        <span className="truncate text-sm font-medium">{item.title}</span>
         <span className="truncate text-xs text-muted-foreground">
           {bot?.name ?? "Bot removed"} · {item.note}
         </span>
       </span>
-      <span className="shrink-0 text-2xs text-muted-foreground">{commitmentState(item)}</span>
-      <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span className="max-w-28 shrink-0 text-right text-2xs text-muted-foreground">
+        {commitmentState(item)}
+      </span>
+      <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
     </button>
   )
 }

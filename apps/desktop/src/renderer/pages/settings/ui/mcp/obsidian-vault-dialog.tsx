@@ -63,7 +63,7 @@ function AccessFields({
           <ul className="grid gap-2 sm:grid-cols-2">
             {bots.map((bot) => (
               <li key={bot.id} className="flex items-center justify-between gap-3 text-sm">
-                <label htmlFor={`${id}-bot-${bot.id}`} className="truncate">
+                <label htmlFor={`${id}-bot-${bot.id}`} className="min-w-0 text-sm break-words">
                   {bot.name}
                 </label>
                 <Switch
@@ -176,7 +176,7 @@ export function ConnectVaultDialog({
         if (!next) onClose()
       }}
     >
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="overscroll-contain sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Connect a vault</DialogTitle>
           <DialogDescription>
@@ -185,7 +185,7 @@ export function ConnectVaultDialog({
         </DialogHeader>
         <form className="grid gap-4" onSubmit={onSubmit}>
           {runners.length === 0 ? (
-            <output className="text-sm text-warning">
+            <output className="text-sm leading-relaxed text-muted-foreground">
               No online computer has the Obsidian runner yet. Update a runner in Settings →
               Computers, then try again.
             </output>
@@ -313,7 +313,7 @@ export function EditVaultDialog({
         if (!next) onClose()
       }}
     >
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="overscroll-contain sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Manage {vault.name}</DialogTitle>
           <DialogDescription>Choose which bots can use this vault and how.</DialogDescription>

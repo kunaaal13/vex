@@ -39,7 +39,7 @@ function ChipThumb({ mime, previewUrl }: { mime: string; previewUrl: string | nu
   }
 
   return (
-    <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-secondary text-muted-foreground">
+    <span className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground">
       <Icon aria-hidden="true" className="size-4.5" />
     </span>
   )
@@ -67,7 +67,7 @@ function ChipDetail({
   }
 
   if (status === "uploading") {
-    return <span>{`Uploading… ${Math.round(progress * 100)}%`}</span>
+    return <span className="tabular-nums">{`Uploading… ${Math.round(progress * 100)}%`}</span>
   }
 
   return <span>{formatBytes(size)}</span>
@@ -109,7 +109,7 @@ export function AttachmentChip({
   const body = (
     <>
       <ChipThumb mime={mime} previewUrl={previewUrl} />
-      <span className="flex min-w-0 flex-col text-left">
+      <span className="flex min-w-0 flex-col text-start">
         <span className="truncate text-sm text-foreground" title={name}>
           {name}
         </span>
@@ -135,7 +135,7 @@ export function AttachmentChip({
         <a
           href={href}
           download={name}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-md focus-visible:focus-ring"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-md focus-visible:focus-ring-inset"
           aria-label={`Download ${name}`}
         >
           {body}

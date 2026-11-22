@@ -135,7 +135,9 @@ export function PasteSecretForm({
           readOnly={save.isPending}
         />
         <Button type="submit" disabled={save.isPending || secret.trim().length < 8}>
-          {save.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+          {save.isPending ? (
+            <Loader2 className="motion-safe:animate-spin" aria-hidden="true" />
+          ) : null}
           Save
         </Button>
       </div>

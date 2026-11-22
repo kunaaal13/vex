@@ -35,9 +35,9 @@ export function EffortSlider({
 
   return (
     <div className={cn("px-1 pt-0.5 pb-1", className)}>
-      <div className="grid grid-cols-[1.5rem_minmax(0,1fr)_1.5rem] items-center gap-1">
+      <div className="grid grid-cols-[1.5rem_minmax(0,1fr)_1.5rem] items-center gap-1 pointer-coarse:grid-cols-[2.75rem_minmax(0,1fr)_2.75rem]">
         <span aria-hidden="true" className="size-6" />
-        <span className="truncate text-center text-md font-medium text-brand-text capitalize">
+        <span className="truncate text-center text-md font-medium text-foreground capitalize">
           {levels[index]?.label ?? "Effort"}
         </span>
         <button
@@ -46,7 +46,7 @@ export function EffortSlider({
           title="Reset to default"
           disabled={!canReset}
           onClick={() => defaultValue && onChange(defaultValue)}
-          className="grid size-6 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:focus-ring-inset disabled:pointer-events-none disabled:opacity-35"
+          className="grid size-6 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:focus-ring-inset disabled:pointer-events-none disabled:opacity-35 pointer-coarse:size-11"
         >
           <RotateCcw className="size-3.5" aria-hidden="true" />
         </button>

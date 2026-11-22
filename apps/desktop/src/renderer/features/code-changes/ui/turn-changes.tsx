@@ -21,7 +21,7 @@ function PathLabel({ path }: { path: string }) {
 
   return (
     <span className="flex min-w-0 items-baseline gap-1.5" title={path}>
-      <span className="shrink-0 text-foreground">{at < 0 ? path : path.slice(at + 1)}</span>
+      <span className="min-w-0 truncate text-foreground">{at < 0 ? path : path.slice(at + 1)}</span>
       {at < 0 ? null : <span className="truncate text-muted-foreground">{path.slice(0, at)}</span>}
     </span>
   )
@@ -43,8 +43,8 @@ export function TurnChanges({
   const total = totalStat(files)
 
   return (
-    <div className="ml-10 max-w-2xl overflow-hidden rounded-xl border border-border-light">
-      <div className="flex h-9 items-center gap-3 border-b border-border-light pr-1.5 pl-3 text-xs">
+    <div className="ms-0 max-w-2xl min-w-0 overflow-hidden rounded-xl border border-border-light bg-card sm:ms-10">
+      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border-light py-1 ps-3 pe-1.5 text-xs">
         <span className="font-medium">
           Changed {files.length} {files.length === 1 ? "file" : "files"}
         </span>
@@ -65,7 +65,7 @@ export function TurnChanges({
           <li key={file.path}>
             <button
               type="button"
-              className="flex w-full items-center gap-2.5 px-3 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
+              className="flex w-full items-center gap-2.5 px-3 py-1 text-start text-xs text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:focus-ring-inset pointer-coarse:min-h-11"
               onClick={() => onOpen(file.path)}
             >
               <span

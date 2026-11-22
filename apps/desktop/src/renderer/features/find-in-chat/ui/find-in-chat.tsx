@@ -109,7 +109,7 @@ export function FindInChat({
   return (
     <search
       className={cn(
-        "flex items-center gap-1 rounded-lg border border-border bg-popover py-1 pr-1 pl-2.5 text-popover-foreground shadow-md",
+        "flex min-w-0 items-center gap-1 rounded-lg border border-border bg-popover py-1 pr-1 pl-2.5 text-popover-foreground shadow-control",
         className,
       )}
     >
@@ -127,7 +127,7 @@ export function FindInChat({
         value={query}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={onKeyDown}
-        className="w-44 min-w-0 bg-transparent text-sm outline-none [-webkit-text-security:none] placeholder:text-muted-foreground"
+        className="w-44 min-w-0 rounded-sm bg-transparent text-sm outline-none [-webkit-text-security:none] placeholder:text-muted-foreground focus-visible:focus-ring-inset"
       />
       <output
         aria-live="polite"

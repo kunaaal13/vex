@@ -171,7 +171,7 @@ export function ModelPicker({
             className={cn(
               "min-w-0 gap-2 font-normal",
               compact
-                ? "h-8 max-w-64 rounded-full px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                ? "h-8 max-w-64 rounded-md px-2.5 text-xs text-muted-foreground hover:text-foreground"
                 : "w-full justify-between",
               className,
             )}
@@ -193,7 +193,7 @@ export function ModelPicker({
         <div className="grid h-[min(26rem,calc(100svh-8rem))] grid-rows-[auto_minmax(0,1fr)] sm:grid-cols-[12rem_minmax(0,1fr)] sm:grid-rows-1">
           <nav
             aria-label="Engine"
-            className="flex gap-0.5 overflow-x-auto border-b border-border-light p-1.5 sm:flex-col sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-b-0"
+            className="flex gap-0.5 overflow-x-auto overscroll-contain border-b border-border-light p-1.5 sm:flex-col sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-b-0"
           >
             {ENGINE_GROUPS.flatMap((group) => {
               const groupEngines = engines.filter((option) => group.match(option.id))
@@ -214,10 +214,10 @@ export function ModelPicker({
                       aria-pressed={active}
                       onClick={() => setBrowsing(option.id)}
                       className={cn(
-                        "flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-left text-md whitespace-nowrap transition-colors outline-none focus-visible:focus-ring",
+                        "flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-start text-md whitespace-nowrap transition-colors outline-none focus-visible:focus-ring-inset pointer-coarse:min-h-11",
                         active
                           ? "bg-secondary font-medium text-foreground"
-                          : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
+                          : "text-muted-foreground hover:bg-hover hover:text-foreground",
                       )}
                     >
                       <EngineLogo engine={option.id} className="size-4" />
@@ -239,7 +239,7 @@ export function ModelPicker({
             <Command className="min-h-0 flex-1 rounded-none p-0">
               <CommandInput placeholder={`Search ${browsed?.name ?? ""} models…`} />
               {browsed ? (
-                <p className="truncate border-b border-border-light px-3 py-1.5 text-2xs text-muted-foreground">
+                <p className="border-b border-border-light px-3 py-1.5 text-2xs leading-relaxed text-muted-foreground">
                   {browsed.hint}
                 </p>
               ) : null}
@@ -247,7 +247,7 @@ export function ModelPicker({
               {list.status === "failed" ? (
                 <ManualModel key={browsing} message={list.message} onUse={pick} />
               ) : (
-                <CommandList className="max-h-none min-h-0 flex-1 overflow-y-auto">
+                <CommandList className="max-h-none min-h-0 flex-1 overflow-y-auto overscroll-contain">
                   {list.status === "loading" ? (
                     <p className="py-6 text-center text-md text-muted-foreground">
                       Loading models…

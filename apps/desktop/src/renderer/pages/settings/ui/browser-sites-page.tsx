@@ -33,7 +33,7 @@ export function BrowserSitesPage() {
     <>
       <SettingsHeader
         title="Browser sign-ins"
-        description="Sites your bots stay signed in to. You sign in once while taking over a bot's browser, and it is kept here."
+        description="Manage saved sign-ins and which bots can use them."
       />
       <div className="grid gap-3">
         {sites === null && !error ? (
@@ -151,8 +151,8 @@ function SiteRow({
             Close
           </span>
         </summary>
-        <div className="grid gap-3 px-3 pb-3">
-          <div className="flex items-center justify-between gap-3">
+        <div className="grid gap-3 px-4 pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-muted-foreground tabular-nums">
               Saved {savedBy ? `by ${savedBy} ` : ""}on{" "}
               {new Date(site.savedAt).toLocaleDateString()} · last used{" "}
@@ -171,7 +171,7 @@ function SiteRow({
             <ul className="grid gap-2 sm:grid-cols-2" aria-label={`Bots signed in to ${site.site}`}>
               {bots.map((bot) => (
                 <li key={bot.id} className="flex items-center justify-between gap-3 text-sm">
-                  <label htmlFor={`site-${site.site}-${bot.id}`} className="truncate">
+                  <label htmlFor={`site-${site.site}-${bot.id}`} className="min-w-0 break-words">
                     {bot.name}
                   </label>
                   <Switch

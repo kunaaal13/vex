@@ -24,10 +24,10 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
+import { AmbientBackground } from "@/shared/ui/effects/ambient-background"
 import {
   AlarmClock,
   Check,
-  ChevronRight,
   CircleAlert,
   Clock,
   Loader2,
@@ -38,14 +38,14 @@ import {
   ShieldQuestion,
   TriangleAlert,
 } from "@/shared/ui/icons"
-import { PageHeader } from "@/shared/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
-import { SectionHeading, SettingsCard } from "@/shared/ui/settings-panel"
+import { SettingsCard } from "@/shared/ui/settings-panel"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
 import { ago } from "../model/ago"
 import { needsUser } from "../model/commitment-labels"
 import { wakeTime } from "../model/inbox-actions"
+import { inboxGuidance } from "../model/inbox-guidance"
 import { inboxFilterReady, inboxSections, inboxSourceAvailable } from "../model/inbox-sections"
 import { plainText } from "../model/plain-text"
 import { useCardAnswer } from "../model/use-card-answer"
@@ -68,7 +68,7 @@ interface KindLook {
 /** Each kind's word, glyph and colour; the badge on the bot's face carries it in the list. */
 const KIND = {
   card: {
-    label: "Waiting for your OK",
+    label: "Response needed",
     icon: ShieldQuestion,
     badge: "bg-warning text-warning-foreground",
   },
@@ -164,17 +164,7 @@ export function InboxPage() {
     return chats
   }
 
-  const needCount = count("needs")
-  const working = items.filter((item) => item.kind === "working").length
-  const replies = items.filter((item) => item.kind === "unread" || item.kind === "failed").length
-  let summary: ReactNode =
-    needCount || working || replies ? (
-      <Summary needs={needCount} working={working} replies={replies} />
-    ) : null
-
   const pendingInbox = !inboxFilterReady("all", ready) && !hasError
-
-  if (pendingInbox) summary = <Delayed>Loading inbox…</Delayed>
 
   const pending = (item: InboxEntry) =>
     update.isPending &&
@@ -204,35 +194,47 @@ export function InboxPage() {
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <AmbientBackground dotMask="[mask-image:radial-gradient(ellipse_75%_65%_at_50%_42%,#000_30%,transparent_78%)]" />
       <div
         ref={listRef}
-        className="mx-auto grid w-full max-w-3xl gap-6 px-4 pt-12 pb-16 sm:px-6 sm:pt-16"
+        className="relative mx-auto grid w-full max-w-3xl shrink-0 gap-6 px-4 pt-12 pb-16 sm:px-6 sm:pt-16"
       >
-        <PageHeader
-          spaceAfter="grid"
-          title="Inbox"
-          description={summary}
-          action={
-            <SegmentedControl
-              aria-label="Show"
-              value={filter}
-              className="h-auto max-w-full flex-wrap"
-              onValueChange={(next) => isFilter(next) && setFilter(next)}
-            >
-              {FILTERS.map((option) => (
-                <SegmentedControlItem key={option} value={option}>
-                  {FILTER_LABEL[option]}
-                  {inboxFilterReady(option, ready) && count(option) > 0 ? (
-                    <span className="text-muted-foreground tabular-nums">{count(option)}</span>
-                  ) : null}
-                </SegmentedControlItem>
-              ))}
-            </SegmentedControl>
-          }
-        />
+        <header className="grid gap-1">
+          <div className="grid gap-1">
+            <h1 className="font-display text-xl leading-snug font-medium text-foreground">Inbox</h1>
+            <p className="text-sm text-muted-foreground">
+              Respond to what needs you. Follow the work in progress.
+            </p>
+            {pendingInbox ? (
+              <div className="text-xs text-muted-foreground">
+                <Delayed>Loading inbox…</Delayed>
+              </div>
+            ) : null}
+          </div>
+        </header>
+        <div className="min-w-0 justify-self-start">
+          <SegmentedControl
+            aria-label="Show"
+            value={filter}
+            className="h-auto max-w-full flex-wrap bg-card"
+            onValueChange={(next) => isFilter(next) && setFilter(next)}
+          >
+            {FILTERS.map((option) => (
+              <SegmentedControlItem key={option} value={option} className="rounded-md text-md">
+                {FILTER_LABEL[option]}
+                {inboxFilterReady(option, ready) && count(option) > 0 ? (
+                  <span className="text-muted-foreground tabular-nums">{count(option)}</span>
+                ) : null}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+        </div>
         <div
           role="alert"
-          className={cn("flex items-center gap-2 text-md text-destructive", !hasError && "sr-only")}
+          className={cn(
+            "flex flex-wrap items-center gap-2 rounded-lg bg-card p-3 text-md text-destructive",
+            !hasError && "sr-only",
+          )}
         >
           {hasError ? (
             <>
@@ -255,23 +257,27 @@ export function InboxPage() {
         </div>
         {showWelcome ? <VectorWelcome /> : null}
         {asksShown > 0 ? (
-          <section className="grid gap-2.5" aria-label="Needs you">
-            <SectionHeading tone="warning" count={asksShown} title="Needs you" />
-            {showDesk
-              ? tasks.map((card) => (
-                  <DeskTask
-                    key={card.id}
-                    card={card}
-                    bot={botOf(card.botId)}
-                    now={now}
-                    desk={deskActions}
-                    onOpenChat={() => openChat(card)}
-                  />
-                ))
-              : null}
-            {asks.length > 0 ? (
-              <SettingsCard tone="warning">
-                <ul className="grid gap-px p-1">
+          <section className="grid gap-3" aria-label="Needs you">
+            <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
+              <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />
+              Needs you
+            </h2>
+            <div className="grid gap-3">
+              {showDesk
+                ? tasks.map((card) => (
+                    <SettingsCard key={card.id} className="rounded-xl">
+                      <DeskTask
+                        card={card}
+                        bot={botOf(card.botId)}
+                        now={now}
+                        desk={deskActions}
+                        onOpenChat={() => openChat(card)}
+                      />
+                    </SettingsCard>
+                  ))
+                : null}
+              {asks.length > 0 ? (
+                <ul className="grid gap-3">
                   {asks.map((item) => (
                     <InboxRow
                       key={`${item.kind}:${item.botId}:${item.threadId}:${item.at}:${item.card?.id ?? ""}`}
@@ -290,31 +296,14 @@ export function InboxPage() {
                     </InboxRow>
                   ))}
                 </ul>
-              </SettingsCard>
-            ) : null}
-          </section>
-        ) : null}
-        {filter === "all" && notes.length > 0 ? (
-          <section className="grid gap-1" aria-label="From your bots">
-            <SectionHeading count={notes.length} title="From your bots" />
-            <div className="grid gap-px">
-              {notes.map((card) => (
-                <DeskNote
-                  key={card.id}
-                  card={card}
-                  bot={botOf(card.botId)}
-                  now={now}
-                  desk={deskActions}
-                  onOpenChat={() => openChat(card)}
-                />
-              ))}
+              ) : null}
             </div>
           </section>
         ) : null}
         {sections.map((section) => (
-          <section key={section.title} className="grid gap-1" aria-label={section.title}>
-            <SectionHeading count={section.items.length} title={section.title} />
-            <ul className="grid gap-px">
+          <section key={section.title} className="grid gap-3" aria-label={section.title}>
+            <h2 className="text-sm font-medium text-foreground">{section.title}</h2>
+            <ul className="grid gap-3">
               {section.items.map((item) => (
                 <InboxRow
                   key={`${item.kind}:${item.botId}:${item.threadId}:${item.at}`}
@@ -327,6 +316,24 @@ export function InboxPage() {
             </ul>
           </section>
         ))}
+        {filter === "all" && notes.length > 0 ? (
+          <section className="grid gap-3" aria-label="From your bots">
+            <h2 className="text-sm font-medium text-foreground">From your bots</h2>
+            <div className="grid gap-3">
+              {notes.map((card) => (
+                <SettingsCard key={card.id} className="rounded-xl">
+                  <DeskNote
+                    card={card}
+                    bot={botOf(card.botId)}
+                    now={now}
+                    desk={deskActions}
+                    onOpenChat={() => openChat(card)}
+                  />
+                </SettingsCard>
+              ))}
+            </div>
+          </section>
+        ) : null}
         {(filter === "all" || filter === "commitments" || filter === "needs") &&
         inboxSourceAvailable(commitments.data !== undefined, commitments.isError) ? (
           <Commitments view={filter} />
@@ -334,29 +341,6 @@ export function InboxPage() {
         {nothing && !showWelcome ? <AllClear filter={filter} /> : null}
       </div>
     </main>
-  )
-}
-
-/**
- * One sentence under the title (inline, inside the header's paragraph): what waits, what runs,
- * what is new; or that all is quiet.
- */
-function Summary({ needs, working, replies }: { needs: number; working: number; replies: number }) {
-  const parts = [
-    needs > 0 ? { text: `${needs} need${needs === 1 ? "s" : ""} you`, tone: "text-warning" } : null,
-    working > 0 ? { text: `${working} working`, tone: "text-success" } : null,
-    replies > 0 ? { text: `${replies} new`, tone: "font-normal" } : null,
-  ].filter((part) => part !== null)
-
-  return (
-    <span className="flex flex-wrap items-center gap-x-2">
-      {parts.map((part, index) => (
-        <span key={part.text} className="flex items-center gap-2">
-          {index > 0 ? <span aria-hidden="true">·</span> : null}
-          <span className={cn("font-medium", part.tone)}>{part.text}</span>
-        </span>
-      ))}
-    </span>
   )
 }
 
@@ -370,7 +354,11 @@ function AllClear({ filter }: { filter: Filter }) {
     commitments: "No tracking items are open. Outcomes you ask a bot to track show up here.",
   }
 
-  return <p className="px-2 py-8 text-md text-muted-foreground">{message[filter]}</p>
+  return (
+    <p className="rounded-lg border bg-card px-4 py-6 text-sm text-muted-foreground">
+      {message[filter]}
+    </p>
+  )
 }
 
 /** One chat's row; `children` (a waiting card's answer) sits under it, aligned with the text. */
@@ -394,9 +382,9 @@ function InboxRow({
   const active = useFocusWithin(ref)
 
   const bot = bots.data?.find((candidate) => candidate.id === item.botId)
+  const guidance = inboxGuidance(item)
   const kind = KIND[item.kind]
   const Icon = kind.icon
-  const unread = item.kind === "unread"
   const later = snoozePresets(new Date(now))[0]?.until
 
   useHotkey("e", () => onAction({ type: "done" }), { enabled: active && !busy })
@@ -409,61 +397,68 @@ function InboxRow({
 
   return (
     <li ref={ref} className="group/row">
-      <div className="relative">
-        <Link
-          {...{ [ROVING_ITEM]: "" }}
-          to="/bots/$botId"
-          params={{ botId: item.botId }}
-          search={{ thread: item.threadId }}
-          className="group flex items-center gap-3 rounded-lg px-2 py-2 pr-28 transition-colors hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
-        >
-          <span className="relative shrink-0">
-            {bot ? <BotAvatar avatar={bot.avatar} size={32} /> : <span className="block size-8" />}
-            <span
-              title={kind.label}
-              className={cn(
-                "absolute -right-1 -bottom-1 grid size-4 place-items-center rounded-full ring-2 ring-app-content",
-                kind.badge,
+      <SettingsCard className="rounded-xl">
+        <div className="relative">
+          <Link
+            {...{ [ROVING_ITEM]: "" }}
+            to="/bots/$botId"
+            params={{ botId: item.botId }}
+            search={{ thread: item.threadId }}
+            className="group flex min-h-16 items-center gap-3 px-3 py-2 text-start transition-colors hover:bg-hover focus-visible:focus-ring-inset"
+          >
+            <span className="relative shrink-0">
+              {bot ? (
+                <BotAvatar avatar={bot.avatar} size={32} />
+              ) : (
+                <span className="block size-8" />
               )}
-            >
-              <Icon
-                className={cn("size-2.5", item.kind === "working" && "animate-spin")}
-                aria-hidden="true"
-              />
+              <span
+                title={kind.label}
+                className={cn(
+                  "absolute -right-1 -bottom-1 grid size-4 place-items-center rounded-full ring-2 ring-app-content",
+                  kind.badge,
+                )}
+              >
+                <Icon
+                  className={cn("size-2.5", item.kind === "working" && "animate-spin")}
+                  aria-hidden="true"
+                />
+              </span>
             </span>
-          </span>
-          <span className="grid min-w-0 flex-1 gap-0.5">
-            <span className="flex min-w-0 items-baseline gap-2">
-              <span className={cn("truncate text-md", unread ? "font-medium" : "font-normal")}>
+            <span className="grid min-w-0 flex-1 gap-0.5">
+              <span className="truncate text-sm font-medium text-foreground">
                 {item.threadTitle}
               </span>
-              <span className="sr-only">{kind.label}</span>
+              <span className="truncate text-xs text-muted-foreground">
+                <span>{bot?.name ?? "A bot"}</span> · {plainText(item.text)}
+              </span>
+              <span
+                className={cn(
+                  "text-xs text-muted-foreground",
+                  (item.kind === "working" || item.kind === "unread") && "sr-only",
+                )}
+              >
+                {guidance.next}
+              </span>
             </span>
-            <span className="truncate text-xs text-muted-foreground">
-              <span className="text-foreground">{bot?.name ?? "A bot"}</span> ·{" "}
-              {plainText(item.text)}
+            <span className="grid w-24 shrink-0 justify-items-end gap-0.5 text-right text-2xs text-muted-foreground transition-opacity sm:w-28 sm:group-focus-within/row:opacity-0 sm:group-hover/row:opacity-0 sm:pointer-coarse:opacity-0">
+              <span className="flex items-center gap-1.5">
+                {item.pinned ? <Pin className="size-3" aria-label="Pinned" /> : null}
+                <time
+                  dateTime={new Date(item.at).toISOString()}
+                  title={new Date(item.at).toLocaleString()}
+                  className="tabular-nums"
+                >
+                  {ago(item.at, now)}
+                </time>
+              </span>
+              <span>{guidance.reason}</span>
             </span>
-          </span>
-          <span className="absolute right-2 flex items-center gap-2 transition-opacity group-focus-within/row:opacity-0 group-hover/row:opacity-0 pointer-coarse:opacity-0">
-            {item.pinned ? (
-              <Pin className="size-3 text-muted-foreground" aria-label="Pinned" />
-            ) : null}
-            {unread ? <span className="size-2 rounded-full bg-info" aria-hidden="true" /> : null}
-            <time
-              dateTime={new Date(item.at).toISOString()}
-              className="text-2xs text-muted-foreground tabular-nums"
-            >
-              {ago(item.at, now)}
-            </time>
-            <ChevronRight
-              className="size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
-              aria-hidden="true"
-            />
-          </span>
-        </Link>
-        <RowActions item={item} now={now} busy={busy} onAction={onAction} />
-      </div>
-      {children ? <div className="pr-2 pb-2 pl-13">{children}</div> : null}
+          </Link>
+          <RowActions item={item} now={now} busy={busy} onAction={onAction} />
+        </div>
+        {children ? <div className="pr-2 pb-2 pl-13">{children}</div> : null}
+      </SettingsCard>
     </li>
   )
 }
@@ -481,7 +476,7 @@ function RowActions({
   onAction: (action: InboxAction) => void
 }) {
   return (
-    <div className="absolute inset-y-0 right-2 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100">
+    <div className="relative flex items-center justify-end gap-0.5 px-2 pb-2 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-aria-expanded:opacity-100 sm:absolute sm:inset-y-0 sm:right-2 sm:p-0 sm:opacity-0 pointer-coarse:opacity-100">
       <IconTooltip label={item.pinned ? "Unpin" : "Pin to top"}>
         <Button
           variant="ghost"

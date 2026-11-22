@@ -16,6 +16,7 @@ import {
 } from "react"
 
 import { useLatest } from "@/shared/hooks/use-latest"
+import { useMediaQuery } from "@/shared/hooks/use-media-query"
 import { useNow } from "@/shared/hooks/use-now"
 import { useOnChange } from "@/shared/hooks/use-on-change"
 import { Bookmark } from "@/shared/ui/icons"
@@ -36,8 +37,7 @@ const TURN_ATTRIBUTE = "data-turn-seq"
 
 // Tick spacing and Gaussian sizing are adapted from Synara's MessageTrail (MIT).
 // See public/licenses/synara.txt.
-const TICK_SPACING = 24
-const RAIL_PADDING = 12
+const TICK_SPACING = 20
 const TICK_OVERSCAN = 4
 const NO_PINS: ReadonlySet<number> = new Set()
 
@@ -201,8 +201,8 @@ const OutlineBarButton = memo(function OutlineBarButton({
           aria-keyshortcuts="B"
           data-trail-index={index}
           tabIndex={tabIndex}
-          style={{ top: RAIL_PADDING + index * spacing }}
-          className="group/bar absolute left-0 flex h-6 w-9 -translate-y-1/2 items-center rounded-sm outline-none focus-visible:focus-ring-inset"
+          style={{ top: spacing / 2 + index * spacing, height: spacing }}
+          className="group/bar absolute left-0 flex w-9 -translate-y-1/2 items-center rounded-sm outline-none focus-visible:focus-ring-inset pointer-coarse:w-11"
           onFocus={(event) =>
             onFocus(index, turn.seq, event.currentTarget.matches(":focus-visible"))
           }
@@ -228,7 +228,7 @@ const OutlineBarButton = memo(function OutlineBarButton({
       <span
         aria-hidden="true"
         className={cn(
-          "h-0.5 w-7 origin-left rounded-full bg-foreground transition-[transform,opacity] duration-150 ease-out group-hover/bar:opacity-60 group-focus-visible/bar:opacity-60 motion-reduce:transition-none",
+          "h-0.5 w-6 origin-left rounded-full bg-foreground transition-[transform,opacity] duration-150 ease-out group-hover/bar:opacity-60 group-focus-visible/bar:opacity-60 motion-reduce:transition-none",
           active
             ? "[transform:scaleX(0.5)] opacity-80 group-hover/bar:opacity-90 group-focus-visible/bar:opacity-90"
             : "[transform:scaleX(0.25)] opacity-35",
@@ -255,13 +255,15 @@ function Peek({
 
   return (
     <>
-      <div className="flex items-start gap-3">
-        <p className="line-clamp-2 min-w-0 flex-1 text-foreground">{turn.ask}</p>
+      <div className="flex items-start gap-2">
+        <p className="line-clamp-2 min-w-0 flex-1 py-1 text-sm leading-snug font-medium break-words text-foreground">
+          {turn.ask}
+        </p>
         <button
           type="button"
           aria-label={pinned ? "Remove bookmark" : "Bookmark message"}
           aria-pressed={pinned}
-          className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:focus-ring motion-reduce:transition-none"
+          className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:focus-ring motion-reduce:transition-none pointer-coarse:size-11"
           onClick={() => onTogglePin(turn.seq)}
         >
           <Bookmark
@@ -271,11 +273,15 @@ function Peek({
           />
         </button>
       </div>
-      {turn.reply ? <p className="truncate text-muted-foreground">{turn.reply}</p> : null}
+      {turn.reply ? (
+        <p className="line-clamp-2 min-w-0 text-xs leading-normal break-words text-muted-foreground">
+          {turn.reply}
+        </p>
+      ) : null}
       {turn.at === null ? null : (
         <time
           dateTime={new Date(turn.at).toISOString()}
-          className="shrink-0 pt-px text-2xs text-muted-foreground tabular-nums"
+          className="pt-1 text-2xs leading-normal text-muted-foreground tabular-nums"
         >
           {peekTime(turn.at, now)}
         </time>
@@ -345,7 +351,8 @@ export function ChatOutline({
   const frame = useRef(0)
   const interacting = useRef(false)
   const restoringFocus = useRef(false)
-  const spacing = TICK_SPACING
+  const coarsePointer = useMediaQuery("(pointer: coarse)")
+  const spacing = coarsePointer ? 44 : TICK_SPACING
 
   const turns = useMemo(
     () =>
@@ -384,10 +391,10 @@ export function ChatOutline({
 
     if (keyboard) peek.open(`conversation-mark-${seq}`)
   }, [])
-  const start = Math.max(0, Math.floor((scrollTop - RAIL_PADDING) / spacing) - TICK_OVERSCAN)
+  const start = Math.max(0, Math.floor((scrollTop - spacing / 2) / spacing) - TICK_OVERSCAN)
   const end = Math.min(
     turns.length,
-    Math.ceil((scrollTop + viewportHeight - RAIL_PADDING) / spacing) + TICK_OVERSCAN + 1,
+    Math.ceil((scrollTop + viewportHeight - spacing / 2) / spacing) + TICK_OVERSCAN + 1,
   )
   const hasTurns = turns.length > 0
   const firstSeq = turns[0]?.seq
@@ -563,11 +570,11 @@ export function ChatOutline({
 
     if (!element || interacting.current || element.contains(document.activeElement)) return
 
-    const y = RAIL_PADDING + readingIndex * spacing
+    const y = spacing / 2 + readingIndex * spacing
 
-    if (y < element.scrollTop + RAIL_PADDING) element.scrollTop = Math.max(0, y - RAIL_PADDING)
-    else if (y > element.scrollTop + element.clientHeight - RAIL_PADDING)
-      element.scrollTop = y - element.clientHeight + RAIL_PADDING
+    if (y < element.scrollTop + spacing / 2) element.scrollTop = Math.max(0, y - spacing / 2)
+    else if (y > element.scrollTop + element.clientHeight - spacing / 2)
+      element.scrollTop = y - element.clientHeight + spacing / 2
   }, [readingIndex, spacing, turns.length])
 
   function updateTicks(event: PointerEvent<HTMLElement>) {
@@ -585,7 +592,7 @@ export function ChatOutline({
     frame.current = requestAnimationFrame(() => {
       for (const button of element.querySelectorAll<HTMLElement>("[data-trail-index]")) {
         const index = Number(button.dataset.trailIndex)
-        const distance = RAIL_PADDING + index * spacing - pointerY
+        const distance = spacing / 2 + index * spacing - pointerY
         const weight = Math.exp(-(distance * distance) / (2 * (spacing * 1.5) ** 2))
         const mark = button.querySelector<HTMLElement>("span")
 
@@ -609,14 +616,14 @@ export function ChatOutline({
     if (!element) return
 
     const next = Math.max(0, Math.min(turns.length - 1, index))
-    const y = RAIL_PADDING + next * spacing
+    const y = spacing / 2 + next * spacing
 
     setKeyboardIndex(next)
 
-    if (y < element.scrollTop + RAIL_PADDING) element.scrollTop = Math.max(0, y - RAIL_PADDING)
+    if (y < element.scrollTop + spacing / 2) element.scrollTop = Math.max(0, y - spacing / 2)
 
-    if (y > element.scrollTop + element.clientHeight - RAIL_PADDING)
-      element.scrollTop = y - element.clientHeight + RAIL_PADDING
+    if (y > element.scrollTop + element.clientHeight - spacing / 2)
+      element.scrollTop = y - element.clientHeight + spacing / 2
 
     setScrollTop(element.scrollTop)
     requestAnimationFrame(() =>
@@ -636,11 +643,11 @@ export function ChatOutline({
         aria-busy={loading}
         aria-label="Conversation outline"
         className={cn(
-          "pointer-events-auto absolute top-1/2 left-2 block w-10 -translate-y-1/2 overflow-x-hidden overflow-y-auto overscroll-contain",
+          "pointer-events-auto absolute top-1/2 left-2 block w-10 -translate-y-1/2 pointer-coarse:w-11 overflow-x-hidden overflow-y-auto overscroll-contain",
           loading && "opacity-60",
         )}
         style={{
-          height: RAIL_PADDING * 2 + (turns.length - 1) * spacing,
+          height: (spacing / 2) * 2 + (turns.length - 1) * spacing,
           maxHeight: "80%",
         }}
         onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
@@ -678,7 +685,7 @@ export function ChatOutline({
       >
         <div
           className="relative"
-          style={{ height: RAIL_PADDING * 2 + (turns.length - 1) * spacing }}
+          style={{ height: (spacing / 2) * 2 + (turns.length - 1) * spacing }}
         >
           {turns.slice(start, end).map((turn, offset) => {
             const index = start + offset
@@ -717,10 +724,10 @@ export function ChatOutline({
             <PopoverContent
               side="right"
               align="center"
-              sideOffset={10}
+              sideOffset={8}
               initialFocus={false}
               aria-label="Message preview"
-              className="pointer-events-auto grid w-64 gap-1 rounded-xl p-2.5 text-left text-xs text-pretty transition-[opacity,translate] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] data-ending-style:-translate-x-1 data-ending-style:scale-100 data-starting-style:-translate-x-1 data-starting-style:scale-100 motion-reduce:transition-none"
+              className="pointer-events-auto grid w-72 gap-2 rounded-lg p-3 text-start text-xs shadow-sm! transition-[opacity,translate] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] data-ending-style:-translate-x-1 data-ending-style:scale-100 data-starting-style:-translate-x-1 data-starting-style:scale-100 motion-reduce:transition-none"
             >
               <Peek turn={payload} pinned={pinned.has(payload.seq)} onTogglePin={onTogglePin} />
             </PopoverContent>

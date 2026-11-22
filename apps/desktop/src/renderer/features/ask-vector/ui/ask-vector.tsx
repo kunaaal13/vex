@@ -125,7 +125,7 @@ export function VectorWelcome() {
       </ul>
       <AskVectorLink
         prompt=""
-        className="justify-self-start text-md text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+        className="justify-self-start text-md text-muted-foreground underline underline-offset-4 hover:text-foreground"
       >
         Or tell Vector something else
       </AskVectorLink>

@@ -15,7 +15,7 @@ function InputGroup({ className, ...props }: React.ComponentProps<"fieldset">) {
     <fieldset
       data-slot="input-group"
       className={cn(
-        "group/input-group relative m-0 flex h-9 w-full min-w-0 items-center rounded-lg border border-input bg-background p-0 text-md text-foreground transition-colors outline-none sm:h-8 dark:bg-control/32 has-disabled:opacity-64 has-[[data-slot=input-group-control]:focus-visible]:focus-ring-field has-[[data-slot][aria-invalid=true]]:border-destructive has-[>textarea]:h-auto has-[>[data-align=block-end]]:h-auto has-[>[data-align=block-end]]:flex-col has-[>[data-align=block-start]]:h-auto has-[>[data-align=block-start]]:flex-col has-[>[data-align=inline-start]]:[&>input]:ps-2 has-[>[data-align=inline-end]]:[&>input]:pe-2 has-[>[data-align=block-end]]:[&>input]:pt-1.5 has-[>[data-align=block-start]]:[&>input]:pb-1.5",
+        "group/input-group relative m-0 flex h-9 w-full min-w-0 items-center rounded-md border border-input bg-control p-0 text-md text-foreground transition-colors outline-none sm:h-7 pointer-coarse:min-h-11 has-disabled:opacity-64 has-[[data-slot=input-group-control]:focus-visible]:focus-ring-field has-[[data-slot][aria-invalid=true]]:border-destructive has-[>textarea]:h-auto has-[>[data-align=block-end]]:h-auto has-[>[data-align=block-end]]:flex-col has-[>[data-align=block-start]]:h-auto has-[>[data-align=block-start]]:flex-col has-[>[data-align=inline-start]]:[&>input]:ps-2 has-[>[data-align=inline-end]]:[&>input]:pe-2 has-[>[data-align=block-end]]:[&>input]:pt-1.5 has-[>[data-align=block-start]]:[&>input]:pb-1.5",
         className,
       )}
       {...props}

@@ -186,7 +186,7 @@ export function ColorPicker({
       <PopoverTrigger
         aria-label={`${label}: ${value}`}
         className={cn(
-          "size-7 shrink-0 cursor-pointer rounded-full border border-border shadow-xs/5 outline-none focus-visible:focus-ring",
+          "size-7 shrink-0 cursor-pointer rounded-full pointer-coarse:size-11 border border-border shadow-xs/5 outline-none focus-visible:focus-ring",
           className,
         )}
         style={{ backgroundColor: value }}

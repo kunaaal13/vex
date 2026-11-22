@@ -64,6 +64,7 @@ and [InstaBox machine limits](https://instabox.sh/docs/concepts).
 21. **Short-lived helpers.** Throwaway helpers, optionally in the background, as Running / Done rows; or child chats that archive when idle. [rakazo: `background-helpers.ts`; nuphos: `preview-tools/threads.ts`] Where: BotAgent.
 22. **Plans with delegated steps.** Up to 20 steps, each with an owner, acyclic dependencies and required evidence, revision-checked, with dispatch budgets; the plan posts as a card with Start, a smaller alternative and Cancel. Do with Room task tree and Pipelines. [busy: `docs/agent-plans.md`; openbot: `acknowledge_request`]
 23. **Library page.** Every file and picture from all chats in one grid, with search, type filter and folders bots can file into. [openbot] Where: R2 attachments.
+24. **Code-copy failure feedback.** Markdown's copy-code action catches clipboard rejection silently, leaving the button unchanged. Show an actionable failure while keeping the code selectable. Where: `apps/desktop/src/renderer/shared/ui/markdown.tsx`, `copyCode`.
 
 ## Performance
 

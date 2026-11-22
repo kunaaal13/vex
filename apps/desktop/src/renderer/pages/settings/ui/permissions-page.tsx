@@ -11,7 +11,7 @@ export function PermissionsPage() {
     <>
       <SettingsHeader
         title="Permissions"
-        description="Plain-English rules saved from your chats or added here. Assistants ask you naturally before doing anything risky unless a rule covers it."
+        description="Standing rules for all bots, saved from chats or added here."
       />
       <StandingPermissionsPanel userId={userId} />
     </>

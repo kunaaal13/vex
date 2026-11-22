@@ -135,7 +135,7 @@ function FiltersForm({
           Cancel
         </Button>
         <Button type="submit" disabled={busy}>
-          {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+          {busy ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : null}
           Save filters
         </Button>
       </div>

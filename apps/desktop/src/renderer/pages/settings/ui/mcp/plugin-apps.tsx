@@ -206,14 +206,13 @@ function appAction(row: PluginRow): string {
 function AppStatus({ row }: { row: PluginRow }) {
   const { state, reconnect } = row
 
-  if (state === "connected") return <SettingsStatus tone="success">Connected</SettingsStatus>
+  if (state === "connected") return <SettingsStatus>Connected</SettingsStatus>
 
   if (state === "ready") return <SettingsStatus>No account needed</SettingsStatus>
 
-  if (state === "sign-in-started")
-    return <SettingsStatus tone="warning">Finish in your browser</SettingsStatus>
+  if (state === "sign-in-started") return <SettingsStatus>Finish in your browser</SettingsStatus>
 
-  if (reconnect) return <SettingsStatus tone="warning">Connection ended</SettingsStatus>
+  if (reconnect) return <SettingsStatus>Connection ended</SettingsStatus>
 
   if (state === "unavailable") return <SettingsStatus>Unavailable</SettingsStatus>
 

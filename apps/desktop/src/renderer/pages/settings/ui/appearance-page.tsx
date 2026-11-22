@@ -45,7 +45,6 @@ import { Slider } from "@/shared/ui/slider"
 import { Switch } from "@/shared/ui/switch"
 
 import { SettingsHeader } from "./settings-layout"
-import { ThemeColorsEditor } from "./theme-colors-editor"
 
 const THEME_ICON: Record<Theme, typeof Sun> = { system: Monitor, light: Sun, dark: Moon }
 
@@ -133,7 +132,7 @@ function ThemeSection({ theme, setTheme }: { theme: Theme; setTheme: (theme: The
                 className={cn(
                   "relative block aspect-[16/10] overflow-hidden rounded-xl border transition-[border-color,box-shadow] peer-focus-visible:focus-ring",
                   selected
-                    ? "border-primary ring-2 ring-primary/30"
+                    ? "border-foreground ring-1 ring-foreground"
                     : "border-border hover:border-foreground/25",
                 )}
               >
@@ -148,7 +147,7 @@ function ThemeSection({ theme, setTheme }: { theme: Theme; setTheme: (theme: The
                   preview(option)
                 )}
                 {selected ? (
-                  <span className="absolute top-2 right-2 grid size-5 place-items-center rounded-full bg-primary text-primary-foreground">
+                  <span className="absolute top-2 right-2 grid size-5 place-items-center rounded-full bg-foreground text-background">
                     <Check className="size-3" aria-hidden="true" />
                   </span>
                 ) : null}
@@ -225,7 +224,7 @@ function StyleSection() {
                 className={cn(
                   "relative block aspect-[16/10] overflow-hidden rounded-xl border transition-[border-color,box-shadow] peer-focus-visible:focus-ring",
                   selected
-                    ? "border-primary ring-2 ring-primary/30"
+                    ? "border-foreground ring-1 ring-foreground"
                     : "border-border hover:border-foreground/25",
                 )}
               >
@@ -235,7 +234,7 @@ function StyleSection() {
                   texture={texture}
                 />
                 {selected ? (
-                  <span className="absolute top-2 right-2 grid size-5 place-items-center rounded-full bg-primary text-primary-foreground">
+                  <span className="absolute top-2 right-2 grid size-5 place-items-center rounded-full bg-foreground text-background">
                     <Check className="size-3" aria-hidden="true" />
                   </span>
                 ) : null}
@@ -471,19 +470,19 @@ export function AppearancePage() {
     <>
       <SettingsHeader
         title="Appearance"
-        description="How Vex looks on this computer. Pick a theme, then a look; advanced colour work is below."
+        description="Choose a theme, look and texture for this device."
       />
       <ThemeSection theme={theme} setTheme={setTheme} />
       <StyleSection />
       <details className="group mt-8">
         <summary className="flex min-h-7 cursor-pointer list-none items-center justify-between text-sm font-medium text-foreground outline-none focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
-          Colour and device options
+          Device and editor options
           <ChevronDown
             className="size-4 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"
             aria-hidden="true"
           />
         </summary>
-        <ThemeColorsEditor />
+        {/* The custom colour editor remains in theme-colors-editor.tsx, outside the public UI. */}
         {desktopBridge()?.platform === "darwin" ? <WindowGlassSection /> : null}
         <CodeThemeSection />
         <ComposerSection />

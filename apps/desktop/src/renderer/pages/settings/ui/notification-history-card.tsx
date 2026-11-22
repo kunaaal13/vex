@@ -4,7 +4,6 @@ import { errorMessage } from "@vex/core/shared/errors"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
-import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import { ChevronRight, RefreshCw } from "@/shared/ui/icons"
 import { SettingsCard, SettingsEmptyState } from "@/shared/ui/settings-panel"
@@ -66,17 +65,20 @@ export function NotificationHistoryCard() {
           <SettingsEmptyState>No notifications yet.</SettingsEmptyState>
         ) : null}
         {records.length > 0 ? (
-          <SettingsCard className="max-h-96 overflow-y-auto">
+          <SettingsCard className="max-h-96 overflow-y-auto overscroll-contain">
             <ul className="divide-y divide-border">
               {records.map((record) => (
-                <li key={record.id} className="flex items-start justify-between gap-3 px-3 py-2.5">
+                <li
+                  key={record.id}
+                  className="flex flex-wrap items-start justify-between gap-3 px-3 py-2.5"
+                >
                   <span className="grid min-w-0 gap-0.5">
-                    <span className="truncate text-md font-medium">{record.title}</span>
+                    <span className="text-md font-medium break-words">{record.title}</span>
                     <span className="text-xs text-muted-foreground tabular-nums">
                       {new Date(record.at).toLocaleString()}
                     </span>
                   </span>
-                  <Badge variant="secondary">{outcome(record)}</Badge>
+                  <span className="text-xs text-muted-foreground">{outcome(record)}</span>
                 </li>
               ))}
             </ul>

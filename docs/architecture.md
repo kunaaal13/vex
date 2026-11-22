@@ -54,7 +54,7 @@ uses the signed-in account's setup state and opens automatically only from the a
 | Permission model, consent and invariants | [permissions](permissions.md) |
 | Cross-process messages | [Protocol](../packages/core/docs/protocol.md) |
 | Jev decision calls or key policy | [engines](../packages/engines/README.md), [UserHub bot utilities](../apps/api/server/durable-objects/user-hub/bots.ts) |
-| Desktop shell or renderer state | [Desktop](../apps/desktop/README.md), [renderer API/state modules](../apps/desktop/src/renderer/shared/api) |
+| Desktop shell or renderer state | [Desktop](../apps/desktop/README.md), [shell navigation and hide/reopen controls](../apps/desktop/src/renderer/app/layout/sidebar-header.tsx), [renderer API/state modules](../apps/desktop/src/renderer/shared/api) |
 | Transcript windowing | [Transcript rows](../apps/desktop/src/renderer/pages/chat/ui/transcript-rows.tsx) |
 
 Bot avatar allocation and compatible saved identities live in [bot avatar policies](../packages/core/src/bots/avatars.ts); [avatar frames](../apps/desktop/src/renderer/shared/lib/avatar-frame.ts) dispatch classic orbs and the approved [Bloom/Signal sculptures](../apps/desktop/src/renderer/shared/lib/avatar-sculptures.ts). New Content Assistant and Data Assistant templates prefer Bloom and Signal respectively; existing bots retain their saved avatars.

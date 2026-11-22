@@ -7,6 +7,7 @@ import { botFitsProject, teamBots } from "@/entities/project"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
+import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import {
   Dialog,
@@ -71,11 +72,11 @@ export function NewProjectChatDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain sm:max-w-md">
         <form className="grid gap-4" onSubmit={onSubmit}>
           <DialogHeader>
             <DialogTitle>New chat in {project.name}</DialogTitle>
-            <DialogDescription>One of the project&apos;s team works in it.</DialogDescription>
+            <DialogDescription>Choose a team member and where it works.</DialogDescription>
           </DialogHeader>
           {bots.length === 0 ? (
             <p className="text-sm text-muted-foreground">
@@ -96,6 +97,7 @@ export function NewProjectChatDialog({
                 <SelectContent>
                   {bots.map((bot) => (
                     <SelectItem key={bot.id} value={String(bot.id)}>
+                      <BotAvatar avatar={bot.avatar} size={20} />
                       {bot.name}
                     </SelectItem>
                   ))}
@@ -113,7 +115,8 @@ export function NewProjectChatDialog({
 
                   if (parsed.success) setEnvironment(parsed.data)
                 }}
-                className="justify-self-start"
+                aria-label="Chat workspace"
+                className="max-w-full flex-wrap justify-self-start"
               >
                 <SegmentedControlItem value="checkout">The folder</SegmentedControlItem>
                 <SegmentedControlItem value="worktree">New worktree</SegmentedControlItem>
@@ -126,7 +129,7 @@ export function NewProjectChatDialog({
             </div>
           ) : null}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={botId === null || start.isPending}>

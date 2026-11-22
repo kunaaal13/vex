@@ -20,10 +20,10 @@ export function RoutinePreview({
   const runs = upcomingRuns(schedule, quietHours, timezone, now, nextAt)
 
   return (
-    <div className="grid gap-1 text-xs text-muted-foreground">
+    <div className="grid gap-1 text-xs leading-relaxed text-muted-foreground">
       <p className="font-medium text-foreground">Next scheduled runs · your local time</p>
       {runs.length === 0 ? <p>Choose a valid timezone to preview runs.</p> : null}
-      <ul className="grid gap-1">
+      <ul className="grid gap-1 tabular-nums">
         {runs.map((at) => (
           <li key={at}>
             <time dateTime={new Date(at).toISOString()}>

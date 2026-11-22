@@ -318,6 +318,8 @@ export async function startFixtureApi({
 }: FixtureOptions = {}): Promise<FixtureApi> {
   const sockets = new Set<Socket>()
   const botSockets = new Set<Socket>()
+  const botPaths = new Map<Socket, string>()
+  const createdThreads = new Map<string, ThreadSummary[]>()
   const requests: string[] = []
   let lag = { ms: 0, prefix: "" }
   const server: Server = createServer((request, response) => {
@@ -372,13 +374,74 @@ export async function startFixtureApi({
     socket.on("close", () => {
       sockets.delete(socket)
       botSockets.delete(socket)
+      botPaths.delete(socket)
     })
     socket.on("error", () => sockets.delete(socket))
 
     const path = new URL(request.url ?? "/", "http://fixture").pathname
     const agent = /\/agents\/([^/]+)\//.exec(path)?.[1] ?? "bot-agent"
 
-    if (agent === "bot-agent") botSockets.add(socket)
+    if (agent === "bot-agent") {
+      botSockets.add(socket)
+      botPaths.set(socket, path)
+    }
+
+    function botReply(method: string, args: z.infer<typeof FixtureRpc>["args"]): unknown {
+      const created = createdThreads.get(path) ?? []
+      const seeded = thread && sideThread ? [...THREADS, SIDE_THREAD] : THREADS
+      const list = () => [...created, ...seeded]
+
+      if (method === "createThread") {
+        const now = Date.now()
+        const fresh = ThreadSummary.parse({
+          id: Math.max(SIDE_THREAD.id, ...list().map((item) => item.id)) + 1,
+          title: null,
+          createdAt: now,
+          lastAt: now,
+        })
+
+        created.unshift(fresh)
+        createdThreads.set(path, created)
+
+        const packet = frame(JSON.stringify({ type: "threads", threads: list() }))
+
+        for (const [peer, botPath] of botPaths) {
+          if (botPath === path) peer.write(packet)
+        }
+
+        return fresh
+      }
+
+      if (method === "listThreads") return list()
+
+      if (method === "send") {
+        throw new Error("Fixture preview cannot run model messages. Use the connected app to chat.")
+      }
+
+      const input = z.object({ threadId: z.number() }).safeParse(args?.[0])
+
+      if (input.success && created.some((item) => item.id === input.data.threadId)) {
+        if (method === "subscribe") {
+          const { fromSeq } = SubscribeInput.parse(args?.[0])
+
+          return {
+            events: [],
+            cursor: 0,
+            window: fromSeq === 0 ? { fromTurn: 0, hasEarlier: false } : null,
+          }
+        }
+
+        if (method === "history") {
+          HistoryInput.parse(args?.[0])
+
+          return { events: [], fromTurn: 0, hasEarlier: false }
+        }
+
+        if (method === "historyAfter") return { events: [], throughTurn: 1, hasLater: false }
+      }
+
+      return thread ? threadReply(thread, sideThread, method, args) : socketReply(agent, method)
+    }
 
     socket.write(
       [
@@ -427,10 +490,7 @@ export async function startFixtureApi({
               type: "rpc",
               id,
               success: true,
-              result:
-                agent === "bot-agent" && thread
-                  ? threadReply(thread, sideThread, method, args)
-                  : socketReply(agent, method),
+              result: agent === "bot-agent" ? botReply(method, args) : socketReply(agent, method),
             })
           } catch (cause) {
             reply = JSON.stringify({

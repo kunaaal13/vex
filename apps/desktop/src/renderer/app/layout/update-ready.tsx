@@ -39,7 +39,12 @@ export function UpdateReady({ className }: { className?: string }) {
           <ArrowDownCircle className="text-brand" aria-hidden="true" />
           <span className="group-data-[collapsible=icon]:hidden">Update ready</span>
         </PopoverTrigger>
-        <PopoverContent side="right" align="end" sideOffset={10} className="w-80">
+        <PopoverContent
+          side="right"
+          align="end"
+          sideOffset={10}
+          className="w-80 rounded-xl shadow-none"
+        >
           <PopoverHeader>
             <PopoverTitle>Vex {update.version} is ready</PopoverTitle>
             <PopoverDescription>
@@ -47,7 +52,7 @@ export function UpdateReady({ className }: { className?: string }) {
             </PopoverDescription>
           </PopoverHeader>
           {update.notes ? (
-            <p className="max-h-48 overflow-y-auto text-xs whitespace-pre-line text-muted-foreground">
+            <p className="max-h-48 overflow-y-auto overscroll-contain text-xs whitespace-pre-line text-muted-foreground">
               {update.notes}
             </p>
           ) : null}

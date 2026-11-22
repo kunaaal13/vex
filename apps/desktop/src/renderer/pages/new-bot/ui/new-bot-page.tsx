@@ -4,6 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import { type AvatarSource, ORB_TAKEN_MESSAGE, pickOrb } from "@vex/core/bots/avatars"
 import { CreateBotInput } from "@vex/core/bots/schema"
 import { RunnerEngine } from "@vex/core/protocol/runner"
+import { cn } from "cn"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import { AskVectorLink } from "@/features/ask-vector"
@@ -13,8 +14,8 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
 import { Button } from "@/shared/ui/button"
+import { AmbientBackground } from "@/shared/ui/effects/ambient-background"
 import { Label } from "@/shared/ui/label"
-import { PageHeader } from "@/shared/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select"
 
 import { createAvatarPreview } from "../model/avatar-preview"
@@ -170,44 +171,12 @@ export function NewBotPage() {
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto grid w-full max-w-xl gap-8 px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
-        <PageHeader
-          align="center"
-          spaceAfter="none"
-          title="New bot"
-          description="Name your bot and describe what it does."
-        />
-
-        <div className="grid justify-items-center gap-2">
-          <AvatarPreview
-            avatar={snapshot.avatar ?? placeholder}
-            pending={snapshot.pending || (hasInput && !ready)}
-          />
-          <div className="min-h-5 text-center text-xs text-muted-foreground">
-            {snapshot.source && !snapshot.loading && !snapshot.error
-              ? avatarSourceLabel(snapshot.source)
-              : null}
-          </div>
-          <span className="h-5 max-w-full truncate text-sm font-medium">
-            {hasInput ? draftName(name, role) : "\u00a0"}
-          </span>
-          <div className="min-h-10 text-center text-xs text-muted-foreground">
-            <output className="block" aria-live="polite">
-              {snapshot.error}
-              {!snapshot.error && snapshot.loading ? "Updating avatar…" : null}
-            </output>
-            {snapshot.error ? (
-              <button
-                type="button"
-                className={QUIET_LINK}
-                disabled={creating}
-                onClick={preview.retry}
-              >
-                Retry avatar
-              </button>
-            ) : null}
-          </div>
-        </div>
+      <AmbientBackground dotMask="[mask-image:radial-gradient(ellipse_75%_65%_at_50%_42%,#000_30%,transparent_78%)]" />
+      <div className="relative mx-auto grid w-full max-w-3xl gap-6 px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
+        <header className="grid gap-1">
+          <h1 className="font-display text-xl leading-snug font-medium text-foreground">New bot</h1>
+          <p className="text-md text-muted-foreground">Name your bot and describe what it does.</p>
+        </header>
 
         <form
           onCompositionStartCapture={() => {
@@ -220,95 +189,165 @@ export function NewBotPage() {
             void form.handleSubmit().catch(() => undefined)
           }}
         >
-          <fieldset className="grid gap-6" disabled={creating}>
-            <form.AppField name="name">
-              {(field) => <field.TextField label="Name" maxLength={40} placeholder="Scout" />}
-            </form.AppField>
-            <form.Field name="role">
-              {(field) => (
-                <RoleField
-                  botName={name}
-                  id="role"
-                  value={field.state.value}
-                  onChange={field.handleChange}
-                  onBlur={field.handleBlur}
-                  rows={6}
-                  placeholder="e.g. helps me plan trips, keeps it short, checks dates with me before booking"
+          <fieldset className="grid min-w-0 gap-4" disabled={creating}>
+            <div className="grid min-w-0 gap-5">
+              <div className="flex items-center gap-3">
+                <AvatarPreview
+                  avatar={snapshot.avatar ?? placeholder}
+                  pending={snapshot.pending || (hasInput && !ready)}
                 />
-              )}
-            </form.Field>
-            <div className="grid gap-2">
-              <Label htmlFor="new-bot-computer">Runs on</Label>
-              <Select
-                value={location}
-                items={locationItems}
-                onValueChange={(next) => {
-                  if (!next) return
-
-                  const runner = computers.find((item) => item.id === next)
-
-                  setLocation(next)
-                  setEngine(runner?.engines[0] ?? BUILTIN)
-                }}
-              >
-                <SelectTrigger id="new-bot-computer" className="w-full">
-                  <SelectValue placeholder="Select a computer" />
-                </SelectTrigger>
-                <SelectContent>
-                  {locationItems.map(({ value, label }) => (
-                    <SelectItem key={value} value={value}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Link to="/settings/runners" className={`w-fit text-xs ${QUIET_LINK}`}>
-                Connect a computer
-              </Link>
-            </div>
-            {engineItems.length > 1 ? (
-              <div className="grid gap-2">
-                <Label htmlFor="new-bot-engine">Engine</Label>
-                <Select
-                  value={engine}
-                  items={engineItems}
-                  onValueChange={(next) => {
-                    if (next) setEngine(next)
-                  }}
-                >
-                  <SelectTrigger id="new-bot-engine" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {engineItems.map(({ value, label }) => (
-                      <SelectItem key={value} value={value}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <AvatarFeedback
+                  source={snapshot.source ?? undefined}
+                  error={snapshot.error}
+                  loading={snapshot.loading}
+                  disabled={creating}
+                  onRetry={preview.retry}
+                />
               </div>
-            ) : null}
-            <Button
-              type="submit"
-              size="lg"
-              className="w-full"
-              disabled={creating || !ready || composing || !locationReady}
-            >
-              {creating ? "Creating…" : "Create bot"}
-            </Button>
+              <form.AppField name="name">
+                {(field) => (
+                  <field.TextField
+                    label="Name"
+                    maxLength={40}
+                    placeholder="Scout"
+                    className="bg-control dark:bg-control"
+                  />
+                )}
+              </form.AppField>
+              <form.Field name="role">
+                {(field) => (
+                  <RoleField
+                    botName={name}
+                    id="role"
+                    value={field.state.value}
+                    onChange={field.handleChange}
+                    onBlur={field.handleBlur}
+                    rows={4}
+                    placeholder="e.g. helps me plan trips, keeps it short, checks dates with me before booking"
+                  />
+                )}
+              </form.Field>
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="grid min-w-0 flex-1 basis-48 gap-2">
+                  <Label htmlFor="new-bot-computer">Runs on</Label>
+                  <Select
+                    value={location}
+                    items={locationItems}
+                    onValueChange={(next) => {
+                      if (!next) return
+
+                      const runner = computers.find((item) => item.id === next)
+
+                      setLocation(next)
+                      setEngine(runner?.engines[0] ?? BUILTIN)
+                    }}
+                  >
+                    <SelectTrigger id="new-bot-computer" className="w-full">
+                      <SelectValue placeholder="Select a computer" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {locationItems.map(({ value, label }) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {engineItems.length > 1 ? (
+                  <div className="grid min-w-0 flex-1 basis-40 gap-2">
+                    <Label htmlFor="new-bot-engine">Engine</Label>
+                    <Select
+                      value={engine}
+                      items={engineItems}
+                      onValueChange={(next) => {
+                        if (next) setEngine(next)
+                      }}
+                    >
+                      <SelectTrigger id="new-bot-engine" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {engineItems.map(({ value, label }) => (
+                          <SelectItem key={value} value={value}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+            <div className="flex flex-col items-end gap-2 pt-2">
+              <Button
+                type="submit"
+                size="lg"
+                className="w-full disabled:border-border sm:w-auto"
+                aria-describedby={!ready || !locationReady ? "create-bot-requirements" : undefined}
+                disabled={creating || !ready || composing || !locationReady}
+              >
+                {creating ? "Creating…" : "Create bot"}
+              </Button>
+              {!ready || !locationReady ? (
+                <p id="create-bot-requirements" className="text-end text-xs text-muted-foreground">
+                  {!ready
+                    ? "Add a name and role to create your bot."
+                    : "Choose an available computer and engine."}
+                </p>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+                <AskVectorLink prompt="" className={QUIET_LINK}>
+                  Ask Vector to create one
+                </AskVectorLink>
+                <Link to="/bots/gallery" className={QUIET_LINK}>
+                  Browse templates
+                </Link>
+                <Link to="/settings/runners" className={QUIET_LINK}>
+                  Connect a computer
+                </Link>
+              </div>
+            </div>
           </fieldset>
         </form>
-
-        <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-md">
-          <AskVectorLink prompt="" className={QUIET_LINK}>
-            Ask Vector to create one
-          </AskVectorLink>
-          <Link to="/bots/gallery" className={QUIET_LINK}>
-            Browse templates
-          </Link>
-        </div>
       </div>
     </main>
+  )
+}
+
+/** Avatar feedback stays beside the preview, with a retry only when selection fails. */
+export function AvatarFeedback({
+  source,
+  error,
+  loading,
+  disabled,
+  onRetry,
+}: {
+  source: AvatarSource | undefined
+  error: string | null
+  loading: boolean
+  disabled: boolean
+  onRetry: () => void
+}) {
+  return (
+    <div className="min-h-4 text-xs text-muted-foreground">
+      <output aria-live="polite">
+        {error}
+        {!error && loading ? "Updating avatar…" : null}
+        {!error && !loading ? avatarSourceLabel(source) : null}
+      </output>
+      {error ? (
+        <button
+          type="button"
+          className={cn("ms-2", QUIET_LINK)}
+          disabled={disabled}
+          onClick={onRetry}
+        >
+          Retry avatar
+        </button>
+      ) : null}
+    </div>
   )
 }

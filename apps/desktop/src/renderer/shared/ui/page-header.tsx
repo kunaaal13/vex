@@ -1,4 +1,4 @@
-// The title block every page opens with: a 28px display title over one muted line. Form pages
+// The title block every page opens with: a quiet 20px title over one muted line. Form pages
 // centre it over their column; list and settings pages align it to the start, with an optional
 // action on the right.
 
@@ -41,7 +41,7 @@ export function PageHeader({
       )}
     >
       <div className={cn("grid min-w-0 flex-1 gap-1.5", centered ? "justify-items-center" : null)}>
-        <h1 className="font-display text-[28px] leading-tight font-medium tracking-[-0.02em] text-balance text-foreground">
+        <h1 className="font-display text-xl leading-snug font-medium text-balance text-foreground">
           {title}
         </h1>
         {description ? (
@@ -51,7 +51,7 @@ export function PageHeader({
         ) : null}
       </div>
       {action ? (
-        <div className="flex max-w-full min-w-0 items-center gap-2 overflow-x-auto">{action}</div>
+        <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">{action}</div>
       ) : null}
     </header>
   )

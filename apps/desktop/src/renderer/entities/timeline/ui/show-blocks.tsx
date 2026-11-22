@@ -29,9 +29,9 @@ interface CalloutLook {
 }
 
 const CALLOUT = {
-  warn: { icon: TriangleAlert, box: "border-warning/40 bg-warning/5", mark: "text-warning" },
-  good: { icon: CircleCheck, box: "border-success/40 bg-success/5", mark: "text-success" },
-  info: { icon: Info, box: "bg-card", mark: "text-muted-foreground" },
+  warn: { icon: TriangleAlert, box: "border-border bg-card", mark: "text-warning" },
+  good: { icon: CircleCheck, box: "border-border bg-card", mark: "text-success" },
+  info: { icon: Info, box: "border-border bg-card", mark: "text-muted-foreground" },
 } as const satisfies Record<CalloutTone, CalloutLook>
 
 /** Columns for 2, 3 or 4 headline numbers on a wide chat; two per row on a phone. */
@@ -49,10 +49,15 @@ function StatsBlock({ block }: { block: Extract<ShowBlock, { type: "stats" }> })
       <BlockTitle title={block.title} />
       <dl className={cn("grid grid-cols-2 gap-2", STAT_COLUMNS[block.stats.length - 2])}>
         {block.stats.map((stat, index) => (
-          <div key={keys[index]} className="grid gap-0.5 rounded-xl border px-3 py-2">
-            <dt className="truncate text-2xs text-muted-foreground">{stat.label}</dt>
-            <dd className="flex items-baseline gap-1.5">
-              <span className="text-lg leading-tight font-medium tabular-nums">{stat.value}</span>
+          <div
+            key={keys[index]}
+            className="grid min-w-0 gap-0.5 rounded-lg border border-border bg-card px-3 py-2"
+          >
+            <dt className="text-xs break-words text-muted-foreground">{stat.label}</dt>
+            <dd className="flex min-w-0 flex-wrap items-baseline gap-1.5">
+              <span className="max-w-full text-lg leading-snug font-medium break-words tabular-nums">
+                {stat.value}
+              </span>
               {stat.delta ? (
                 <span className="text-2xs text-muted-foreground tabular-nums">{stat.delta}</span>
               ) : null}
@@ -70,7 +75,7 @@ function ListRow({ row }: { row: ShowListRow }) {
       href={row.url}
       target="_blank"
       rel="noreferrer"
-      className="underline decoration-border underline-offset-2 hover:decoration-foreground"
+      className="rounded-sm underline underline-offset-2 focus-visible:focus-ring"
     >
       {row.label}
     </a>
@@ -79,12 +84,12 @@ function ListRow({ row }: { row: ShowListRow }) {
   )
 
   return (
-    <li className="flex items-start gap-3 py-2 text-sm">
+    <li className="flex flex-wrap items-start gap-x-3 gap-y-1 py-2 text-md leading-relaxed">
       <div className="grid min-w-0 flex-1 gap-0.5">
-        <span className="truncate">{label}</span>
+        <span className="break-words">{label}</span>
         {row.detail ? <span className="text-xs text-muted-foreground">{row.detail}</span> : null}
       </div>
-      {row.value ? <span className="shrink-0 tabular-nums">{row.value}</span> : null}
+      {row.value ? <span className="max-w-full break-words tabular-nums">{row.value}</span> : null}
       {row.verdict ? (
         <Badge variant={VERDICT[row.verdict.tone]} className="mt-0.5">
           {row.verdict.text}
@@ -114,7 +119,7 @@ function CalloutBlock({ block }: { block: Extract<ShowBlock, { type: "callout" }
   const Icon = look.icon
 
   return (
-    <div className={cn("flex gap-2 rounded-xl border px-3 py-2 text-sm", look.box)}>
+    <div className={cn("flex gap-2 rounded-lg border px-3 py-2 text-md leading-relaxed", look.box)}>
       <Icon className={cn("mt-0.5 size-4 shrink-0", look.mark)} aria-hidden="true" />
       <Markdown text={block.text} className="min-w-0" />
     </div>
@@ -137,7 +142,7 @@ function ActionsBlock({
           key={keys[index]}
           variant="outline"
           size="xs"
-          className="px-2.5"
+          className="h-auto min-h-7 max-w-full bg-card px-2.5 py-1 text-start whitespace-normal"
           onClick={() => onSend(action.label)}
         >
           {action.label}

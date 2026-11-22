@@ -17,11 +17,15 @@ export interface ShotRoute {
   name: string
   /** The page's path, as the router sees it. */
   path: string
+  /** The destination of an intentional redirect; other routes must retain their requested path. */
+  expectedPath?: string
   /** A visible control to click before measuring, by its text or accessible name. */
   click?: string
+  /** A desktop-only control; the narrow capture retains the mobile layout. */
+  desktopClick?: string
   /**
    * Where the markup comes from, when it is not a page of the app: a response of the server's own
-   * pages (`/download`, `/invite/:code`), or the window's can't-load page. Both are rendered from
+   * pages (connection handoff success/failure), or the window's can't-load page. Both are rendered from
    * their own source in the revision being captured, so they pair like every other screen.
    */
   source?: "page" | "unreachable"
@@ -112,6 +116,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
   {
     name: "sign-up",
     path: "/sign-up",
+    expectedPath: "/sign-in",
     expect: {
       column: column([384, 448, 448], [372, 24, 24]),
       contrast: AA,
@@ -120,11 +125,35 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     },
   },
 
+  // The fixture session has not completed setup, so both steps are reachable without saving.
+  {
+    name: "onboarding",
+    path: "/onboarding",
+    expect: {
+      column: column([448, 544, 288], [388, 16, 16]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+      present: ["Welcome to Vex"],
+    },
+  },
+  {
+    name: "onboarding-computer",
+    path: "/onboarding",
+    click: "Continue",
+    expect: {
+      column: column([448, 544, 288], [388, 16, 16]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+      present: ["Where should your bots run?"],
+    },
+  },
   {
     name: "home",
     path: "/",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -134,17 +163,18 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "inbox",
     path: "/inbox",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
-      scrolls: 157,
+      // Reason/next-step labels and touch actions wrap into a second row on narrow screens.
+      scrolls: 439,
     },
   },
   {
     name: "bots-gallery",
     path: "/bots/gallery",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -154,7 +184,8 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "new-bot",
     path: "/bots/new",
     expect: {
-      column: column([576, 476, 228], [420, 0, 0]),
+      // The approved creation screen uses the same 48rem column as Home and Inbox.
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -165,10 +196,11 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "routines",
     path: "/routines",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
-      scrolls: false,
+      // Three independent cards stack in the main scroller; narrow layouts extend by 108px.
+      scrolls: 108,
     },
   },
   // The loading flash, as a frame: the routines read is held back for 1500ms and the screen is
@@ -185,7 +217,29 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "chat",
     path: "/bots/1?thread=1",
     expect: {
-      column: column([736, 396, 148], [420, 0, 0]),
+      column: column([736, 400, 144], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
+  },
+  // Release Bot is a CLI bot; the shared thread fixture binds its worktree and branch to project 1.
+  {
+    name: "chat-project",
+    path: "/bots/2?thread=1",
+    expect: {
+      column: column([736, 400, 144], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+    },
+  },
+  {
+    name: "chat-sidebar-closed",
+    path: "/bots/1?thread=1",
+    desktopClick: "Collapse sidebar",
+    expect: {
+      column: column([736, 272, 272], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -195,7 +249,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "new-room",
     path: "/rooms/new",
     expect: {
-      column: column([576, 476, 228], [420, 0, 0]),
+      column: column([576, 480, 224], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -205,7 +259,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "room",
     path: "/rooms/1",
     expect: {
-      column: column([736, 396, 148], [420, 0, 0]),
+      column: column([736, 400, 144], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -216,7 +270,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "project",
     path: "/projects/1",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -227,7 +281,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     path: "/projects/1",
     click: "Settings",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -238,7 +292,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "bot-settings",
     path: "/bots/1/settings",
     expect: {
-      column: column([576, 476, 228], [388, 16, 16]),
+      column: column([576, 480, 224], [388, 16, 16]),
       contrast: AA,
       clipped: 0,
       scrolls: 256,
@@ -248,7 +302,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "bot-settings-engine",
     path: "/bots/1/settings/engine",
     expect: {
-      column: column([576, 476, 228], [388, 16, 16]),
+      column: column([576, 480, 224], [388, 16, 16]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -258,7 +312,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "bot-settings-memory",
     path: "/bots/1/settings/memory",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -268,7 +322,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "bot-settings-routines",
     path: "/bots/1/settings/routines",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -278,7 +332,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "bot-settings-skills",
     path: "/bots/1/settings/skills",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -288,7 +342,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "bot-settings-tools",
     path: "/bots/1/settings/tools",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: 692,
@@ -298,7 +352,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "bot-settings-webhooks",
     path: "/bots/1/settings/webhooks",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -308,7 +362,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "bot-settings-template",
     path: "/bots/1/settings/template",
     expect: {
-      column: column([576, 476, 228], [388, 16, 16]),
+      column: column([576, 480, 224], [388, 16, 16]),
       contrast: AA,
       clipped: 0,
       scrolls: 38,
@@ -319,7 +373,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "settings-advanced",
     path: "/settings/advanced",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: 223,
@@ -329,7 +383,29 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "settings-appearance",
     path: "/settings/appearance",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: 817,
+    },
+  },
+  {
+    name: "settings-appearance-grain",
+    path: "/settings/appearance",
+    click: "Grain",
+    expect: {
+      column: column([768, 384, 128], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: 817,
+    },
+  },
+  {
+    name: "settings-appearance-dither",
+    path: "/settings/appearance",
+    click: "Dither",
+    expect: {
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: 817,
@@ -340,7 +416,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     path: "/settings/appearance",
     savedTheme: "wins",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: 817,
@@ -350,7 +426,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "settings-browser",
     path: "/settings/browser",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -360,7 +436,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "settings-models",
     path: "/settings/models",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       // Connected over four directory sections, so the narrow viewport is the taller of the two.
@@ -371,7 +447,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "settings-mcp",
     path: "/settings/mcp",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: 3587,
@@ -381,7 +457,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "settings-memory",
     path: "/settings/memory",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -391,7 +467,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "settings-notifications",
     path: "/settings/notifications",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       // Three sections, so the narrow viewport runs a little past its window.
@@ -402,18 +478,41 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "settings-people",
     path: "/settings/people",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       // Two sections and a row per person, so the narrow viewport just passes its window.
       scrolls: 48,
     },
   },
+  // The existing API fallback is a valid empty standing-rule list; no mutation is performed.
+  {
+    name: "settings-permissions",
+    path: "/settings/permissions",
+    expect: {
+      column: column([768, 384, 128], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      present: ["Permissions"],
+    },
+  },
+  // This harness has the real preload: capture the desktop handoff, not the hosted WorkOS widget.
+  {
+    name: "settings-security",
+    path: "/settings/security",
+    expect: {
+      column: column([768, 384, 128], [420, 0, 0]),
+      contrast: AA,
+      clipped: 0,
+      scrolls: false,
+      present: ["Open security settings"],
+    },
+  },
   {
     name: "settings-projects",
     path: "/settings/projects",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -423,7 +522,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "settings-runners",
     path: "/settings/runners",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       scrolls: false,
@@ -433,7 +532,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     name: "settings-skills",
     path: "/settings/skills",
     expect: {
-      column: column([768, 380, 132], [420, 0, 0]),
+      column: column([768, 384, 128], [420, 0, 0]),
       contrast: AA,
       clipped: 0,
       // Three settings sections and a row per skill, so a phone scrolls a hair.
@@ -441,11 +540,11 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     },
   },
 
-  // Not routes of the app: the server's own pages and the window's can't-load page, each rendered
-  // from the revision being captured.
+  // Current server-owned handoff pages and the window's can't-load page, each rendered from
+  // this revision. surface=web keeps the handoff local instead of opening a native app.
   {
-    name: "server-download",
-    path: "/download",
+    name: "server-connected",
+    path: "/server-connected?plugin=linear&surface=web",
     source: "page",
     expect: {
       column: column([352, 464, 464], [352, 34, 34]),
@@ -455,8 +554,8 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     },
   },
   {
-    name: "server-invite",
-    path: "/invite/shot-code",
+    name: "server-connection-failed",
+    path: "/server-connected?plugin=linear&surface=web&error=failed",
     source: "page",
     expect: {
       column: column([352, 464, 464], [352, 34, 34]),
@@ -470,7 +569,7 @@ const ALL_ROUTES: readonly ShotRoute[] = [
     path: "/unreachable",
     source: "unreachable",
     expect: {
-      column: column([232, 524, 524], [232, 94, 94]),
+      column: column([218, 531, 531], [218, 101, 101]),
       contrast: AA,
       clipped: 0,
       scrolls: false,

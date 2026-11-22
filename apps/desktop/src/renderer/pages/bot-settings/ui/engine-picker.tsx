@@ -181,8 +181,7 @@ export function EnginePicker({ bot }: { bot: Bot }) {
       ) : null}
 
       <Button
-        size="lg"
-        className="w-full"
+        className="justify-self-start"
         disabled={!model || !dirty || runnerMissing || save.isPending}
         onClick={() => onSave()}
       >

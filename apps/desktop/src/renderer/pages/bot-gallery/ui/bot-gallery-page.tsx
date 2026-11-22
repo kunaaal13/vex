@@ -1,9 +1,7 @@
-// The bot gallery: one column with a centred header, the search, quiet category pills, then sections
-// of flat two-column rows and a quiet line pointing to a bot from scratch.
+// The gallery keeps search and categories above separate, readable template cards.
 
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
-import { errorMessage } from "@vex/core/shared/errors"
 import type { TemplateListing } from "@vex/core/templates/template-schema"
 import { cn } from "cn"
 import { useDeferredValue, useEffect, useMemo } from "react"
@@ -11,6 +9,7 @@ import { useDeferredValue, useEffect, useMemo } from "react"
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { Button } from "@/shared/ui/button"
+import { AmbientBackground } from "@/shared/ui/effects/ambient-background"
 import { SearchIcon } from "@/shared/ui/icons"
 import {
   InputGroup,
@@ -18,7 +17,6 @@ import {
   InputGroupInput,
   InputGroupText,
 } from "@/shared/ui/input-group"
-import { PageHeader } from "@/shared/ui/page-header"
 import { SettingsEmptyState, SettingsSection } from "@/shared/ui/settings-panel"
 import { Skeleton } from "@/shared/ui/skeleton"
 
@@ -46,10 +44,10 @@ function TabPill({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "inline-flex h-8 shrink-0 cursor-pointer items-center rounded-full border border-border/70 px-3 text-md transition-colors outline-none focus-visible:focus-ring",
+        "inline-flex h-8 shrink-0 cursor-pointer items-center rounded-md border border-border px-3 text-md transition-colors outline-none focus-visible:focus-ring",
         active
           ? "bg-secondary text-foreground"
-          : "text-muted-foreground hover:border-foreground/20 hover:bg-hover hover:text-foreground",
+          : "bg-background text-muted-foreground hover:bg-hover hover:text-foreground",
       )}
     >
       {label}
@@ -71,7 +69,7 @@ function TemplateSection({
 
   return (
     <SettingsSection title={title}>
-      <ul className="-mx-2 grid grid-cols-1 sm:grid-cols-2">
+      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {templates.map((template) => (
           <TemplateCard key={template.id} template={template} onOpen={onOpen} />
         ))}
@@ -86,7 +84,6 @@ export function BotGalleryPage() {
   const catalog = useQuery(hubQueries.templates(userId))
 
   const templates = catalog.data ?? null
-  const error = catalog.error ? errorMessage(catalog.error, "Could not load the gallery") : null
 
   const { category: tab, q: query, template: templateId } = galleryRoute.useSearch()
   const navigate = galleryRoute.useNavigate()
@@ -122,19 +119,19 @@ export function BotGalleryPage() {
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto grid w-full max-w-3xl gap-6 px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
-        <PageHeader
-          spaceAfter="grid"
-          title="Bot gallery"
-          action={
-            <Button variant="outline" render={<Link to="/bots/new" />}>
-              Create bot
-            </Button>
-          }
-        />
+      <AmbientBackground dotMask="[mask-image:radial-gradient(ellipse_75%_65%_at_50%_42%,#000_30%,transparent_78%)]" />
+      <div className="relative mx-auto grid w-full max-w-3xl gap-6 px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="font-display text-xl leading-snug font-medium text-foreground">
+            Bot gallery
+          </h1>
+          <Button variant="secondary" render={<Link to="/bots/new" />}>
+            Create bot
+          </Button>
+        </header>
 
         <div className="grid gap-3">
-          <InputGroup className="rounded-xl bg-background/70 shadow-xs">
+          <InputGroup className="bg-control shadow-none">
             <InputGroupAddon>
               <InputGroupText>
                 <SearchIcon aria-hidden="true" className="size-4 text-muted-foreground" />
@@ -147,24 +144,71 @@ export function BotGalleryPage() {
               placeholder="Search bots"
             />
           </InputGroup>
-          <div className="flex flex-wrap gap-2">
+          <fieldset aria-label="Template categories" className="flex min-w-0 flex-wrap gap-2">
             {tabs.map((name) => (
               <TabPill key={name} label={name} active={tab === name} onClick={() => setTab(name)} />
             ))}
-          </div>
+          </fieldset>
         </div>
 
         <div>
-          {error ? <SettingsEmptyState>{error}</SettingsEmptyState> : null}
-          {!error && templates === null ? (
-            <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+          {catalog.isError ? (
+            <div
+              role="alert"
+              className="mb-6 grid justify-items-start gap-3 rounded-xl border border-border bg-card p-4"
+            >
+              <p className="text-md text-muted-foreground">
+                {templates === null
+                  ? "Could not load the gallery. Try again."
+                  : "Could not refresh the gallery. Showing saved templates."}
+              </p>
+              <Button
+                variant="secondary"
+                disabled={catalog.isFetching}
+                onClick={() => void catalog.refetch()}
+              >
+                {catalog.isFetching ? "Retrying…" : "Try again"}
+              </Button>
+            </div>
+          ) : null}
+          {!catalog.isError && templates === null ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <output className="sr-only">Loading templates…</output>
               {SKELETON_ROWS.map((key) => (
-                <Skeleton key={key} className="h-[68px] w-full rounded-xl" />
+                <Skeleton key={key} aria-hidden="true" className="h-[68px] w-full rounded-xl" />
               ))}
             </div>
           ) : null}
           {templates !== null && shown.length === 0 ? (
-            <SettingsEmptyState>No bots match. Try another word or category.</SettingsEmptyState>
+            <SettingsEmptyState>
+              <p>
+                {query || tab !== "All"
+                  ? "No bots match these filters."
+                  : "No templates are available yet."}
+              </p>
+              {query || tab !== "All" ? (
+                <Button
+                  variant="link"
+                  className="text-foreground underline"
+                  onClick={() =>
+                    void navigate({
+                      search: (previous) => ({ ...previous, q: "", category: "All" }),
+                      replace: true,
+                    })
+                  }
+                >
+                  Clear filters
+                </Button>
+              ) : (
+                <Button
+                  variant="link"
+                  className="text-foreground underline"
+                  render={<Link to="/bots/new" />}
+                >
+                  Create a bot
+                </Button>
+              )}
+            </SettingsEmptyState>
           ) : null}
           <TemplateSection title="From Vex" templates={builtIn} onOpen={setOpen} />
           <TemplateSection title="Shared by people here" templates={published} onOpen={setOpen} />

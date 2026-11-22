@@ -29,13 +29,6 @@ const STATE_TEXT = new Map([
   ["failed", "Failed"],
 ])
 
-/** How a server's state reads: successful once it works, a warning while it waits on the person. */
-const STATE_TONE = new Map<string, "success" | "warning" | "muted">([
-  ["ready", "success"],
-  ["authenticating", "warning"],
-  ["failed", "warning"],
-])
-
 /** A ready server's status, with its tool count. */
 function stateLabel(server: McpServerSummary): string {
   const label = STATE_TEXT.get(server.state) ?? server.state
@@ -80,7 +73,9 @@ export function ConnectedList({
   return (
     <SettingsSection title="Connected">
       {servers.length === 0 ? (
-        <SettingsEmptyState>No connector connected yet.</SettingsEmptyState>
+        <SettingsEmptyState>
+          Connect a tool from the directory below or add a custom connector.
+        </SettingsEmptyState>
       ) : (
         <SettingsCard>
           {servers.map((server) => {
@@ -92,11 +87,7 @@ export function ConnectedList({
                 logo={<ServiceLogo name={known?.title ?? server.name} url={server.url} />}
                 title={known?.title ?? server.name}
                 description={known?.description ?? hostOf(server.url)}
-                status={
-                  <SettingsStatus tone={STATE_TONE.get(server.state) ?? "muted"}>
-                    {stateLabel(server)}
-                  </SettingsStatus>
-                }
+                status={<SettingsStatus>{stateLabel(server)}</SettingsStatus>}
                 control={
                   <span className="flex items-center gap-2">
                     {server.authUrl ? (
@@ -112,7 +103,7 @@ export function ConnectedList({
                           <Button
                             variant="ghost"
                             size="icon-sm"
-                            className="rounded-full text-muted-foreground"
+                            className="text-muted-foreground"
                             aria-label={`${server.name} actions`}
                           />
                         }

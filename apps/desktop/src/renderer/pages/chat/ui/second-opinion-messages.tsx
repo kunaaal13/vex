@@ -19,7 +19,7 @@ export const GuestMessage = memo(function GuestMessage({
   return (
     <div className="flex gap-3">
       <BotAvatar avatar={speaker.avatar} size={28} />
-      <div className="grid min-w-0 flex-1 gap-1.5 rounded-xl border border-dashed border-border px-3.5 py-2.5">
+      <div className="grid min-w-0 flex-1 gap-1.5 rounded-xl border border-border bg-card px-3 py-2.5">
         <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
           <span className="font-medium text-foreground">{speaker.name}</span>
           <span>· Second opinion</span>
@@ -46,7 +46,7 @@ export const ConclusionsMessage = memo(function ConclusionsMessage({
   return (
     <section
       aria-label="Conclusions"
-      className="ml-10 grid gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2.5"
+      className="ml-10 grid gap-1.5 rounded-xl border border-border bg-card px-3 py-2.5"
     >
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Users className="size-3.5" aria-hidden="true" />

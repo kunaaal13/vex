@@ -31,9 +31,9 @@ export function ShortcutsSheet() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="overscroll-contain rounded-xl shadow-none sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Keyboard shortcuts</DialogTitle>
+          <DialogTitle className="text-xl tracking-normal">Keyboard shortcuts</DialogTitle>
           <DialogDescription>
             Press {mac ? "⌘/" : "Ctrl+/"} or ? to open this list.
           </DialogDescription>
@@ -46,7 +46,7 @@ export function ShortcutsSheet() {
                 {group.shortcuts.map((shortcut) => (
                   <li
                     key={shortcut.label}
-                    className="flex items-center justify-between gap-3 text-sm"
+                    className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-md"
                   >
                     <span className="min-w-0">{shortcut.label}</span>
                     <span className="flex shrink-0 items-center gap-1">

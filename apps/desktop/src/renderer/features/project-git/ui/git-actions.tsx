@@ -107,8 +107,8 @@ function GitBar({ botId, threadId }: { botId: number; threadId: number }) {
 
   if (git.status.error) {
     return (
-      <div className="flex items-center gap-2 border-t border-border-light px-4 py-2 text-xs text-muted-foreground">
-        <span className="min-w-0 flex-1 truncate">
+      <div className="flex flex-wrap items-center gap-2 border-t border-border-light px-4 py-2 text-xs text-muted-foreground">
+        <span className="min-w-0 flex-1 break-words">
           {errorMessage(git.status.error, "Could not read this chat's git state.")}
         </span>
         <Button variant="ghost" size="sm" onClick={() => void git.status.refetch()}>
@@ -124,7 +124,7 @@ function GitBar({ botId, threadId }: { botId: number; threadId: number }) {
     <div className="grid gap-2 border-t border-border-light px-4 py-2.5">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         {status?.branch ? <BranchChip branch={status.branch} /> : null}
-        <span className="min-w-0 flex-1 truncate">
+        <span className="min-w-0 flex-1 break-words">
           {status ? standing(status) : "Reading git…"}
         </span>
         {prUrl ? (
@@ -132,7 +132,7 @@ function GitBar({ botId, threadId }: { botId: number; threadId: number }) {
             href={prUrl}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center gap-1 text-foreground underline-offset-4 hover:underline"
+            className="flex items-center gap-1 text-foreground underline decoration-foreground/25 underline-offset-4 hover:decoration-foreground focus-visible:focus-ring"
           >
             <ExternalLink aria-hidden="true" className="size-3.5" />
             Pull request

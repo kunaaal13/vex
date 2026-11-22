@@ -27,7 +27,7 @@ export function AdvancedPage() {
     <>
       <SettingsHeader
         title="Advanced"
-        description="Extra controls, and the settings most people never need to open."
+        description="Device preferences, bot tools and diagnostics."
       />
       <SettingsSection title="Preferences">
         <SettingsCard>

@@ -14,7 +14,7 @@ export const isBrowserCall = (name: string) => /(^|__)browser_/.test(name)
 
 /** The round buttons that float over the screen on hover. */
 const OVERLAY_BUTTON =
-  "grid size-7 cursor-pointer place-items-center rounded-lg border border-white/10 bg-black/55 text-white/85 backdrop-blur-md transition-colors hover:bg-black/75 hover:text-white focus-visible:focus-ring"
+  "grid size-7 cursor-pointer place-items-center rounded-md border border-border bg-popover text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:focus-ring pointer-coarse:size-11"
 
 /**
  * The Agent's screen, inline in the conversation: the bot's browser tab for this chat, live, in a
@@ -54,21 +54,15 @@ export function AgentScreen({
 
   return (
     <section aria-label="Agent's screen" className="ml-10 max-w-sm">
-      <div className="group/screen relative overflow-hidden rounded-xl border border-border bg-[#0d0d0d] shadow-sm">
-        <div className="flex h-6 items-center gap-2 border-b border-white/8 bg-[#1c1c1e] px-2">
-          <span className="flex gap-1" aria-hidden="true">
-            <span className="size-1.5 rounded-full bg-[#ff5f57]" />
-            <span className="size-1.5 rounded-full bg-[#febc2e]" />
-            <span className="size-1.5 rounded-full bg-[#28c840]" />
-          </span>
+      <div className="group/screen relative overflow-hidden rounded-xl border border-border bg-card">
+        <div className="flex h-6 items-center gap-2 border-b border-border-light bg-card px-2">
           <span
-            className="flex min-w-0 flex-1 items-center justify-center gap-1 text-3xs text-white/60"
+            className="flex min-w-0 flex-1 items-center justify-center gap-1 text-2xs text-muted-foreground"
             title={screen.url}
           >
             <SiteFavicon url={screen.url} className="size-2.5 shrink-0" />
             <span className="truncate">{host}</span>
           </span>
-          <span className="w-6" aria-hidden="true" />
         </div>
         <button
           type="button"
@@ -81,11 +75,11 @@ export function AgentScreen({
           {busy ? (
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 animate-[screen-sweep_2.4s_ease-in-out_infinite] bg-gradient-to-b from-transparent via-white/6 to-transparent bg-[length:100%_40%] bg-no-repeat motion-reduce:hidden"
+              className="pointer-events-none absolute inset-0 animate-[screen-sweep_2.4s_ease-in-out_infinite] bg-gradient-to-b from-transparent via-foreground/6 to-transparent bg-[length:100%_40%] bg-no-repeat motion-reduce:hidden"
             />
           ) : null}
         </button>
-        <div className="absolute top-8 right-2 flex gap-1 opacity-0 transition-opacity group-focus-within/screen:opacity-100 group-hover/screen:opacity-100">
+        <div className="absolute top-8 right-2 flex gap-1 opacity-0 transition-opacity group-focus-within/screen:opacity-100 group-hover/screen:opacity-100 pointer-coarse:opacity-100">
           <IconTooltip label="Open the page">
             <a
               href={screen.url}
@@ -147,17 +141,12 @@ function ScreenWindow({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
-        className="w-[min(72rem,calc(100vw-2rem))] max-w-none gap-0 overflow-hidden rounded-2xl border-border p-0 sm:max-w-none"
+        className="w-[min(72rem,calc(100vw-2rem))] max-w-none gap-0 overflow-hidden rounded-xl border-border p-0 sm:max-w-none"
       >
-        <div className="flex h-11 items-center gap-3 border-b border-white/8 bg-[#1c1c1e] px-3.5">
-          <span className="flex gap-1.5" aria-hidden="true">
-            <span className="size-2.5 rounded-full bg-[#ff5f57]" />
-            <span className="size-2.5 rounded-full bg-[#febc2e]" />
-            <span className="size-2.5 rounded-full bg-[#28c840]" />
-          </span>
+        <div className="flex h-11 items-center gap-3 border-b border-border-light bg-card px-3.5">
           <DialogTitle className="sr-only">Agent&apos;s screen</DialogTitle>
           <span
-            className="mx-auto flex h-7 max-w-[60%] min-w-0 items-center gap-2 rounded-lg bg-white/8 px-3 text-xs text-white/75"
+            className="mx-auto flex h-7 max-w-[60%] min-w-0 items-center gap-2 rounded-md bg-secondary px-3 text-xs text-muted-foreground"
             title={url}
           >
             <SiteFavicon url={url} className="size-3.5 shrink-0" />
@@ -169,7 +158,7 @@ function ScreenWindow({
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`Open ${host} in a new tab`}
-              className="grid size-8 place-items-center rounded-lg text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+              className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:focus-ring pointer-coarse:size-11"
             >
               <ExternalLink className="size-4" aria-hidden="true" />
             </a>
@@ -179,13 +168,13 @@ function ScreenWindow({
               type="button"
               onClick={() => onOpenChange(false)}
               aria-label="Close"
-              className="grid size-8 cursor-pointer place-items-center rounded-lg text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+              className="grid size-8 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:focus-ring pointer-coarse:size-11"
             >
               <X className="size-4" aria-hidden="true" />
             </button>
           </IconTooltip>
         </div>
-        <div className="relative bg-[#0d0d0d]">
+        <div className="relative bg-background">
           <img
             src={src}
             alt={alt}
@@ -194,7 +183,7 @@ function ScreenWindow({
           {busy ? (
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 animate-[screen-sweep_2.4s_ease-in-out_infinite] bg-gradient-to-b from-transparent via-white/5 to-transparent bg-[length:100%_40%] bg-no-repeat motion-reduce:hidden"
+              className="pointer-events-none absolute inset-0 animate-[screen-sweep_2.4s_ease-in-out_infinite] bg-gradient-to-b from-transparent via-foreground/5 to-transparent bg-[length:100%_40%] bg-no-repeat motion-reduce:hidden"
             />
           ) : null}
         </div>

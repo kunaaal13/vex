@@ -14,10 +14,11 @@ import { Badge } from "@/shared/ui/badge"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Delayed } from "@/shared/ui/delayed"
+import { AmbientBackground } from "@/shared/ui/effects/ambient-background"
 import { MessageSquarePlus } from "@/shared/ui/icons"
 import { PageHeader } from "@/shared/ui/page-header"
 import { SegmentedControl, SegmentedControlItem } from "@/shared/ui/segmented-control"
-import { SettingsEmptyState, SettingsList } from "@/shared/ui/settings-panel"
+import { SettingsCard, SettingsEmptyState } from "@/shared/ui/settings-panel"
 
 import { ProjectSettings } from "./project-settings"
 import { ProjectTeam } from "./project-team"
@@ -30,7 +31,10 @@ function ChatStatus({ chat }: { chat: ProjectChat }) {
 
   return (
     <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-info" />
+      <span
+        aria-hidden="true"
+        className="size-1.5 rounded-full bg-info motion-safe:animate-pulse"
+      />
       Working
     </span>
   )
@@ -57,36 +61,41 @@ function ChatRow({
   }
 
   return (
-    <li className="group flex items-center gap-2 pr-3 transition-colors hover:bg-secondary/60">
-      <Link
-        to="/bots/$botId"
-        params={{ botId: chat.botId }}
-        search={{ thread: chat.threadId }}
-        className="flex min-w-0 flex-1 items-center gap-3 p-3 outline-none focus-visible:focus-ring-inset"
-      >
-        {bot ? <BotAvatar avatar={bot.avatar} size={28} className="shrink-0" /> : null}
-        <span className="grid min-w-0 flex-1 gap-0.5">
-          <span className="truncate text-sm font-medium">{title}</span>
-          <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-            <span className="truncate">{bot?.name ?? "Deleted bot"}</span>
-            {chat.branch ? (
-              <span className="min-w-0 truncate font-mono text-2xs">{chat.branch}</span>
-            ) : null}
-            <span className="shrink-0 tabular-nums">
-              {new Date(chat.lastAt).toLocaleDateString(undefined, {
-                month: "short",
-                day: "numeric",
-              })}
+    <li>
+      <SettingsCard className="flex items-center gap-2 divide-y-0 rounded-xl pe-3">
+        <Link
+          to="/bots/$botId"
+          params={{ botId: chat.botId }}
+          search={{ thread: chat.threadId }}
+          title={title}
+          className="flex min-w-0 flex-1 items-center gap-3 p-4 text-foreground no-underline hover:bg-hover focus-visible:focus-ring-inset"
+        >
+          {bot ? <BotAvatar avatar={bot.avatar} size={28} className="shrink-0" /> : null}
+          <span className="grid min-w-0 flex-1 gap-0.5">
+            <span className="truncate text-sm font-medium">{title}</span>
+            <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span className="truncate">{bot?.name ?? "Deleted bot"}</span>
+              {chat.branch ? (
+                <span className="min-w-0 truncate font-mono text-xs" title={chat.branch}>
+                  {chat.branch}
+                </span>
+              ) : null}
+              <span className="shrink-0 tabular-nums">
+                {new Date(chat.lastAt).toLocaleDateString(undefined, {
+                  month: "short",
+                  day: "numeric",
+                })}
+              </span>
             </span>
           </span>
-        </span>
-        <ChatStatus chat={chat} />
-      </Link>
-      <ChatMenu
-        title={title}
-        onRename={() => void actions.rename(ref).then(onChanged)}
-        onDelete={() => void actions.remove(ref).then(onChanged)}
-      />
+          <ChatStatus chat={chat} />
+        </Link>
+        <ChatMenu
+          title={title}
+          onRename={() => void actions.rename(ref).then(onChanged)}
+          onDelete={() => void actions.remove(ref).then(onChanged)}
+        />
+      </SettingsCard>
     </li>
   )
 }
@@ -113,13 +122,27 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
     setStarting(true)
   }
 
+  if (!project && projects.isError) {
+    return (
+      <main className="grid flex-1 content-center justify-items-start gap-3 p-8" role="alert">
+        <p className="text-sm text-destructive">Could not load this project.</p>
+        <Button variant="outline" size="sm" onClick={() => void projects.refetch()}>
+          Try again
+        </Button>
+      </main>
+    )
+  }
+
   if (!project) {
     return (
       <main className="grid flex-1 place-items-center p-8 text-sm text-muted-foreground">
         {projects.isPending ? (
           <Delayed>Loading…</Delayed>
         ) : (
-          <Link to="/settings/projects" className="hover:text-foreground">
+          <Link
+            to="/settings/projects"
+            className="underline underline-offset-4 focus-visible:focus-ring"
+          >
             This project no longer exists. See your projects
           </Link>
         )}
@@ -129,7 +152,8 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto w-full max-w-3xl px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
+      <AmbientBackground dotMask="[mask-image:radial-gradient(ellipse_75%_65%_at_50%_42%,#000_30%,transparent_78%)]" />
+      <div className="relative mx-auto w-full max-w-3xl px-4 pt-12 pb-16 sm:px-6 sm:pt-16">
         <PageHeader
           title={
             <span className="flex items-center gap-3">
@@ -138,7 +162,7 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
             </span>
           }
           description={
-            <span className="flex min-w-0 items-center gap-1.5 text-xs">
+            <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
               <span className="shrink-0">{runner?.name ?? "Removed runner"}</span>
               <span aria-hidden="true">·</span>
               <span className="truncate font-mono" title={project.path}>
@@ -154,7 +178,11 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
           }
           action={
             <>
-              <Button disabled={project.archived} onClick={() => startChat(undefined)}>
+              <Button
+                variant={tab === "chats" ? "default" : "ghost"}
+                disabled={project.archived}
+                onClick={() => startChat(undefined)}
+              >
                 <MessageSquarePlus aria-hidden="true" /> New chat
               </Button>
               <NewProjectChatDialog
@@ -197,7 +225,7 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
               </SettingsEmptyState>
             ) : null}
             {chats && chats.length > 0 ? (
-              <SettingsList>
+              <ul aria-label="Project chats" className="grid gap-3">
                 {chats.map((chat) => (
                   <ChatRow
                     key={`${chat.botId}:${chat.threadId}`}
@@ -206,7 +234,7 @@ export function ProjectPage({ userId, projectId }: { userId: string; projectId: 
                     onChanged={() => void chatsQuery.refetch()}
                   />
                 ))}
-              </SettingsList>
+              </ul>
             ) : null}
             {chatsQuery.error ? (
               <p className="text-md text-destructive" role="alert">

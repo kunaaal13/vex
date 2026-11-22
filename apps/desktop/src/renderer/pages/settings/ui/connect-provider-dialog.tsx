@@ -221,7 +221,7 @@ export function ConnectProviderDialog({
                     </Button>
                     <button
                       type="button"
-                      className="justify-self-start text-md text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                      className="min-h-8 justify-self-start rounded-sm text-md text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:focus-ring pointer-coarse:min-h-11"
                       onClick={() => setPasting(true)}
                     >
                       Or paste a token instead
@@ -365,7 +365,7 @@ function DeviceCodeSteps({ prompt }: { prompt: LoginPrompt }) {
   }
 
   return (
-    <ol className="grid gap-4 rounded-lg border bg-secondary p-4 text-sm">
+    <ol className="grid gap-4 text-sm">
       <li className="grid gap-2">
         <span className="font-medium">Open the sign-in page and log in</span>
         <SignInLink url={prompt.url} label={prompt.url.replace(/^https:\/\//, "")} />
@@ -425,20 +425,20 @@ function PasteCodeSteps({
   }
 
   return (
-    <ol className="grid gap-4 rounded-lg border bg-secondary p-4 text-sm">
+    <ol className="grid gap-4 text-sm">
       <li className="grid gap-2">
         <span className="font-medium">Approve on the sign-in page</span>
         <SignInLink url={prompt.url} label={`Open ${label} sign-in`} />
       </li>
       <li className="grid gap-2">
         <span className="font-medium">Paste the code that page shows you</span>
-        <form className="flex gap-2" onSubmit={onForm}>
+        <form className="flex flex-wrap gap-2" onSubmit={onForm}>
           <Input
             name="code"
             aria-label="Sign-in code"
             autoComplete="off"
             placeholder="Code from the sign-in page"
-            className="font-mono"
+            className="min-w-0 flex-1 basis-48 font-mono"
             required
             minLength={4}
           />

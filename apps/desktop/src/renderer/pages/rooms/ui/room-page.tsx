@@ -24,7 +24,13 @@ import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
 import { Composer } from "@/shared/ui/composer"
 import { Delayed } from "@/shared/ui/delayed"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/shared/ui/dialog"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/shared/ui/dialog"
 import { Loader2, Settings2 } from "@/shared/ui/icons"
 import { JumpToLatest } from "@/shared/ui/jump-to-latest"
 import { Markdown } from "@/shared/ui/markdown"
@@ -218,19 +224,24 @@ function RoomChat({
     <main className="relative flex min-h-0 flex-1 flex-col" {...files.dropProps}>
       <input {...files.inputProps} />
       {files.dragging ? (
-        <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-brand/60 bg-background/80 text-md font-medium backdrop-blur-sm">
+        <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-xl border-2 border-dashed border-input bg-background text-md font-medium backdrop-blur-sm">
           Drop files to attach them
         </div>
       ) : null}
       <header
         data-app-bar
-        className="flex h-(--app-header-height) shrink-0 items-center gap-3 border-b border-app-surface-divider px-4 transition-[padding] duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] max-md:gap-2 max-md:pl-1.5"
+        className="flex min-h-(--app-header-height) shrink-0 items-center gap-3 border-b border-app-surface-divider px-4 py-2 motion-safe:transition-[padding] motion-safe:duration-250 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)] max-md:gap-2 max-md:ps-1.5"
       >
         <SidebarTrigger className="md:hidden" />
-        <RoomAvatar avatars={members.map((bot) => bot.avatar)} size={36} />
+        <RoomAvatar avatars={members.map((bot) => bot.avatar)} size={28} />
         <div className="grid min-w-0 flex-1">
-          <h1 className="truncate text-md font-medium">{room.name}</h1>
-          <p className="truncate text-2xs text-muted-foreground">
+          <h1 className="truncate text-sm font-medium" title={room.name}>
+            {room.name}
+          </h1>
+          <p
+            className="truncate text-xs text-muted-foreground"
+            title={members.map((bot) => bot.name).join(", ")}
+          >
             {members.map((bot) => bot.name).join(", ") || "No bots"}
             {working ? ` · ${working.name} is answering…` : ""}
           </p>
@@ -259,9 +270,7 @@ function RoomChat({
       {messages.length === 0 && !working ? (
         <div className="grid flex-1 place-items-center p-8">
           <div className="grid max-w-md justify-items-center gap-3 text-center">
-            <h2 className="font-display text-xl leading-tight font-medium tracking-[-0.02em]">
-              {room.name}
-            </h2>
+            <p className="text-sm font-medium">Start the conversation</p>
             <p className="text-sm text-muted-foreground">
               Bots reply in turn. Use @ to ask one bot.
             </p>
@@ -465,7 +474,7 @@ const RoomLine = memo(function RoomLine({
         data-room-message-id={message.id}
         className="flex justify-end [contain-intrinsic-size:auto_6rem] [content-visibility:auto]"
       >
-        <div className="grid max-w-[80%] min-w-0 gap-1 rounded-(--radius-user-message) bg-user-message px-3.5 py-2.5 squircle">
+        <div className="grid max-w-[80%] min-w-0 gap-1 rounded-xl bg-user-message px-3.5 py-2.5">
           <MessageAttachments attachments={message.attachments} />
           {message.text ? (
             <Markdown
@@ -492,7 +501,7 @@ const RoomLine = memo(function RoomLine({
         <span className="size-7 shrink-0 rounded-full bg-secondary" aria-hidden="true" />
       )}
       <div className="grid min-w-0 flex-1 gap-0.5">
-        <p className="text-2xs font-medium text-muted-foreground">{message.name}</p>
+        <p className="text-xs font-medium text-muted-foreground">{message.name}</p>
         <Markdown text={message.text} tags={tags} />
         <MessageAttachments attachments={message.attachments} className="mt-1" />
         <HtmlViews views={message.views} className="mt-1" />
@@ -507,9 +516,9 @@ function Typing({ name, bot }: { name: string; bot: Bot | null }) {
       {bot ? <BotAvatar avatar={bot.avatar} size={28} /> : null}
       <span className="flex items-center gap-2 text-sm text-muted-foreground">
         <span className="flex gap-1" aria-hidden="true">
-          <span className="size-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.3s]" />
-          <span className="size-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.15s]" />
-          <span className="size-1.5 animate-bounce rounded-full bg-current" />
+          <span className="size-1.5 rounded-full bg-current [animation-delay:-0.3s] motion-safe:animate-bounce" />
+          <span className="size-1.5 rounded-full bg-current [animation-delay:-0.15s] motion-safe:animate-bounce" />
+          <span className="size-1.5 rounded-full bg-current motion-safe:animate-bounce" />
         </span>
         {name} is answering…
       </span>
@@ -539,7 +548,7 @@ function EditRoomDialog({
       title: `Delete ${room.name}?`,
       description: "Its messages go too; the bots keep their own chats.",
       destructive: true,
-      confirmLabel: "Delete",
+      confirmLabel: "Delete room",
     })
 
     if (!remove) return
@@ -555,13 +564,14 @@ function EditRoomDialog({
           <RoomAvatar avatars={members.map((bot) => bot.avatar)} size={40} />
           <div className="grid min-w-0 gap-0.5">
             <DialogTitle>Edit room</DialogTitle>
+            <DialogDescription>Update the name and bots in this conversation.</DialogDescription>
           </div>
         </DialogHeader>
         <RoomForm
           key={`${room.id}:${String(open)}`}
           bots={bots}
           initial={{ name: room.name, botIds: room.botIds }}
-          submitLabel="Save"
+          submitLabel="Save room"
           onCancel={onClose}
           onSubmit={async (input) => {
             await actions.updateRoom({ roomId: room.id, ...input })

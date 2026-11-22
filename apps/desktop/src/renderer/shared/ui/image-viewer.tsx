@@ -269,7 +269,7 @@ function Stage({
             type="button"
             onClick={onClose}
             aria-label="Close (Esc)"
-            className="absolute top-4 right-4 grid size-9 cursor-pointer place-items-center rounded-full bg-white/10 text-white/80 backdrop-blur-md transition-colors hover:bg-white/20 hover:text-white"
+            className="absolute top-4 right-4 grid size-9 cursor-pointer place-items-center rounded-full bg-white/10 text-white/80 backdrop-blur-md transition-colors hover:bg-white/20 hover:text-white pointer-coarse:size-11"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -284,7 +284,7 @@ function Stage({
               <button
                 type="button"
                 onClick={fit}
-                className="h-7 min-w-14 cursor-pointer rounded-full px-2 text-xs tabular-nums hover:bg-white/10"
+                className="h-7 min-w-14 cursor-pointer rounded-full px-2 text-xs tabular-nums hover:bg-white/10 pointer-coarse:min-h-11"
               >
                 {Math.round(view.scale * 100)}%
               </button>
@@ -301,7 +301,7 @@ function Stage({
                 href={src}
                 download={name}
                 aria-label="Download"
-                className="grid size-7 place-items-center rounded-full hover:bg-white/10 [&_svg]:size-3.5"
+                className="grid size-7 place-items-center rounded-full hover:bg-white/10 pointer-coarse:size-11 [&_svg]:size-3.5"
               >
                 <Download aria-hidden="true" />
               </a>
@@ -329,7 +329,7 @@ function BarButton({
         type="button"
         onClick={onClick}
         aria-label={label}
-        className="grid size-7 cursor-pointer place-items-center rounded-full hover:bg-white/10 [&_svg]:size-3.5"
+        className="grid size-7 cursor-pointer place-items-center rounded-full hover:bg-white/10 pointer-coarse:size-11 [&_svg]:size-3.5"
       >
         {children}
       </button>

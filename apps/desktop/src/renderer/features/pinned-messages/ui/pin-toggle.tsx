@@ -27,7 +27,9 @@ export function PinToggle({
         size="icon-xs"
         className={cn(
           "text-muted-foreground focus-visible:opacity-100 pointer-coarse:opacity-100",
-          pinned ? "text-brand opacity-100" : "opacity-0 group-hover/message:opacity-100",
+          pinned
+            ? "bg-secondary text-foreground opacity-100"
+            : "opacity-0 group-hover/message:opacity-100",
           className,
         )}
         aria-label={label}

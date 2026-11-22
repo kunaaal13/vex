@@ -16,7 +16,7 @@ import { IconTooltip } from "@/shared/ui/tooltip"
 import { ChatSwitcher, NewChatButton } from "./thread-list"
 
 /**
- * The chat's bar: where it sits (project, bot, chat), what the bot is doing, and the chat's less
+ * The chat's bar: conversation title, quieter bot/project context, and the chat's less
  * frequent actions under More.
  */
 export function ChatHeader({
@@ -38,7 +38,7 @@ export function ChatHeader({
   bot: Bot
   thread: ThreadSummary
   chats: BotThreads
-  /** The project the chat works in; its breadcrumb starts there. */
+  /** The project the chat works in, linked beside the bot context. */
   project: Project | undefined
   busy: boolean
   /** The bot's newest action while a turn runs. */
@@ -61,67 +61,71 @@ export function ChatHeader({
   return (
     <header
       data-app-bar
-      className="flex h-(--app-header-height) shrink-0 items-center gap-1 px-3 transition-[padding] duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] max-md:pl-1.5"
+      className="flex h-(--app-header-height) shrink-0 items-center gap-1 border-b border-border-light bg-background px-3 transition-[padding] duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] max-md:pl-1.5"
     >
       <SidebarTrigger className="md:hidden" />
-      <nav aria-label="Chat" className="flex min-w-0 flex-1 items-center gap-1">
-        {project ? (
-          <>
-            <Link
-              to="/projects/$projectId"
-              params={{ projectId: project.id }}
-              className="flex min-w-0 shrink items-center gap-1.5 rounded-md px-1.5 py-1 text-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-              title={`${project.name}'s page`}
-            >
-              <Folder aria-hidden="true" className="size-4 shrink-0" />
-              <span className="truncate">{project.name}</span>
-            </Link>
-            <span aria-hidden="true" className="text-muted-foreground">
-              /
-            </span>
-          </>
-        ) : null}
-        <div className="flex max-w-[35%] min-w-0 items-center gap-2 px-1.5 py-1">
-          <span className="shrink-0">
-            <BotAvatar avatar={bot.avatar} size={24} />
-          </span>
-          <h1 className="truncate text-md font-medium" title={bot.name}>
-            {bot.name}
-          </h1>
-        </div>
-        <span aria-hidden="true" className="text-muted-foreground">
-          /
+      <nav aria-label="Chat" className="flex min-w-0 flex-1 items-center gap-2 px-1">
+        <span className="shrink-0" aria-hidden="true">
+          <BotAvatar avatar={bot.avatar} size={24} />
         </span>
-        <ChatSwitcher bot={bot} chats={chats} current={thread} />
+        <h1 className="flex min-w-0 flex-1">
+          <ChatSwitcher bot={bot} chats={chats} current={thread} />
+        </h1>
         {busy ? (
           <output
-            key={activity}
-            className="flex min-w-0 animate-in items-center gap-1.5 truncate pl-1 text-2xs text-muted-foreground fade-in"
+            className="flex max-w-[25%] min-w-0 shrink-0 items-center gap-1.5 text-2xs text-muted-foreground"
+            title={activity}
           >
             <span
               aria-hidden="true"
-              className="size-1.5 shrink-0 animate-pulse rounded-full bg-info"
+              className="size-1.5 shrink-0 rounded-full bg-muted-foreground"
             />
-            <span className="truncate">{activity}</span>
+            <span className="truncate max-sm:sr-only">{activity}</span>
           </output>
         ) : null}
       </nav>
+      <div className="hidden max-w-[min(20rem,30%)] min-w-0 items-center gap-2 px-2 text-md text-muted-foreground md:flex">
+        <span className="min-w-0 truncate" title={bot.name}>
+          {bot.name}
+        </span>
+        {project ? (
+          <Link
+            to="/projects/$projectId"
+            params={{ projectId: project.id }}
+            className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-hover hover:text-foreground focus-visible:focus-ring pointer-coarse:min-h-11"
+            title={`${project.name}'s page`}
+          >
+            <Folder aria-hidden="true" className="size-4 shrink-0" />
+            <span className="truncate">{project.name}</span>
+          </Link>
+        ) : null}
+      </div>
       <NewChatButton bot={bot} chats={chats} />
       <Popover>
         <PopoverTrigger
           render={
             <Button
               variant="ghost"
-              size="sm"
-              className="h-8 gap-1.5 rounded-full border border-border-light bg-secondary px-3 text-[13px] text-muted-foreground transition-colors duration-150 hover:text-foreground aria-expanded:bg-selection aria-expanded:text-foreground sm:h-8"
+              size="icon-sm"
+              title="More chat actions"
               aria-label="More chat actions"
             />
           }
         >
           <MoreHorizontal aria-hidden="true" />
-          <span className="hidden sm:inline">More</span>
         </PopoverTrigger>
         <PopoverContent align="end" className="w-56 gap-1 p-2">
+          {project ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="justify-start pointer-coarse:min-h-11"
+              render={<Link to="/projects/$projectId" params={{ projectId: project.id }} />}
+            >
+              <Folder aria-hidden="true" />
+              <span className="truncate">{project.name}</span>
+            </Button>
+          ) : null}
           {changedFiles > 0 && onReviewChanges ? (
             <Button
               variant="ghost"

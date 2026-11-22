@@ -104,7 +104,7 @@ const UNSAFE_CSS = `
 }
 
 [data-separator-content] {
-  color: color-mix(in srgb, var(--foreground) 45%, transparent) !important;
+  color: var(--muted-foreground) !important;
   font-family: inherit !important;
   font-size: 11px !important;
 }

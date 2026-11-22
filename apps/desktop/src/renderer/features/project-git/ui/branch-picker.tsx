@@ -79,7 +79,7 @@ export function BranchPicker({
       {branch ? (
         <>
           <GitBranch aria-hidden="true" className="ml-1.5 size-3.5 shrink-0 opacity-70" />
-          <span className="min-w-0 truncate font-mono text-2xs">{branch}</span>
+          <span className="min-w-0 truncate font-mono text-xs">{branch}</span>
         </>
       ) : null}
     </>
@@ -107,14 +107,14 @@ export function BranchPicker({
         {label}
         <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 opacity-60" />
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" className="w-72 p-0">
+      <PopoverContent side="top" align="start" className="w-72 max-w-[calc(100vw-2rem)] p-0">
         <Command shouldFilter>
           <CommandInput
             value={search}
             onValueChange={setSearch}
             placeholder="Switch or make a branch…"
           />
-          <CommandList>
+          <CommandList className="overscroll-contain">
             <CommandEmpty>
               {git.status.isPending ? "Loading branches…" : "No branches"}
             </CommandEmpty>

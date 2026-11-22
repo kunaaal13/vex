@@ -105,59 +105,65 @@ const UserMessage = memo(function UserMessage({
     <div
       {...turnAnchor(message.firstSeq)}
       {...messageAnchor(message.firstSeq)}
-      className={cn("group/user group/message flex justify-end gap-1", SETTLED)}
+      className={cn("group/user group/message grid justify-items-end gap-1.5 pt-3", SETTLED)}
     >
-      <PinToggle
-        pinned={pinned}
-        onToggle={() => onTogglePin(message.firstSeq)}
-        className="self-end"
-      />
-      <div
-        className={cn(
-          "relative grid max-w-[75%] min-w-0 gap-1 rounded-lg border border-border bg-secondary px-3.5 py-2.5 text-[14px]",
-          reaction && "mb-2.5",
-        )}
-      >
-        <MessageAttachments attachments={message.attachments} />
-        {message.text ? (
-          <Markdown
-            variant="user"
-            text={message.text}
-            className={cn(
-              "text-[14px] leading-5 [overflow-wrap:anywhere]",
-              long && !open && "line-clamp-6",
-            )}
+      <div className="grid max-w-[88%] min-w-0 justify-items-end gap-1.5 sm:max-w-[80%]">
+        <div
+          className={cn(
+            "relative grid min-w-0 gap-1.5 rounded-xl rounded-ee-md bg-background bg-[linear-gradient(var(--user-message),var(--user-message))] px-3.5 py-2.5",
+            reaction && "mb-2.5",
+          )}
+        >
+          <MessageAttachments attachments={message.attachments} />
+          {message.text ? (
+            <Markdown
+              variant="user"
+              text={message.text}
+              className={cn(
+                "text-md leading-relaxed [overflow-wrap:anywhere]",
+                long && !open && "line-clamp-6",
+              )}
+            />
+          ) : null}
+          {long ? (
+            <button
+              type="button"
+              className="justify-self-end rounded-sm text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:focus-ring"
+              onClick={() => setOpen(!open)}
+            >
+              {open ? "Show less" : "Show more"}
+            </button>
+          ) : null}
+          {reaction ? (
+            <span className="absolute start-2 -bottom-3 grid h-6 min-w-6 place-items-center rounded-full border border-border-light bg-card px-1 text-sm leading-none">
+              <span aria-hidden="true">{reaction}</span>
+              <span className="sr-only">The bot reacted with {reaction}</span>
+            </span>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-0.5 text-muted-foreground pointer-coarse:gap-1">
+          <span className="me-1 text-xs font-medium">You</span>
+          {onEdit ? (
+            <IconTooltip label="Edit and resend in a new branch">
+              <Button
+                variant="ghost"
+                size="xs"
+                className="gap-1.5 text-xs text-muted-foreground hover:text-foreground pointer-coarse:min-h-11"
+                aria-label="Edit and resend in a new branch"
+                onClick={() => onEdit(message)}
+              >
+                <Pencil aria-hidden="true" />
+                Edit
+              </Button>
+            </IconTooltip>
+          ) : null}
+          <PinToggle
+            pinned={pinned}
+            onToggle={() => onTogglePin(message.firstSeq)}
+            className="opacity-100 pointer-coarse:size-11"
           />
-        ) : null}
-        {long ? (
-          <button
-            type="button"
-            className="justify-self-end text-xs text-muted-foreground hover:text-foreground"
-            onClick={() => setOpen(!open)}
-          >
-            {open ? "Show less" : "Show more"}
-          </button>
-        ) : null}
-        {reaction ? (
-          <span className="absolute -bottom-3 left-2 grid h-6 min-w-6 place-items-center rounded-full border border-border-light bg-background px-1 text-sm leading-none shadow-xs">
-            <span aria-hidden="true">{reaction}</span>
-            <span className="sr-only">The bot reacted with {reaction}</span>
-          </span>
-        ) : null}
+        </div>
       </div>
-      {onEdit ? (
-        <IconTooltip label="Edit and resend in a new branch">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="size-7 self-end rounded-lg text-muted-foreground opacity-0 transition-colors duration-150 group-hover/user:opacity-100 hover:bg-hover hover:text-foreground focus-visible:opacity-100 sm:size-7 pointer-coarse:opacity-100"
-            aria-label="Edit and resend in a new branch"
-            onClick={() => onEdit(message)}
-          >
-            <Pencil aria-hidden="true" />
-          </Button>
-        </IconTooltip>
-      ) : null}
     </div>
   )
 })
@@ -197,18 +203,30 @@ const BotMessage = memo(function BotMessage({
   return (
     <div
       {...messageAnchor(message.firstSeq)}
-      className={cn("group/message flex gap-3", message.status !== "streaming" && SETTLED)}
+      className={cn(
+        "group/message flex items-start gap-3",
+        message.status !== "streaming" && SETTLED,
+      )}
     >
       {rapid ? (
         <span aria-hidden="true" className="size-[28px] shrink-0" />
       ) : (
         <BotAvatar avatar={bot.avatar} size={28} />
       )}
-      <div className="min-w-0 flex-1 pt-1">
+      <div className="grid min-w-0 flex-1 gap-1">
+        <div className="flex min-h-5 items-center gap-1.5">
+          <span className="text-xs font-medium text-muted-foreground">{bot.name}</span>
+          {message.status === "streaming" ? null : (
+            <PinToggle pinned={pinned} onToggle={() => onTogglePin(message.firstSeq)} />
+          )}
+        </div>
         {failure ? (
           <>
             {failure.reply ? (
-              <Markdown text={withoutCliNotices(failure.reply)} className="text-[13px] leading-5" />
+              <Markdown
+                text={withoutCliNotices(failure.reply)}
+                className="text-md leading-relaxed"
+              />
             ) : null}
             <FailedReplyNote
               failure={failure}
@@ -220,13 +238,10 @@ const BotMessage = memo(function BotMessage({
           <Markdown
             text={text}
             streaming={message.status === "streaming"}
-            className="text-[13px] leading-5"
+            className="text-md leading-relaxed"
           />
         )}
       </div>
-      {message.status === "streaming" ? null : (
-        <PinToggle pinned={pinned} onToggle={() => onTogglePin(message.firstSeq)} />
-      )}
     </div>
   )
 })

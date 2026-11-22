@@ -80,13 +80,13 @@ const TREE_CSS = `
 :host {
   --trees-bg-override: transparent;
   --trees-fg-override: var(--foreground);
-  --trees-fg-muted-override: color-mix(in srgb, var(--foreground) 55%, transparent);
-  --trees-selected-bg-override: color-mix(in srgb, var(--foreground) 7%, transparent);
+  --trees-fg-muted-override: var(--muted-foreground);
+  --trees-selected-bg-override: var(--secondary);
   --trees-selected-fg-override: var(--foreground);
-  --trees-bg-muted-override: color-mix(in srgb, var(--foreground) 5%, transparent);
+  --trees-bg-muted-override: var(--hover);
   --trees-border-color-override: transparent;
   --trees-selected-focused-border-color-override: transparent;
-  --trees-focus-ring-color-override: color-mix(in srgb, var(--primary) 50%, transparent);
+  --trees-focus-ring-color-override: var(--ring);
   --trees-indent-guide-bg-override: color-mix(in srgb, var(--foreground) 8%, transparent);
   --trees-font-family-override: inherit;
   --trees-font-size-override: 12px;
@@ -193,14 +193,14 @@ function FileList({
               type="button"
               aria-current={file.path === active ? "true" : undefined}
               className={cn(
-                "flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
+                "flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-start text-xs text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:focus-ring-inset pointer-coarse:min-h-11",
                 file.path === active && "bg-hover text-foreground",
               )}
               title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
               onClick={() => onPick(file.path)}
             >
               <span className={cn("size-1.5 shrink-0 rounded-full", STATUS_DOT[file.status])} />
-              <span className="shrink-0 text-foreground">
+              <span className="min-w-0 truncate text-foreground">
                 {at < 0 ? file.path : file.path.slice(at + 1)}
               </span>
               {at < 0 ? null : (
@@ -383,12 +383,12 @@ export function ChangesPanel({
         showCloseButton={false}
         style={{ width: width + treeWidth }}
         overlayClassName="bg-black/25 supports-backdrop-filter:backdrop-blur-[1.5px]"
-        className="gap-0 overflow-hidden rounded-2xl border border-border-light bg-app-content p-0 shadow-2xl data-[side=right]:inset-y-3 data-[side=right]:right-3 data-[side=right]:h-auto data-[side=right]:max-w-[calc(100vw-1.5rem)] data-[side=right]:border-l data-[side=right]:sm:max-w-[calc(100vw-1.5rem)]"
+        className="gap-0 overflow-hidden rounded-xl border border-border-light bg-popover p-0 shadow-control data-[side=right]:inset-y-3 data-[side=right]:right-3 data-[side=right]:h-auto data-[side=right]:max-w-[calc(100vw-1.5rem)] data-[side=right]:border-l data-[side=right]:sm:max-w-[calc(100vw-1.5rem)]"
       >
         <button
           type="button"
           aria-label="Resize the changes drawer (arrow keys)"
-          className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize transition-colors hover:bg-primary/25 focus-visible:bg-primary/30 focus-visible:outline-none"
+          className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize transition-colors hover:bg-hover focus-visible:focus-ring-inset"
           onPointerDown={startResize}
           onKeyDown={(event) => {
             const by = { ArrowLeft: 32, ArrowRight: -32 }[event.key]
@@ -403,7 +403,7 @@ export function ChangesPanel({
             setPrefs({ ...prefs, width: next })
           }}
         />
-        <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border-light pr-2 pl-4">
+        <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-1.5 border-b border-border-light py-1.5 pr-2 pl-4">
           <GitCompare className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <SheetTitle className="mr-1.5 text-sm font-medium">Changes</SheetTitle>
           <SegmentedControl
@@ -510,7 +510,7 @@ export function ChangesPanel({
           <section
             ref={diffsRef}
             aria-label="File diffs"
-            className="min-h-0 min-w-0 flex-1 overflow-auto p-3"
+            className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain p-3"
           >
             {patch.loading ? <DiffSkeleton /> : null}
             {patch.error ? (

@@ -20,10 +20,8 @@ export function ComposerTray({
     <section
       aria-label={label}
       className={cn(
-        "mx-3 border border-b-0 px-2.5 py-1.5 backdrop-blur-xl first:rounded-t-xl",
-        tone === "warning"
-          ? "border-warning/30 bg-warning/10"
-          : "border-surface-border bg-composer-surface/80",
+        "mx-3 border border-b-0 bg-composer-surface px-2.5 py-2 first:rounded-t-lg",
+        tone === "warning" ? "border-warning/30" : "border-surface-border",
         className,
       )}
     >

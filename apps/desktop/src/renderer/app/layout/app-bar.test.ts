@@ -36,4 +36,16 @@ describe("app bar", () => {
       }
     }
   })
+
+  test("the room bar only animates padding when motion is allowed", () => {
+    const source = readFileSync(
+      new URL("../../pages/rooms/ui/room-page.tsx", import.meta.url),
+      "utf8",
+    )
+    const bar = source.match(/data-app-bar[\s\S]{0,200}?className="([^"]*)"/)?.[1] ?? ""
+
+    expect(bar.split(" ")).toContain("motion-safe:transition-[padding]")
+    expect(bar.split(" ")).toContain("motion-safe:duration-250")
+    expect(bar.split(" ")).not.toContain("transition-[padding]")
+  })
 })

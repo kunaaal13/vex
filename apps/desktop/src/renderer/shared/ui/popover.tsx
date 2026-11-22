@@ -6,11 +6,11 @@ import type * as React from "react"
 
 /** Shared raised shell for popovers, selects and tooltips. */
 const floatingSurfaceClassName =
-  "border border-border bg-popover text-popover-foreground shadow-floating"
+  "border border-border bg-popover text-popover-foreground shadow-control"
 
 /** Scale-98 + fade on open and close, driven by Base UI's starting and ending styles. */
 const floatingMotionClassName =
-  "origin-(--transform-origin) transition-[scale,opacity] duration-150 data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0"
+  "origin-(--transform-origin) transition-[scale,opacity] duration-150 motion-reduce:transition-none motion-reduce:scale-100! data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0"
 
 /** Popover root; controls open state. */
 function Popover({ ...props }: PopoverPrimitive.Root.Props) {
@@ -59,7 +59,7 @@ function PopoverContent({
           className={cn(
             floatingSurfaceClassName,
             floatingMotionClassName,
-            "flex w-72 max-w-(--available-width) flex-col gap-2.5 rounded-lg p-4 text-md outline-hidden",
+            "flex max-h-(--available-height) w-72 max-w-(--available-width) overflow-y-auto overscroll-contain flex-col gap-2.5 rounded-lg p-4 text-md outline-hidden",
             className,
           )}
           {...props}

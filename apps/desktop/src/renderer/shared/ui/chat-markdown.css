@@ -228,7 +228,7 @@
 .chat-markdown pre {
   max-width: 100%;
   overflow-x: auto;
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
   background: var(--chat-code-surface);
   padding: 0.5rem 0.6rem;
   font-family: var(--font-mono-family);
@@ -248,7 +248,7 @@
   margin: 0.65rem 0;
   overflow: hidden;
   border: none;
-  border-radius: 0.65rem;
+  border-radius: var(--radius-xl);
   background: var(--chat-code-surface);
 }
 

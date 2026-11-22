@@ -52,7 +52,7 @@ export const BOTS = Bot.array().parse([
     skillIds: [1],
     runnerId: null,
     starterPrompts: [],
-    kind: "bot",
+    kind: "vector",
     pinned: true,
     section: null,
   },

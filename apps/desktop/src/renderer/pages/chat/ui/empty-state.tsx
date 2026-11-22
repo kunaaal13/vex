@@ -1,6 +1,5 @@
 import type { Bot } from "@vex/core/bots/schema"
 import type { Project } from "@vex/core/projects/schema"
-import { cn } from "cn"
 
 import { WorksIn } from "@/entities/project"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
@@ -31,21 +30,12 @@ export function EmptyState({
       : bot.role || "No role yet. Give it one in the bot's settings."
 
   return (
-    <div className="relative grid flex-1 place-items-center overflow-hidden p-8">
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-8 sm:px-6">
       <AmbientBackground dotMask="[mask-image:radial-gradient(ellipse_70%_60%_at_50%_45%,#000_25%,transparent_75%)]" />
-      <div className="relative grid w-full max-w-lg justify-items-center gap-3 text-center">
-        <BotAvatar avatar={bot.avatar} size={80} />
-        <h2
-          className={cn(
-            "leading-tight",
-            bot.kind === "vector"
-              ? "font-pixel text-2xl font-normal"
-              : "font-display text-xl font-medium tracking-[-0.02em]",
-          )}
-        >
-          {bot.name}
-        </h2>
-        <p className="line-clamp-2 text-md text-pretty whitespace-pre-line text-muted-foreground">
+      <div className="relative mx-auto my-auto grid w-full max-w-lg shrink-0 justify-items-center gap-3 text-center">
+        <BotAvatar avatar={bot.avatar} size={48} />
+        <h2 className="text-lg font-medium">{bot.name}</h2>
+        <p className="line-clamp-2 text-sm text-pretty whitespace-pre-line text-muted-foreground">
           {intro}
         </p>
         <WorksIn projects={projects} className="justify-center" />
@@ -56,7 +46,7 @@ export function EmptyState({
                 key={prompt}
                 type="button"
                 onClick={() => onPrompt(prompt)}
-                className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left text-md transition-colors hover:border-foreground/20 hover:bg-secondary focus-visible:focus-ring"
+                className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 text-left text-sm transition-colors hover:border-foreground/20 hover:bg-secondary focus-visible:focus-ring"
               >
                 <MessageSquareText
                   className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground"

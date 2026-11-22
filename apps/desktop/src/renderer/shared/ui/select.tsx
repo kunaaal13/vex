@@ -1,4 +1,4 @@
-// Select on Base UI Select: opaque control-fill trigger with an accent focus ring, raised popup
+// Select on Base UI Select: opaque control-fill trigger with the shared focus ring, raised popup
 // and compact rounded option rows that highlight
 // with the hover fill. Vex keeps string values and Radix's `onValueChange(value: string)`.
 
@@ -109,7 +109,7 @@ function SelectContent({
           data-slot="select-content"
           className={cn(
             floatingSurfaceClassName,
-            "relative max-h-[min(var(--available-height),28rem)] min-w-(--anchor-width) origin-(--transform-origin) overflow-hidden rounded-lg transition-[scale,opacity] duration-150 data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0 data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] data-[side=none]:data-ending-style:transition-none data-[side=none]:data-starting-style:scale-100 data-[side=none]:data-starting-style:opacity-100",
+            "relative max-h-[min(var(--available-height),28rem)] min-w-(--anchor-width) origin-(--transform-origin) overflow-hidden rounded-lg transition-[scale,opacity] duration-150 motion-reduce:transition-none motion-reduce:scale-100! data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0 data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] data-[side=none]:data-ending-style:transition-none data-[side=none]:data-starting-style:scale-100 data-[side=none]:data-starting-style:opacity-100",
             className,
           )}
           {...props}

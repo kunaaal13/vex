@@ -15,6 +15,10 @@ test("mobile settings navigation shows the current section and respects the user
   ))
 
   expect(view.getByRole("link", { name: "Memory" }).getAttribute("aria-current")).toBe("page")
+  const selected = view.getByRole("link", { name: "Memory" }).firstElementChild
+
+  expect(selected?.className).toContain("bg-accent")
+  expect(selected?.className).not.toContain("bg-primary")
   expect(view.queryByRole("link", { name: "People" })).toBeNull()
   expect(view.getByRole("link", { name: "Permissions" }).getAttribute("href")).toBe(
     "/settings/permissions",

@@ -29,7 +29,12 @@ const PLACEMENT = {
     submit: "",
     submitSize: "default",
   },
-  page: { form: "grid gap-6", body: "grid gap-6", submit: "w-full", submitSize: "lg" },
+  page: {
+    form: "grid gap-6",
+    body: "grid gap-6",
+    submit: "w-full sm:w-auto sm:justify-self-end",
+    submitSize: "lg",
+  },
 } satisfies Record<RoomFormPlacement, PlacementLook>
 
 /** The engine's short name ("Codex", "Claude Code") for a bot's row. */
@@ -117,32 +122,34 @@ export function RoomForm({
           <form.Field name="botIds">
             {(field) => (
               <>
-                <SettingsCard>
+                <div className="grid gap-3">
                   {bots.map((bot) => (
-                    <div key={bot.id} className="flex items-center gap-2.5 px-3 py-2">
-                      <BotAvatar avatar={bot.avatar} size={24} />
-                      <span className="min-w-0 flex-1 truncate text-md font-medium">
-                        {bot.name}
-                      </span>
-                      <span className="shrink-0 text-xs text-muted-foreground">
-                        {engineName(bot)}
-                      </span>
-                      <Switch
-                        aria-label={`${bot.name} is in this room`}
-                        checked={field.state.value.includes(bot.id)}
-                        disabled={busy}
-                        onBlur={field.handleBlur}
-                        onCheckedChange={(on) =>
-                          field.handleChange(
-                            on
-                              ? [...field.state.value, bot.id]
-                              : field.state.value.filter((id) => id !== bot.id),
-                          )
-                        }
-                      />
-                    </div>
+                    <SettingsCard key={bot.id} className="rounded-xl">
+                      <div className="flex items-center gap-3 px-4 py-3">
+                        <BotAvatar avatar={bot.avatar} size={28} className="shrink-0" />
+                        <span className="grid min-w-0 flex-1 gap-0.5">
+                          <span className="truncate text-sm font-medium" title={bot.name}>
+                            {bot.name}
+                          </span>
+                          <span className="text-xs text-muted-foreground">{engineName(bot)}</span>
+                        </span>
+                        <Switch
+                          aria-label={`${bot.name} is in this room`}
+                          checked={field.state.value.includes(bot.id)}
+                          disabled={busy}
+                          onBlur={field.handleBlur}
+                          onCheckedChange={(on) =>
+                            field.handleChange(
+                              on
+                                ? [...field.state.value, bot.id]
+                                : field.state.value.filter((id) => id !== bot.id),
+                            )
+                          }
+                        />
+                      </div>
+                    </SettingsCard>
                   ))}
-                </SettingsCard>
+                </div>
                 <FieldErrors errors={field.state.meta.errors} />
               </>
             )}
@@ -156,7 +163,7 @@ export function RoomForm({
       {placement === "page" ? (
         submit
       ) : (
-        <div className="flex shrink-0 items-center gap-2 border-t border-border-light px-5 py-3">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border-light px-5 py-3">
           {aside}
           <span className="flex-1" />
           {onCancel ? (

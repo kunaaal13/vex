@@ -29,14 +29,18 @@ ${refresh}
      the browser is the same sheet as the window it sends you back to. */
   :root { color-scheme: light dark; --bg: #f7f7f7; --fg: #2e2e2e; --muted: #5a5a5a; --border: #d3d3d3; --primary: #2e2e2e; --on-primary: #f7f7f7; --danger: #b42318; }
   @media (prefers-color-scheme: dark) { :root { --bg: #0a0a0a; --fg: #f2f2f2; --muted: #9a9a9a; --border: #2b2b2b; --primary: #f2f2f2; --on-primary: #0a0a0a; --danger: #f2706b; } }
-  body { margin: 0; min-height: 100svh; display: grid; place-items: center; padding: 32px 16px; box-sizing: border-box; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, sans-serif; }
+  body { margin: 0; min-height: 100svh; display: grid; place-items: center; padding: 32px 16px; box-sizing: border-box; background: var(--bg); color: var(--fg); font: 13px/1.5 system-ui, -apple-system, sans-serif; }
   main { width: 100%; max-width: 22rem; display: grid; gap: 12px; justify-items: center; text-align: center; }
-  h1 { margin: 8px 0 0; font-size: 22px; line-height: 1.2; letter-spacing: -0.02em; }
-  p { margin: 0; color: var(--muted); font-size: 14px; }
+  h1 { margin: 8px 0 0; font-size: 1.25rem; line-height: 1.4; font-weight: 500; }
+  p { margin: 0; color: var(--muted); font-size: 13px; }
   form { width: 100%; display: grid; gap: 8px; }
-  input { box-sizing: border-box; width: 100%; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; font-size: 14px; }
-  .button { display: inline-block; margin-top: 8px; padding: 9px 16px; border: 0; border-radius: 8px; background: var(--primary); color: var(--on-primary); font: inherit; font-size: 14px; text-decoration: none; cursor: pointer; text-align: center; }
-  .link { color: inherit; font-size: 14px; }
+  input { box-sizing: border-box; width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; font-size: 13px; }
+  .button { display: inline-block; margin-top: 8px; padding: 6px 12px; border: 0; border-radius: 8px; background: var(--primary); color: var(--on-primary); font: inherit; font-size: 13px; text-decoration: none; cursor: pointer; text-align: center; }
+  .link { color: inherit; font-size: 13px; text-underline-offset: 4px; }
+  :is(a, button):focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+  input:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
+  ::selection { background: var(--fg); color: var(--bg); }
+  @media (max-width: 639px) { input { font-size: 16px; } }
 </style>
 <main>
 ${vexMarkSvg(56)}

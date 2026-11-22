@@ -48,7 +48,7 @@ export function AddSkillsDialog({ open, onClose }: { open: boolean; onClose: () 
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[85dvh] overflow-y-auto overscroll-contain sm:max-w-2xl">
         {preview ? (
           <ReviewSkills preview={preview} onBack={() => setPreview(null)} onDone={close} />
         ) : (
@@ -97,7 +97,7 @@ function FindSkills({ onFound }: { onFound: (preview: SkillPreview) => void }) {
         <form.AppField name="input">
           {(field) => (
             <field.TextField
-              label="Where"
+              label="Skill source"
               placeholder="npx skills add owner/repo --skill code-review"
               autoComplete="off"
               required
@@ -105,7 +105,7 @@ function FindSkills({ onFound }: { onFound: (preview: SkillPreview) => void }) {
             />
           )}
         </form.AppField>
-        <ul className="grid gap-1 text-xs text-muted-foreground">
+        <ul className="grid gap-1 text-xs leading-relaxed break-words text-muted-foreground">
           <li>
             <code>npx skills add anthropics/skills --skill pdf</code>
           </li>
@@ -177,18 +177,21 @@ function ReviewSkills({
         <DialogTitle>
           {preview.skills.length === 1 ? "1 skill" : `${preview.skills.length} skills`} found
         </DialogTitle>
-        <DialogDescription className="break-all">
+        <DialogDescription className="break-words">
           {preview.source}
           {pinned}
         </DialogDescription>
       </DialogHeader>
-      <p className="flex gap-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-foreground">
-        <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden="true" />
+      <p className="flex gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+        <ShieldAlert
+          className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
         Bots follow the skills you give them, so install only ones you trust. Scripts are kept as
         files: Vex never runs them, but a Codex or Claude Code bot may, after asking under its own
         rules.
       </p>
-      <ul className="grid gap-2">
+      <ul className="grid gap-3">
         {preview.skills.map((skill) => (
           <FoundSkillRow
             key={skill.name}
@@ -241,27 +244,29 @@ function FoundSkillRow({
   return (
     <li
       className={cn(
-        "grid gap-2 rounded-xl border p-3",
-        picked ? "border-foreground/20" : "opacity-80",
+        "grid gap-3 rounded-lg border bg-card p-3",
+        picked ? "border-foreground/40" : "border-border",
       )}
     >
       <div className="flex items-start gap-3">
         <Switch aria-label={`Install ${skill.name}`} checked={picked} onCheckedChange={onPick} />
         <div className="grid min-w-0 flex-1 gap-0.5">
           <span className="flex flex-wrap items-center gap-2">
-            <code className="text-sm font-medium">{skill.name}</code>
+            <code className="text-sm font-medium break-words">{skill.name}</code>
             <Badge variant={status.tone}>{status.label}</Badge>
           </span>
-          <span className="text-xs text-muted-foreground">{skill.description}</span>
+          <span className="text-xs leading-relaxed break-words text-muted-foreground">
+            {skill.description}
+          </span>
         </div>
         <Button
-          variant="ghost"
+          variant="outline"
           size="sm"
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
         >
           <ChevronRight
-            className={cn("transition-transform", open ? "rotate-90" : "")}
+            className={cn("motion-safe:transition-transform", open ? "rotate-90" : "")}
             aria-hidden="true"
           />
           Read
@@ -269,7 +274,7 @@ function FoundSkillRow({
       </div>
       {open ? (
         <div className="grid gap-2">
-          <div className="max-h-72 overflow-y-auto rounded-lg bg-muted/50 p-3">
+          <div className="max-h-72 overflow-y-auto overscroll-contain rounded-md bg-secondary p-3">
             <Markdown text={skill.body} className="text-sm" />
           </div>
           {skill.files.length > 0 ? (
@@ -277,13 +282,13 @@ function FoundSkillRow({
               {skill.files.map((path) => (
                 <li key={path} className="flex items-center gap-1.5">
                   <FileText className="size-3" aria-hidden="true" />
-                  <code>{path}</code>
+                  <code className="min-w-0 break-words">{path}</code>
                 </li>
               ))}
             </ul>
           ) : null}
           {skill.skipped.length > 0 ? (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs leading-relaxed break-words text-muted-foreground">
               Left out (binary or too large): {skill.skipped.join(", ")}
             </p>
           ) : null}

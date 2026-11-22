@@ -302,7 +302,7 @@ export function ThemeColorsEditor() {
         />
         <SettingsRow
           title="Accent"
-          description="Links, focus rings and highlights"
+          description="Primary actions in this look"
           control={
             <ColorField
               label="Accent"
