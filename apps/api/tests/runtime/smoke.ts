@@ -1,9 +1,11 @@
 import assert from "node:assert/strict"
+import { createHmac } from "node:crypto"
 import { mkdtemp } from "node:fs/promises"
 import { join } from "node:path"
 
 import { Routine } from "@vex/core/routines/schema"
 import { InstallTemplateResult, TemplateListing } from "@vex/core/templates/template-schema"
+import { Response as RuntimeResponse } from "miniflare"
 import { z } from "zod"
 
 import { checkAccountUsageShards } from "./account-usage-shards"
@@ -57,7 +59,23 @@ await checkMonthlyArchive(await mkdtemp(join(directory, "monthly-archive-")))
 await checkAccountUsageShards(await mkdtemp(join(directory, "account-usage-")))
 await checkWaitlistShards()
 
-const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory)
+const { mf, worker, db, outbound, backgroundErrors } = await startWorker(
+  directory,
+  undefined,
+  async (request) => {
+    const url = new URL(request.url)
+
+    if (
+      request.method !== "POST" ||
+      url.href !== "https://api.workos.com/user_management/sessions/revoke"
+    )
+      return null
+
+    assert.deepEqual(await request.json(), { session_id: "renewable_session_smoke" })
+
+    return new RuntimeResponse(null, { status: 204 })
+  },
+)
 const sockets = new Set<RuntimeSocket>()
 
 try {
@@ -373,11 +391,13 @@ try {
   const otherToken = "second-session-token-0123456789abcdefghijkl"
   const shortToken = "shorter-session-token-0123456789abcdefghijk"
   const renewableToken = "renewal-session-token-0123456789abcdefghijk"
+  const webhookToken = "webhook-session-token-0123456789abcdefghijk"
   const otherHeaders = { Authorization: `Bearer ${otherToken}`, Origin: FIXTURE.origin }
   const firstHash = await tokenHash(token)
   const otherHash = await tokenHash(otherToken)
   const shortHash = await tokenHash(shortToken)
   const renewableHash = await tokenHash(renewableToken)
+  const webhookHash = await tokenHash(webhookToken)
   const addSession = db.prepare(
     "INSERT INTO workos_sessions (token_hash, user_id, workos_session_id, sealed_session, access_expires_at, expires_at) VALUES (?, ?, ?, 'sealed_smoke', ?, ?)",
   )
@@ -393,6 +413,13 @@ try {
       now + 86_400_000,
     ),
     addSession.bind(shortHash, identity.id, "short_session_smoke", now + 3_600_000, shortExpiry),
+    addSession.bind(
+      webhookHash,
+      identity.id,
+      "webhook_session_smoke",
+      now + 3_600_000,
+      now + 86_400_000,
+    ),
     addSession.bind(
       renewableHash,
       identity.id,
@@ -525,6 +552,65 @@ try {
   console.log(
     "PASS a terminal session refresh closes its idle socket and keeps the other session live",
   )
+
+  const signedOutSocket = Promise.withResolvers<number>()
+
+  renewed.addEventListener("close", (event) => signedOutSocket.resolve(event.code), { once: true })
+  const signOut = await worker.fetch(`${FIXTURE.origin}/api/auth/sign-out`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${renewableToken}`, Origin: FIXTURE.origin },
+  })
+
+  assert.equal(signOut.status, 200)
+  assert.deepEqual(await signOut.json(), { signedOut: true })
+  assert.equal(
+    await Promise.race([signedOutSocket.promise, Bun.sleep(SOCKET_EVENT_BUDGET_MS).then(() => 0)]),
+    1008,
+  )
+  const otherAfterSignOut = await callSocket(otherSocket, "other-after-sign-out", "listBots")
+
+  assert.equal(otherAfterSignOut.success, true)
+  console.log("PASS one device can sign out while a separate session keeps its socket")
+
+  const revokedSocket = await openAdditionalSocket(webhookToken)
+  const beforeRevocation = await callSocket(revokedSocket, "before-provider-revocation", "listBots")
+
+  assert.equal(beforeRevocation.success, true)
+  const revoked = Promise.withResolvers<number>()
+
+  revokedSocket.addEventListener("close", (event) => revoked.resolve(event.code), { once: true })
+  const timestamp = Date.now()
+  const body = JSON.stringify({
+    id: "event_runtime_revoked_session",
+    event: "session.revoked",
+    created_at: new Date(timestamp).toISOString(),
+    data: { id: "webhook_session_smoke", user_id: identity.id, status: "revoked" },
+  })
+  const signature = createHmac("sha256", FIXTURE.workosWebhookSecret)
+    .update(`${timestamp}.${body}`)
+    .digest("hex")
+
+  for (const id of ["provider-revocation", "provider-revocation-retry"]) {
+    const response = await worker.fetch(`${FIXTURE.origin}/auth/workos/events`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "WorkOS-Signature": `t=${timestamp},v1=${signature}`,
+      },
+      body,
+    })
+
+    assert.equal(response.status, 204, await response.text())
+    const rosterAfterRevocation = await callSocket(otherSocket, id, "listBots")
+
+    assert.equal(rosterAfterRevocation.success, true)
+  }
+
+  assert.equal(
+    await Promise.race([revoked.promise, Bun.sleep(SOCKET_EVENT_BUDGET_MS).then(() => 0)]),
+    1008,
+  )
+  console.log("PASS a signed revocation and its retry close only ended sessions")
 
   await db.prepare("UPDATE user_limits SET disabled = 1 WHERE user_id = ?").bind(identity.id).run()
 

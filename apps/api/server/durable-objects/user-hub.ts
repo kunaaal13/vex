@@ -185,7 +185,7 @@ import {
 import { z } from "zod"
 
 import {
-  SocketSessionHash,
+  SocketSessionTarget,
   authorizeAgentMessage,
   sessionCallable as callable,
   agentSessionReady,
@@ -648,10 +648,10 @@ export class UserHub extends Agent<Env> {
   }
 
   /** Closes open account sockets after a session ended; running work continues. */
-  async disconnectSessions(input?: string): Promise<void> {
-    const tokenHash = SocketSessionHash.parse(input)
+  async disconnectSessions(input?: SocketSessionTarget): Promise<void> {
+    const target = SocketSessionTarget.parse(input)
 
-    return this.account.disconnectSessions(tokenHash)
+    return this.account.disconnectSessions(target)
   }
 
   override onStart(): void {

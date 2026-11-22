@@ -9,8 +9,10 @@ import { isHandoffNonce } from "@vex/server/auth/desktop-handoff"
 import {
   WorkosUnavailable,
   accountSessionAccess,
+  accountSessionCanNotify,
   accountSessionLive,
   identifySession,
+  type WorkosEnv,
 } from "@vex/server/auth/workos"
 import {
   type Connection,
@@ -32,8 +34,12 @@ const SESSION_HEADER = "x-vex-agent-session"
 const SESSION_TAG_PREFIX = "vex-session:"
 const SESSION_TAG = /^vex-session:([A-Za-z0-9_-]{43}):([1-9]\d{0,14})(?::([1-9]\d{0,14}))?$/
 
-/** The exact socket credential to close, or undefined to close every socket on the account. */
-export const SocketSessionHash = z.string().refine(isHandoffNonce).optional()
+/** Select one credential, all ended credentials, or every account socket when omitted. */
+export const SocketSessionTarget = z
+  .union([z.string().refine(isHandoffNonce), z.literal("ended")])
+  .optional()
+
+export type SocketSessionTarget = z.infer<typeof SocketSessionTarget>
 
 /** Persist the verified session hash and fixed local expiry through socket hibernation. */
 export function agentSessionTags(request: Request): string[] {
@@ -164,14 +170,47 @@ export function broadcastToAgentSessions(
   )
 }
 
-/** End every open socket for the specified credential, or every socket when omitted. */
-export function closeAgentSessions(connections: Iterable<Connection>, tokenHash?: string): void {
-  closeSessionSockets(
-    connections,
-    1008,
-    "Session ended",
-    (connection) => !tokenHash || sessionFromTags(connection.tags)?.hash === tokenHash,
+/** Close the selected sockets. A provider revocation retry checks the current session rows. */
+export async function closeAgentSessions(
+  env: Pick<WorkosEnv, "DB">,
+  userId: string,
+  connections: Iterable<Connection>,
+  target: SocketSessionTarget,
+): Promise<void> {
+  if (target !== "ended") {
+    closeSessionSockets(
+      connections,
+      1008,
+      "Session ended",
+      (connection) => !target || sessionFromTags(connection.tags)?.hash === target,
+    )
+
+    return
+  }
+
+  const sessions = new Map<string, Promise<boolean>>()
+  const checked = await Promise.allSettled(
+    Array.from(connections, async (connection) => {
+      const session = sessionFromTags(connection.tags)
+
+      if (!session) return connection
+
+      const live = sessions.get(session.hash) ?? accountSessionCanNotify(env, userId, session.hash)
+
+      sessions.set(session.hash, live)
+
+      return (await live) ? null : connection
+    }),
   )
+  const ended = checked.flatMap((result) =>
+    result.status === "fulfilled" && result.value ? [result.value] : [],
+  )
+
+  closeSessionSockets(ended, 1008, "Session ended")
+
+  if (checked.some((result) => result.status === "rejected")) {
+    throw new Error("Could not verify all agent sessions")
+  }
 }
 
 /**

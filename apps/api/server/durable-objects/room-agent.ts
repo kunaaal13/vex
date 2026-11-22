@@ -37,7 +37,7 @@ import { z } from "zod"
 
 import { closeSessionSockets } from "../transport/agent-sockets"
 import {
-  SocketSessionHash,
+  SocketSessionTarget,
   authorizeAgentMessage,
   sessionCallable as callable,
   agentSessionReady,
@@ -127,10 +127,11 @@ export class RoomAgent extends Agent<Env, RoomState> {
   }
 
   /** Closes this room's sockets after their session ended. */
-  disconnectSessions(input?: string): void {
-    const tokenHash = SocketSessionHash.parse(input)
+  async disconnectSessions(input: SocketSessionTarget): Promise<void> {
+    const target = SocketSessionTarget.parse(input)
+    const owner = parseRoomAgentName(this.name)
 
-    closeAgentSessions(this.getConnections(), tokenHash)
+    if (owner) await closeAgentSessions(this.env, owner.userId, this.getConnections(), target)
   }
 
   /** Closes the user's existing sockets when their account is disabled. */
