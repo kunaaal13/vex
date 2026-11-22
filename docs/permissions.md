@@ -186,9 +186,9 @@ it. A rule proposal expires after 30 minutes.
 Revocations and Never rules apply immediately.
 
 A bare answer that ties to nothing approves nothing. While a request is still waiting, the chat
-says so — a "yes" to a reply that never asked, or to a request the chat has moved past, is answered
-with what is still waiting — and with nothing open a bare yes or no is ordinary conversation the
-gate leaves alone. It does not guess, and never resolves the model's reading of the reply.
+says so. A reply to the latest displayed question after it expires gets an expiry message.
+Other bare replies can continue the conversation when no request is waiting. The gate only accepts
+replies tied to the displayed proposal.
 
 ## Consent
 
