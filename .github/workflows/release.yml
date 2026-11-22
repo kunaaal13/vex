@@ -179,7 +179,11 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
-        run: bunx --no-install wrangler deploy --config dist/ssr/wrangler.json --keep-vars --containers-rollout none
+          VEX_RUNNER_RELEASE_TRUST: ${{ vars.VEX_RUNNER_RELEASE_TRUST }}
+        run: |
+          : "${VEX_RUNNER_RELEASE_TRUST:?configure the independently pinned runner release key}"
+          bun --no-env-file scripts/deploy-config.ts
+          bunx --no-install wrangler deploy --config dist/ssr/wrangler.json --keep-vars --containers-rollout none
 
       - name: Smoke test app and runner release
         id: api-smoke

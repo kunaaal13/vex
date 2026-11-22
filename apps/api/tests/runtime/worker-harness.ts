@@ -8,6 +8,7 @@ import {
   Response as RuntimeResponse,
 } from "miniflare"
 
+import type { ManagedRunnerRelease } from "../../server/durable-objects/runner-hub/managed-instabox"
 import { buildWorker } from "./build"
 
 /** Synthetic, test-only account configuration; no inherited environment or service secrets. */
@@ -28,6 +29,7 @@ interface BuyerProviders {
   tinyfishKey?: string
   exaKey?: string
   instaboxKey?: string
+  managedRunnerRelease?: ManagedRunnerRelease
   fundedTregToken?: string
   /** Full source for the local model Worker when a fixture must emit tool calls. */
   modelScript?: string
@@ -155,6 +157,10 @@ export async function startWorker(
   if (buyer?.instaboxKey) {
     providers.INSTABOX_API_KEY = { type: "text", value: buyer.instaboxKey }
     providers.VEX_MANAGED_COMPUTERS_ENABLED = { type: "text", value: "true" }
+  }
+
+  if (buyer?.managedRunnerRelease) {
+    providers.VEX_MANAGED_RUNNER_RELEASE = { type: "json", value: buyer.managedRunnerRelease }
   }
 
   if (webPush) {

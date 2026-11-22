@@ -35,7 +35,7 @@ import { z } from "zod"
 import { closeSessionSockets } from "../transport/agent-sockets"
 import { InstaBoxPilot, type PilotMachine } from "./runner-hub/instabox"
 import { ManagedComputer, type ManagedComputerRemoval } from "./runner-hub/managed-computer"
-import { ManagedInstaBox } from "./runner-hub/managed-instabox"
+import { ManagedInstaBox, ManagedRunnerRelease } from "./runner-hub/managed-instabox"
 import { MANAGED_ACCESS_CHECK_MS, ManagedReaper } from "./runner-hub/managed-reaper"
 import { PilotTurns, type PilotTurnResult } from "./runner-hub/pilot"
 import {
@@ -96,11 +96,13 @@ export class RunnerHub extends DurableObject<Env> {
     this.pilotTurns = pilot ? this.pilotTurnsFor(pilot) : null
     this.access = new AccountAccess(env, ctx.id.name)
     const provider = env.INSTABOX_API_KEY ? new ManagedInstaBox(env.INSTABOX_API_KEY) : null
+    const release = ManagedRunnerRelease.safeParse(env.VEX_MANAGED_RUNNER_RELEASE)
 
     this.managed = new ManagedComputer(
       ctx.storage,
       this.registry,
       provider,
+      release.data ?? null,
       env.VEX_ORIGIN,
       env.GATEWAY_SECRET,
       ctx.id.name ?? "",
