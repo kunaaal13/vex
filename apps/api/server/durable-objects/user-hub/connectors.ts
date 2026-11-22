@@ -105,8 +105,10 @@ function isHostedExecutor(url: string): boolean {
   return URL.parse(url)?.origin === EXECUTOR_ORIGIN
 }
 
+const TREG_ORIGIN = new URL(TREG_MCP_URL).origin
+
 function isTregCatalog(url: string): boolean {
-  return url === TREG_MCP_URL || url === TREG_MCP_URL.slice(0, -1)
+  return URL.parse(url)?.origin === TREG_ORIGIN
 }
 
 /** Only expose meta tools whose app actions can be checked by the permission gate. */
