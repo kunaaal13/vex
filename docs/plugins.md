@@ -55,7 +55,7 @@ Every row is built from what Composio publishes for that toolkit, so adding an a
 | State             | When                                           | The row says                                                   |
 | ----------------- | ---------------------------------------------- | -------------------------------------------------------------- |
 | `connected`       | the session reports an `ACTIVE` account        | the app is connected, and its tools reach a bot that has it    |
-| `sign-in-started` | a link was issued and no account is active yet | finish signing in in the browser you opened                    |
+| `sign-in-started` | a link was issued and no account is active yet | finish in your browser or retry to open a new link             |
 | `ready`           | the toolkit needs no account at all            | the app needs no account                                       |
 | `connectable`     | the toolkit publishes an auth method           | sign in on the app's site, or connect with the key it asks for |
 | `unavailable`     | no auth method, or the session leaves it out   | why it cannot be connected yet, with no control on the row     |
