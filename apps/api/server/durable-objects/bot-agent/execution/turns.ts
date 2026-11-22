@@ -46,6 +46,7 @@ import type { EngineChoice, EngineFailure, EngineSwitchReason } from "@vex/core/
 import { backgroundNotice, chatNotice, type PushNotice } from "@vex/core/notify/push-messages"
 import { finalReply, turnNoticeNeeded } from "@vex/core/notify/turn-notice"
 import { obsidianTools } from "@vex/core/plugins/obsidian"
+import { CONNECT_APP } from "@vex/core/plugins/schema"
 import { StandingPermission } from "@vex/core/protocol/permissions"
 import { RunnerEngine, type RunnerTurn } from "@vex/core/protocol/runner"
 import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@vex/core/routines/routine-tools"
@@ -1319,9 +1320,15 @@ function turnCatalogue(
 ): ToolDef[] {
   const { threadId, background, hops, checkId, vector, role, skills, preview, others } = input
   const webSearchAvailable = Boolean(host.env.TINYFISH_API_KEY || host.env.EXA_API_KEY)
+  const canConnectApp =
+    !background &&
+    checkId === null &&
+    !input.guesting &&
+    input.mcpTools.some((tool) => tool.actionClass === "mcp:composio")
   const offered = [
     ...BUILTIN_TOOLS.filter((tool) => webSearchAvailable || tool.name !== "web_search"),
     ...(input.fundedTreg ? [TREG_DOMAIN_METRICS] : []),
+    ...(canConnectApp ? [CONNECT_APP] : []),
     HISTORY_SEARCH,
     HISTORY_READ,
     ...(checkId ? [COMMITMENT_REPORT] : COMMITMENT_TOOLS),

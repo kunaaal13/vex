@@ -19,7 +19,7 @@ export const notificationAnswers = new Hono<ApiEnv>()
     const bot = await userBot(c.env, c.get("user"), botId)
 
     try {
-      await bot.answer({ cardId, decision })
+      if (await bot.answer({ cardId, decision })) return c.body(null, 409)
     } catch {
       // The card is gone (its chat was deleted): the notification opens the chat instead.
       return c.text("Not found", 404)

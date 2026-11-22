@@ -9,7 +9,7 @@ import {
 import { McpServerSummary } from "@vex/core/connectors/mcp/schema"
 import { EngineLoginStatus } from "@vex/core/engines/login-schema"
 import { ModelInfo } from "@vex/core/engines/models-schema"
-import { PluginRow } from "@vex/core/plugins/schema"
+import { CONNECT_APP, PluginRow } from "@vex/core/plugins/schema"
 import type { JsonValue } from "@vex/core/utils/json"
 import { ApiKeySummary } from "@vex/core/vault/key-schema"
 import { Response } from "miniflare"
@@ -28,6 +28,7 @@ const ACCOUNT = "0123456789abcdef0123456789abcdef"
 const GATEWAY = "fixture-gateway"
 const GATEWAY_MODEL = "openai/gpt-4.1-mini"
 const WEB_PROMPT = "Run the web allowance fixture."
+const CONNECT_PROMPT = "Connect Gmail for this fixture."
 const PARTIAL_USAGE_PROMPT = "Run the partial usage fixture."
 const WEB_QUERY = "fixture public source"
 const TREG_CONNECTION_URL = `${TREG_MCP_URL}?client=vex`
@@ -179,6 +180,34 @@ function webSearchReply() {
   )
 }
 
+function connectAppReply() {
+  return streamingReply(
+    {
+      id: "fixture-connect-app",
+      choices: [
+        {
+          index: 0,
+          delta: {
+            tool_calls: [
+              {
+                index: 0,
+                id: "fixture-connect-app-call",
+                type: "function",
+                function: {
+                  name: CONNECT_APP.name,
+                  arguments: JSON.stringify({ toolkit: "gmail" }),
+                },
+              },
+            ],
+          },
+          finish_reason: null,
+        },
+      ],
+    },
+    { id: "fixture-connect-app", choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] },
+  )
+}
+
 function responsesReply() {
   const item = { id: "fixture-message", type: "message", phase: "final_answer" }
 
@@ -271,6 +300,7 @@ export async function checkConnections(directory: string) {
               {
                 slug: "gmail",
                 name: "Gmail",
+                composio_managed_auth_schemes: ["OAUTH2"],
                 connected_account: pluginActive ? { id: "ca_fixture", status: "ACTIVE" } : null,
               },
             ],
@@ -595,10 +625,20 @@ export async function checkConnections(directory: string) {
         }
 
         assert.equal(auth, `Bearer ${provider.key}`)
-        assert.equal(
-          z.object({ model: z.string() }).parse(await request.json()).model,
-          provider.model,
-        )
+
+        const body = await request.text()
+
+        assert.equal(z.object({ model: z.string() }).parse(JSON.parse(body)).model, provider.model)
+
+        if (provider.id === "openrouter" && body.includes(CONNECT_PROMPT)) {
+          if (!body.includes('"role":"tool"')) {
+            assert.match(body, /"name":"connect_app"/)
+
+            return connectAppReply()
+          }
+
+          assert.match(body, /The app is connected/)
+        }
 
         if (provider.id.startsWith("opencode")) {
           const session = request.headers.get("x-opencode-session") ?? ""
@@ -791,6 +831,112 @@ export async function checkConnections(directory: string) {
     ])
 
     assert.equal(optIn.success, true)
+    const openrouter = PROVIDERS.find(({ id }) => id === "openrouter")
+
+    assert.ok(openrouter)
+    assert.equal(
+      (
+        await callSocket(hub, crypto.randomUUID(), "setApiKey", [
+          { provider: openrouter.id, key: openrouter.key },
+        ])
+      ).success,
+      true,
+    )
+    assert.equal(
+      (
+        await callSocket(hub, crypto.randomUUID(), "updateBot", [
+          { botId, engineId: openrouter.id, model: openrouter.model },
+        ])
+      ).success,
+      true,
+    )
+    const connectionChat = await connect(`bot-agent/${USER}:${botId}`)
+    const connectionThread = await callSocket(connectionChat, crypto.randomUUID(), "createThread")
+    const { id: connectionThreadId } = z
+      .object({ id: z.int().positive() })
+      .parse(connectionThread.result)
+
+    pluginActive = false
+    const connecting = await callSocket(connectionChat, crypto.randomUUID(), "send", [
+      { threadId: connectionThreadId, clientId: crypto.randomUUID(), text: CONNECT_PROMPT },
+    ])
+    const { turnId: connectionTurnId } = z
+      .object({ turnId: z.int().positive() })
+      .parse(connecting.result)
+    const connectionEvents = async () => {
+      const replay = await callSocket(connectionChat, crypto.randomUUID(), "subscribe", [
+        { threadId: connectionThreadId, fromSeq: 0 },
+      ])
+
+      return ThreadReplay.parse(replay.result).events.flatMap((record) =>
+        record.turnId === connectionTurnId ? [record.event] : [],
+      )
+    }
+    let connectionCard
+    const openCardDeadline = Date.now() + 5_000
+
+    while (!connectionCard) {
+      const events = await connectionEvents()
+
+      connectionCard = events.find(
+        (event) => event.type === "approval" && event.action === CONNECT_APP.name,
+      )
+      assert.ok(Date.now() < openCardDeadline, JSON.stringify(events))
+
+      if (!connectionCard) await Bun.sleep(25)
+    }
+
+    assert.equal(connectionCard.type, "approval")
+    const cardId = connectionCard.cardId
+    const continueChat = () =>
+      callSocket(connectionChat, crypto.randomUUID(), "answer", [{ cardId, decision: "allow" }])
+    const premature = await continueChat()
+
+    assert.equal(premature.result, "connection_required")
+    assert.equal(
+      (await connectionEvents()).some((event) => event.type === "answer"),
+      false,
+    )
+    pluginActive = true
+    assert.equal(
+      (await callSocket(hub, crypto.randomUUID(), "setBotServers", [{ botId, serverIds: [] }]))
+        .success,
+      true,
+    )
+    const revoked = await continueChat()
+
+    assert.equal(revoked.result, "access_changed")
+    assert.equal(
+      (
+        await callSocket(hub, crypto.randomUUID(), "setBotServers", [
+          { botId, serverIds: [originalPlugin.id] },
+        ])
+      ).success,
+      true,
+    )
+    const continued = await Promise.all([continueChat(), continueChat()])
+
+    assert.ok(continued.some((reply) => reply.success && !reply.result))
+
+    const resumeDeadline = Date.now() + 5_000
+
+    for (;;) {
+      const events = await connectionEvents()
+
+      if (events.some((event) => event.type === "done")) {
+        assert.equal(events.filter((event) => event.type === "answer").length, 1)
+        assert.equal(
+          events.map((event) => (event.type === "text" ? event.delta : "")).join(""),
+          FIXTURE_REPLY,
+        )
+        break
+      }
+
+      assert.ok(Date.now() < resumeDeadline, JSON.stringify(events))
+      await Bun.sleep(25)
+    }
+
+    console.log("PASS chat waits for a connected app and active bot grant before resuming once")
     const searchPlugins = (value: string) => worker.fetch(`${pluginUrl}?q=${value}`, { headers })
 
     oldCatalogStatus = 503

@@ -12,6 +12,7 @@ import { latestTurnOffers } from "@vex/core/chat/turn-offers"
 import type { TurnTime } from "@vex/core/chat/turn-times"
 import { readUserError } from "@vex/core/chat/user-errors"
 import { withoutCliNotices } from "@vex/core/engines/acp-events"
+import { CONNECT_APP } from "@vex/core/plugins/schema"
 import { isQuietReply } from "@vex/core/routines/watch"
 import type { AnswerInput } from "@vex/core/rules/schema"
 import { ASK_USER } from "@vex/core/tools/ask-user"
@@ -252,6 +253,7 @@ const REPLY_TOOLS = new Set([
   SKILL_SUGGEST.name,
   REACT.name,
   ASK_USER.name,
+  CONNECT_APP.name,
   PIN_MESSAGE.name,
 ])
 
