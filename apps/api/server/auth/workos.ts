@@ -62,12 +62,14 @@ export interface SignInPages {
   /** Back into the desktop app, with a ticket or the reason sign-in stopped. */
   finishDesktop: (params: Record<string, string>) => Response
   /** The sign-in service did not answer; the page offers a retry. */
-  unavailable: () => Response
-  failed: () => Response
+  unavailable: (returnTo?: string) => Response
+  failed: (returnTo?: string) => Response
 }
 
 /** Start hosted sign-in, remembering the verifier and where to go afterwards. */
 async function beginSignIn(c: WorkosContext, pages: SignInPages, desktop?: DesktopHandoff) {
+  const returnTo = desktop ? undefined : ReturnTo.safeParse(c.req.query("redirect")).data
+
   try {
     const client = workosClient(c.env)
     const options: Parameters<typeof client.userManagement.getAuthorizationUrlWithPKCE>[0] = {
@@ -80,7 +82,6 @@ async function beginSignIn(c: WorkosContext, pages: SignInPages, desktop?: Deskt
     const result = await client.userManagement.getAuthorizationUrlWithPKCE(options)
     const authorization = new URL(result.url)
     const invitationToken = z.string().min(1).max(512).safeParse(c.req.query("invitation_token"))
-    const returnTo = ReturnTo.safeParse(c.req.query("redirect"))
 
     // The WorkOS SDK's PKCE helper accepts invitationToken but leaves it out of the URL.
     if (invitationToken.success && !desktop) {
@@ -94,7 +95,7 @@ async function beginSignIn(c: WorkosContext, pages: SignInPages, desktop?: Deskt
       codeVerifier: result.codeVerifier,
       expiresAt: Date.now() + SIGN_IN_STATE_SECONDS * 1000,
       desktop,
-      returnTo: returnTo.data,
+      returnTo,
       analyticsSession,
     }
 
@@ -116,7 +117,7 @@ async function beginSignIn(c: WorkosContext, pages: SignInPages, desktop?: Deskt
 
     return c.redirect(authorization.href)
   } catch (error) {
-    if (error instanceof WorkosUnavailable) return pages.unavailable()
+    if (error instanceof WorkosUnavailable) return pages.unavailable(returnTo)
 
     throw error
   }
@@ -180,7 +181,8 @@ async function callback(c: WorkosContext, pages: SignInPages) {
     return withCookies(c, pages.failed())
   }
 
-  const { codeVerifier, desktop, returnTo, analyticsSession } = transaction.data
+  const { codeVerifier, desktop, analyticsSession } = transaction.data
+  const returnTo = ReturnTo.safeParse(transaction.data.returnTo).data
   const code = c.req.query("code")
   const issued = code
     ? await startSession(c, { code, codeVerifier, challenge: desktop?.challenge, analyticsSession })
@@ -195,9 +197,9 @@ async function callback(c: WorkosContext, pages: SignInPages) {
     return withCookies(c, pages.finishDesktop(params))
   }
 
-  if (issued.unavailable) return withCookies(c, pages.unavailable())
+  if (issued.unavailable) return withCookies(c, pages.unavailable(returnTo))
 
-  if (!issued.token) return withCookies(c, pages.failed())
+  if (!issued.token) return withCookies(c, pages.failed(returnTo))
 
   setCookie(c, WORKOS_SESSION_COOKIE, issued.token, {
     httpOnly: true,

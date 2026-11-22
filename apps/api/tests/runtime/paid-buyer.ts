@@ -19,6 +19,7 @@ const MEMBER = "mber_runtime_fixture"
 const MEMBERSHIP = "mem_runtime_fixture"
 const INVITE = "runtime-invitation-token"
 const CODE = "runtime-authorization-code"
+const OUTAGE_CODE = "runtime-authkit-outage"
 const REPLY = "The buyer can use Vex."
 /** How long another socket's close may take once the refunded account is refused on one socket. */
 const CLOSE_BUDGET_MS = 5_000
@@ -200,6 +201,10 @@ export async function checkPaidBuyer(directory: string) {
 
           assert.equal(proof, challenge)
 
+          if (body.code === OUTAGE_CODE) {
+            return RuntimeResponse.json({ message: "AuthKit fixture outage" }, { status: 503 })
+          }
+
           if (body.code === MANUAL_CODE) {
             return RuntimeResponse.json({
               user: {
@@ -273,6 +278,46 @@ export async function checkPaidBuyer(directory: string) {
 
     assert.equal(attempts.results.length, 1)
     assert.match(attempts.results[0]?.subject ?? "", /^address:[a-f0-9]{64}$/)
+
+    const destination = "/plugins/verify?session_uri=fixture-app-pending"
+    const retryPath = `/sign-in?${new URLSearchParams({ redirect: destination })}`
+
+    for (const [code, status] of [
+      [null, 400],
+      [OUTAGE_CODE, 503],
+    ] as const) {
+      const signIn = await worker.fetch(FIXTURE.origin + retryPath, { redirect: "manual" })
+
+      assert.equal(signIn.status, 302)
+      const authorization = new URL(signIn.headers.get("Location") ?? "")
+      const state = authorization.searchParams.get("state")
+      const cookie = signIn.headers.get("Set-Cookie")?.split(";")[0]
+
+      assert.ok(state)
+      assert.ok(cookie)
+      challenge = authorization.searchParams.get("code_challenge")
+      const callback = new URL("/auth/workos/callback", FIXTURE.origin)
+
+      callback.searchParams.set("state", state)
+
+      if (code) callback.searchParams.set("code", code)
+
+      const result = await worker.fetch(callback.href, {
+        headers: { Cookie: cookie },
+        redirect: "manual",
+      })
+
+      assert.equal(result.status, status)
+      assert.equal(result.headers.get("Referrer-Policy"), "no-referrer")
+      assert.equal(result.headers.get("Cache-Control"), "no-store")
+      assert.ok((await result.text()).includes(`href="${retryPath}"`))
+      const responseCookies = result.headers.getSetCookie()
+
+      assert.ok(responseCookies.some((value) => value.includes("Max-Age=0")))
+      assert.ok(responseCookies.every((value) => !value.startsWith("vex_session=")))
+    }
+
+    console.log("PASS cancelled and unavailable web sign-in keep the intended return path")
 
     const signInWith = async (code: string, invitation: string) => {
       const signIn = await worker.fetch(
