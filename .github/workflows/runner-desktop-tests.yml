@@ -131,9 +131,12 @@ jobs:
           $installDir = Join-Path $env:RUNNER_TEMP 'vex-preview'
           $install = Start-Process $installer.FullName -ArgumentList '/S', "/D=$installDir" -PassThru -Wait
           if ($install.ExitCode -ne 0) { throw "Windows installer exited with $($install.ExitCode)." }
-          Get-Item 'latest.yml', "$installDir/resources/app.asar", "$installDir/resources/app-update.yml",
+          Get-Item "$installDir/resources/app.asar",
             "$installDir/resources/app.asar.unpacked/windows/dock-hover-$env:VEX_PACKAGE_ARCH.exe" |
             ForEach-Object { if ($_.Length -eq 0) { throw "Empty file: $($_.Name)" } }
+          if (Test-Path "$installDir/resources/app-update.yml") {
+            throw 'The unsigned preview must have no auto-update feed.'
+          }
           $env:ELECTRON_RUN_AS_NODE = '1'
           $stdout = Join-Path $env:RUNNER_TEMP 'vex-electron-arch.txt'
           $app = Start-Process "$installDir/Vex.exe" -ArgumentList '-p', 'process.arch' `
@@ -155,7 +158,6 @@ jobs:
           path: |
             apps/desktop/release/Vex*Setup*.exe
             apps/desktop/release/Vex*Setup*.exe.blockmap
-            apps/desktop/release/latest.yml
             apps/desktop/release/SHA256SUMS
           if-no-files-found: error
           compression-level: 0

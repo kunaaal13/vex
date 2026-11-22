@@ -31,6 +31,7 @@ const manifest = z
 
 // VEX_PUBLISH=1 uploads to a draft GitHub release and needs GH_TOKEN.
 const publish = (Bun.env.VEX_PUBLISH ?? Bun.env.KRIYABOT_PUBLISH) === "1"
+const unpackedOnly = Bun.argv.includes("--dir")
 const productionUrl = "https://app.tryvex.cc"
 const appUrl = Bun.env.VEX_URL ?? Bun.env.KRIYABOT_URL ?? productionUrl
 
@@ -152,11 +153,26 @@ try {
       // `vex://invite/<code>` links from invite pages open the app. `kriyabot://` stays declared:
       // invite links and Google sign-in callbacks already sent use it, and the app still answers.
       protocols: [{ name: "Vex", schemes: ["vex", "kriyabot"] }],
-      publish: { provider: "github", owner: "kunaaal13", repo: "vex" },
+      afterSign:
+        publish && process.platform === "win32" && !unpackedOnly
+          ? async ({ appOutDir }) => {
+              const feed = await Bun.file(join(appOutDir, "resources", "app-update.yml")).text()
+              const name = z.string().trim().min(1)
+              const updater = z.object({ publisherName: z.union([name, z.array(name).min(1)]) })
+
+              if (!updater.safeParse(Bun.YAML.parse(feed)).success) {
+                throw new Error("The Vex release is missing a Windows update publisher identity.")
+              }
+            }
+          : null,
+      publish:
+        process.platform === "win32" && !publish
+          ? null
+          : { provider: "github", owner: "kunaaal13", repo: "vex" },
     },
     publish: publish ? "always" : "never",
     // `--dir`: an unpacked app only, for a quick local check.
-    dir: Bun.argv.includes("--dir"),
+    dir: unpackedOnly,
   })
 } finally {
   rmSync(stage, { recursive: true, force: true })
