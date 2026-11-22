@@ -595,8 +595,8 @@
   outline-offset: -2px;
 }
 
-/* Route navigation focuses the page heading so assistive technology can announce it. */
-[data-route-view] h1[tabindex="-1"]:focus {
+/* Let assistive technology announce a route heading or landmark without a control ring. */
+[data-route-view] :is(h1, [data-route-focus], main, [role="main"])[tabindex="-1"]:focus {
   outline: none;
 }
 

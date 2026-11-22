@@ -240,7 +240,7 @@ export function ConnectProviderDialog({
                     </Button>
                     <button
                       type="button"
-                      className="justify-self-start text-md text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                      className="-mx-2 min-h-11 justify-self-start rounded-md px-2 text-start text-md text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:focus-ring"
                       onClick={() => setPasting(true)}
                     >
                       Or paste a token instead

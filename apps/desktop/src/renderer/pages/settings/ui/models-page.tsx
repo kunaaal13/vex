@@ -291,7 +291,7 @@ export function ModelsPage() {
               density="compact"
               logo={<EngineLogo engine={item.id} />}
               title={item.label}
-              description={item.detail}
+              description={<span className="wrap-anywhere">{item.detail}</span>}
               control={
                 item.removable ? (
                   <ConnectedMenu
@@ -316,7 +316,7 @@ export function ModelsPage() {
       <details className="group mt-6">
         <summary
           ref={addProvider}
-          className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-2 rounded-md px-2 text-sm font-medium text-foreground outline-none hover:bg-hover focus-visible:focus-ring [&::-webkit-details-marker]:hidden"
+          className="-mx-2 flex min-h-11 w-fit cursor-pointer list-none items-center gap-2 rounded-md px-2 text-sm font-medium text-foreground outline-none hover:bg-hover focus-visible:focus-ring [&::-webkit-details-marker]:hidden"
         >
           Add provider
           <ChevronDown
@@ -427,6 +427,7 @@ export function ModelsPage() {
               <Input
                 id="custom-base-url"
                 name="baseUrl"
+                type="url"
                 autoComplete="off"
                 placeholder="https://api.example.com/v1"
                 defaultValue={custom.data?.baseUrl}
@@ -536,12 +537,12 @@ function AvailableRow({
     <button
       type="button"
       onClick={(event) => onOpen(event.currentTarget)}
-      className="flex min-h-12 w-full items-center gap-3 px-3 py-2.5 text-start transition-colors hover:bg-hover focus-visible:focus-ring-inset"
+      className="flex min-h-12 w-full items-center gap-3 px-3 py-2.5 text-start transition-colors outline-none hover:bg-hover focus-visible:focus-ring-inset"
     >
       <SettingsLogo>
         <EngineLogo engine={id} />
       </SettingsLogo>
-      <span className="min-w-0 flex-1 truncate text-md font-medium text-foreground" title={label}>
+      <span className="min-w-0 flex-1 text-md font-medium wrap-anywhere text-foreground">
         {label}
       </span>
       <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
