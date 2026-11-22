@@ -1,5 +1,6 @@
 import { type McpToolListing, mcpToolDefs } from "@vex/core/connectors/mcp/catalog"
 import {
+  COMPOSIO_CONNECT_URL,
   FEATURED_MCP_SERVERS,
   MCP_REGISTRY_URL,
   registryEntries,
@@ -81,6 +82,11 @@ const TREG_CATALOG_TOOLS = new Set([
   "balance",
   "catalog_call_read",
 ])
+const COMPOSIO_CONNECT_ORIGIN = new URL(COMPOSIO_CONNECT_URL).origin
+
+function isPersonalComposio(url: string): boolean {
+  return URL.parse(url)?.origin === COMPOSIO_CONNECT_ORIGIN
+}
 
 function isTregCatalog(url: string): boolean {
   return url === TREG_MCP_URL || url === TREG_MCP_URL.slice(0, -1)
@@ -229,6 +235,8 @@ export class HubConnectors {
       }
 
       const server = servers[tool.serverId]
+
+      if (server && isPersonalComposio(server.url) && !PLUGIN_META_TOOLS.has(tool.name)) continue
 
       if (server && isTregCatalog(server.url)) {
         if (!TREG_CATALOG_TOOLS.has(tool.name)) continue
@@ -525,6 +533,10 @@ export class HubConnectors {
     }
 
     const server = this.deps.getMcpServers().servers[call.serverId]
+
+    if (server && isPersonalComposio(server.server_url) && !PLUGIN_META_TOOLS.has(call.toolName)) {
+      throw new Error("Vex supports discovery and named app actions on this Composio connection.")
+    }
 
     if (server && isTregCatalog(server.server_url) && !TREG_CATALOG_TOOLS.has(call.toolName)) {
       throw new Error("Vex supports catalog lookups and data reads on this Treg connection.")
