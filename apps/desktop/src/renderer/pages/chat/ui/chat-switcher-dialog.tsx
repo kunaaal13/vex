@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import type { Bot } from "@vex/core/bots/schema"
 import type { ThreadSummary } from "@vex/core/chat/schema"
@@ -98,6 +98,7 @@ function ChatList({
   const { userId } = useHubActions()
   const inbox = useQuery(hubQueries.inbox(userId))
   const [query, setQuery] = useState("")
+  const create = useMutation({ mutationFn: chats.create, onSuccess: (thread) => open(thread.id) })
 
   const attention = new Set(
     (inbox.data ?? []).flatMap((item) =>
@@ -110,36 +111,36 @@ function ChatList({
     await navigate({ to: "/bots/$botId", params: { botId: bot.id }, search: { thread: threadId } })
   }
 
-  async function newChat() {
-    const thread = await chats.create()
-
-    await open(thread.id)
-  }
-
   /** What the shared rename and delete need from a row's chat. */
   const groups = groupByAge(chats.threads ?? [], now)
 
   return (
     <Command className="min-h-0 flex-1">
-      <div className="relative shrink-0">
-        <CommandInput
-          placeholder={`Search ${bot.name}'s chats…`}
-          className="pr-28"
-          value={query}
-          onValueChange={setQuery}
-        />
+      <div className="flex shrink-0 items-center border-b border-border-light [&>[data-slot=command-input-wrapper]]:min-w-0 [&>[data-slot=command-input-wrapper]]:flex-1 [&>[data-slot=command-input-wrapper]]:border-b-0">
+        <CommandInput placeholder="Search chats…" value={query} onValueChange={setQuery} />
         <Button
           variant="ghost"
           size="sm"
-          className="absolute top-1/2 right-2 h-7 -translate-y-1/2 gap-1.5 text-muted-foreground hover:text-foreground"
-          onClick={() => void newChat()}
+          className="me-1 min-h-11 gap-1.5 text-muted-foreground hover:text-foreground"
+          aria-disabled={create.isPending || undefined}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.stopPropagation()
+          }}
+          onClick={() => {
+            if (!create.isPending) create.mutate()
+          }}
         >
           <SquarePen aria-hidden="true" />
           New chat
         </Button>
       </div>
+      {create.isError ? (
+        <p role="alert" className="shrink-0 px-3 py-2 text-sm text-destructive">
+          Could not start a new chat. Try again.
+        </p>
+      ) : null}
       <CommandList label="Chats" className="max-h-none min-h-0 flex-1">
-        <CommandEmpty>No chats match “{query.trim()}”.</CommandEmpty>
+        <CommandEmpty>{query.trim() ? "No matching chats." : "No chats yet."}</CommandEmpty>
         {groups.map((group) => (
           <CommandGroup key={group.title} heading={group.title}>
             {group.threads.map((thread) => {
@@ -154,24 +155,25 @@ function ChatList({
                   <CommandItem
                     value={`${titleOf(thread)} ${thread.id}`}
                     onSelect={() => void open(thread.id)}
+                    aria-current={current || undefined}
                     check={false}
-                    className="grid h-9 grid-cols-[minmax(0,1fr)_4.5rem_3rem] gap-2 ps-3 pe-9"
+                    className="flex min-h-11 items-center gap-2 ps-3 pe-12"
                   >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className={cn("truncate", current && "font-medium")}>{title}</span>
-                      {unread ? <StatusDot tone="info" label="New" /> : null}
-                    </span>
-                    {/* Fixed columns, so badges and times line up from row to row. */}
-                    <span className="flex justify-end">
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className={cn("line-clamp-2 break-words", current && "font-medium")}
+                        title={title}
+                      >
+                        {title}
+                      </span>
                       {kind ? (
-                        <span className="truncate rounded-md bg-secondary px-1.5 py-0.5 text-2xs text-muted-foreground">
-                          {kind}
-                        </span>
+                        <span className="block text-2xs text-muted-foreground">{kind}</span>
                       ) : null}
                     </span>
+                    {unread ? <StatusDot tone="info" label="New" /> : null}
                     <span
                       className={cn(
-                        "text-right text-2xs tabular-nums",
+                        "shrink-0 text-2xs tabular-nums",
                         current ? "text-foreground" : "text-muted-foreground",
                       )}
                     >
@@ -182,7 +184,7 @@ function ChatList({
                     title={titleOf(thread)}
                     onRename={() => void actions.rename(refOf(thread))}
                     onDelete={() => void actions.remove(refOf(thread))}
-                    className="absolute top-1/2 right-1.5 -translate-y-1/2 group-has-[[data-selected=true]]:opacity-100"
+                    className="absolute end-3 top-1/2 -translate-y-1/2 group-has-[[data-selected=true]]:opacity-100"
                   />
                 </div>
               )

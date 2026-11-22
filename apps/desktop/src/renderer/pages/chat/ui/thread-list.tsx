@@ -4,6 +4,7 @@ import type { ThreadSummary } from "@vex/core/chat/schema"
 import { lazy, Suspense, useState } from "react"
 
 import type { BotThreads } from "@/entities/thread"
+import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useHotkey } from "@/shared/hooks/use-hotkey"
 import { Button } from "@/shared/ui/button"
 import { ChevronsUpDown, Plus } from "@/shared/ui/icons"
@@ -43,11 +44,14 @@ export function ChatSwitcher({
 
   return (
     <>
-      <IconTooltip label={currentTitle.title} description="Switch chat (⌘J)" side="bottom">
+      <IconTooltip label="Switch chats" description="⌘J" side="bottom">
         <Button
           variant="ghost"
           size="sm"
           className="max-w-[min(28rem,50vw)] min-w-0 shrink justify-start gap-1 px-1.5 font-normal text-muted-foreground hover:text-foreground"
+          aria-label={`Switch chats: ${currentTitle.title}${currentTitle.kind ? `, ${currentTitle.kind}` : ""}`}
+          aria-haspopup="dialog"
+          aria-expanded={open}
           onClick={() => changeOpen(true)}
         >
           <span className="truncate">{currentTitle.title}</span>
@@ -77,12 +81,12 @@ export function ChatSwitcher({
 /** Starts a fresh chat with the bot and opens it. */
 export function NewChatButton({ bot, chats }: { bot: Bot; chats: BotThreads }) {
   const navigate = useNavigate()
-
-  async function newChat() {
-    const thread = await chats.create()
-
-    await navigate({ to: "/bots/$botId", params: { botId: bot.id }, search: { thread: thread.id } })
-  }
+  const create = useActionMutation({
+    mutationFn: chats.create,
+    errorMessage: "Could not start a new chat",
+    onSuccess: (thread) =>
+      navigate({ to: "/bots/$botId", params: { botId: bot.id }, search: { thread: thread.id } }),
+  })
 
   return (
     <Button
@@ -90,8 +94,11 @@ export function NewChatButton({ bot, chats }: { bot: Bot; chats: BotThreads }) {
       size="sm"
       className="h-7 gap-1 rounded-full px-2.5 @max-3xl:w-11 @max-3xl:px-0"
       aria-label="New chat"
+      aria-disabled={create.isPending || undefined}
       data-analytics-action="new_chat"
-      onClick={() => void newChat()}
+      onClick={() => {
+        if (!create.isPending) create.mutate()
+      }}
     >
       <Plus aria-hidden="true" />
       <span className="@max-3xl:hidden">New chat</span>
