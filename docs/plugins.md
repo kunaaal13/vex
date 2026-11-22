@@ -113,6 +113,10 @@ When `TREG_FUNDED_TOKEN` is configured, a subscriber can ask a bot to look up Mo
 
 Use an org-scoped token from a dedicated Vex Treg workspace with no personal provider connections. Keep it in Worker secrets. Verify the fixed single-target lookup, rejection above the per-call ceiling, and charge headers in staging before adding the production binding. UserHub reserves credit before dispatch and keeps the reservation if the provider outcome is unknown. If Treg reports more than the reserved amount, Vex blocks further funded calls for that account pending reconciliation. The personal Treg connector continues to use the selected team's credits.
 
+## Your Composio workspace
+
+In **Settings → Plugins → Connectors**, pick **Composio Connect** and sign in to your workspace. Connect apps in Composio, then enable the connector for the bots that need it. Vex lists app discovery and named actions from your workspace.
+
 ## Executor
 
 Pick **Executor** in **Settings → Plugins → Connectors** to use apps from your own Executor workspace. Choose the apps to share when you sign in. For an organization token, use **Add custom connector** with the MCP address from that organization's Connections page and paste the token in the bearer token field.

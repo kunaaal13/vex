@@ -1,7 +1,11 @@
 import assert from "node:assert/strict"
 
 import { ThreadReplay } from "@vex/core/chat/history-schema"
-import { EXECUTOR_MCP_URL, TREG_MCP_URL } from "@vex/core/connectors/mcp/directory"
+import {
+  COMPOSIO_CONNECT_URL,
+  EXECUTOR_MCP_URL,
+  TREG_MCP_URL,
+} from "@vex/core/connectors/mcp/directory"
 import { McpServerSummary } from "@vex/core/connectors/mcp/schema"
 import { EngineLoginStatus } from "@vex/core/engines/login-schema"
 import { ModelInfo } from "@vex/core/engines/models-schema"
@@ -25,6 +29,9 @@ const GATEWAY_MODEL = "openai/gpt-4.1-mini"
 const WEB_PROMPT = "Run the web allowance fixture."
 const PARTIAL_USAGE_PROMPT = "Run the partial usage fixture."
 const WEB_QUERY = "fixture public source"
+const COMPOSIO_CONNECT_ORIGIN = new URL(COMPOSIO_CONNECT_URL).origin
+const COMPOSIO_LOGIN_ORIGIN = "https://login.composio.dev"
+const PERSONAL_COMPOSIO_TOKEN = "fixture-personal-composio"
 
 const FIXTURE_REPLY = "Reply from the provider fixture"
 const STOP_PROMPT = "Pause this fixture response before sending text."
@@ -34,7 +41,10 @@ const McpRequest = z.object({
   method: z.string(),
 })
 
-function connectorResponse(request: z.infer<typeof McpRequest>, tools: string[]): Response {
+function connectorResponse(
+  request: z.infer<typeof McpRequest>,
+  tools: readonly string[],
+): Response {
   const reply = (result: JsonValue) =>
     Response.json({ jsonrpc: "2.0", id: request.id ?? null, result })
 
@@ -325,6 +335,76 @@ export async function checkConnections(directory: string) {
           "catalog_call_write",
           "catalog_request",
         ])
+      }
+
+      if (url.origin === COMPOSIO_CONNECT_ORIGIN) {
+        if (url.pathname === "/.well-known/oauth-protected-resource") {
+          return Response.json({
+            resource: COMPOSIO_CONNECT_URL,
+            authorization_servers: [COMPOSIO_CONNECT_ORIGIN],
+          })
+        }
+
+        if (url.pathname === "/.well-known/oauth-authorization-server") {
+          return Response.json({
+            issuer: COMPOSIO_CONNECT_ORIGIN,
+            authorization_endpoint: `${COMPOSIO_CONNECT_ORIGIN}/oauth/authorize`,
+            registration_endpoint: `${COMPOSIO_LOGIN_ORIGIN}/oauth2/register`,
+            token_endpoint: `${COMPOSIO_LOGIN_ORIGIN}/oauth2/token`,
+            response_types_supported: ["code"],
+            code_challenge_methods_supported: ["S256"],
+            token_endpoint_auth_methods_supported: ["none"],
+          })
+        }
+
+        assert.equal(request.url, COMPOSIO_CONNECT_URL)
+
+        if (request.method !== "POST") return new Response(null, { status: 405 })
+
+        assert.equal(request.headers.get("X-API-Key"), null)
+
+        if (!auth) {
+          return new Response(null, {
+            status: 401,
+            headers: {
+              "WWW-Authenticate": `Bearer resource_metadata="${COMPOSIO_CONNECT_ORIGIN}/.well-known/oauth-protected-resource"`,
+            },
+          })
+        }
+
+        assert.equal(auth, `Bearer ${PERSONAL_COMPOSIO_TOKEN}`)
+
+        return connectorResponse(McpRequest.parse(await request.json()), [
+          "COMPOSIO_SEARCH_TOOLS",
+          "COMPOSIO_REMOTE_WORKBENCH",
+          "COMPOSIO_MULTI_EXECUTE_TOOL",
+        ])
+      }
+
+      if (url.origin === COMPOSIO_LOGIN_ORIGIN) {
+        assert.equal(request.headers.get("X-API-Key"), null)
+
+        if (url.pathname === "/oauth2/register") {
+          const metadata = z.object({ redirect_uris: z.array(z.url()) }).parse(await request.json())
+
+          assert.deepEqual(metadata.redirect_uris, [
+            `${FIXTURE.origin}/agents/user-hub/${USER}/callback`,
+          ])
+
+          return Response.json(
+            { ...metadata, client_id: "fixture-composio-client" },
+            { status: 201 },
+          )
+        }
+
+        assert.equal(url.pathname, "/oauth2/token")
+        const params = new URLSearchParams(await request.text())
+
+        assert.equal(params.get("code"), "fixture-personal-code")
+        assert.equal(params.get("client_id"), "fixture-composio-client")
+        assert.ok(params.get("code_verifier"))
+
+        return Response.json({ access_token: PERSONAL_COMPOSIO_TOKEN, token_type: "Bearer" })
       }
 
       if (request.url === EXECUTOR_MCP_URL) {
@@ -761,6 +841,68 @@ export async function checkConnections(directory: string) {
       false,
     )
     console.log("PASS authenticated HTTP connects and disconnects a connector")
+
+    const personal = await callSocket(hub, crypto.randomUUID(), "connectMcpServer", [
+      { name: "composio-connect", url: COMPOSIO_CONNECT_URL },
+    ])
+
+    assert.equal(personal.success, true, personal.error ?? "Composio Connect could not connect")
+    const personalSignIn = McpServerSummary.parse(personal.result)
+
+    assert.equal(personalSignIn.state, "authenticating")
+    assert.ok(personalSignIn.authUrl)
+    const authorize = new URL(personalSignIn.authUrl)
+
+    assert.equal(authorize.origin, COMPOSIO_CONNECT_ORIGIN)
+    assert.equal(authorize.pathname, "/oauth/authorize")
+    assert.equal(authorize.searchParams.get("code_challenge_method"), "S256")
+    const callbackUri = authorize.searchParams.get("redirect_uri")
+    const state = authorize.searchParams.get("state")
+
+    assert.ok(callbackUri)
+    assert.ok(state)
+    const personalCallback = new URL(callbackUri)
+
+    personalCallback.searchParams.set("code", "fixture-personal-code")
+    personalCallback.searchParams.set("state", state)
+    const anonymousCallback = await worker.fetch(personalCallback.toString(), {
+      redirect: "manual",
+    })
+
+    assert.equal(anonymousCallback.status, 401)
+    await anonymousCallback.text()
+    const finished = await worker.fetch(personalCallback.toString(), {
+      headers,
+      redirect: "manual",
+    })
+
+    assert.ok(finished.status >= 200 && finished.status < 400)
+    await finished.text()
+
+    let personalServer: McpServerSummary | undefined
+
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const withPersonal = await worker.fetch(`${FIXTURE.origin}/api/v1/mcp-servers`, { headers })
+
+      personalServer = McpServerSummary.array()
+        .parse(await withPersonal.json())
+        .find((server) => server.id === personalSignIn.id)
+
+      if (personalServer?.state === "ready" || personalServer?.state === "failed") break
+
+      await Bun.sleep(25)
+    }
+
+    assert.equal(
+      personalServer?.state,
+      "ready",
+      personalServer?.error ?? "Composio sign-in stalled",
+    )
+    assert.deepEqual(
+      personalServer.tools.map((tool) => tool.name),
+      ["COMPOSIO_SEARCH_TOOLS", "COMPOSIO_MULTI_EXECUTE_TOOL"],
+    )
+    console.log("PASS personal Composio uses its own authentication and exposes only named actions")
 
     const executorServer = initialServers.find((server) => server.url === EXECUTOR_MCP_URL)
 

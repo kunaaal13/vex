@@ -7,6 +7,9 @@ export const MCP_REGISTRY_URL = "https://registry.modelcontextprotocol.io/v0/ser
 /** Treg’s catalog connector, authorized by the user for their own Treg team. */
 export const TREG_MCP_URL = "https://treg.to/mcp/v2/"
 
+/** Composio's OAuth endpoint for a person's own workspace. */
+export const COMPOSIO_CONNECT_URL = "https://connect.composio.dev/mcp"
+
 /** Hosted OAuth endpoint for a user's Executor workspace. */
 export const EXECUTOR_MCP_URL = "https://mcp.executor.sh/mcp"
 
@@ -387,6 +390,13 @@ export const FEATURED_MCP_SERVERS: readonly McpDirectoryEntry[] = [
     TREG_MCP_URL,
     "Look up SEO, social and company data. Calls can use your Treg team’s credits.",
     "research",
+  ),
+  vendor(
+    "composio-connect",
+    "Composio Connect",
+    COMPOSIO_CONNECT_URL,
+    "Use apps from your own Composio workspace.",
+    "productivity",
   ),
   vendor(
     "executor",
