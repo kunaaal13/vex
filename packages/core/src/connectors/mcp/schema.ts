@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { BotId } from "../../bots/schema"
+import { nativeConnectorOf } from "../native/catalog"
 
 /** One MCP tool on one of the user's servers, as `Bot.toolsOff` lists it. */
 export const mcpToolKey = (serverId: string, toolName: string) => `${serverId}/${toolName}`
@@ -11,13 +12,31 @@ export const ComposioConnectKey = z
   .max(4000)
   .regex(/^ck_[!-~]+$/, "Enter a Composio Connect key that starts with ck_")
 
+/** Credential failure messages Vex can return without including provider details. */
+export const McpCredentialErrorMessage = z.enum({
+  bearer: "The MCP server could not connect with this bearer token.",
+  composio: "Could not connect with this Composio Connect key.",
+})
+
+/** Remote MCP endpoints and sign-in pages use HTTPS without a URL username or password. */
+export function isRemoteMcpUrl(value: string): boolean {
+  const url = URL.parse(value)
+
+  return url?.protocol === "https:" && !url.username && !url.password
+}
+
 /** A remote MCP server to connect, once per user; bots then opt in per server. */
 export const ConnectMcpServerInput = z.object({
   name: z
     .string()
     .trim()
     .regex(/^[a-z0-9][a-z0-9-]{0,31}$/, "Use 1–32 lowercase letters, digits or dashes"),
-  url: z.url(),
+  url: z
+    .string()
+    .refine(
+      (url) => isRemoteMcpUrl(url) || nativeConnectorOf(url) !== null,
+      "Enter an HTTPS connector URL without a username or password.",
+    ),
   /** Optional static bearer token for servers without OAuth. */
   bearerToken: z.string().trim().min(1).max(4000).optional(),
   composioConnectKey: ComposioConnectKey.optional(),

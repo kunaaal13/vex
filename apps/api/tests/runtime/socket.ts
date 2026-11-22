@@ -30,6 +30,7 @@ export function callSocket(
     | "removeManagedComputer"
     | "subscribe"
     | "send"
+    | "answer"
     | "saveRoutine"
     | "runRoutineNow"
     | "desk"

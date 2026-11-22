@@ -1,5 +1,7 @@
 import {
+  type HtmlView,
   type ViewAppearance,
+  type ViewContentMessage,
   VIEW_LIBRARIES,
   VIEW_METHODS,
   viewLibraryScript,
@@ -181,9 +183,8 @@ const CHART_DEFAULTS = `var K;try{Object.defineProperty(window,"Chart",{configur
 const method = (name: keyof typeof VIEW_METHODS) => JSON.stringify(VIEW_METHODS[name])
 
 /**
- * Sets the chat's appearance before paint, and inside the app leaves the page see-through so the
- * view sits on the chat's own surface (a downloaded view keeps its background); listens for switches
- * (`ui/notifications/host-context-changed`); posts the view's height on every resize
+ * Sets the appearance before paint and lets the host's background show through the frame;
+ * listens for switches (`ui/notifications/host-context-changed`); posts the view's height on every resize
  * (`ui/notifications/size-changed`), turns http(s) link clicks into `ui/open-link` requests, and
  * passes on an Escape the view left alone, which the frame would otherwise keep.
  */
@@ -291,6 +292,81 @@ export function frameView(source: string, appearance: ViewAppearance): string {
     : '<meta name="viewport" content="width=device-width, initial-scale=1">'
 
   return `${html.slice(0, at)}${charset}${viewport}${frameMarkup(appearance)}${html.slice(at)}`
+}
+
+/** Keeps serialized data inside the script element, including any closing tag in the view. */
+const scriptData = (value: string | ViewContentMessage): string =>
+  JSON.stringify(value).replaceAll("<", "\\u003c")
+
+/** A standalone HTML export with the same opaque frame and content limits as an in-app view. */
+export function downloadableView(view: HtmlView, appearance: ViewAppearance): string {
+  const content: ViewContentMessage = {
+    jsonrpc: "2.0",
+    method: VIEW_METHODS.content,
+    params: { html: frameView(view.html, appearance) },
+  }
+
+  return `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${VIEW_CSP}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vex view</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { background: ${COLORS[appearance]["--background"]}; color-scheme: ${appearance}; }
+  iframe { display: block; width: 100%; height: 100%; border: 0; }
+  dialog { max-width: min(24rem, calc(100% - 3rem)); font: 1rem system-ui; overflow-wrap: anywhere; }
+</style>
+<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="Vex view"></iframe>
+<dialog aria-labelledby="link-title">
+  <strong id="link-title">Open external link?</strong>
+  <p id="link-origin"></p>
+  <button type="button" autofocus>Cancel</button>
+  <a target="_blank" rel="noopener noreferrer">Open link</a>
+</dialog>
+<script>
+  const frame = document.querySelector("iframe");
+  const dialog = document.querySelector("dialog");
+  const link = dialog.querySelector("a");
+  const origin = document.getElementById("link-origin");
+  const title = ${scriptData(view.title)};
+  document.title = title;
+  frame.title = title;
+  dialog.querySelector("button").addEventListener("click", () => dialog.close());
+  link.addEventListener("click", () => dialog.close());
+
+  let ready = false;
+  window.addEventListener("message", (event) => {
+    if (event.source !== frame.contentWindow || event.origin !== "null") return;
+
+    const message = event.data;
+    if (message?.jsonrpc !== "2.0") return;
+
+    if (!ready && message.method === ${method("ready")}) {
+      ready = true;
+      frame.contentWindow.postMessage(${scriptData(content)}, "*");
+      return;
+    }
+
+    if (!ready || message.method !== ${method("openLink")} || dialog.open) return;
+    if (document.activeElement !== frame || !navigator.userActivation.isActive) return;
+    if (typeof message.params?.url !== "string") return;
+
+    let url;
+    try { url = new URL(message.params.url); } catch { return; }
+    if (url.protocol !== "https:" && url.protocol !== "http:") return;
+    if (url.username || url.password) return;
+
+    // An iframe request can propose a destination. Only the outer page can open it.
+    origin.textContent = url.origin;
+    link.href = url.href;
+    dialog.showModal();
+  });
+
+  frame.srcdoc = ${scriptData(VIEW_FRAME_HTML)};
+</script>
+</html>`
 }
 
 /**

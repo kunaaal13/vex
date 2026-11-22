@@ -36,7 +36,19 @@ const Charge = z
   .string()
   .regex(/^\d{1,10}$/)
   .transform(Number)
-const UnchargedRefusal = z.object({ error: z.enum(["route_max_cost", "insufficient_balance"]) })
+// Treg guarantees these refusals are uncharged for the matching HTTP status.
+const UNCHARGED_STATUS = new Map([
+  ["route_max_cost", 402],
+  ["insufficient_balance", 402],
+  ["funds_required", 403],
+  ["own_key_required", 403],
+  ["share_busy", 429],
+  ["provider_rate_limited", 429],
+  ["org_concurrency_limit", 429],
+  ["org_rate_limit", 429],
+  ["upstream_busy", 503],
+])
+const UnchargedRefusal = z.object({ error: z.string() })
 const UnchargedResponse = z.union([
   UnchargedRefusal,
   z.object({ detail: UnchargedRefusal }).transform(({ detail }) => detail),
@@ -122,11 +134,12 @@ export async function fundedDomainMetrics(
     const chargeHeader =
       response.headers.get("X-Treg-Original-Cost-Micro") ??
       response.headers.get("X-Treg-Cost-Micro")
+    const providerId = ProviderCallId.safeParse(callHeader)
 
     if (
-      response.status === 402 &&
+      !response.ok &&
       response.headers.get("X-Treg-Error") === "1" &&
-      callHeader === null &&
+      (callHeader === null || providerId.success) &&
       chargeHeader === null
     ) {
       const body = await readBoundedText(response, 8 * 1024)
@@ -134,19 +147,28 @@ export async function fundedDomainMetrics(
 
       if (!refusal.success) return { ok: false, output: NO_RESULT }
 
+      const { error } = refusal.data
+
+      if (response.status !== UNCHARGED_STATUS.get(error)) {
+        return { ok: false, output: NO_RESULT }
+      }
+
       // Treg rejected the call before charging. Keep the ledger row for idempotency.
-      sql.exec("UPDATE connector_credit_calls SET microdollars = 0 WHERE id = ?", id)
+      sql.exec(
+        "UPDATE connector_credit_calls SET provider_call_id = ?, microdollars = 0 WHERE id = ?",
+        providerId.data ?? null,
+        id,
+      )
 
       return {
         ok: false,
         output:
-          refusal.data.error === "route_max_cost"
+          error === "route_max_cost"
             ? "The current price exceeds the limit for this Treg lookup."
             : "Included Treg lookups are temporarily unavailable.",
       }
     }
 
-    const providerId = ProviderCallId.safeParse(callHeader)
     const charge = Charge.safeParse(chargeHeader)
 
     if (providerId.success) {

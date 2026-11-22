@@ -49,11 +49,13 @@ export function ConnectProviderDialog({
   connection,
   replacing,
   onClose,
+  finalFocus,
 }: {
   connection: Connection | null
   /** The row already has a credential, so the sheet's button says Replace. */
   replacing: boolean
-  onClose: () => void
+  onClose: (outcome: "saved" | "cancelled") => void
+  finalFocus: () => HTMLElement | true
 }) {
   const { userId, actions } = useHubActions()
   const queryClient = useQueryClient()
@@ -83,13 +85,13 @@ export function ConnectProviderDialog({
     if (save.isPending) return
 
     reset()
-    onClose()
+    onClose("cancelled")
   }
 
   function settled() {
     void queryClient.invalidateQueries({ queryKey: hubQueries.apiKeys(userId).queryKey })
     reset()
-    onClose()
+    onClose("saved")
   }
 
   /** Polls the sandbox while a sign-in runs: a device code finishes on its own. */
@@ -216,7 +218,7 @@ export function ConnectProviderDialog({
 
   return (
     <Dialog open={connection !== null} onOpenChange={(open) => (open ? null : close())}>
-      <DialogContent>
+      <DialogContent finalFocus={finalFocus}>
         {row ? (
           <>
             <DialogHeader>
@@ -238,7 +240,7 @@ export function ConnectProviderDialog({
                     </Button>
                     <button
                       type="button"
-                      className="justify-self-start text-md text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                      className="-mx-2 min-h-11 justify-self-start rounded-md px-2 text-start text-md text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:focus-ring"
                       onClick={() => setPasting(true)}
                     >
                       Or paste a token instead

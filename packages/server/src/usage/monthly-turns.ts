@@ -259,8 +259,8 @@ export async function isDisabled(env: BuyerEnv, userId: string, send?: WhopSend)
   return (await accountRefusal(env, userId, Date.now(), send)) !== null
 }
 
-/** Whether the account is enabled and has an active Whop purchase grant. */
-export async function hasPaidAccess(env: BuyerEnv, userId: string): Promise<boolean> {
+/** Whether the account has paid access, or null when Whop cannot confirm a renewal. */
+export async function paidAccessStatus(env: BuyerEnv, userId: string): Promise<boolean | null> {
   const db = await accountUsageAuthority(env, userId)
 
   if (!db) return false
@@ -277,12 +277,17 @@ export async function hasPaidAccess(env: BuyerEnv, userId: string): Promise<bool
   if (!grant || limit?.disabled) return false
 
   try {
-    return (await buyerGrantLive(env, grant)) === true
+    return await buyerGrantLive(env, grant)
   } catch (cause) {
     if (cause instanceof AccountUsageBlocked) return false
 
     throw cause
   }
+}
+
+/** Admission requires confirmed paid access. */
+export async function hasPaidAccess(env: BuyerEnv, userId: string): Promise<boolean> {
+  return (await paidAccessStatus(env, userId)) === true
 }
 
 /**

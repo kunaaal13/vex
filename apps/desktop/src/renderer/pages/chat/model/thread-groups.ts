@@ -14,9 +14,9 @@ export interface ThreadTitle {
 
 const KIND_PREFIX = /^(MCP|Room|Routine) · (.+)$/
 
-/** A chat's name, or "New chat" while it has none. */
+/** A chat's name, or "Untitled chat" while it has none. */
 export function titleOf(thread: ThreadSummary): string {
-  return thread.title ?? "New chat"
+  return thread.title ?? "Untitled chat"
 }
 
 /** A chat title split into its kind tag (null for an ordinary chat) and the name shown. */

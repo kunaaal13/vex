@@ -1,4 +1,5 @@
 import { ComposioConnectKey, ConnectMcpServerInput } from "@vex/core/connectors/mcp/schema"
+import { useRef } from "react"
 import type { z } from "zod"
 
 import { useAppForm } from "@/shared/hooks/use-app-form"
@@ -18,7 +19,7 @@ export type CustomDraft = {
   name: string
   url: string
   tokenHint?: string
-  workspace?: "composio" | "treg"
+  workspace?: keyof typeof WORKSPACE_SIGN_IN
 } | null
 
 const WORKSPACE_SIGN_IN = {
@@ -28,10 +29,16 @@ const WORKSPACE_SIGN_IN = {
     instruction: "Sign in to your workspace or paste a key from Sessions & API Key.",
     keyLabel: "Composio Connect key",
   },
+  executor: {
+    title: "Executor",
+    signIn: "Sign in with Executor",
+    instruction: "Sign in to your workspace or paste a token limited to one organization.",
+    keyLabel: "Executor organization token",
+  },
   treg: {
     title: "Treg",
     signIn: "Sign in with Treg",
-    instruction: "Choose your team when you sign in, or paste a Treg team token.",
+    instruction: "Choose a team or paste its token. Calls use that team’s credits.",
     keyLabel: "Treg team token",
   },
 }
@@ -46,6 +53,8 @@ export function CustomServerDialog({
   onClose: () => void
   onConnect: (input: ConnectMcpServerInput) => Promise<void>
 }) {
+  const tokenInput = useRef<HTMLInputElement>(null)
+
   // The token travels in the submitted values, never as a retained mutation variable.
   const connection = useSecretMutation({
     mutationFn: onConnect,
@@ -65,7 +74,14 @@ export function CustomServerDialog({
       if (draft?.workspace === "composio") input.composioConnectKey = key
       else if (key) input.bearerToken = key
 
-      await connection.submit(ConnectMcpServerInput.parse(input))
+      try {
+        await connection.submit(ConnectMcpServerInput.parse(input))
+      } catch (cause) {
+        if (key && document.activeElement === document.body) tokenInput.current?.focus()
+
+        throw cause
+      }
+
       formApi.reset()
     },
   })
@@ -158,6 +174,7 @@ export function CustomServerDialog({
                   workspace?.keyLabel ??
                   (draft?.tokenHint ? "Bearer token" : "Bearer token (optional)")
                 }
+                ref={tokenInput}
                 type="password"
                 autoComplete="off"
                 required={Boolean(workspace || draft?.tokenHint)}

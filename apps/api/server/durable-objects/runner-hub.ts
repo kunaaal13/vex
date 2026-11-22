@@ -28,7 +28,12 @@ import { errorMessage } from "@vex/core/utils/errors"
 import { isNull, isNumber, isString } from "@vex/core/utils/guards"
 import type { AcpBridge, AcpModel } from "@vex/engines/acp-client"
 import { disconnectBlockedAccount } from "@vex/server/auth/workos"
-import { AccountAccess, hasPaidAccess, isDisabled } from "@vex/server/usage/monthly-turns"
+import {
+  AccountAccess,
+  hasPaidAccess,
+  isDisabled,
+  paidAccessStatus,
+} from "@vex/server/usage/monthly-turns"
 import { DurableObject } from "cloudflare:workers"
 import { z } from "zod"
 
@@ -113,7 +118,7 @@ export class RunnerHub extends DurableObject<Env> {
       access: async () => {
         const userId = ctx.id.name
 
-        return userId ? hasPaidAccess(env, userId) : false
+        return userId ? paidAccessStatus(env, userId) : false
       },
       remove: async () => {
         const userId = ctx.id.name
@@ -187,9 +192,9 @@ export class RunnerHub extends DurableObject<Env> {
 
     if (!allowed) throw new Error("An active Vex subscription is required.")
 
+    await this.armReaper(Date.now() + MANAGED_ACCESS_CHECK_MS)
     await this.managed.provision()
     this.configureManagedTurns()
-    await this.armReaper(Date.now() + MANAGED_ACCESS_CHECK_MS)
 
     if (!this.managedTurns) throw new Error("Your Vex cloud computer is not ready yet.")
 

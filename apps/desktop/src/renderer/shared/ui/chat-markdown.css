@@ -249,9 +249,19 @@
   background: var(--hover);
 }
 
-/* Math draws as SVG in the text colour; a wide formula scales down rather than spilling out. */
-.chat-markdown svg[role="img"][aria-label] {
+/* Inline math can fit into prose. Display equations scroll at their original size. */
+.chat-markdown svg[data-markdown="math"] {
   max-width: 100%;
+}
+
+.chat-markdown .math-scroll {
+  display: block;
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.chat-markdown .math-scroll svg {
+  max-width: none;
 }
 
 .chat-markdown pre {

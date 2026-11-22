@@ -17,6 +17,7 @@ import {
 } from "@vex/core/chat/tool-calls"
 import { formatDuration, type TurnTime } from "@vex/core/chat/turn-times"
 import { toolLabel } from "@vex/core/connectors/mcp/catalog"
+import { CONNECT_APP } from "@vex/core/plugins/schema"
 import type { AnswerInput } from "@vex/core/rules/schema"
 import { ASK_USER } from "@vex/core/tools/ask-user"
 import { REQUEST_SECRET } from "@vex/core/tools/secrets"
@@ -56,6 +57,7 @@ import { TextDiff } from "@/shared/ui/text-diff"
 import { IconTooltip } from "@/shared/ui/tooltip"
 import { WorkingStatus } from "@/shared/ui/working-status"
 
+import { ConnectAppCard } from "./connect-app-card"
 import { HandoffCardView } from "./handoff-card"
 import { QuestionCardView } from "./question-card"
 import { type ProvideSecret, SecretCardView } from "./secret-card"
@@ -199,11 +201,16 @@ export const ToolChip = memo(function ToolChip({
   loadDetail?: ToolDetailLoader | undefined
 }) {
   const [loaded, setLoaded] = useState<LoadedDetail>({ kind: "idle" })
+  const [hasOpened, setHasOpened] = useState(false)
 
   async function onToggle(event: SyntheticEvent<HTMLDetailsElement>) {
+    if (!event.currentTarget.open) return
+
+    setHasOpened(true)
+
     const fresh = loaded.kind === "loaded" && loaded.status === call.status
 
-    if (!event.currentTarget.open || !call.clipped || !loadDetail || fresh) return
+    if (!call.clipped || !loadDetail || fresh) return
 
     if (loaded.kind === "loading") return
 
@@ -220,6 +227,7 @@ export const ToolChip = memo(function ToolChip({
 
   const activity = activityOf(call)
   const Icon = ACTIVITY_ICON[activity]
+  const deferDiff = activity === "edit" && call.diffs.length > 0 && !hasOpened
 
   return (
     <details
@@ -232,7 +240,7 @@ export const ToolChip = memo(function ToolChip({
         <CallStatus call={call} />
         <RowChevron />
       </summary>
-      <CallDetails call={call} loaded={loaded} />
+      {deferDiff ? null : <CallDetails call={call} loaded={loaded} />}
     </details>
   )
 })
@@ -402,7 +410,7 @@ export function ToolRun({
 
 /**
  * A card the bot waits on: a browser handoff (`browser_handoff`, `browser_teach`), a secret
- * request or a question (`ask_user`). `openBrowser` gives a handoff card its Live View link;
+ * request, an app connection or a question (`ask_user`). `openBrowser` gives a handoff card its Live View link;
  * `provideSecret` lets a secret card save the value; `botId` links it to that bot's keys.
  */
 export function ApprovalCardView({
@@ -438,11 +446,15 @@ export function ApprovalCardView({
     )
   }
 
+  if (props.card.action === CONNECT_APP.name && botId !== undefined) {
+    return <ConnectAppCard botId={botId} card={props.card} onAnswer={props.onAnswer} />
+  }
+
   if (isHandoffTool(props.card.action)) {
     return <HandoffCardView card={props.card} onAnswer={props.onAnswer} openBrowser={openBrowser} />
   }
 
-  // Only question, secret and handoff cards exist now; anything else is a legacy record.
+  // Other actions are legacy card records.
   return null
 }
 

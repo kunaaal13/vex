@@ -2,21 +2,31 @@ import { parseBotAgentName } from "@vex/core/auth/access"
 import { isHandoffTool } from "@vex/core/browser/browser-catalog"
 import type { CardDecision, EventRecord, LogEvent } from "@vex/core/chat/events"
 import { toolLabel } from "@vex/core/connectors/mcp/catalog"
+import type { ToolCallOutcome, ToolCallRequest } from "@vex/core/engines/engine"
 import { approvalNotice, questionNotice } from "@vex/core/notify/push-messages"
+import {
+  CONNECT_APP,
+  type ConnectAppBlock,
+  ConnectAppCardInput,
+  ConnectAppInput,
+} from "@vex/core/plugins/schema"
 import { socketError } from "@vex/core/protocol/socket-error"
 import { AnswerInput } from "@vex/core/rules/schema"
 import { ASK_USER } from "@vex/core/tools/ask-user"
 import { REQUEST_SECRET } from "@vex/core/tools/secrets"
 import { isUndefined } from "@vex/core/utils/guards"
+import { toJsonValue } from "@vex/core/utils/json"
 import { cardById } from "@vex/server/chat/card-queries"
 import { openTurnOf } from "@vex/server/chat/thread-store"
 import type { CardRow } from "@vex/server/database/bot-agent"
 import { getAgentByName } from "agents"
+import { z } from "zod"
 
 import { CARD_REMINDER_SECONDS, CARD_TTL_SECONDS } from "../constants"
-import { flushReasoning, flushText, publish } from "../conversation/events"
+import { append, flushReasoning, flushText, publicCallId, publish } from "../conversation/events"
 import { pushInbox } from "../conversation/inbox"
 import type { BotHost } from "../host"
+import type { TurnTools } from "../types"
 import { completeCommittedCardAnswer, recordCardAnswer } from "./card-answer"
 import { scheduleCardWait, waitForCard } from "./card-wait"
 
@@ -26,9 +36,16 @@ import { scheduleCardWait, waitForCard } from "./card-wait"
  * Settles an open approval card. `always` also saves an allow rule for the tool's action class;
  * a denial's `reason` is logged with the answer and handed to the waiting call.
  */
-export function answer(host: BotHost, input: AnswerInput): void {
+export async function answer(host: BotHost, input: AnswerInput): Promise<ConnectAppBlock | void> {
   const { cardId, decision, reason, reply } = AnswerInput.parse(input)
   const action = cardById(host.storage, cardId)?.action
+
+  if (action === CONNECT_APP.name && decision !== "deny") {
+    if (decision !== "allow")
+      throw socketError("invalid_input", "Continue from the connection card")
+
+    return continueWithApp(host, cardId)
+  }
 
   // Only saving the value (`provideSecret`) answers a secret card yes.
   if (decision !== "deny" && action === REQUEST_SECRET.name) {
@@ -46,6 +63,79 @@ export function answer(host: BotHost, input: AnswerInput): void {
   }
 
   settleCard(host, cardId, decision, decision === "deny" ? reason : undefined)
+}
+
+/** Pauses an interactive turn while the user connects an app in the existing plugin flow. */
+export async function connectApp(
+  host: BotHost,
+  turn: TurnTools,
+  call: ToolCallRequest,
+): Promise<ToolCallOutcome> {
+  const input = ConnectAppInput.safeParse(call.input)
+  const owner = parseBotAgentName(host.name)
+
+  if (!input.success || !owner || turn.background || turn.readOnly)
+    return { ok: false, output: "An app connection needs the user in this chat." }
+
+  const { toolkit } = input.data
+  const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+  const plugin = await hub.pluginForBot({ botId: owner.botId, toolkit })
+
+  turn.stop.signal.throwIfAborted()
+
+  if (
+    !plugin ||
+    ![...turn.defs.values()].some(
+      (tool) => tool.origin.kind === "mcp" && tool.origin.serverId === plugin.serverId,
+    )
+  )
+    return { ok: false, output: "This chat cannot use that app. Check its access in bot settings." }
+
+  if (plugin.row.state === "connected" || plugin.row.state === "ready")
+    return { ok: true, output: "This app is ready. Use Composio to find its tools." }
+
+  if (plugin.row.state === "unavailable")
+    return { ok: false, output: "Composio cannot connect this app." }
+
+  const cardId = publicCallId(host, turn.turnId, call.callId)
+  const record = append(host, turn.threadId, turn.turnId, {
+    type: "approval",
+    cardId,
+    action: CONNECT_APP.name,
+    detail: `Connect ${plugin.row.label}`,
+    input: toJsonValue({ toolkit, serverId: plugin.serverId }),
+  })
+
+  if (record.event.type !== "approval")
+    return { ok: false, output: "The connection request could not be shown safely." }
+
+  const decision = await waitOnBotCard(host, cardId, turn.stop.signal, (choice) => choice)
+
+  return decision === "allow"
+    ? { ok: true, output: "The app is connected. Use Composio to continue." }
+    : { ok: false, output: "The app was not connected. Do not request it again this turn." }
+}
+
+async function continueWithApp(host: BotHost, cardId: string): Promise<ConnectAppBlock | void> {
+  const card = cardById(host.storage, cardId)
+  const owner = parseBotAgentName(host.name)
+
+  if (!card || !owner || !canNotifyCard(host, card)) return
+
+  const [event] = host.sql`SELECT payload FROM events WHERE seq = ${card.opened_seq}`
+  const { payload } = z.object({ payload: z.string() }).parse(event)
+  const { input } = z.object({ input: ConnectAppCardInput }).parse(JSON.parse(payload))
+  const hub = await getAgentByName(host.env.USER_HUB, owner.userId)
+  const plugin = await hub.pluginForBot({ botId: owner.botId, toolkit: input.toolkit })
+  const current = cardById(host.storage, cardId)
+
+  if (!current || !canNotifyCard(host, current)) return
+
+  if (plugin?.serverId !== input.serverId) return "access_changed"
+
+  if (plugin.row.state !== "connected") return "connection_required"
+
+  settleCard(host, cardId, "allow")
 }
 
 /** Scheduled when a card opens; closes it as `expired` if nobody answered. */
@@ -87,7 +177,9 @@ export async function pushCard(
             toolLabel(card.action),
             card.id,
             reminder,
-            !isHandoffTool(card.action) && card.action !== REQUEST_SECRET.name,
+            !isHandoffTool(card.action) &&
+              card.action !== REQUEST_SECRET.name &&
+              card.action !== CONNECT_APP.name,
             card.thread_id,
           )
 
@@ -144,6 +236,7 @@ function canNotifyCard(host: BotHost, card: CardRow): boolean {
   const interactive =
     card.action === ASK_USER.name ||
     card.action === REQUEST_SECRET.name ||
+    card.action === CONNECT_APP.name ||
     isHandoffTool(card.action)
 
   if (!interactive) return true

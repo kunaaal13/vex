@@ -2,17 +2,29 @@ import { useQuery } from "@tanstack/react-query"
 import { FEATURED_MCP_SERVERS } from "@vex/core/connectors/mcp/directory"
 import type { McpDirectoryEntry } from "@vex/core/connectors/mcp/schema"
 import { errorMessage } from "@vex/core/utils/errors"
-import type { ReactNode } from "react"
+import { type ReactNode, useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useDebouncedValue } from "@/shared/hooks/use-debounced-value"
 import { ServiceLogo } from "@/shared/ui/brand-logo"
+import { Button } from "@/shared/ui/button"
 import { Loader2, Plus } from "@/shared/ui/icons"
 import { SettingsCard, SettingsLogo, SettingsSection } from "@/shared/ui/settings-panel"
-import { EmptyState } from "@/shared/ui/state-view"
+import { EmptyState, LoadingState } from "@/shared/ui/state-view"
 
 const SEARCH_DELAY_MS = 400
+const FEATURED_COUNT = 9
+const workspaceConnectors = new Set(["treg", "composio-connect", "executor"])
+const featuredOrder = FEATURED_MCP_SERVERS.toSorted(
+  (a, b) => featuredRank(a) - featuredRank(b) || a.title.localeCompare(b.title),
+)
+
+function featuredRank(entry: McpDirectoryEntry): number {
+  if (workspaceConnectors.has(entry.id)) return 0
+
+  return entry.category === "popular" ? 1 : 2
+}
 
 /** Featured vendor connectors, or registry search results while the user searches. */
 export function Directory({
@@ -20,11 +32,13 @@ export function Directory({
   connectedUrls,
   busyId,
   onPick,
+  action,
 }: {
   query: string
   connectedUrls: Set<string>
   busyId: string | null
   onPick: (entry: McpDirectoryEntry) => Promise<void>
+  action?: ReactNode
 }) {
   const { userId } = useHubActions()
 
@@ -36,6 +50,7 @@ export function Directory({
     ...hubQueries.mcpDirectory(userId, settled),
     enabled: settled.length >= 2,
   })
+  const [showAll, setShowAll] = useState(false)
 
   const current = settled === trimmed && trimmed.length >= 2
   const searching = trimmed.length >= 2 && (!current || search.isPending)
@@ -43,86 +58,65 @@ export function Directory({
   const searchError = current && search.error ? errorMessage(search.error, "Search failed") : null
   const needle = trimmed.toLowerCase()
 
-  // Connected connectors sit in the list above, so the shelves only offer what is left.
-  const featured = FEATURED_MCP_SERVERS.filter(
+  const featured = featuredOrder.filter(
     (entry) =>
       !connectedUrls.has(entry.url) &&
       `${entry.title} ${entry.publisher} ${entry.description}`.toLowerCase().includes(needle),
   )
-
-  const shelves = SHELVES.flatMap((shelf) => {
-    const entries = featured.filter((entry) => entry.category === shelf.id)
-
-    return entries.length > 0 ? [{ id: shelf.id, title: shelf.title, entries }] : []
-  })
-
-  const found = results?.filter((entry) => !connectedUrls.has(entry.url)) ?? []
+  const visible = trimmed || showAll ? featured : featured.slice(0, FEATURED_COUNT)
+  const listed = new Set(featured.map((entry) => entry.url))
+  const found =
+    results?.filter((entry) => !connectedUrls.has(entry.url) && !listed.has(entry.url)) ?? []
 
   return (
-    <SettingsSection title={trimmed ? "Connector results" : "Browse connectors"}>
-      {shelves.map((shelf) => (
-        <Shelf key={shelf.id} title={shelf.title}>
-          {shelf.entries.map((entry) => (
+    <SettingsSection title={trimmed ? "Connectors" : "Available connectors"} action={action}>
+      {visible.length > 0 ? (
+        <SettingsCard>
+          {visible.map((entry) => (
             <DirectoryRow key={entry.id} entry={entry} busy={busyId === entry.id} onPick={onPick} />
           ))}
-        </Shelf>
-      ))}
+        </SettingsCard>
+      ) : null}
+      {!trimmed && featured.length > FEATURED_COUNT ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="self-start"
+          aria-expanded={showAll}
+          onClick={() => setShowAll(!showAll)}
+        >
+          {showAll ? "Show fewer connectors" : "Show all connectors"}
+        </Button>
+      ) : null}
 
-      {trimmed.length >= 2 ? (
-        <div className="grid gap-2">
-          <div className="flex items-center gap-2">
-            <h3 className="text-xs font-medium text-muted-foreground">MCP Registry</h3>
-            {searching ? (
-              <Loader2 className="size-3 animate-spin text-muted-foreground" aria-hidden="true" />
-            ) : null}
-          </div>
+      {searching ? <LoadingState className="py-2">Searching connectors…</LoadingState> : null}
+      {searchError ? (
+        <p role="alert" className="text-xs text-destructive">
+          {searchError}
+        </p>
+      ) : null}
+      {trimmed && !visible.length && !found.length && !searching && !searchError ? (
+        <EmptyState className="py-2" title="No connectors match your search." />
+      ) : null}
+      {found.length > 0 ? (
+        <div className="grid gap-2 pt-2">
+          <h3 className="text-xs font-medium text-muted-foreground">MCP Registry</h3>
           <p className="text-xs text-muted-foreground">
-            Anyone can publish to the registry, so connect only what you trust the publisher of.
+            Anyone can publish here. Connect only to publishers you trust.
           </p>
-          {searchError ? (
-            <p role="alert" className="text-xs text-destructive">
-              {searchError}
-            </p>
-          ) : null}
-          {found.length === 0 && !searching && !searchError ? (
-            <EmptyState className="py-2" title={`No registry result matches “${trimmed}”.`} />
-          ) : null}
-          {found.length > 0 ? (
-            <SettingsCard>
-              {found.map((entry) => (
-                <DirectoryRow
-                  key={`${entry.publisher}:${entry.url}`}
-                  entry={entry}
-                  busy={busyId === entry.id}
-                  onPick={onPick}
-                />
-              ))}
-            </SettingsCard>
-          ) : null}
+          <SettingsCard>
+            {found.map((entry) => (
+              <DirectoryRow
+                key={`${entry.publisher}:${entry.url}`}
+                entry={entry}
+                busy={busyId === entry.id}
+                onPick={onPick}
+              />
+            ))}
+          </SettingsCard>
         </div>
       ) : null}
     </SettingsSection>
-  )
-}
-
-/** The directory's shelves, in order. */
-const SHELVES: { id: NonNullable<McpDirectoryEntry["category"]>; title: string }[] = [
-  { id: "popular", title: "Popular" },
-  { id: "developer", title: "Developer tools" },
-  { id: "productivity", title: "Productivity" },
-  { id: "notes", title: "Notes and knowledge" },
-  { id: "meetings", title: "Meeting notes" },
-  { id: "research", title: "Web research" },
-  { id: "cloudflare", title: "Cloudflare" },
-]
-
-/** One labelled shelf of directory rows. */
-function Shelf({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="grid gap-1.5" aria-label={title}>
-      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
-      <SettingsCard>{children}</SettingsCard>
-    </section>
   )
 }
 
@@ -148,10 +142,14 @@ function DirectoryRow({
       onClick={() => void onPick(entry)}
       aria-label={`Connect ${entry.title}`}
       title={`${entry.description || entry.title} · ${auth}${skillNote}`}
-      className="group flex min-h-14 w-full min-w-0 cursor-pointer items-center gap-3 p-4 text-left transition-colors outline-none hover:bg-hover focus-visible:focus-ring-inset disabled:cursor-wait"
+      className="group flex min-h-12 w-full min-w-0 cursor-pointer items-center gap-3 px-3 py-2.5 text-start transition-colors outline-none hover:bg-hover focus-visible:focus-ring-inset disabled:cursor-wait"
     >
       <SettingsLogo>
-        <ServiceLogo name={entry.title} url={entry.url} />
+        <ServiceLogo
+          name={entry.title}
+          url={entry.url}
+          fallback={<span aria-hidden="true">{entry.title.slice(0, 1).toUpperCase()}</span>}
+        />
       </SettingsLogo>
       <span className="grid min-w-0 flex-1 gap-0.5">
         <span className="truncate text-md font-medium text-foreground">{entry.title}</span>

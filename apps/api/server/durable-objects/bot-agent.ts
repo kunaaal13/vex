@@ -56,6 +56,7 @@ import type { MemoryHistoryInput, RestoreMemoryInput } from "@vex/core/memory/hi
 import { type MemoryRevision } from "@vex/core/memory/history-schema"
 import type { DeleteMemoryInput, MemoryPathInput, WriteMemoryInput } from "@vex/core/memory/schema"
 import { type MemoryFileSummary } from "@vex/core/memory/schema"
+import type { ConnectAppBlock } from "@vex/core/plugins/schema"
 import type {
   ChatEnvironment,
   ChatGitInput,
@@ -988,7 +989,7 @@ export class BotAgent extends Agent<Env> {
 
   /** Settles an open approval card. `always` also saves an allow rule for the tool's action class. */
   @callable()
-  answer(input: AnswerInput): void {
+  async answer(input: AnswerInput): Promise<ConnectAppBlock | void> {
     return answer(this.host, input)
   }
 

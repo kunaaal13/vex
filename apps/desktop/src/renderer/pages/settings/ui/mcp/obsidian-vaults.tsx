@@ -6,23 +6,20 @@ import {
   type ObsidianVaultAccess,
 } from "@vex/core/plugins/obsidian"
 import type { RunnerSummary } from "@vex/core/protocol/runner"
-import { useState } from "react"
+import { type RefObject, useRef, useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAlert } from "@/shared/ui/alert"
+import { ServiceLogo } from "@/shared/ui/brand-logo"
 import { Button } from "@/shared/ui/button"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/shared/ui/dialog"
 import { IconButton } from "@/shared/ui/icon-button"
 import { BookOpen, Plus, Unplug } from "@/shared/ui/icons"
 import { QUIET_LINK } from "@/shared/ui/page-header"
-import {
-  SettingsCard,
-  SettingsRow,
-  SettingsSection,
-  SettingsStatus,
-} from "@/shared/ui/settings-panel"
-import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
+import { SettingsCard, SettingsRow, SettingsStatus } from "@/shared/ui/settings-panel"
+import { ErrorState, LoadingState } from "@/shared/ui/state-view"
 
 import {
   connectVault,
@@ -93,7 +90,7 @@ function accessLine(
 }
 
 /** The connected vaults, each with its runner's state, its grants and its actions. */
-export function VaultList({
+function VaultList({
   vaults,
   runners,
   bots,
@@ -110,16 +107,6 @@ export function VaultList({
   onEdit: (vault: ObsidianVault) => void
   onDisconnect: (vault: ObsidianVault) => void
 }) {
-  if (vaults.length === 0) {
-    return (
-      <EmptyState
-        className="py-2"
-        title="No vaults yet"
-        description="Connect a vault to let bots read your notes."
-      />
-    )
-  }
-
   return (
     <SettingsCard>
       {vaults.map((vault) => (
@@ -191,30 +178,71 @@ function VaultRow({
 }
 
 /** Why no vault can be connected yet: no paired computer is online, or none has Obsidian support. */
-function ComputerNote({ paired }: { paired: boolean | undefined }) {
-  if (paired) {
-    return <p className="text-xs text-warning-text">Start a paired computer to connect a vault.</p>
-  }
+function ComputerNote({ runners }: { runners: readonly RunnerSummary[] }) {
+  const supported = runners.some((runner) => runner.capabilities.includes("obsidian"))
+  let message = "Pair a computer to connect a vault."
+
+  if (supported) message = "Start the computer with your vault."
+  else if (runners.length > 0) message = "Update Vex on the computer with your vault."
 
   return (
-    <p className="text-xs text-warning-text">
-      Pair a computer or update Vex on one in{" "}
+    <p className="text-sm text-muted-foreground">
+      {message}{" "}
       <Link to="/settings/runners" className={QUIET_LINK}>
-        Computers
+        Open Computers
       </Link>
-      .
     </p>
   )
 }
 
-/** Obsidian vaults on the Plugins page: connect, change grants and disconnect. */
-export function ObsidianSection() {
+/** Obsidian's entry in Apps, with vault settings available on demand. */
+export function ObsidianPlugin() {
+  const { userId } = useHubActions()
+  const { data } = useQuery(obsidianVaultsQuery(userId))
+  const heading = useRef<HTMLHeadingElement>(null)
+  const count = data?.length ?? 0
+
+  return (
+    <Dialog>
+      <SettingsRow
+        title="Obsidian"
+        density="compact"
+        logo={<ServiceLogo name="Obsidian" />}
+        status={count > 0 ? `${count} ${count === 1 ? "vault" : "vaults"}` : undefined}
+        control={
+          <DialogTrigger
+            render={
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={count > 0 ? "Manage Obsidian" : "Set up Obsidian"}
+              />
+            }
+          >
+            {count > 0 ? "Manage" : "Set up"}
+          </DialogTrigger>
+        }
+      />
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle ref={heading} tabIndex={-1}>
+            Obsidian
+          </DialogTitle>
+        </DialogHeader>
+        <VaultSettings heading={heading} />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function VaultSettings({ heading }: { heading: RefObject<HTMLHeadingElement | null> }) {
   const { userId } = useHubActions()
   const queryClient = useQueryClient()
   const alert = useAlert()
   const vaults = useQuery(obsidianVaultsQuery(userId))
   const runners = useQuery(hubQueries.runners(userId))
   const roster = useQuery(hubQueries.bots(userId))
+  const connectButton = useRef<HTMLButtonElement>(null)
 
   const [draft, setDraft] = useState<
     { kind: "connect" } | { kind: "edit"; vault: ObsidianVault } | null
@@ -233,7 +261,12 @@ export function ObsidianSection() {
     loadingMessage: "Disconnecting vault…",
     successMessage: "Vault disconnected",
     errorMessage: "Could not disconnect the vault",
-    onSuccess: refresh,
+    onSuccess: async () => {
+      await refresh()
+      const next = connectButton.current ?? heading.current
+
+      next?.focus()
+    },
   })
 
   async function onConnect(input: ConnectObsidianVault) {
@@ -262,20 +295,15 @@ export function ObsidianSection() {
   }
 
   return (
-    <SettingsSection
-      title="Obsidian vaults"
-      count={vaults.data?.length}
-      action={
-        <Button
-          size="sm"
-          disabled={bots === null || eligible.length === 0}
-          onClick={() => setDraft({ kind: "connect" })}
-        >
-          <Plus aria-hidden="true" />
-          Connect vault
-        </Button>
-      }
-    >
+    <>
+      {bots !== null && eligible.length > 0 ? (
+        <div className="flex justify-end">
+          <Button ref={connectButton} size="sm" onClick={() => setDraft({ kind: "connect" })}>
+            <Plus aria-hidden="true" />
+            Connect vault
+          </Button>
+        </div>
+      ) : null}
       {vaults.isError ? (
         <ErrorState
           className="py-2"
@@ -293,11 +321,7 @@ export function ObsidianSection() {
           retrying={runners.isFetching}
         />
       ) : null}
-      {runners.isSuccess && eligible.length === 0 ? (
-        <ComputerNote
-          paired={allRunners?.some((runner) => runner.capabilities.includes("obsidian"))}
-        />
-      ) : null}
+      {runners.isSuccess && eligible.length === 0 ? <ComputerNote runners={runners.data} /> : null}
       {roster.isError && bots === null ? (
         <ErrorState
           className="py-2"
@@ -306,7 +330,7 @@ export function ObsidianSection() {
           retrying={roster.isFetching}
         />
       ) : null}
-      {vaults.data ? (
+      {vaults.data?.length ? (
         <VaultList
           vaults={vaults.data}
           runners={allRunners}
@@ -334,6 +358,6 @@ export function ObsidianSection() {
           onSave={onSave}
         />
       ) : null}
-    </SettingsSection>
+    </>
   )
 }

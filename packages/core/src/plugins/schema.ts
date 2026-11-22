@@ -1,9 +1,44 @@
+import type { ToolDef } from "@vex/core/tools/schema"
 import { z } from "zod"
 
 /**
  * What Composio and the Plugins screen exchange. Composio is external input: every payload is
  * parsed here before the app reads a field, and unknown extra keys are dropped by zod.
  */
+
+/** The toolkit slug Vex accepts in a Connect Link or Plugins return path. */
+export const PluginSlug = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9_-]{1,64}$/, "Use a Composio toolkit slug")
+
+export type PluginSlug = z.infer<typeof PluginSlug>
+
+/** The app a bot asks the user to connect. */
+export const ConnectAppInput = z.object({ toolkit: PluginSlug })
+
+/** An app connection request stays bound to the managed server this turn can use. */
+export const ConnectAppCardInput = ConnectAppInput.extend({ serverId: z.string().min(1) })
+
+/** A connection card stays open until the app is ready and the bot can use it. */
+export type ConnectAppBlock = "connection_required" | "access_changed"
+
+/** Pauses a chat while its user connects an app through Plugins. */
+export const CONNECT_APP: ToolDef = {
+  name: "connect_app",
+  description:
+    "Ask the user to connect an app for this chat when the managed Composio tool search says it needs sign-in. Use the exact toolkit slug from the search. Wait for this card before trying that app's tools.",
+  inputSchema: {
+    type: "object",
+    properties: { toolkit: { type: "string", description: "The toolkit slug from Composio." } },
+    required: ["toolkit"],
+    additionalProperties: false,
+  },
+  effect: "read",
+  actionClass: "questions",
+  defaultMode: "allow",
+  origin: { kind: "builtin" },
+}
 
 /** The connected account a session reports for a toolkit, when the user already connected one. */
 export const ComposioConnectedAccount = z.object({

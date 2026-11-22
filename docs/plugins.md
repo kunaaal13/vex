@@ -44,6 +44,8 @@ Set the Vex project's OAuth callback verifier to `https://app.tryvex.cc/plugins/
 
 The ordinary `/server-connected` callback remains available for connections that Composio completes without deferred OAuth. In either flow, the Plugins screen shows **Connected** after the catalog reports an active account.
 
+A bot with **Composio apps** enabled can ask for an app connection in chat. **Open Plugins** finds the app in a new tab. After signing in, return to the chat and select **Continue**. Vex checks that the app is connected and the bot still has access before it resumes the turn. Select **Skip** to let the bot carry on without the app.
+
 ## Gmail and Google Calendar
 
 Start new connections from Apps in Settings → Plugins. The managed toolkit slugs are `gmail` and `googlecalendar`. An existing native connector keeps its tools and bot assignments. Connect the managed app, enable Composio apps for the bot, and verify the bot's tools before removing the old connector.
@@ -55,15 +57,15 @@ Every row is built from what Composio publishes for that toolkit, so adding an a
 | State             | When                                           | The row says                                                   |
 | ----------------- | ---------------------------------------------- | -------------------------------------------------------------- |
 | `connected`       | the session reports an `ACTIVE` account        | the app is connected, and its tools reach a bot that has it    |
-| `sign-in-started` | a link was issued and no account is active yet | finish signing in in the browser you opened                    |
+| `sign-in-started` | a link was issued and no account is active yet | finish in your browser or retry to open a new link             |
 | `ready`           | the toolkit needs no account at all            | the app needs no account                                       |
 | `connectable`     | the toolkit publishes an auth method           | sign in on the app's site, or connect with the key it asks for |
 | `unavailable`     | no auth method, or the session leaves it out   | why it cannot be connected yet, with no control on the row     |
 
 `unavailable` is the only row that says a thing cannot be connected, and it is set from Composio's own answer: no `composio_managed_auth_schemes` means no auth config exists, so the link endpoint would refuse. A row never offers a control for a flow that does not exist.
 
-**Apps** shows the managed catalog by connection state. A row can say **Add key** for a toolkit
-that asks for a key. **Connectors** holds MCP, Treg, and local Obsidian vaults. The search field
+**Apps** shows the managed catalog and the Obsidian vault plugin. A row can say **Add key** for a
+toolkit that asks for a key. **Connectors** holds MCP connections such as Treg. The search field
 looks across both views. Both web and desktop render bundled brand marks and use initials for
 apps without a bundled mark. A connectable app can show **Reconnect** when its previous connection
 ended.
@@ -111,7 +113,7 @@ In **Settings → Plugins → Connectors**, pick **Treg**. Choose your team when
 
 When `TREG_FUNDED_TOKEN` is configured, a subscriber can ask a bot to look up Moz metrics for one public domain through Vex's Treg workspace. It uses the account's included connector credit and requires no Treg login. The $1 limit resets at the start of each UTC month. This first version offers only the single-domain lookup. Composio Instant is disabled until Vex can reserve a reliable upper bound for each supported call.
 
-Settings → Plugins shows the remaining included balance after charges and outstanding holds, rounded down to cents. The balance appears for paid accounts when Vex offers the funded lookup. A confirmed unpaid price or balance refusal releases its hold. A charge above its reservation pauses included lookups until reconciliation.
+Settings → Plugins shows the remaining included balance after charges and outstanding holds, rounded down to cents. The balance appears for paid accounts when Vex offers the funded lookup. A confirmed uncharged refusal releases its hold, including when Treg is too busy. A charge above its reservation pauses included lookups until reconciliation.
 
 Use an org-scoped token from a dedicated Vex Treg workspace with no personal provider connections. Keep it in Worker secrets. Verify the fixed single-target lookup, rejection above the per-call ceiling, and charge headers in staging before adding the production binding. UserHub reserves credit before dispatch and keeps the reservation if the provider outcome is unknown. If Treg reports more than the reserved amount, Vex blocks further funded calls for that account pending reconciliation. The personal Treg connector continues to use the selected team's credits.
 
@@ -123,13 +125,13 @@ Vex seals a pasted key under the user's storage key and sends it only to Composi
 
 ## Executor
 
-Pick **Executor** in **Settings → Plugins → Connectors** to use apps from your own Executor workspace. Choose the apps to share when you sign in. For an organization token, use **Add custom connector** with the MCP address from that organization's Connections page and paste the token in the bearer token field.
+Pick **Executor** in **Settings → Plugins → Connectors** to use apps from your own workspace. Choose which apps to share when you sign in, or paste a token limited to one organization. For a specific organization MCP address, use **Add custom connector** with the address and token from that organization's Connections page.
 
 Vex checks each named action and its inputs before it sends the call. Choose **automatic** in Executor to let Vex handle approvals for those calls. Executor usage goes to your own workspace, outside the included connector credit.
 
 ## Obsidian
 
-In **Settings → Plugins → Obsidian**, connect the absolute vault folder on an online paired computer. The folder must be under that computer’s home folder and contain `.obsidian`. Choose the bots that can use it. Access starts read-only, and enabling writes still applies Vex's normal permission rules. Changes to a bot's access take effect on its next tool call. Disconnecting leaves the vault on the computer.
+In **Settings → Plugins → Apps**, open **Obsidian** and connect the absolute vault folder on an online paired computer. The folder must be under that computer’s home folder and contain `.obsidian`. Choose the bots that can use it. Access starts read-only, and enabling writes still applies Vex's normal permission rules. Changes to a bot's access take effect on its next tool call. Disconnecting leaves the vault on the computer.
 
 Bots can list, search, and read Markdown notes, Bases, and Canvas files. With write access they can create and edit those files. Vex checks the revision before replacing a file. A bot can use web fetch and save a Markdown note with the source URL. Search reports when it reaches its scan limits.
 

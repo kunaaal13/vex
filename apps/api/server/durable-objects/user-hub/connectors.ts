@@ -30,6 +30,8 @@ import type {
 import {
   ComposioConnectKey,
   ExecutorMcpCall,
+  isRemoteMcpUrl,
+  McpCredentialErrorMessage,
   type McpDirectoryEntry,
   type McpDirectorySkills,
   type McpServerSummary,
@@ -96,7 +98,7 @@ function isPersonalComposio(url: string): boolean {
 const BEARER_RESTORE_MARKER = "urn:vex:mcp:bearer"
 const SDK_BEARER_HEADER = "$.transport.requestInit.headers.Authorization"
 const COMPOSIO_KEY_SERVER_ID = "composio-connect-consumer-key"
-const COMPOSIO_KEY_ERROR = "Could not connect with this Composio Connect key."
+const COMPOSIO_KEY_ERROR = McpCredentialErrorMessage.enum.composio
 
 const EXECUTOR_ORIGIN = new URL(EXECUTOR_MCP_URL).origin
 const EXECUTOR_TOOLS = new Set(["skills", "search", "describe", "call"])
@@ -105,8 +107,10 @@ function isHostedExecutor(url: string): boolean {
   return URL.parse(url)?.origin === EXECUTOR_ORIGIN
 }
 
+const TREG_ORIGIN = new URL(TREG_MCP_URL).origin
+
 function isTregCatalog(url: string): boolean {
-  return url === TREG_MCP_URL || url === TREG_MCP_URL.slice(0, -1)
+  return URL.parse(url)?.origin === TREG_ORIGIN
 }
 
 /** Only expose meta tools whose app actions can be checked by the permission gate. */
@@ -198,6 +202,10 @@ export class HubConnectors {
       const summary = this.listMcpServers().find((server) => server.id === id)
 
       if (!summary) throw new Error("The server did not register")
+
+      if (summary.authUrl && !isRemoteMcpUrl(summary.authUrl)) {
+        throw new Error("The MCP sign-in URL must use HTTPS without a username or password.")
+      }
 
       return summary
     } finally {
@@ -347,7 +355,7 @@ export class HubConnectors {
   }
 
   private async addBearerServer(name: string, url: URL, token: string): Promise<string> {
-    if (url.protocol !== "https:" || url.username || url.password) {
+    if (!isRemoteMcpUrl(url.href)) {
       throw new Error("Use an HTTPS connector URL without a username or password.")
     }
 
@@ -379,7 +387,7 @@ export class HubConnectors {
     await provider.invalidateCredentials("all")
     await this.deps.removeMcpServer(id)
 
-    throw new Error("The MCP server could not connect with this bearer token.")
+    throw new Error(McpCredentialErrorMessage.enum.bearer)
   }
 
   /** The native connectors the user added, by id. */

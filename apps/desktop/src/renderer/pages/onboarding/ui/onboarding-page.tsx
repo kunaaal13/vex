@@ -6,7 +6,7 @@ import { greetingName } from "@/features/account-name"
 import { api } from "@/shared/api/api-client"
 import { forgetSession, type SessionUser } from "@/shared/auth/session"
 import { Button } from "@/shared/ui/button"
-import { Cloud, Monitor } from "@/shared/ui/icons"
+import { ChevronDown } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 import { PageBody } from "@/shared/ui/page-body"
@@ -20,23 +20,22 @@ interface SetupChoice {
 
 const DISPLAY_NAME_MAX_LENGTH = 80
 
-/** Lets the user set a name and choose where to start, or leave setup for later. */
+/** Starts Vector from the welcome screen, with other setup choices under one disclosure. */
 export function OnboardingPage({ user }: { user: SessionUser }) {
   const navigate = useNavigate()
   const nameId = useId()
   const nameErrorId = useId()
   const initialName = greetingName(user.name)
   const [name, setName] = useState(initialName.length <= DISPLAY_NAME_MAX_LENGTH ? initialName : "")
-  const [step, setStep] = useState(
-    user.onboardingStep ?? (user.onboarding === "later" && initialName ? "computer" : "name"),
-  )
+  const resumeStep =
+    user.onboardingStep ?? (user.onboarding === "later" && initialName ? "computer" : "name")
   const save = useMutation({
     mutationFn: async ({ status }: SetupChoice) => {
       const response = await api.v1.account.onboarding.$patch({
         json: {
           status,
           name: status === "skipped" ? undefined : greetingName(name) || undefined,
-          step: status === "later" ? step : undefined,
+          step: status === "later" ? resumeStep : undefined,
         },
       })
 
@@ -50,104 +49,94 @@ export function OnboardingPage({ user }: { user: SessionUser }) {
 
   const invalidName = name.trim().length > 0 && !greetingName(name)
 
-  function next(event: FormEvent<HTMLFormElement>) {
+  function choose(choice: SetupChoice) {
+    if (!save.isPending) save.mutate(choice)
+  }
+
+  function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (!invalidName) setStep("computer")
+    if (!invalidName) choose({ status: "complete", to: "/" })
   }
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageBody width="form" className="grid gap-7">
         <VexLockup className="justify-self-center" />
-        <PageHeader
-          align="center"
-          size="hero"
-          spaceAfter="none"
-          title={step === "name" ? "Welcome to Vex" : "Where should your bots run?"}
-          description={
-            step === "name"
-              ? "Set up your account before you start working with Vector."
-              : "Start on a Vex cloud computer, or connect a computer you already use."
-          }
-        />
-        {step === "name" ? (
-          <form onSubmit={next} className="grid gap-3">
-            <Label htmlFor={nameId}>
-              Display name <span className="text-muted-foreground">(optional)</span>
-            </Label>
-            <Input
-              id={nameId}
-              name="name"
-              autoComplete="name"
-              value={name}
-              maxLength={DISPLAY_NAME_MAX_LENGTH}
-              disabled={save.isPending}
-              aria-invalid={invalidName || undefined}
-              aria-describedby={invalidName ? nameErrorId : undefined}
-              onChange={(event) => setName(event.currentTarget.value)}
-            />
-            {invalidName ? (
-              <p id={nameErrorId} className="text-sm text-destructive">
-                Enter a name without an email address.
-              </p>
-            ) : null}
-            <Button type="submit" disabled={save.isPending || invalidName} className="mt-2 w-full">
-              Continue
-            </Button>
-          </form>
-        ) : (
-          <div className="grid gap-3">
-            <Button
-              disabled={save.isPending}
-              onClick={() => save.mutate({ status: "complete", to: "/" })}
-            >
-              <Cloud aria-hidden="true" /> Start with a Vex cloud computer
-            </Button>
-            <Button
-              variant="outline"
-              disabled={save.isPending}
-              onClick={() => save.mutate({ status: "complete", to: "/settings/runners" })}
-            >
-              <Monitor aria-hidden="true" /> Connect a computer
-            </Button>
-          </div>
-        )}
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-          {step === "computer" ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={save.isPending}
-              onClick={() => setStep("name")}
-            >
-              Back
-            </Button>
+        <PageHeader align="center" size="hero" spaceAfter="none" title="Welcome to Vex" />
+        <form className="grid gap-3" aria-busy={save.isPending || undefined} onSubmit={start}>
+          <Label htmlFor={nameId}>
+            Display name <span className="text-muted-foreground">(optional)</span>
+          </Label>
+          <Input
+            id={nameId}
+            name="name"
+            autoComplete="name"
+            value={name}
+            maxLength={DISPLAY_NAME_MAX_LENGTH}
+            readOnly={save.isPending}
+            aria-invalid={invalidName || undefined}
+            aria-describedby={invalidName ? nameErrorId : undefined}
+            onChange={(event) => setName(event.currentTarget.value)}
+          />
+          {invalidName ? (
+            <p id={nameErrorId} className="text-sm text-destructive">
+              Enter a name without an email address.
+            </p>
           ) : null}
-          <div className="ml-auto flex flex-wrap justify-end gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={save.isPending}
-              onClick={() => save.mutate({ status: "skipped", to: "/" })}
-            >
-              Skip setup
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={save.isPending}
-              onClick={() => save.mutate({ status: "later", to: "/" })}
-            >
-              Finish later
-            </Button>
-          </div>
-        </footer>
-        {save.isError ? (
-          <p role="alert" className="text-sm text-destructive">
-            Could not save setup. Check your connection, then choose again.
-          </p>
-        ) : null}
+          <Button
+            type="submit"
+            disabled={invalidName}
+            aria-disabled={save.isPending || undefined}
+            className="mt-2 min-h-11 w-full"
+          >
+            Start with Vector
+          </Button>
+          {save.isError ? (
+            <p role="alert" className="text-sm text-destructive">
+              Could not save setup. Try again.
+            </p>
+          ) : null}
+          <details open={resumeStep === "computer" || undefined} className="group">
+            <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-2 rounded-md px-2 text-sm font-medium text-foreground outline-none hover:bg-hover focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
+              More setup options
+              <ChevronDown
+                aria-hidden="true"
+                className="size-4 text-muted-foreground group-open:rotate-180"
+              />
+            </summary>
+            <div className="grid">
+              <Button
+                type="button"
+                variant="ghost"
+                aria-disabled={save.isPending || undefined}
+                disabled={invalidName}
+                className="min-h-11 justify-start px-2"
+                onClick={() => choose({ status: "complete", to: "/settings/runners" })}
+              >
+                Connect a computer
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                aria-disabled={save.isPending || undefined}
+                className="min-h-11 justify-start px-2"
+                onClick={() => choose({ status: "later", to: "/" })}
+              >
+                Finish later
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                aria-disabled={save.isPending || undefined}
+                className="min-h-11 justify-start px-2"
+                onClick={() => choose({ status: "skipped", to: "/" })}
+              >
+                Skip setup
+              </Button>
+            </div>
+          </details>
+        </form>
       </PageBody>
     </main>
   )

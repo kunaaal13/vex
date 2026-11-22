@@ -1,4 +1,8 @@
-import type { McpDirectoryEntry, McpDirectorySkills } from "@vex/core/connectors/mcp/schema"
+import {
+  isRemoteMcpUrl,
+  type McpDirectoryEntry,
+  type McpDirectorySkills,
+} from "@vex/core/connectors/mcp/schema"
 import { z } from "zod"
 
 /** The public MCP Registry (modelcontextprotocol.io): anyone can publish, so results are unvetted. */
@@ -385,27 +389,15 @@ export const FEATURED_MCP_SERVERS: readonly McpDirectoryEntry[] = [
       "exa-search",
     ]),
   ),
-  vendor(
-    "treg",
-    "Treg",
-    TREG_MCP_URL,
-    "Look up SEO, social and company data. Calls can use your Treg team’s credits.",
-    "research",
-  ),
+  vendor("treg", "Treg", TREG_MCP_URL, "SEO, social and company data.", "research"),
   vendor(
     COMPOSIO_CONNECT_NAME,
     "Composio Connect",
     COMPOSIO_CONNECT_URL,
-    "Use apps from your own Composio workspace.",
+    "Your Composio workspace.",
     "productivity",
   ),
-  vendor(
-    "executor",
-    "Executor",
-    EXECUTOR_MCP_URL,
-    "Use apps from your own Executor workspace.",
-    "developer",
-  ),
+  vendor("executor", "Executor", EXECUTOR_MCP_URL, "Your Executor workspace.", "developer"),
   {
     id: "parallel",
     title: "Parallel",
@@ -523,6 +515,7 @@ function usableUrl(remotes: readonly z.output<typeof RegistryRemote>[]): string 
   const usable = remotes.find(
     (remote) =>
       remote?.type === "streamable-http" &&
+      isRemoteMcpUrl(remote.url ?? "") &&
       !(remote.url ?? "").includes("{") &&
       !(remote.headers && remote.headers.length > 0),
   )

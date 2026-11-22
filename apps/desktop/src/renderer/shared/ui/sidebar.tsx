@@ -11,6 +11,7 @@ import * as React from "react"
 
 import { useHotkey } from "@/shared/hooks/use-hotkey"
 import { useIsMobile } from "@/shared/hooks/use-mobile"
+import { useOnChange } from "@/shared/hooks/use-on-change"
 import { Button } from "@/shared/ui/button"
 import { PanelLeftIcon } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
@@ -79,6 +80,10 @@ function SidebarProvider({
   const isMobile = useIsMobile()
 
   const [openMobile, setOpenMobile] = React.useState(false)
+
+  useOnChange(isMobile, (mobile) => {
+    if (!mobile) setOpenMobile(false)
+  })
 
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.

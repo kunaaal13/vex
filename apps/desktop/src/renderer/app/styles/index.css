@@ -595,6 +595,11 @@
   outline-offset: -2px;
 }
 
+/* Let assistive technology announce a route heading or landmark without a control ring. */
+[data-route-view] :is(h1, [data-route-focus], main, [role="main"])[tabindex="-1"]:focus {
+  outline: none;
+}
+
 /*
  * A field that rings from its shell: the input group's control is borderless and square inside a
  * rounded shell, so its own inset ring is a rectangle a pixel in from the shell's ring. The shell
