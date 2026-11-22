@@ -642,12 +642,29 @@ export async function checkConnections(directory: string) {
     assert.equal(pluginDisconnects, 1)
     console.log("PASS managed plugin disconnect requires account ownership and can be repeated")
 
-    const treg = await callSocket(hub, crypto.randomUUID(), "connectMcpServer", [
-      { name: "treg", url: TREG_MCP_URL, bearerToken: "fixture-treg-token" },
-    ])
+    const mcpUrl = `${FIXTURE.origin}/api/v1/mcp-servers`
+    const connectTreg = {
+      method: "POST",
+      body: JSON.stringify({
+        name: "treg",
+        url: TREG_MCP_URL,
+        bearerToken: "fixture-treg-token",
+      }),
+    }
+    const unsigned = await worker.fetch(mcpUrl, {
+      ...connectTreg,
+      headers: { Origin: FIXTURE.origin, "Content-Type": "application/json" },
+    })
 
-    assert.equal(treg.success, true, treg.error ?? "Treg could not connect")
-    const tregId = McpServerSummary.parse(treg.result).id
+    assert.equal(unsigned.status, 401)
+    await unsigned.text()
+    const treg = await worker.fetch(mcpUrl, {
+      ...connectTreg,
+      headers: { ...headers, "Content-Type": "application/json" },
+    })
+
+    assert.equal(treg.status, 201)
+    const tregId = McpServerSummary.parse(await treg.json()).id
     const storage = await mf.unsafeGetDurableObjectStorage(FIXTURE.worker, "UserHub", {
       name: USER,
     })
@@ -731,6 +748,19 @@ export async function checkConnections(directory: string) {
       [],
     )
     console.log("PASS a rejected static token does not start OAuth or leave a connector")
+
+    const disconnected = await worker.fetch(`${mcpUrl}/${tregId}`, { method: "DELETE", headers })
+
+    assert.equal(disconnected.status, 200)
+    await disconnected.text()
+    const remaining = await worker.fetch(mcpUrl, { headers })
+    const remainingServers = McpServerSummary.array().parse(await remaining.json())
+
+    assert.equal(
+      remainingServers.some((server) => server.id === tregId),
+      false,
+    )
+    console.log("PASS authenticated HTTP connects and disconnects a connector")
 
     const executorServer = initialServers.find((server) => server.url === EXECUTOR_MCP_URL)
 
