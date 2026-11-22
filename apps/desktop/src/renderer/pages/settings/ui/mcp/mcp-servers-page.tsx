@@ -4,6 +4,7 @@ import {
   COMPOSIO_CONNECT_NAME,
   COMPOSIO_CONNECT_URL,
   FEATURED_MCP_SERVERS,
+  TREG_MCP_URL,
 } from "@vex/core/connectors/mcp/directory"
 import type {
   ConnectMcpServerInput,
@@ -130,7 +131,13 @@ function Connectors({ query }: { query: string }) {
 
   async function onPick(entry: McpDirectoryEntry) {
     if (entry.url === COMPOSIO_CONNECT_URL) {
-      setDraft({ name: COMPOSIO_CONNECT_NAME, url: entry.url, composio: true })
+      setDraft({ name: COMPOSIO_CONNECT_NAME, url: entry.url, workspace: "composio" })
+
+      return
+    }
+
+    if (entry.url === TREG_MCP_URL) {
+      setDraft({ name: entry.id, url: entry.url, workspace: "treg" })
 
       return
     }

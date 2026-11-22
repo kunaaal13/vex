@@ -13,8 +13,28 @@ import {
   DialogTitle,
 } from "@/shared/ui/dialog"
 
-/** What the custom-server dialog opens with: blank, or a directory entry that needs a token. */
-export type CustomDraft = { name: string; url: string; tokenHint?: string; composio?: true } | null
+/** The initial values for a custom connector or a workspace with two sign-in options. */
+export type CustomDraft = {
+  name: string
+  url: string
+  tokenHint?: string
+  workspace?: "composio" | "treg"
+} | null
+
+const WORKSPACE_SIGN_IN = {
+  composio: {
+    title: "Composio Connect",
+    signIn: "Sign in with Composio",
+    instruction: "Sign in to your workspace or paste a key from Sessions & API Key.",
+    keyLabel: "Composio Connect key",
+  },
+  treg: {
+    title: "Treg",
+    signIn: "Sign in with Treg",
+    instruction: "Choose your team when you sign in, or paste a Treg team token.",
+    keyLabel: "Treg team token",
+  },
+}
 
 /** Connects any remote MCP server by URL, with an optional bearer token. */
 export function CustomServerDialog({
@@ -42,7 +62,7 @@ export function CustomServerDialog({
       const key = token.trim()
 
       // The schema trims the token, so a whitespace-only one is no token at all.
-      if (draft?.composio) input.composioConnectKey = key
+      if (draft?.workspace === "composio") input.composioConnectKey = key
       else if (key) input.bearerToken = key
 
       await connection.submit(ConnectMcpServerInput.parse(input))
@@ -51,7 +71,7 @@ export function CustomServerDialog({
   })
 
   const connecting = connection.isPending
-  const composio = draft?.composio
+  const workspace = draft?.workspace ? WORKSPACE_SIGN_IN[draft.workspace] : null
 
   return (
     <Dialog
@@ -65,16 +85,11 @@ export function CustomServerDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {composio
-              ? "Composio Connect"
-              : draft?.name
-                ? `Connect ${draft.name}`
-                : "Custom connector"}
+            {workspace?.title ?? (draft?.name ? `Connect ${draft.name}` : "Custom connector")}
           </DialogTitle>
           <DialogDescription>
-            {composio
-              ? "Sign in to your workspace or paste a key from Sessions & API Key."
-              : "Any remote MCP server over streamable HTTP. Leave the token empty for servers that sign you in themselves."}
+            {workspace?.instruction ??
+              "Any remote MCP server over streamable HTTP. Leave the token empty for servers that sign you in themselves."}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -85,7 +100,7 @@ export function CustomServerDialog({
             void form.handleSubmit().catch(() => undefined)
           }}
         >
-          {!composio ? (
+          {!workspace ? (
             <>
               <form.AppField
                 name="name"
@@ -127,9 +142,11 @@ export function CustomServerDialog({
             validators={{
               // Only a server that needs a token demands one; a blank stays valid elsewhere.
               onSubmit: ({ value }) => {
-                if (composio) return ComposioConnectKey.safeParse(value).error?.issues[0]?.message
+                if (draft?.workspace === "composio") {
+                  return ComposioConnectKey.safeParse(value).error?.issues[0]?.message
+                }
 
-                if (!draft?.tokenHint || value.trim()) return undefined
+                if ((!workspace && !draft?.tokenHint) || value.trim()) return undefined
 
                 return "Add the token this server needs"
               },
@@ -138,15 +155,12 @@ export function CustomServerDialog({
             {(field) => (
               <field.TextField
                 label={
-                  composio
-                    ? "Composio Connect key"
-                    : draft?.tokenHint
-                      ? "Bearer token"
-                      : "Bearer token (optional)"
+                  workspace?.keyLabel ??
+                  (draft?.tokenHint ? "Bearer token" : "Bearer token (optional)")
                 }
                 type="password"
                 autoComplete="off"
-                required={Boolean(composio || draft?.tokenHint)}
+                required={Boolean(workspace || draft?.tokenHint)}
                 readOnly={connecting}
               />
             )}
@@ -155,7 +169,7 @@ export function CustomServerDialog({
             <p className="text-xs text-muted-foreground">{draft.tokenHint}</p>
           ) : null}
           <DialogFooter>
-            {composio ? (
+            {draft && workspace ? (
               <Button
                 type="button"
                 disabled={connecting}
@@ -163,11 +177,11 @@ export function CustomServerDialog({
                   void connection.submit({ name: draft.name, url: draft.url }).catch(() => {})
                 }
               >
-                Sign in with Composio
+                {workspace.signIn}
               </Button>
             ) : null}
-            <Button type="submit" variant={composio ? "outline" : "default"} disabled={connecting}>
-              {connecting ? "Connecting…" : composio ? "Use key" : "Connect"}
+            <Button type="submit" variant={workspace ? "outline" : "default"} disabled={connecting}>
+              {connecting ? "Connecting…" : workspace ? "Use key" : "Connect"}
             </Button>
           </DialogFooter>
         </form>

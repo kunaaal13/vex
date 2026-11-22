@@ -105,9 +105,7 @@ The seam is a transport: `new ComposioClient({apiKey, transport})` takes any fun
 
 ## Treg data connector
 
-Connect Treg from **Settings → Plugins** and choose your Treg team in the OAuth screen. Enable the connection for each bot that needs SEO, social or company data. Treg uses the chosen team's credits for paid calls. The bot can search the catalog and check pricing or balance before it requests data. Vex treats requests that may spend credits as actions that need approval or a matching standing rule. Use Composio to perform actions in connected apps.
-
-For a team token, choose **Add custom connector**, enter `https://treg.to/mcp/v2/`, and paste the token in **Bearer token**. Calls use that Treg team's credits.
+In **Settings → Plugins → Connectors**, pick **Treg**. Choose your team when you sign in, or paste its team token. Enable the connection for each bot that needs SEO, social or company data. Treg uses the chosen team's credits for paid calls. The bot can search the catalog and check pricing or balance before it requests data. Vex treats requests that may spend credits as actions that need approval or a matching standing rule. Use Composio to perform actions in connected apps.
 
 ### Included connector credit
 
