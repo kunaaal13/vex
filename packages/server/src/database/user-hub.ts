@@ -425,6 +425,16 @@ export const USER_HUB_MIGRATIONS: Migrations = [
     accepted_attempt TEXT
   )`,
   `INSERT INTO codex_login_fence (id, revision) VALUES (1, 0)`,
+  `CREATE TABLE connector_credit_calls (
+    id TEXT PRIMARY KEY,
+    month TEXT NOT NULL,
+    microdollars INTEGER NOT NULL CHECK (microdollars >= 0),
+    reserved_microdollars INTEGER NOT NULL CHECK (reserved_microdollars > 0),
+    provider_call_id TEXT
+  )`,
+  `CREATE INDEX connector_credit_by_month ON connector_credit_calls (month)`,
+  `CREATE INDEX connector_credit_exceeded ON connector_credit_calls (id)
+    WHERE microdollars > reserved_microdollars`,
 ]
 
 /** SQL for a new bot's id: one past every bot id ever handed out, so a deleted bot's never returns. */

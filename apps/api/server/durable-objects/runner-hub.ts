@@ -28,7 +28,7 @@ import { errorMessage } from "@vex/core/utils/errors"
 import { isNull, isNumber, isString } from "@vex/core/utils/guards"
 import type { AcpBridge, AcpModel } from "@vex/engines/acp-client"
 import { disconnectBlockedAccount } from "@vex/server/auth/workos"
-import { AccountAccess, hasPaidComputerAccess, isDisabled } from "@vex/server/usage/monthly-turns"
+import { AccountAccess, hasPaidAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import { DurableObject } from "cloudflare:workers"
 import { z } from "zod"
 
@@ -111,7 +111,7 @@ export class RunnerHub extends DurableObject<Env> {
       access: async () => {
         const userId = ctx.id.name
 
-        return userId ? hasPaidComputerAccess(env, userId) : false
+        return userId ? hasPaidAccess(env, userId) : false
       },
       remove: async () => {
         const userId = ctx.id.name
@@ -164,7 +164,7 @@ export class RunnerHub extends DurableObject<Env> {
     if (this.env.VEX_MANAGED_COMPUTERS_ENABLED !== "true") return { state: "unavailable" }
 
     const userId = this.ctx.id.name
-    const allowed = userId && (await hasPaidComputerAccess(this.env, userId))
+    const allowed = userId && (await hasPaidAccess(this.env, userId))
 
     return allowed ? status : { state: "unavailable" }
   }
@@ -181,7 +181,7 @@ export class RunnerHub extends DurableObject<Env> {
     }
 
     const userId = this.ctx.id.name
-    const allowed = userId && (await hasPaidComputerAccess(this.env, userId))
+    const allowed = userId && (await hasPaidAccess(this.env, userId))
 
     if (!allowed) throw new Error("An active Vex subscription is required.")
 
@@ -647,7 +647,7 @@ export class RunnerHub extends DurableObject<Env> {
 
         if (!userId) return true
 
-        if (managed) return !(await hasPaidComputerAccess(this.env, userId))
+        if (managed) return !(await hasPaidAccess(this.env, userId))
 
         return isDisabled(this.env, userId)
       },

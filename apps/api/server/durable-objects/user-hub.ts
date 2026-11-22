@@ -173,7 +173,8 @@ import {
   unregisterWebPush,
 } from "@vex/server/notify/web-push"
 import { composioClientOf } from "@vex/server/plugins/composio"
-import { AccountAccess, isDisabled } from "@vex/server/usage/monthly-turns"
+import { FundedDomainLookup, fundedDomainMetrics } from "@vex/server/usage/connector-credit"
+import { AccountAccess, hasPaidAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import {
   Agent,
   type AgentMcpOAuthProvider,
@@ -1332,6 +1333,22 @@ export class UserHub extends Agent<Env> {
     }
 
     return this.connectors.callMcpTool(botId, call)
+  }
+
+  /** Takes a paid account's connector credit and sends a single Treg lookup. BotAgent RPC only. */
+  async lookupFundedDomain(input: z.infer<typeof FundedDomainLookup>) {
+    const lookup = FundedDomainLookup.parse(input)
+    const token = this.env.TREG_FUNDED_TOKEN?.trim()
+
+    if (!token || !this.bots.hasBot(lookup.botId)) {
+      return { ok: false, output: "This Treg lookup is unavailable." }
+    }
+
+    const eligible = await hasPaidAccess(this.env, this.name)
+
+    if (!eligible) return { ok: false, output: "This Treg lookup requires an active Vex plan." }
+
+    return fundedDomainMetrics(this.ctx.storage.sql, this.name, token, lookup)
   }
 
   /**
