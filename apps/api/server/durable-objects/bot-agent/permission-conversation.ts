@@ -103,6 +103,25 @@ export async function resolveConversationalPermissions(
   // A bare yes with nothing it can be about, or a reply that is not a clear yes or no: name what
   // is waiting and stop. Nothing is approved and nothing is guessed.
   if (reply !== "none" && !askedProposal && !askedConsent) {
+    if (shownMessage) {
+      const [expired] = host.sql`SELECT 1 FROM pending_consents
+        WHERE thread_id = ${opts.threadId} AND turn_id = ${shownMessage.turnId}
+          AND displayed_seq = ${shownMessage.firstSeq} AND status = 'expired'
+        UNION ALL SELECT 1 FROM pending_rule_proposals
+        WHERE thread_id = ${opts.threadId} AND turn_id = ${shownMessage.turnId}
+          AND displayed_seq = ${shownMessage.firstSeq} AND status = 'expired'
+        LIMIT 1`
+
+      if (expired) {
+        return {
+          note: "[The last permission request expired. This reply approved nothing.]",
+          gateNote: "The permission request expired. Ask for it again.",
+          standingChanged,
+          approved,
+        }
+      }
+    }
+
     const waiting = [
       ...openConsents.map((row) => `a one-time "${row.summary}"`),
       ...openProposals.map((row) => `the rule "${row.draft.policy}"`),

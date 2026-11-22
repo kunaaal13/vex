@@ -308,6 +308,15 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
     assert.ok((await eventsOf(storage, threadId)).every((event) => event.type !== "tool_end"))
   }
 
+  assert.ok(
+    (await eventsOf(storage, expired.threadId)).some(
+      (event) =>
+        event.type === "text" &&
+        event.payload.delta === "The permission request expired. Ask for it again.",
+    ),
+    "the chat did not explain why the expired request could not run",
+  )
+
   assert.deepEqual(
     await storage.exec(
       "SELECT status, args_json FROM pending_consents WHERE id = ?",
