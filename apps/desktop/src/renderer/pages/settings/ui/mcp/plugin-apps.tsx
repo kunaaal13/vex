@@ -17,6 +17,8 @@ import {
 } from "@/shared/ui/settings-panel"
 import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
 
+import { ObsidianPlugin } from "./obsidian-vaults"
+
 const PAGE_SIZE = 24
 const FEATURED = ["gmail", "googlecalendar", "googledrive", "slack", "github", "linear", "notion"]
 const featureOrder = new Map(FEATURED.map((slug, position) => [slug, position]))
@@ -55,14 +57,14 @@ export function PluginApps({ query }: { query: string }) {
     row.label.toLowerCase().includes(text.toLowerCase()),
   )
   const rows = searching ? ((searchReady ? matches.data : undefined) ?? localMatches) : catalog.data
-  const connected: PluginRow[] = []
-  const pending: PluginRow[] = []
+  const yourApps: PluginRow[] = []
   const available: PluginRow[] = []
+  const showObsidian = "obsidian local vault notes markdown".includes(text.toLowerCase())
 
   for (const row of rows ?? []) {
-    if (row.state === "connected") connected.push(row)
-    else if (row.state === "sign-in-started") pending.push(row)
-    else if (row.state !== "unavailable" || searching) available.push(row)
+    if (row.state === "connected" || row.state === "sign-in-started") yourApps.push(row)
+    else if (row.id !== "obsidian" && (row.state !== "unavailable" || searching))
+      available.push(row)
   }
 
   available.sort((a, b) => {
@@ -72,7 +74,7 @@ export function PluginApps({ query }: { query: string }) {
     return rank || a.label.localeCompare(b.label)
   })
 
-  const hasRows = connected.length + pending.length + available.length > 0
+  const hasRows = showObsidian || yourApps.length + available.length > 0
 
   async function remove(row: PluginRow) {
     const confirmed = await alert.confirm({
@@ -89,6 +91,7 @@ export function PluginApps({ query }: { query: string }) {
     return (
       <SettingsRow
         key={row.id}
+        density="compact"
         title={row.label}
         logo={
           <ServiceLogo
@@ -130,17 +133,12 @@ export function PluginApps({ query }: { query: string }) {
 
   return (
     <section aria-label="Apps">
-      {connected.length ? (
-        <SettingsSection title="Connected" count={connected.length}>
-          <SettingsCard>{connected.map(appRow)}</SettingsCard>
+      {yourApps.length ? (
+        <SettingsSection title="Your apps">
+          <SettingsCard>{yourApps.map(appRow)}</SettingsCard>
         </SettingsSection>
       ) : null}
-      {pending.length ? (
-        <SettingsSection title="Waiting for sign-in">
-          <SettingsCard>{pending.map(appRow)}</SettingsCard>
-        </SettingsSection>
-      ) : null}
-      <SettingsSection title={searching ? "Available apps matching your search" : "Available apps"}>
+      <SettingsSection title={searching ? "Apps" : "Browse apps"}>
         {loadError ? (
           <ErrorState
             className="py-2"
@@ -153,7 +151,14 @@ export function PluginApps({ query }: { query: string }) {
             {searching ? "Searching apps…" : "Loading apps…"}
           </LoadingState>
         ) : null}
-        {available.length ? <AvailableApps key={text} rows={available} renderRow={appRow} /> : null}
+        {showObsidian || available.length ? (
+          <AvailableApps
+            key={text}
+            rows={available}
+            showObsidian={showObsidian}
+            renderRow={appRow}
+          />
+        ) : null}
         {!loading && !loadError && !hasRows ? (
           <EmptyState
             className="py-2"
@@ -167,16 +172,21 @@ export function PluginApps({ query }: { query: string }) {
 
 function AvailableApps({
   rows,
+  showObsidian,
   renderRow,
 }: {
   rows: PluginRow[]
+  showObsidian: boolean
   renderRow: (row: PluginRow) => React.ReactNode
 }) {
   const [limit, setLimit] = useState(PAGE_SIZE)
 
   return (
     <>
-      <SettingsCard>{rows.slice(0, limit).map(renderRow)}</SettingsCard>
+      <SettingsCard>
+        {showObsidian ? <ObsidianPlugin /> : null}
+        {rows.slice(0, limit).map(renderRow)}
+      </SettingsCard>
       {rows.length > limit ? (
         <Button
           variant="outline"
