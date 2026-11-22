@@ -595,6 +595,11 @@
   outline-offset: -2px;
 }
 
+/* Route navigation focuses the page heading so assistive technology can announce it. */
+[data-route-view] h1[tabindex="-1"]:focus {
+  outline: none;
+}
+
 /*
  * A field that rings from its shell: the input group's control is borderless and square inside a
  * rounded shell, so its own inset ring is a rectangle a pixel in from the shell's ring. The shell
