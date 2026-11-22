@@ -106,7 +106,9 @@ export interface HubPluginsDependencies {
   /** Null when this deployment has no `COMPOSIO_API_KEY`; no plugin exists then. */
   composio: ComposioClient | null
   origin: string
+  transaction(run: () => void): void
   connectMcpServer(id: string, url: string, fetch: ComposioClient["fetchMcp"]): Promise<void>
+  removeMcpServer(id: string): Promise<void>
   getMcpServers(): { servers: Record<string, HubMcpServer> }
 }
 
@@ -121,6 +123,8 @@ export class HubPlugins {
   private attaching: Promise<ComposioSessionRow | null> | null = null
 
   private creating: Promise<ComposioSessionRow> | null = null
+  private replacing: Promise<ComposioSessionRow> | null = null
+  private lastReplacementAt = 0
 
   /** The row set last read, so a refetching screen does not spend the project key every focus. */
   private rowsCache: { at: number; rows: PluginRow[] } | null = null
@@ -195,11 +199,9 @@ export class HubPlugins {
 
     if (!composio) return []
 
-    const session = await this.sessionOf(composio)
-    const [toolkits] = await Promise.all([
-      composio.toolkits(session.session_id, search),
-      this.attachSession(),
-    ])
+    const toolkits = await this.readCatalog(composio, search)
+
+    await this.attachSession()
     const now = Date.now()
     const pending = new Set(
       this.deps.sql`SELECT toolkit, created_at FROM composio_links`.flatMap((row) => {
@@ -229,6 +231,85 @@ export class HubPlugins {
     })
 
     return pluginSections(rows).flatMap((section) => section.rows)
+  }
+
+  /** A deleted session returns 404. Only the catalog read can retry against its replacement. */
+  private async readCatalog(composio: ComposioClient, search?: string) {
+    const session = await this.sessionOf(composio)
+
+    try {
+      return await composio.toolkits(session.session_id, search)
+    } catch (cause) {
+      if (!(cause instanceof ComposioMissing)) throw cause
+
+      const current = this.storedSession()
+
+      if (current && current.session_id !== session.session_id) {
+        return composio.toolkits(current.session_id, search)
+      }
+
+      if (!this.replacing) {
+        const now = Date.now()
+
+        if (now - this.lastReplacementAt < 60_000) throw cause
+
+        this.lastReplacementAt = now
+        this.replacing = this.replaceSession(composio, session).finally(() => {
+          this.replacing = null
+        })
+      }
+
+      const replacement = await this.replacing
+
+      return composio.toolkits(replacement.session_id, search)
+    }
+  }
+
+  private async replaceSession(composio: ComposioClient, old: ComposioSessionRow) {
+    const attaching = this.attaching
+    const pendingLinks = [...this.pendingLinkStarts]
+    const session = await composio.session(this.deps.userId)
+
+    if (session.session_id === old.session_id) {
+      throw new ComposioRefused("Composio did not replace the missing session.")
+    }
+
+    const attached = await attaching?.catch(() => null)
+    const oldId = attached?.server_id ?? old.server_id
+    const nextId = oldId ? `composio-${crypto.randomUUID()}` : null
+
+    if (oldId) {
+      const server = this.deps.getMcpServers().servers[oldId]
+
+      if (server && server.server_url !== old.mcp_url) {
+        throw new ComposioRefused("The Composio server ID is already in use.")
+      }
+
+      await this.deps.removeMcpServer(oldId)
+    }
+
+    // A new session can see different provider accounts. Old bot grants and in-flight approvals
+    // stay tied to the retired server ID rather than following the new endpoint.
+    this.deps.transaction(() => {
+      this.deps.sql`UPDATE composio_sessions
+        SET session_id = ${session.session_id}, mcp_url = ${session.mcp.url},
+            server_id = ${nextId}, created_at = ${Date.now()}
+        WHERE user_id = ${this.deps.userId} AND session_id = ${old.session_id}`
+      this.deps.sql`DELETE FROM composio_links`
+
+      if (oldId) {
+        this.deps.sql`DELETE FROM bot_mcp_servers WHERE server_id = ${oldId}`
+        this.deps.sql`DELETE FROM bot_mcp_tools_off WHERE server_id = ${oldId}`
+      }
+    })
+
+    for (const [toolkit, intent] of pendingLinks) {
+      if (this.pendingLinkStarts.get(toolkit) === intent) this.pendingLinkStarts.delete(toolkit)
+    }
+
+    this.forgetRows()
+
+    return { session_id: session.session_id, mcp_url: session.mcp.url, server_id: nextId }
   }
 
   /** A Connect Link for one toolkit, kept so the row can show the sign-in as started. */
@@ -385,6 +466,8 @@ export class HubPlugins {
   }
 
   private attachSession(): Promise<ComposioSessionRow | null> {
+    if (this.replacing) return this.replacing.then(() => this.attachSession())
+
     this.attaching ??= this.attach().finally(() => {
       this.attaching = null
     })
@@ -431,6 +514,8 @@ export class HubPlugins {
 
   /** The session row, created once per user and reused for every later turn. */
   private async sessionOf(composio: ComposioClient): Promise<ComposioSessionRow> {
+    if (this.replacing) return this.replacing
+
     const session = this.storedSession()
 
     if (session) return session

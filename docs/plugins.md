@@ -26,7 +26,7 @@ Both halves are the existing MCP path. Nothing about a plugin skips the [permiss
 
 ## The session is stored, not recreated
 
-`composio_sessions` holds one row per user: `session_id`, `mcp_url`, and the SDK's `server_id`. Catalog reads and sign-ins share one in-flight create and reuse the stored session. If Composio invalidates a session, Settings → Plugins shows the failure. A reset is not built yet.
+`composio_sessions` holds one row per user: `session_id`, `mcp_url`, and the SDK's `server_id`. Catalog reads and sign-ins share one in-flight create and reuse the stored session. If Composio reports the session missing, opening or searching Apps creates one replacement and retries the catalog read. Linked accounts that still belong to the user appear in the new catalog. Enable Composio apps again for the bots that need it. Old bot access and pending sign-ins belong to the retired session.
 
 The `server_id` identifies the managed connection. Vex registers a stable id so a bot's opt-in survives reattachment. It marks that row as `plugin` in `listMcpServers` and shows it as **Composio apps** in the bot's opt-in list. The Plugins screen lists the session's apps separately from user-added MCP servers. `disconnectMcpServer` keeps the managed connection and its bot opt-ins intact.
 
