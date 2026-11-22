@@ -86,7 +86,7 @@ import { SetUserMemoryInput, WriteUserMemoryInput } from "@vex/core/memory/schem
 import { PushNotice } from "@vex/core/notify/push-messages"
 import { type NotificationRecord, NotificationSettings } from "@vex/core/notify/schema"
 import { ConnectObsidianVault, type ObsidianVault } from "@vex/core/plugins/obsidian"
-import type { PluginRow } from "@vex/core/plugins/schema"
+import { ConnectAppInput, type PluginRow } from "@vex/core/plugins/schema"
 import {
   CreateProjectInput,
   type DirListing,
@@ -173,7 +173,12 @@ import {
   unregisterWebPush,
 } from "@vex/server/notify/web-push"
 import { composioClientOf } from "@vex/server/plugins/composio"
-import { AccountAccess, isDisabled } from "@vex/server/usage/monthly-turns"
+import {
+  connectorCreditBalance,
+  FundedDomainLookup,
+  fundedDomainMetrics,
+} from "@vex/server/usage/connector-credit"
+import { AccountAccess, hasPaidAccess, isDisabled } from "@vex/server/usage/monthly-turns"
 import {
   Agent,
   type AgentMcpOAuthProvider,
@@ -184,8 +189,8 @@ import {
 import { z } from "zod"
 
 import {
-  SocketSessionHash,
-  agentSessionLive,
+  SocketSessionTarget,
+  authorizeAgentMessage,
   sessionCallable as callable,
   agentSessionReady,
   agentSessionTags,
@@ -238,6 +243,13 @@ export type { AppliedStandingRule } from "./user-hub/standing-rules"
 
 /** Per-user Durable Object facade: validates RPC inputs and composes owner-local workflows. */
 export class UserHub extends Agent<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env)
+
+    // The SDK restores its MCP connections before the host's onStart hook.
+    void ctx.blockConcurrencyWhile(() => this.connectors.sealLegacyBearerTokens())
+  }
+
   private computersInstance: HubComputers | undefined
   private get computers(): HubComputers {
     return (this.computersInstance ??= new HubComputers({
@@ -399,6 +411,7 @@ export class UserHub extends Agent<Env> {
       storage: this.ctx.storage,
       sql: this.sql.bind(this),
       mcp: this.mcp,
+      attachWithFetch: this.attachMcpWithFetch.bind(this),
       addMcpServer: this.addMcpServer.bind(this),
       removeMcpServer: (...args) => this.removeMcpServer(...args),
       getMcpServers: () => this.connectorMcpServers(),
@@ -418,30 +431,37 @@ export class UserHub extends Agent<Env> {
       sql: this.sql.bind(this),
       composio: composioClientOf(this.env),
       origin: this.env.VEX_ORIGIN,
+      transaction: (run) => this.ctx.storage.transactionSync(run),
       connectMcpServer: async (id, url, fetch) => {
-        // The hub owns this server's durable identity. The SDK's in-memory connect path
-        // keeps its credential and transport out of the SDK registry and restore workflow.
-        try {
-          await this.mcp.connect(url, {
-            reconnect: { id },
-            transport: { type: "streamable-http", fetch },
-          })
-
-          if (this.mcp.mcpConnections[id]?.connectionState === "ready") return
-        } catch {
-          // The SDK may include part of a remote response in its error.
+        if (!(await this.attachMcpWithFetch(id, url, fetch))) {
+          throw new Error("Could not connect to Composio's plugin server.")
         }
-
-        if (this.mcp.mcpConnections[id]) {
-          await this.mcp.closeConnection(id).catch(() => {
-            // Shutdown can also report provider error text.
-          })
-        }
-
-        throw new Error("Could not connect to Composio's plugin server.")
       },
+      removeMcpServer: (id) => this.removeMcpServer(id),
       getMcpServers: () => this.connectorMcpServers(),
     }))
+  }
+
+  /** The hub's sealed connections supply their own fetch for each SDK attachment. */
+  private async attachMcpWithFetch(
+    id: string,
+    url: string,
+    fetch: (url: string | URL, init?: RequestInit) => Promise<Response>,
+  ): Promise<boolean> {
+    try {
+      await this.mcp.connect(url, {
+        reconnect: { id },
+        transport: { type: "streamable-http", fetch },
+      })
+
+      if (this.mcp.mcpConnections[id]?.connectionState === "ready") return true
+    } catch {
+      // The SDK may include part of a remote response in its error.
+    }
+
+    if (this.mcp.mcpConnections[id]) await this.mcp.closeConnection(id).catch(() => {})
+
+    return false
   }
 
   private connectorMcpServers(): ReturnType<Agent<Env>["getMcpServers"]> {
@@ -622,13 +642,14 @@ export class UserHub extends Agent<Env> {
       return
     }
 
-    const signedIn = await agentSessionLive(this.env, this.name, this.ctx.getTags(socket))
+    const signedIn = await authorizeAgentMessage(
+      this.env,
+      this.name,
+      socket,
+      this.ctx.getTags(socket),
+    )
 
-    if (!signedIn) {
-      socket.close(1008, "Session ended")
-
-      return
-    }
+    if (!signedIn) return
 
     await this.lifecycle.webSocketMessage(socket, message)
   }
@@ -639,10 +660,10 @@ export class UserHub extends Agent<Env> {
   }
 
   /** Closes open account sockets after a session ended; running work continues. */
-  async disconnectSessions(input?: string): Promise<void> {
-    const tokenHash = SocketSessionHash.parse(input)
+  async disconnectSessions(input?: SocketSessionTarget): Promise<void> {
+    const target = SocketSessionTarget.parse(input)
 
-    return this.account.disconnectSessions(tokenHash)
+    return this.account.disconnectSessions(target)
   }
 
   override onStart(): void {
@@ -1244,7 +1265,9 @@ export class UserHub extends Agent<Env> {
   }
 
   @callable()
-  listMcpServers(): McpServerSummary[] {
+  async listMcpServers(): Promise<McpServerSummary[]> {
+    await this.connectors.attachComposioKey()
+
     return this.connectors.listMcpServers()
   }
 
@@ -1258,6 +1281,31 @@ export class UserHub extends Agent<Env> {
     const { search } = ListPluginsInputSchema.parse(input)
 
     return this.plugins.rows(search)
+  }
+
+  /** Reads this user's current app and confirms the bot still has its managed server. DO RPC only. */
+  async pluginForBot(input: { botId: number; toolkit: string }) {
+    const { botId, toolkit } = ConnectAppInput.extend({ botId: z.int().positive() }).parse(input)
+    const serverId = this.plugins.serverId()
+
+    if (
+      !this.plugins.configured ||
+      !serverId ||
+      !this.connectors.serverIdsOf(botId).includes(serverId)
+    )
+      return null
+
+    const rows = await this.plugins.rows(toolkit)
+    const row = rows.find((entry) => entry.id === toolkit)
+
+    if (
+      !row ||
+      this.plugins.serverId() !== serverId ||
+      !this.connectors.serverIdsOf(botId).includes(serverId)
+    )
+      return null
+
+    return { serverId, row }
   }
 
   /** Starts a sign-in for one plugin and returns the hosted page to open. */
@@ -1332,6 +1380,33 @@ export class UserHub extends Agent<Env> {
     }
 
     return this.connectors.callMcpTool(botId, call)
+  }
+
+  /** Reads credit for this account when the deployment can offer paid Treg lookups. */
+  async includedConnectorCredit() {
+    if (!this.env.TREG_FUNDED_TOKEN?.trim()) return null
+
+    const eligible = await hasPaidAccess(this.env, this.name)
+
+    if (!eligible) return null
+
+    return connectorCreditBalance(this.ctx.storage.sql)
+  }
+
+  /** Takes a paid account's connector credit and sends a single Treg lookup. BotAgent RPC only. */
+  async lookupFundedDomain(input: z.infer<typeof FundedDomainLookup>) {
+    const lookup = FundedDomainLookup.parse(input)
+    const token = this.env.TREG_FUNDED_TOKEN?.trim()
+
+    if (!token || !this.bots.hasBot(lookup.botId)) {
+      return { ok: false, output: "This Treg lookup is unavailable." }
+    }
+
+    const eligible = await hasPaidAccess(this.env, this.name)
+
+    if (!eligible) return { ok: false, output: "This Treg lookup requires an active Vex plan." }
+
+    return fundedDomainMetrics(this.ctx.storage.sql, this.name, token, lookup)
   }
 
   /**

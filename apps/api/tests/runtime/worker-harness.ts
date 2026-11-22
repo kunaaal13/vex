@@ -8,6 +8,7 @@ import {
   Response as RuntimeResponse,
 } from "miniflare"
 
+import type { ManagedRunnerRelease } from "../../server/durable-objects/runner-hub/managed-instabox"
 import { buildWorker } from "./build"
 
 /** Synthetic, test-only account configuration; no inherited environment or service secrets. */
@@ -28,6 +29,8 @@ interface BuyerProviders {
   tinyfishKey?: string
   exaKey?: string
   instaboxKey?: string
+  managedRunnerRelease?: ManagedRunnerRelease
+  fundedTregToken?: string
   /** Full source for the local model Worker when a fixture must emit tool calls. */
   modelScript?: string
   respond(request: RuntimeRequest): Promise<RuntimeResponse | null>
@@ -147,9 +150,17 @@ export async function startWorker(
 
   if (buyer?.exaKey) providers.EXA_API_KEY = { type: "text", value: buyer.exaKey }
 
+  if (buyer?.fundedTregToken) {
+    providers.TREG_FUNDED_TOKEN = { type: "text", value: buyer.fundedTregToken }
+  }
+
   if (buyer?.instaboxKey) {
     providers.INSTABOX_API_KEY = { type: "text", value: buyer.instaboxKey }
     providers.VEX_MANAGED_COMPUTERS_ENABLED = { type: "text", value: "true" }
+  }
+
+  if (buyer?.managedRunnerRelease) {
+    providers.VEX_MANAGED_RUNNER_RELEASE = { type: "json", value: buyer.managedRunnerRelease }
   }
 
   if (webPush) {
@@ -172,7 +183,7 @@ export async function startWorker(
   }
 
   const flags = ["nodejs_compat", "global_fetch_strictly_public"]
-  const modelWorkers: NonNullable<MiniflareOptions["workers"]> = []
+  const fixtureWorkers: NonNullable<MiniflareOptions["workers"]> = []
 
   if (buyer) {
     providers.WHOP_WORKOS_INVITER_ID = { type: "text", value: "user_fixture_billing_issuer" }
@@ -181,7 +192,7 @@ export async function startWorker(
     // The model fixture is a service binding, so it receives the turn's signal by RPC.
     flags.push("enable_abortsignal_rpc")
 
-    modelWorkers.push({
+    fixtureWorkers.push({
       config: {
         name: "buyer-model",
         compatibilityDate: "2026-11-04",
@@ -203,6 +214,30 @@ export async function startWorker(
                 }`,
             },
           },
+        },
+      },
+    })
+  }
+
+  if (buyer?.fundedTregToken) {
+    fixtureWorkers.push({
+      config: {
+        name: "connector-credit-fixture",
+        compatibilityDate: "2026-11-04",
+        manifest: {
+          mainModule: "index.js",
+          modules: {
+            "index.js": {
+              type: "esm",
+              contents: `export default { async fetch(request, env) {
+                const userId = new URL(request.url).pathname.slice(1)
+                return Response.json(await env.USER_HUB.getByName(userId).lookupFundedDomain(await request.json()))
+              } }`,
+            },
+          },
+        },
+        env: {
+          USER_HUB: { type: "durable-object", worker: FIXTURE.worker, exportName: "UserHub" },
         },
       },
     })
@@ -368,7 +403,7 @@ export async function startWorker(
           },
         },
       },
-      ...modelWorkers,
+      ...fixtureWorkers,
     ],
   })
 

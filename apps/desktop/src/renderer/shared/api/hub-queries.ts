@@ -34,6 +34,20 @@ export const hubQueries = {
       refetchInterval: (query) =>
         query.state.data?.some((row) => row.state === "sign-in-started") ? 10_000 : false,
     }),
+  connectorCredit: (userId: string) =>
+    queryOptions({
+      queryKey: hubKeys.resource(userId, "connectorCredit"),
+      queryFn: async ({ signal }) => {
+        const response = await api.v1.plugins.credit.$get({}, { init: { signal } })
+
+        // Desktop builds can connect to Workers from before this read existed.
+        if (response.status === 404) return null
+
+        return readJson(Promise.resolve(response))
+      },
+      staleTime: 0,
+      refetchInterval: (query) => (query.state.data ? 30_000 : false),
+    }),
   /**
    * The apps Composio matches to `query`. Asked of the service rather than filtered from the rows
    * the screen already has, because Composio publishes far more apps than one read returns.

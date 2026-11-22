@@ -2,6 +2,7 @@
 // stores sealed with the user's key like every other secret.
 
 import type { OAuthClientInformationContext, StoredOAuthTokens } from "@modelcontextprotocol/client"
+import { isRemoteMcpUrl } from "@vex/core/connectors/mcp/schema"
 import { isObject } from "@vex/core/utils/guards"
 import { DurableObjectOAuthClientProvider } from "agents/mcp/do-oauth-client-provider"
 import { z } from "zod"
@@ -12,6 +13,8 @@ import { openWithAny, type Sealed, seal } from "../../vault/sealing"
 export interface McpOAuthDeps {
   /** Keys that may open a sealed token, current first. */
   keys: () => Promise<CryptoKey[]>
+  /** Manually entered tokens use a fixed client slot and never start OAuth. */
+  bearerOnly?: boolean
 }
 
 /** Tokens as the SDK stores them, parsed back out of the seal. */
@@ -129,6 +132,28 @@ export class SealedMcpOAuthProvider extends DurableObjectOAuthClientProvider {
   ) {
     super(storage, clientName, redirectUrl)
     this.deps = deps
+
+    if (deps.bearerOnly) this.clientId = "vex-bearer"
+  }
+
+  override get clientMetadata() {
+    if (this.deps.bearerOnly) throw new Error("The MCP server rejected its bearer token.")
+
+    return super.clientMetadata
+  }
+
+  /** Prevents discovery from sending the browser to an unsafe sign-in page. */
+  override async redirectToAuthorization(url: URL): Promise<void> {
+    if (!isRemoteMcpUrl(url.href)) {
+      throw new Error("The MCP sign-in URL must use HTTPS without a username or password.")
+    }
+
+    await super.redirectToAuthorization(url)
+  }
+
+  /** Reads the current slot without opening its credential. */
+  hasStoredTokens(): boolean {
+    return this.storage.kv.get(this.tokenKey(this.clientId)) !== undefined
   }
 
   override async tokens(

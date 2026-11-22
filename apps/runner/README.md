@@ -109,7 +109,9 @@ can select the same runner in their engine settings. Provisioning requires the W
 `INSTABOX_API_KEY`, with `machines:read`, `machines:write` and `machines:delete` in a dedicated Vex
 workspace. `machines:write` covers runner setup over exec. Set `VEX_MANAGED_COMPUTERS_ENABLED=true`
 after verifying the customer-facing right to use that workspace and testing the lifecycle with a
-separate staging workspace key.
+separate staging workspace key. The protected release supplies the installer digest and the
+independent runner signing key. Setup checks the installer and verifies the signed release before
+pairing the computer.
 
 Setup creates a private 2-vCPU, 4-GiB Linux VM on demand. InstaBox assigns 20 GiB at creation for
 this size and suspends after five idle minutes. A turn can hold a lease for up to 60 minutes and

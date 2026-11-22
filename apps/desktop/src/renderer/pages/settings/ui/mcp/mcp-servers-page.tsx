@@ -1,7 +1,18 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { FEATURED_MCP_SERVERS } from "@vex/core/connectors/mcp/directory"
-import type { ConnectMcpServerInput, McpDirectoryEntry } from "@vex/core/connectors/mcp/schema"
+import {
+  COMPOSIO_CONNECT_NAME,
+  COMPOSIO_CONNECT_URL,
+  EXECUTOR_MCP_URL,
+  FEATURED_MCP_SERVERS,
+  TREG_MCP_URL,
+} from "@vex/core/connectors/mcp/directory"
+import type {
+  ConnectMcpServerInput,
+  McpDirectoryEntry,
+  McpServerSummary,
+} from "@vex/core/connectors/mcp/schema"
+import { nativeConnectorOf } from "@vex/core/connectors/native/catalog"
 import { useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
@@ -11,31 +22,44 @@ import { Button } from "@/shared/ui/button"
 import { Plus, Search } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { PageHeader } from "@/shared/ui/page-header"
+import { SettingsCard, SettingsRow } from "@/shared/ui/settings-panel"
 import { ErrorState, LoadingState } from "@/shared/ui/state-view"
 
 import { ConnectedList } from "./connected-list"
 import { type CustomDraft, CustomServerDialog } from "./custom-server-dialog"
 import { Directory } from "./directory"
-import { ObsidianSection } from "./obsidian-vaults"
 import { PluginApps } from "./plugin-apps"
 
+const creditDate = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+})
+const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
+
 /** Apps and custom connectors have distinct browsing and connection flows. */
-export function McpServersPage({ tab }: { tab: "apps" | "connectors" }) {
-  const [query, setQuery] = useState("")
+export function McpServersPage({
+  tab,
+  initialSearch,
+}: {
+  tab: "apps" | "connectors"
+  initialSearch: string
+}) {
+  const [query, setQuery] = useState(initialSearch)
   const text = query.trim()
   const searching = text !== ""
 
   return (
     <>
-      <PageHeader title="Plugins" description="Connect apps and tools your bots can use." />
-      <nav aria-label="Plugin sections" className="mb-5 flex gap-2">
+      <PageHeader title="Plugins" spaceAfter="grid" />
+      <nav aria-label="Plugin sections" className="mb-4 flex flex-wrap items-center gap-1">
         <Button
           variant={tab === "apps" ? "default" : "ghost"}
           size="sm"
           render={
             <Link
               to="/settings/mcp"
-              search={{}}
+              search={(current) => ({ toolkit: current.toolkit })}
               aria-current={tab === "apps" ? "page" : undefined}
             />
           }
@@ -48,32 +72,72 @@ export function McpServersPage({ tab }: { tab: "apps" | "connectors" }) {
           render={
             <Link
               to="/settings/mcp"
-              search={{ tab: "connectors" }}
+              search={(current) => ({ tab: "connectors", toolkit: current.toolkit })}
               aria-current={tab === "connectors" ? "page" : undefined}
             />
           }
         >
           Connectors
         </Button>
+        <div className="relative mt-2 w-full sm:ms-auto sm:mt-0 sm:max-w-xs">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            type="search"
+            aria-label="Search plugins"
+            placeholder="Search plugins"
+            className="pl-9"
+            value={query}
+            maxLength={64}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+          />
+        </div>
       </nav>
-      <div className="relative mb-5">
-        <Search
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          type="search"
-          aria-label="Search apps and connectors"
-          placeholder="Search apps and connectors"
-          className="pl-9"
-          value={query}
-          maxLength={64}
-          onChange={(event) => setQuery(event.currentTarget.value)}
-        />
-      </div>
+      {!searching ? <ConnectorCredit /> : null}
       {tab === "apps" || searching ? <PluginApps query={text} /> : null}
       {tab === "connectors" || searching ? <Connectors query={text} /> : null}
     </>
+  )
+}
+
+function ConnectorCredit() {
+  const { userId } = useHubActions()
+  const balance = useQuery(hubQueries.connectorCredit(userId))
+
+  if (!balance.data) {
+    if (!balance.isError) return null
+
+    return (
+      <ErrorState
+        message="Couldn't load included connector credit."
+        onRetry={() => void balance.refetch()}
+        retrying={balance.isFetching}
+      />
+    )
+  }
+
+  const credit = balance.data
+  const centsLeft = Math.floor(credit.remainingMicrodollars / 10_000)
+  const remaining = dollars.format(centsLeft / 100)
+  const limit = dollars.format(credit.limitMicrodollars / 1_000_000)
+  const description = credit.paused
+    ? "A provider charge needs review."
+    : `For eligible Treg lookups. Resets ${creditDate.format(credit.resetsAt)} (UTC).`
+
+  return (
+    <SettingsCard className="mb-5">
+      <SettingsRow
+        title="Included connector credit"
+        description={description}
+        control={
+          <span className="text-sm tabular-nums">
+            {credit.paused ? "Paused" : `${remaining} of ${limit} left`}
+          </span>
+        }
+      />
+    </SettingsCard>
   )
 }
 
@@ -100,7 +164,6 @@ function Connectors({ query }: { query: string }) {
 
     return label.toLowerCase().includes(needle)
   })
-  const showObsidian = "obsidian local vault notes markdown".includes(needle)
 
   async function connect(input: ConnectMcpServerInput) {
     const server = await actions.connectMcpServer(input)
@@ -109,7 +172,33 @@ function Connectors({ query }: { query: string }) {
     if (server.authUrl) window.location.assign(server.authUrl)
   }
 
+  function signIn(server: McpServerSummary) {
+    if (nativeConnectorOf(server.url) && server.authUrl) {
+      window.location.assign(server.authUrl)
+
+      return
+    }
+
+    connection.mutate({ name: server.name, url: server.url })
+  }
+
   async function onPick(entry: McpDirectoryEntry) {
+    if (entry.url === COMPOSIO_CONNECT_URL) {
+      setDraft({ name: COMPOSIO_CONNECT_NAME, url: entry.url, workspace: "composio" })
+
+      return
+    }
+
+    if (entry.url === TREG_MCP_URL || entry.url === EXECUTOR_MCP_URL) {
+      setDraft({
+        name: entry.id,
+        url: entry.url,
+        workspace: entry.url === TREG_MCP_URL ? "treg" : "executor",
+      })
+
+      return
+    }
+
     if (entry.auth === "token") {
       const tokenDraft: NonNullable<CustomDraft> = { name: entry.id, url: entry.url }
 
@@ -133,19 +222,32 @@ function Connectors({ query }: { query: string }) {
         />
       ) : null}
       {servers.isPending ? <LoadingState>Loading connectors…</LoadingState> : null}
-      {!query || visible.length > 0 ? (
+      {visible.length > 0 ? (
         <ConnectedList
-          servers={servers.data ? visible : null}
+          servers={visible}
+          onSignIn={signIn}
+          signingIn={busyId}
           onRemove={actions.disconnectMcpServer}
         />
       ) : null}
-      {showObsidian ? <ObsidianSection /> : null}
-      <Directory query={query} connectedUrls={connectedUrls} busyId={busyId} onPick={onPick} />
-      {!query ? (
-        <Button variant="outline" className="mt-4" onClick={() => setDraft({ name: "", url: "" })}>
-          <Plus aria-hidden="true" /> Add custom connector
-        </Button>
-      ) : null}
+      <Directory
+        query={query}
+        connectedUrls={connectedUrls}
+        busyId={busyId}
+        onPick={onPick}
+        action={
+          !query ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Add custom connector"
+              onClick={() => setDraft({ name: "", url: "" })}
+            >
+              <Plus aria-hidden="true" /> Add custom
+            </Button>
+          ) : null
+        }
+      />
       <CustomServerDialog
         key={draft ? `${draft.name}:${draft.url}` : "closed"}
         draft={draft}

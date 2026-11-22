@@ -418,6 +418,26 @@ export function messageBotTool(others: readonly { name: string; role: string }[]
   }
 }
 
+/** The maximum reserved for one single-target Moz lookup, in millionths of a dollar. */
+export const TREG_DOMAIN_MAX_MICRO = 10_000
+
+/** A public-domain lookup covered by the subscriber's included connector credit. */
+export const TREG_DOMAIN_METRICS: ToolDef = {
+  name: "treg_domain_metrics",
+  description:
+    "Look up Moz domain authority and spam score for one public domain. Uses up to $0.01 of the account’s included connector credit.",
+  inputSchema: {
+    type: "object",
+    properties: { domain: { type: "string", description: "Public domain such as example.com" } },
+    required: ["domain"],
+    additionalProperties: false,
+  },
+  effect: "write",
+  actionClass: "web",
+  defaultMode: "ask",
+  origin: { kind: "builtin" },
+}
+
 /**
  * The tools a saved rule can be bound to: the always-offered built-ins plus the library, memory
  * and skill tools a turn adds beside them. A person writes rules about these; a rule the gate
@@ -425,6 +445,7 @@ export function messageBotTool(others: readonly { name: string; role: string }[]
  */
 export const RULE_TOOLS: readonly ToolDef[] = [
   ...BUILTIN_TOOLS,
+  TREG_DOMAIN_METRICS,
   HISTORY_SEARCH,
   HISTORY_READ,
   SKILL_READ,

@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, Outlet } from "@tanstack/react-router"
 import type { Bot, UpdateBotInput } from "@vex/core/bots/schema"
 import { CreateBotInput } from "@vex/core/bots/schema"
-import { cn } from "cn"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 
 import { updateCachedBot } from "@/entities/bot"
@@ -14,18 +13,16 @@ import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
-import { useEventListener } from "@/shared/hooks/use-event-listener"
 import { useUnsavedChanges } from "@/shared/hooks/use-unsaved-changes"
-import { BOT_SETTINGS_SECTIONS } from "@/shared/lib/bot-settings-sections"
 import { resetIfUnchanged, sameValues } from "@/shared/lib/form-reset"
 import { useAlert } from "@/shared/ui/alert"
 import { BotAvatar } from "@/shared/ui/bot-avatar"
 import { Button } from "@/shared/ui/button"
-import { IconButton } from "@/shared/ui/icon-button"
-import { ArrowLeft, Pause, Trash2 } from "@/shared/ui/icons"
+import { ArrowLeft, PanelLeft, Pause, Trash2 } from "@/shared/ui/icons"
 import { PageBody } from "@/shared/ui/page-body"
 import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
 import { SettingsCard, SettingsRow, SettingsSection } from "@/shared/ui/settings-panel"
+import { useSidebar } from "@/shared/ui/sidebar"
 import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
 import { Switch } from "@/shared/ui/switch"
 
@@ -55,7 +52,7 @@ type SectionWidth = "form" | "list"
 /**
  * One bot's settings: the page's one `<main>` scroller. The open section draws its own column,
  * since a form section and a list section differ in width; the loading, failed and missing states
- * draw theirs here. The app sidebar lists the sections; phones get them as a strip in the column.
+ * draw theirs here. The phone header opens the same section list as the app sidebar.
  */
 export function BotSettingsLayout({ botId }: { botId: number }) {
   const { userId } = useHubActions()
@@ -63,15 +60,18 @@ export function BotSettingsLayout({ botId }: { botId: number }) {
   const bot = bots.data?.find((candidate) => candidate.id === botId) ?? null
 
   return (
-    <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <BotSettingsBody
-        bot={bot}
-        loaded={Boolean(bots.data)}
-        failed={bots.isError}
-        retrying={bots.isFetching}
-        onRetry={() => void bots.refetch()}
-      />
-    </main>
+    <>
+      {bot ? <PhoneBotSettingsHeader bot={bot} /> : null}
+      <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <BotSettingsBody
+          bot={bot}
+          loaded={Boolean(bots.data)}
+          failed={bots.isError}
+          retrying={bots.isFetching}
+          onRetry={() => void bots.refetch()}
+        />
+      </main>
+    </>
   )
 }
 
@@ -121,82 +121,32 @@ function BotSettingsBody({
   )
 }
 
-/** Whether a sideways list has items past its trailing edge. */
-function hasMoreAfter(list: HTMLElement): boolean {
-  return list.scrollLeft + list.clientWidth < list.scrollWidth - 1
-}
-
-/**
- * The phone's section strip: the bot, a way back to its chat, and its sections as pills. The
- * strip scrolls sideways; a fade on the trailing edge says more sections sit past it, and goes
- * once the last one is in view.
- */
-function MobileSectionStrip({ bot }: { bot: Bot }) {
-  const scroller = useRef<HTMLUListElement>(null)
-  const [more, setMore] = useState(false)
-
-  useEventListener(
-    "resize",
-    () => {
-      if (scroller.current) setMore(hasMoreAfter(scroller.current))
-    },
-    { target: window },
-  )
-
-  // Opening on a section past the edge scrolls it into view, then measures what is left.
-  useEffect(() => {
-    const list = scroller.current
-
-    if (!list) return
-
-    const active = list.querySelector<HTMLElement>("[aria-current='page']")
-
-    if (active) {
-      const left = active.offsetLeft - list.scrollLeft
-      const fits = left >= 0 && left + active.offsetWidth <= list.clientWidth
-
-      if (!fits) list.scrollLeft = active.offsetLeft - (list.clientWidth - active.offsetWidth) / 2
-    }
-
-    setMore(hasMoreAfter(list))
-  }, [])
+function PhoneBotSettingsHeader({ bot }: { bot: Bot }) {
+  const { openMobile, setOpenMobile } = useSidebar()
 
   return (
-    <nav aria-label={`${bot.name} settings`} className="mb-6 md:hidden">
-      <div className="mb-3 flex items-center gap-3">
-        <IconButton
-          label={`Back to ${bot.name}`}
-          render={<Link to="/bots/$botId" params={{ botId: bot.id }} />}
-        >
-          <ArrowLeft />
-        </IconButton>
-        <BotAvatar avatar={bot.avatar} size={28} />
-        <p className="truncate text-md font-medium">{bot.name}</p>
-      </div>
-      <ul
-        ref={scroller}
-        onScroll={(event) => setMore(hasMoreAfter(event.currentTarget))}
-        className={cn(
-          "-mx-4 flex [scrollbar-width:none] items-center gap-1.5 overflow-x-auto px-4 [&::-webkit-scrollbar]:hidden",
-          more ? "mask-[linear-gradient(to_right,#000_85%,transparent)]" : null,
-        )}
+    <div className="flex h-11 shrink-0 items-center gap-1 border-b border-app-surface-divider px-2 md:hidden">
+      <Button
+        variant="ghost"
+        className="h-11 min-w-0 justify-start px-2"
+        render={
+          <Link to="/bots/$botId" params={{ botId: bot.id }} aria-label={`Back to ${bot.name}`} />
+        }
       >
-        {BOT_SETTINGS_SECTIONS.map(({ to, label }) => (
-          <li key={to} className="shrink-0">
-            <Link
-              to={to}
-              params={{ botId: bot.id }}
-              activeOptions={{ exact: true }}
-              className="group inline-flex h-11 items-center rounded-full outline-none focus-visible:focus-ring-inset"
-            >
-              <span className="inline-flex h-8 items-center rounded-full border border-border px-3.5 text-md whitespace-nowrap text-muted-foreground transition-colors group-hover:bg-hover group-hover:text-foreground group-aria-[current=page]:border-control-edge group-aria-[current=page]:bg-selected group-aria-[current=page]:font-medium group-aria-[current=page]:text-foreground">
-                {label}
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </nav>
+        <ArrowLeft aria-hidden="true" />
+        <span className="truncate">{bot.name}</span>
+      </Button>
+      <Button
+        variant="ghost"
+        className="ms-auto h-11 shrink-0"
+        aria-haspopup="dialog"
+        aria-expanded={openMobile}
+        onClick={() => setOpenMobile(true)}
+      >
+        <PanelLeft aria-hidden="true" />
+        Settings menu
+      </Button>
+    </div>
   )
 }
 
@@ -225,7 +175,6 @@ function Section({
 
   return (
     <PageBody width={width}>
-      <MobileSectionStrip bot={bot} />
       <section aria-label={title}>
         <PageHeader
           title={title}
@@ -266,12 +215,7 @@ export function BotProfilePage({ botId }: { botId: number }) {
 
 export function BotEnginePage({ botId }: { botId: number }) {
   return (
-    <Section
-      botId={botId}
-      title="Engine"
-      description="Choose the model this bot uses."
-      width="form"
-    >
+    <Section botId={botId} title="Model" description="Choose the model this bot uses." width="form">
       {(bot) => <EnginePicker key={bot.id} bot={bot} />}
     </Section>
   )

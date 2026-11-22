@@ -56,6 +56,7 @@ import type { MemoryHistoryInput, RestoreMemoryInput } from "@vex/core/memory/hi
 import { type MemoryRevision } from "@vex/core/memory/history-schema"
 import type { DeleteMemoryInput, MemoryPathInput, WriteMemoryInput } from "@vex/core/memory/schema"
 import { type MemoryFileSummary } from "@vex/core/memory/schema"
+import type { ConnectAppBlock } from "@vex/core/plugins/schema"
 import type {
   ChatEnvironment,
   ChatGitInput,
@@ -96,8 +97,8 @@ import { Agent, type Connection, type ConnectionContext } from "agents"
 
 import { closeSessionSockets } from "../transport/agent-sockets"
 import {
-  SocketSessionHash,
-  agentSessionLive,
+  SocketSessionTarget,
+  authorizeAgentMessage,
   sessionCallable as callable,
   agentSessionReady,
   agentSessionTags,
@@ -296,22 +297,24 @@ export class BotAgent extends Agent<Env> {
       return
     }
 
-    const signedIn = await agentSessionLive(this.env, owner.userId, this.ctx.getTags(socket))
+    const signedIn = await authorizeAgentMessage(
+      this.env,
+      owner.userId,
+      socket,
+      this.ctx.getTags(socket),
+    )
 
-    if (!signedIn) {
-      socket.close(1008, "Session ended")
-
-      return
-    }
+    if (!signedIn) return
 
     await this.lifecycle.webSocketMessage(socket, message)
   }
 
   /** Closes this bot's sockets after their session ended; running turns continue. */
-  disconnectSessions(input?: string): void {
-    const tokenHash = SocketSessionHash.parse(input)
+  async disconnectSessions(input: SocketSessionTarget): Promise<void> {
+    const target = SocketSessionTarget.parse(input)
+    const owner = parseBotAgentName(this.name)
 
-    closeAgentSessions(this.getConnections(), tokenHash)
+    if (owner) await closeAgentSessions(this.env, owner.userId, this.getConnections(), target)
   }
 
   /** Closes sockets and stops running turns when the user's account is disabled. */
@@ -986,7 +989,7 @@ export class BotAgent extends Agent<Env> {
 
   /** Settles an open approval card. `always` also saves an allow rule for the tool's action class. */
   @callable()
-  answer(input: AnswerInput): void {
+  async answer(input: AnswerInput): Promise<ConnectAppBlock | void> {
     return answer(this.host, input)
   }
 

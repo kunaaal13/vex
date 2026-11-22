@@ -49,8 +49,34 @@ const Lease = z.object({
 })
 const AppOrigin = z.string().regex(/^https:\/\/[A-Za-z0-9.-]+(?::[0-9]+)?$/)
 
-const BOOTSTRAP = `set -eu
+/** Public trust and installer digest from a verified managed runner release. */
+export const ManagedRunnerRelease = z.object({
+  installerSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  publicKey: z
+    .string()
+    .max(256)
+    .regex(/^-----BEGIN PUBLIC KEY-----\r?\n[\s\S]+\r?\n-----END PUBLIC KEY-----\r?\n?$/),
+  minimumSequence: z.int().positive(),
+})
+
+/** The validated release configuration used when pairing a managed machine. */
+export type ManagedRunnerRelease = z.infer<typeof ManagedRunnerRelease>
+
+const BOOTSTRAP = `set +x
+set -eu
 umask 077
+installer=$(mktemp)
+trust=''
+trap 'rm -f -- "$installer" "$trust"' EXIT
+curl --disable --proto '=https' -fsS --connect-timeout 10 --max-time 20 --max-filesize 100000 "$1/runner/install.sh" -o "$installer"
+printf '%s  %s\\n' "$2" "$installer" | sha256sum --check --status
+
+runner_home="$HOME/.vex/runner"
+install -d -m 700 -- "$runner_home"
+trust=$(mktemp "$runner_home/.release-trust.XXXXXXXX")
+printf '%s\\n' "$3" > "$trust"
+mv -fT -- "$trust" "$runner_home/release-trust.json"
+
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
 if ! loginctl enable-linger "$(id -un)" >/dev/null 2>&1; then
@@ -60,10 +86,7 @@ for attempt in 1 2 3 4 5; do
   if systemctl --user show-environment >/dev/null 2>&1; then break; fi
   sleep 1
 done
-installer=$(mktemp)
-trap 'rm -f -- "$installer"' EXIT
-curl --proto '=https' -fsS --connect-timeout 10 --max-time 20 --max-filesize 100000 "$1/runner/install.sh" -o "$installer"
-bash "$installer" "$1" --pair-stdin
+bash "$installer" "$1" --require-signed --pair-stdin
 `
 
 /** The Vex-facing state of a machine in the platform workspace. */
@@ -139,10 +162,16 @@ export class ManagedInstaBox {
     return result.data
   }
 
-  /** Installs the runner under a temporary activity lease and passes its pairing token on stdin. */
-  async bootstrap(machineId: string, origin: string, pairToken: string): Promise<void> {
+  /** Installs a verified runner under a temporary lease and passes its pairing token on stdin. */
+  async bootstrap(
+    machineId: string,
+    origin: string,
+    release: ManagedRunnerRelease,
+    pairToken: string,
+  ): Promise<void> {
     const id = MachineId.parse(machineId)
     const appOrigin = AppOrigin.parse(origin)
+    const { installerSha256, ...trust } = release
     const leaseId = crypto.randomUUID()
     const leasePath = `/v1/machines/${id}/activity-leases/${leaseId}`
 
@@ -161,7 +190,7 @@ export class ManagedInstaBox {
         method: "POST",
         signal: AbortSignal.timeout((INSTALL_SECONDS + 15) * 1000),
         body: JSON.stringify({
-          argv: ["bash", "-c", BOOTSTRAP, "--", appOrigin],
+          argv: ["bash", "-c", BOOTSTRAP, "--", appOrigin, installerSha256, JSON.stringify(trust)],
           stdin: `${pairToken}\n`,
           timeoutSeconds: INSTALL_SECONDS,
         }),

@@ -12,14 +12,13 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
 import { ExpandableText } from "@/shared/ui/expandable-text"
-import { LogIn, MoreHorizontal, Unplug } from "@/shared/ui/icons"
+import { MoreHorizontal, Unplug } from "@/shared/ui/icons"
 import {
   SettingsCard,
   SettingsRow,
   SettingsSection,
   SettingsStatus,
 } from "@/shared/ui/settings-panel"
-import { EmptyState } from "@/shared/ui/state-view"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
 const STATE_TEXT = new Map([
@@ -37,21 +36,16 @@ const STATE_TONE = new Map<string, "success" | "warning" | "muted">([
   ["failed", "warning"],
 ])
 
-/** A ready server's status, with its tool count. */
-function stateLabel(server: McpServerSummary): string {
-  const label = STATE_TEXT.get(server.state) ?? server.state
-
-  if (server.state !== "ready") return label
-
-  return `${label} · ${server.toolCount} tool${server.toolCount === 1 ? "" : "s"}`
-}
-
 /** The user's connected servers, each with its state, sign-in and disconnect. */
 export function ConnectedList({
   servers,
+  onSignIn,
+  signingIn,
   onRemove,
 }: {
-  servers: McpServerSummary[] | null
+  servers: McpServerSummary[]
+  onSignIn: (server: McpServerSummary) => void
+  signingIn: string | null
   onRemove: (serverId: string) => Promise<void>
 }) {
   const alert = useAlert()
@@ -76,91 +70,79 @@ export function ConnectedList({
     disconnectRequest.mutate(server.id)
   }
 
-  if (servers === null) return null
-
   return (
-    <SettingsSection title="Connected">
-      {servers.length === 0 ? (
-        <EmptyState
-          className="py-2"
-          title="No connectors yet"
-          description="Add one from the directory below."
-        />
-      ) : (
-        <SettingsCard>
-          {servers.map((server) => {
-            const known = FEATURED_MCP_SERVERS.find((entry) => entry.url === server.url)
+    <SettingsSection title="Your connectors">
+      <SettingsCard>
+        {servers.map((server) => {
+          const known = FEATURED_MCP_SERVERS.find((entry) => entry.url === server.url)
+          const name = known?.title ?? server.name
 
-            return (
-              <SettingsRow
-                key={server.id}
-                logo={<ServiceLogo name={known?.title ?? server.name} url={server.url} />}
-                title={known?.title ?? server.name}
-                description={known?.description ?? hostOf(server.url)}
-                status={
-                  <SettingsStatus tone={STATE_TONE.get(server.state) ?? "muted"}>
-                    {stateLabel(server)}
-                  </SettingsStatus>
-                }
-                control={
-                  <span className="flex items-center gap-2">
-                    {server.authUrl ? (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        render={<a href={server.authUrl}>Sign in</a>}
-                      />
-                    ) : null}
-                    <DropdownMenu>
-                      <IconTooltip label={`More for ${server.name}`}>
-                        <DropdownMenuTrigger
-                          render={
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              className="rounded-md text-muted-foreground"
-                            />
-                          }
-                        >
-                          <MoreHorizontal aria-hidden="true" />
-                        </DropdownMenuTrigger>
-                      </IconTooltip>
-                      <DropdownMenuContent align="end" className="w-44">
-                        {server.authUrl ? (
-                          <DropdownMenuItem
-                            render={
-                              <a
-                                href={server.authUrl}
-                                aria-label={`Sign in to ${server.name} again`}
-                              />
-                            }
-                          >
-                            <LogIn aria-hidden="true" />
-                            Sign in again
-                          </DropdownMenuItem>
-                        ) : null}
-                        <DropdownMenuItem
-                          variant="destructive"
-                          onSelect={() => void onDisconnect(server)}
-                        >
-                          <Unplug aria-hidden="true" />
-                          Disconnect…
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </span>
-                }
-              >
-                {server.error ? (
-                  <ExpandableText className="pt-2 text-xs text-destructive">
-                    {server.error}
-                  </ExpandableText>
-                ) : null}
-              </SettingsRow>
-            )
-          })}
-        </SettingsCard>
-      )}
+          return (
+            <SettingsRow
+              key={server.id}
+              density="compact"
+              logo={
+                <ServiceLogo
+                  name={name}
+                  url={server.url}
+                  fallback={<span aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>}
+                />
+              }
+              title={name}
+              description={known ? undefined : hostOf(server.url)}
+              status={
+                <SettingsStatus tone={STATE_TONE.get(server.state) ?? "muted"}>
+                  {STATE_TEXT.get(server.state) ?? server.state}
+                </SettingsStatus>
+              }
+              control={
+                <span className="flex items-center gap-2">
+                  {server.authUrl ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={signingIn === server.name}
+                      onClick={() => onSignIn(server)}
+                    >
+                      {signingIn === server.name ? "Connecting…" : "Sign in"}
+                    </Button>
+                  ) : null}
+                  <DropdownMenu>
+                    <IconTooltip label={`More for ${server.name}`}>
+                      <DropdownMenuTrigger
+                        render={
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="rounded-md text-muted-foreground"
+                          />
+                        }
+                      >
+                        <MoreHorizontal aria-hidden="true" />
+                      </DropdownMenuTrigger>
+                    </IconTooltip>
+                    <DropdownMenuContent align="end" className="w-44">
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onSelect={() => void onDisconnect(server)}
+                      >
+                        <Unplug aria-hidden="true" />
+                        Disconnect…
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </span>
+              }
+            >
+              {server.error ? (
+                <ExpandableText className="pt-2 text-xs text-destructive">
+                  {server.error}
+                </ExpandableText>
+              ) : null}
+            </SettingsRow>
+          )
+        })}
+      </SettingsCard>
     </SettingsSection>
   )
 }

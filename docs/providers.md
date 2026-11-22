@@ -1,19 +1,42 @@
 # Providers
 
+## Vex service accounts
+
+Use the Vex-owned service projects for production. Store hosted keys in Cloudflare Worker secrets. Local Workers use [WorkOS Staging](workos.md#local-setup), local storage, and separate test credentials in the [dev variable template](../apps/api/.dev.vars.example). Model keys and user-authorized connector tokens belong to the account that added them.
+
+Production checks on 2026-11-22:
+
+| Service and owner                                        | Production access                                                                                                            | Verified                                                                                                                                                                                    |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cloudflare, Vex account                                  | `vex-api` and `vex-site` Workers, `vex-core` and `vex-waitlist` D1, `BLOBS` R2, `OAUTH_KV` KV                                | The waitlist and app hosts answered. The core migrations were current. The blob bucket and OAuth namespace were present.                                                                    |
+| WorkOS, Vex production app                               | `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `WORKOS_COOKIE_PASSWORD`, `WORKOS_WEBHOOK_SECRET`                                      | Google sign-in returned to the installed app and opened an authenticated session. Webhook delivery was outside this check.                                                                  |
+| Whop, Vex business                                       | `WHOP_API_KEY` with member and payment read access, `WHOP_PLAN_ID`, `WHOP_WORKOS_INVITER_ID` for the dedicated WorkOS issuer | The three bindings were present. Purchase and invitation issuance can be tested with the [local buyer fixture](../apps/api/tests/runtime/paid-buyer.ts).                                    |
+| TypeSafe, Vex service key                                | `TYPESAFE_API_KEY` for hosted Jev features                                                                                   | The binding was present. A live inference call is pending.                                                                                                                                  |
+| Composio, Vex managed project                            | `COMPOSIO_API_KEY` for per-user app sessions                                                                                 | The app catalog loaded and a Gmail Connect Link reached Google sign-in. Composio Instant remains off.                                                                                       |
+| Treg, selected user workspace or dedicated Vex workspace | User OAuth spends the selected team's balance. `TREG_FUNDED_TOKEN` is reserved for a separate Vex organization key.          | User OAuth reached the team consent page. The hosted token was absent. The funded lookup and credit limit passed the [local Worker fixture](../apps/api/tests/runtime/connector-credit.ts). |
+| InstaBox, Vex workspace                                  | `INSTABOX_API_KEY` with machine read, write, and delete access. `VEX_MANAGED_COMPUTERS_ENABLED` enables the customer flow.   | The binding and a scoped workspace key were present. The customer flow was off. A full VM lifecycle is pending.                                                                             |
+| TinyFish and Exa, Vex service keys                       | `TINYFISH_API_KEY` for primary web search and `EXA_API_KEY` for fallback                                                     | Both bindings were present. Fallback and allowance passed the [local Worker fixture](../apps/api/tests/runtime/connections.ts).                                                             |
+| PostHog, Vex analytics project                           | `POSTHOG_PROJECT_TOKEN`, `POSTHOG_IDENTITY_SECRET`, and optional `POSTHOG_REGION` and `POSTHOG_REPLAY_ENABLED`               | The two capture bindings were present. Event receipt was outside this check.                                                                                                                |
+| Executor, user workspace                                 | Per-user OAuth to `mcp.executor.sh`                                                                                          | Public discovery and client registration returned a sign-in destination. A signed-in tool call is pending.                                                                                  |
+
+To recheck a hosted key, use `wrangler secret list` for the target Worker and record the name only. Verify the provider account or feature separately. [The release workflow](../.github/workflows/release.yml) uses a production environment deploy credential. The [Worker smoke suite](../apps/api/tests/runtime/smoke.ts) uses local fixtures. PlanetScale is retired from the current app. The checked-in release workflow has no external end-to-end service step.
+
+## Model connections
+
 The [provider presets](../packages/core/src/engines/presets.ts) define the request URLs. The [Connections catalog](../packages/core/src/engines/connections.ts) defines the settings rows.
 
 A preset pins its base URL. Nothing fetches a provider list from a catalog and then dials whatever it says, so a vendor's own catalog change can never move a stored key to a different host. The Worker sends each key-bearing request directly to the selected provider. It refuses redirects.
 
 ## What the screen offers
 
-Settings → Models is the one screen a model source is connected on: what is already connected sits at the top, and the rest is a searchable directory grouped by how people buy it. The web app shows Coding plans, API keys, and the user's own endpoint. The app also lists Plans, which sign in through the provider's own site.
+Settings → Models shows connected providers. **Add provider** opens a searchable directory grouped by how people buy access. The web app shows Coding plans, API keys, and a custom endpoint. The app also lists Plans, which sign in through the provider's own site.
 
 - **Sign-ins**: an account already owned, signed in through the provider's own site.
 - **Coding plans**: a plan already paid for that also hands over an API key.
 - **API keys**: a key from a provider, a gateway or an app.
 - **Custom**: a public HTTPS base URL, model ID and key for an OpenAI-compatible API.
 
-Advanced shows the TypeSafe row in API keys.
+Advanced shows TypeSafe in the API key directory. A connected TypeSafe key stays visible in Models.
 
 Settings → Plugins lists the apps Vex reaches through Composio, under its own two sections ("Sign-in apps" and "Key apps"); [plugins](plugins.md) owns those rows.
 
@@ -99,7 +122,7 @@ Both presets exist and both are left out of the engine list and off the Connecti
 
 ## One custom endpoint
 
-Settings → Models → Your own endpoint takes a base URL, a model id and a key, and stores them in one row per user and seals the key.
+Settings → Models → Add provider → Custom endpoint takes a base URL, a model id and a key, and stores them in one row per user and seals the key.
 
 - The URL must be `https`. A userinfo, query or fragment is refused, because a key sits beside this value.
 - The application rejects private address literals and local hostnames and checks the URL again before it sends a request. The Worker's [strictly public fetch mode](https://developers.cloudflare.com/workers/configuration/compatibility-flags/#global-fetch-strictly-public) routes requests through the public internet, including requests to its own zone.

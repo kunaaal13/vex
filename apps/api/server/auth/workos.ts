@@ -62,12 +62,14 @@ export interface SignInPages {
   /** Back into the desktop app, with a ticket or the reason sign-in stopped. */
   finishDesktop: (params: Record<string, string>) => Response
   /** The sign-in service did not answer; the page offers a retry. */
-  unavailable: () => Response
-  failed: () => Response
+  unavailable: (returnTo?: string) => Response
+  failed: (returnTo?: string) => Response
 }
 
 /** Start hosted sign-in, remembering the verifier and where to go afterwards. */
 async function beginSignIn(c: WorkosContext, pages: SignInPages, desktop?: DesktopHandoff) {
+  const returnTo = desktop ? undefined : ReturnTo.safeParse(c.req.query("redirect")).data
+
   try {
     const client = workosClient(c.env)
     const options: Parameters<typeof client.userManagement.getAuthorizationUrlWithPKCE>[0] = {
@@ -80,7 +82,6 @@ async function beginSignIn(c: WorkosContext, pages: SignInPages, desktop?: Deskt
     const result = await client.userManagement.getAuthorizationUrlWithPKCE(options)
     const authorization = new URL(result.url)
     const invitationToken = z.string().min(1).max(512).safeParse(c.req.query("invitation_token"))
-    const returnTo = ReturnTo.safeParse(c.req.query("redirect"))
 
     // The WorkOS SDK's PKCE helper accepts invitationToken but leaves it out of the URL.
     if (invitationToken.success && !desktop) {
@@ -94,7 +95,7 @@ async function beginSignIn(c: WorkosContext, pages: SignInPages, desktop?: Deskt
       codeVerifier: result.codeVerifier,
       expiresAt: Date.now() + SIGN_IN_STATE_SECONDS * 1000,
       desktop,
-      returnTo: returnTo.data,
+      returnTo,
       analyticsSession,
     }
 
@@ -116,7 +117,7 @@ async function beginSignIn(c: WorkosContext, pages: SignInPages, desktop?: Deskt
 
     return c.redirect(authorization.href)
   } catch (error) {
-    if (error instanceof WorkosUnavailable) return pages.unavailable()
+    if (error instanceof WorkosUnavailable) return pages.unavailable(returnTo)
 
     throw error
   }
@@ -180,7 +181,8 @@ async function callback(c: WorkosContext, pages: SignInPages) {
     return withCookies(c, pages.failed())
   }
 
-  const { codeVerifier, desktop, returnTo, analyticsSession } = transaction.data
+  const { codeVerifier, desktop, analyticsSession } = transaction.data
+  const returnTo = ReturnTo.safeParse(transaction.data.returnTo).data
   const code = c.req.query("code")
   const issued = code
     ? await startSession(c, { code, codeVerifier, challenge: desktop?.challenge, analyticsSession })
@@ -195,9 +197,9 @@ async function callback(c: WorkosContext, pages: SignInPages) {
     return withCookies(c, pages.finishDesktop(params))
   }
 
-  if (issued.unavailable) return withCookies(c, pages.unavailable())
+  if (issued.unavailable) return withCookies(c, pages.unavailable(returnTo))
 
-  if (!issued.token) return withCookies(c, pages.failed())
+  if (!issued.token) return withCookies(c, pages.failed(returnTo))
 
   setCookie(c, WORKOS_SESSION_COOKIE, issued.token, {
     httpOnly: true,
@@ -255,12 +257,9 @@ async function disableAccount(env: Env, userId: string) {
   if (failed) throw new Error("Could not complete account disconnection")
 }
 
-/**
- * Close the account's open sockets after its session ended, so every device reconnects on the
- * credential it holds now. Running turns and runners are left alone.
- */
-export async function disconnectSessions(env: Env, userId: string) {
-  await env.USER_HUB.getByName(userId).disconnectSessions()
+/** Close sockets whose credentials ended. Other devices can keep using their sessions. */
+export async function disconnectEndedSessions(env: Env, userId: string) {
+  await env.USER_HUB.getByName(userId).disconnectSessions("ended")
 }
 
 /** WorkOS hosted browser, desktop, callback and signed event routes. */
@@ -301,7 +300,7 @@ export function workosRoutes(pages: SignInPages) {
 
         const userId = await vexUserIdForWorkos(c.env, event.data.userId)
 
-        if (userId) await disconnectSessions(c.env, userId)
+        if (userId) await disconnectEndedSessions(c.env, userId)
       }
 
       // A deleted identity must not keep reaching Vex through a grant, a runner or a schedule.

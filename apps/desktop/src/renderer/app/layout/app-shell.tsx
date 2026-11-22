@@ -14,10 +14,10 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import type { SessionUser } from "@/shared/auth/session"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppBadge } from "@/shared/hooks/use-app-badge"
+import { useAppSidebar } from "@/shared/hooks/use-app-sidebar"
 import { useAppViewport } from "@/shared/hooks/use-app-viewport"
 import { useNow } from "@/shared/hooks/use-now"
 import { useOnChange } from "@/shared/hooks/use-on-change"
-import { useStoredState } from "@/shared/hooks/use-stored-state"
 import { TAB_PAGES } from "@/shared/lib/screen-transition"
 import { useAlert } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
@@ -54,7 +54,7 @@ import {
 } from "@/shared/ui/sidebar"
 import { IconTooltip } from "@/shared/ui/tooltip"
 
-import { SHELL_ROOT, SIDEBAR_KEY, SIDEBAR_SIZES, SidebarCollapsed } from "./app-shell-frame"
+import { SHELL_ROOT, SIDEBAR_SIZES } from "./app-shell-frame"
 import { BotRoster } from "./bot-roster"
 import { BotSettingsNav } from "./bot-settings-nav"
 import { CommandPalette } from "./command-palette"
@@ -62,7 +62,7 @@ import { MobileTabBar } from "./mobile-tab-bar"
 import { PlanUsage } from "./plan-usage"
 import { ProjectNav } from "./project-nav"
 import { RouteFocus } from "./route-focus"
-import { SettingsNav } from "./settings-nav"
+import { PhoneSettingsMenu, SettingsNav } from "./settings-nav"
 import { ACTIVE_ROW, MenuRow, NewRow, RAIL, RailFace } from "./sidebar-rows"
 import { UpdateReady } from "./update-ready"
 import { UserMenu } from "./user-menu"
@@ -99,8 +99,9 @@ function SidebarGlyph({ className }: { className?: string }) {
 
 /** The small sidebar button: the same size and glyph wherever it sits. */
 function SidebarToggle({ className }: { className?: string }) {
-  const { state, toggleSidebar } = useSidebar()
-  const label = state === "collapsed" ? "Expand sidebar" : "Collapse sidebar"
+  const { isMobile, state, toggleSidebar } = useSidebar()
+  const desktopLabel = state === "collapsed" ? "Expand sidebar" : "Collapse sidebar"
+  const label = isMobile ? "Close sidebar" : desktopLabel
 
   return (
     <IconButton
@@ -120,9 +121,9 @@ function SidebarToggle({ className }: { className?: string }) {
  * the title bar beside the traffic lights instead (`TitleBarToggle`), so it never moves.
  */
 function SidebarTopBar({ onSearch }: { onSearch: () => void }) {
-  const { state } = useSidebar()
+  const { isMobile, state } = useSidebar()
 
-  if (state === "collapsed")
+  if (!isMobile && state === "collapsed")
     return <SidebarToggle className="mx-auto in-data-[desktop=darwin]:hidden" />
 
   return (
@@ -213,9 +214,10 @@ export function AppShell({ user }: { user: SessionUser }) {
       ? null
       : (state.bots?.find((bot) => String(bot.id) === settingsBotId) ?? null)
 
-  // Phones: a chat or a room has the sidebar button in its own header, and top-level pages have
-  // the tab bar, so neither needs the shell's top bar.
-  const ownBar = useLocation({ select: (location) => hasOwnPhoneBar(location.pathname) })
+  // Chats, rooms and bot settings have their own phone header. Top-level pages use the tab bar.
+  const ownBar =
+    useLocation({ select: (location) => hasOwnPhoneBar(location.pathname) }) ||
+    settingsBotId !== null
 
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
@@ -226,7 +228,7 @@ export function AppShell({ user }: { user: SessionUser }) {
 
   useAppBadge(needsYou)
 
-  const [collapsed, setCollapsed] = useStoredState(SIDEBAR_KEY, SidebarCollapsed, false)
+  const [collapsed, setCollapsed] = useAppSidebar()
 
   async function onDeleteRoom(room: Room) {
     const remove = await alert.confirm({
@@ -443,7 +445,7 @@ export function AppShell({ user }: { user: SessionUser }) {
       <SidebarInset className="min-h-0 overflow-hidden bg-app-content">
         {ownBar ? null : (
           <div className="flex h-11 items-center border-b border-app-surface-divider px-2 md:hidden">
-            <SidebarTrigger />
+            {inSettings ? <PhoneSettingsMenu /> : <SidebarTrigger />}
           </div>
         )}
         {state.error ? (

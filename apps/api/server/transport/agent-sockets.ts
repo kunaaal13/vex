@@ -6,11 +6,23 @@ interface SessionSocket {
   send(message: BroadcastMessage): void
 }
 
+/** Renewal needs a fresh authenticated upgrade. An ended session needs a new sign-in. */
+export type SessionSocketState = "open" | "renew" | "ended"
+
+/** Close an ineligible socket without giving it any more messages. */
+export function closeSessionSocket(
+  socket: Pick<SessionSocket, "close">,
+  state: Exclude<SessionSocketState, "open">,
+): void {
+  if (state === "renew") socket.close(1012, "Renew session")
+  else socket.close(1008, "Session ended")
+}
+
 /** Try each socket independently; signal failure only if nothing was sent. */
 export function broadcastToSessionSockets<Socket extends SessionSocket>(
   connections: Iterable<Socket>,
   message: BroadcastMessage,
-  ready: (socket: Socket) => boolean,
+  stateOf: (socket: Socket) => SessionSocketState,
   without?: string[],
 ): void {
   let sent = false
@@ -18,8 +30,10 @@ export function broadcastToSessionSockets<Socket extends SessionSocket>(
 
   for (const connection of connections) {
     try {
-      if (!ready(connection)) {
-        connection.close(1008, "Session ended")
+      const state = stateOf(connection)
+
+      if (state !== "open") {
+        closeSessionSocket(connection, state)
         continue
       }
 

@@ -1,3 +1,4 @@
+import { PluginSlug } from "@vex/core/plugins/schema"
 import { WORKOS_SESSION_COOKIE, identify } from "@vex/server/auth/workos"
 import { composioClientOf } from "@vex/server/plugins/composio"
 import { Hono, type Context } from "hono"
@@ -15,6 +16,15 @@ const SessionUri = z
   .min(1)
   .max(2048)
   .regex(/^[^\s\p{Cc}]+$/u)
+
+/** Returns to Plugins with a search for the app that started sign-in. */
+export function webPluginsPath(toolkit?: string): string {
+  const parsed = PluginSlug.safeParse(toolkit)
+
+  return parsed.success
+    ? `/settings/mcp?${new URLSearchParams({ toolkit: parsed.data })}`
+    : "/settings/mcp"
+}
 
 function privatePage(title: string, body: string, status: 200 | 400 | 401 | 403 | 503 = 200) {
   const response = page(title, body, status)
@@ -103,17 +113,18 @@ export const pluginVerifier = new Hono<{ Bindings: Env }>()
     const surface = await c.env.USER_HUB.getByName(identity.id)
       .completePluginLink(verified.toolkit_slug, verified.connected_account_id)
       .catch(() => "web" as const)
+    const browserSettings = webPluginsPath(verified.toolkit_slug)
 
     if (surface === "web") {
       c.header("Cache-Control", "no-store")
       c.header("Referrer-Policy", "no-referrer")
 
-      return c.redirect("/settings/mcp", 303)
+      return c.redirect(browserSettings, 303)
     }
 
     const response = page(
       "Plugin connected",
-      '<h1>Plugin connected</h1><a class="button" href="vex://settings/mcp">Open Vex</a><a class="link" href="/settings/mcp">Open in browser</a>',
+      `<h1>Plugin connected</h1><a class="button" href="vex://settings/mcp">Open Vex</a><a class="link" href="${escape(browserSettings)}">Open in browser</a>`,
       200,
       "vex://settings/mcp",
     )

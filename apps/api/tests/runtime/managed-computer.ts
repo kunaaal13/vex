@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { generateKeyPairSync } from "node:crypto"
 
 import { Bot } from "@vex/core/bots/schema"
 import { ManagedComputerStatus, RunnerSummary } from "@vex/core/protocol/runner"
@@ -20,6 +21,12 @@ async function runnerNotReady(_token: string): Promise<void> {
 
 /** Uses the real account socket, runner transport and durable storage with an isolated provider fixture. */
 export async function checkManagedComputer(directory: string) {
+  const { publicKey } = generateKeyPairSync("ed25519")
+  const release = {
+    installerSha256: "a".repeat(64),
+    publicKey: publicKey.export({ type: "spki", format: "pem" }).trimEnd(),
+    minimumSequence: 27,
+  }
   let provisioned = 0
   let removed = 0
   let setupAttempts = 0
@@ -33,6 +40,7 @@ export async function checkManagedComputer(directory: string) {
     plan: "plan_cloud_fixture",
     reply: "Cloud fixture",
     instaboxKey: KEY,
+    managedRunnerRelease: release,
     async respond(request) {
       const url = new URL(request.url)
 
@@ -92,6 +100,15 @@ export async function checkManagedComputer(directory: string) {
         const token = input.stdin.trim()
 
         assert.equal(input.argv.join(" ").includes(token), false)
+        assert.ok(input.argv[2]?.includes("sha256sum --check --status"))
+        assert.ok(input.argv[2]?.includes("--require-signed --pair-stdin"))
+        const { installerSha256, ...trust } = release
+
+        assert.deepEqual(input.argv.slice(4), [
+          FIXTURE.origin,
+          installerSha256,
+          JSON.stringify(trust),
+        ])
 
         if (setupAttempts === 1) {
           firstSetup.resolve()

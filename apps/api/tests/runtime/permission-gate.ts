@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 
-import { userErrorText } from "@vex/core/chat/user-errors"
+import { readUserError, userErrorText } from "@vex/core/chat/user-errors"
 import { ActionCategory, standingRuleCovers } from "@vex/core/protocol/permissions"
 import { argsHash } from "@vex/core/rules/context"
 import type { JsonValue } from "@vex/core/utils/json"
@@ -32,15 +32,19 @@ async function insertOne(storage: Storage, sql: string, ...values: unknown[]) {
 const SUMMARY_ONLY_ASK =
   "Permission request: Update the shared notes about you (the notes all your bots read)\n\nReply yes to run it once, or no to decline."
 
+function shownAsk(toolName: string, input: JsonValue): string {
+  return SUMMARY_ONLY_ASK.replace(
+    "\n\nReply",
+    `\n\n~~~json\n${JSON.stringify({ tool: toolName, arguments: input }, null, 2)}\n~~~\n\nReply`,
+  )
+}
+
 /** Seeds the permission message and the proposal it is supposed to show. */
 async function seedAsk(
   storage: Storage,
   toolName: string,
   input: JsonValue,
-  shown = SUMMARY_ONLY_ASK.replace(
-    "\n\nReply",
-    `\n\n~~~json\n${JSON.stringify({ tool: toolName, arguments: input }, null, 2)}\n~~~\n\nReply`,
-  ),
+  shown = shownAsk(toolName, input),
   failed = false,
 ): Promise<{ threadId: number; consentId: string }> {
   const now = Date.now()
@@ -285,6 +289,55 @@ export async function checkPermissionGate(mf: Miniflare, name: string, authoriza
     [{ status: "pending" }],
   )
   console.log("PASS a summary without the original arguments cannot authorize a call")
+
+  const changed = await seedAsk(
+    storage,
+    "user_memory_write",
+    { content: "A different note from the one the user saw." },
+    shownAsk("user_memory_write", { content: "The note shown in the confirmation." }),
+  )
+  const expired = await seedAsk(storage, "user_memory_write", { content: "An expired note." })
+
+  await storage.exec(
+    "UPDATE pending_consents SET expires_at = created_at WHERE id = ?",
+    expired.consentId,
+  )
+
+  for (const { threadId } of [changed, expired]) {
+    await say(mf, storage, name, threadId, "Yes", authorization)
+    assert.ok((await eventsOf(storage, threadId)).every((event) => event.type !== "tool_end"))
+  }
+
+  assert.ok(
+    (await eventsOf(storage, expired.threadId)).some(
+      (event) =>
+        event.type === "text" &&
+        event.payload.delta === "The permission request expired. Ask for it again.",
+    ),
+    "the chat did not explain why the expired request could not run",
+  )
+
+  const [failedReply] = await storage.exec(
+    "SELECT text FROM messages WHERE thread_id = ? AND status = 'error' ORDER BY first_seq DESC LIMIT 1",
+    expired.threadId,
+  )
+  const failure = readUserError(z.string().parse(failedReply?.text))
+
+  assert.equal(failure.reply, "The permission request expired. Ask for it again.")
+  assert.ok(failure.ref)
+  assert.equal(failure.message, "This reply stopped early.")
+
+  assert.deepEqual(
+    await storage.exec(
+      "SELECT status, args_json FROM pending_consents WHERE id = ?",
+      expired.consentId,
+    ),
+    [{ status: "expired", args_json: "null" }],
+  )
+  const retainedMemory = await worker.fetch(`${FIXTURE.origin}/api/v1/user-memory`, { headers })
+
+  assert.equal(z.object({ body: z.string() }).parse(await retainedMemory.json()).body, note.content)
+  console.log("PASS changed arguments and expired approvals leave shared notes unchanged")
 
   const queued = await seedAsk(storage, "user_memory_write", { content: "Keep the old notes." })
 

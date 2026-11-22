@@ -28,14 +28,19 @@ import { errorMessage } from "@vex/core/utils/errors"
 import { isNull, isNumber, isString } from "@vex/core/utils/guards"
 import type { AcpBridge, AcpModel } from "@vex/engines/acp-client"
 import { disconnectBlockedAccount } from "@vex/server/auth/workos"
-import { AccountAccess, hasPaidComputerAccess, isDisabled } from "@vex/server/usage/monthly-turns"
+import {
+  AccountAccess,
+  hasPaidAccess,
+  isDisabled,
+  paidAccessStatus,
+} from "@vex/server/usage/monthly-turns"
 import { DurableObject } from "cloudflare:workers"
 import { z } from "zod"
 
 import { closeSessionSockets } from "../transport/agent-sockets"
 import { InstaBoxPilot, type PilotMachine } from "./runner-hub/instabox"
 import { ManagedComputer, type ManagedComputerRemoval } from "./runner-hub/managed-computer"
-import { ManagedInstaBox } from "./runner-hub/managed-instabox"
+import { ManagedInstaBox, ManagedRunnerRelease } from "./runner-hub/managed-instabox"
 import { MANAGED_ACCESS_CHECK_MS, ManagedReaper } from "./runner-hub/managed-reaper"
 import { PilotTurns, type PilotTurnResult } from "./runner-hub/pilot"
 import {
@@ -96,11 +101,13 @@ export class RunnerHub extends DurableObject<Env> {
     this.pilotTurns = pilot ? this.pilotTurnsFor(pilot) : null
     this.access = new AccountAccess(env, ctx.id.name)
     const provider = env.INSTABOX_API_KEY ? new ManagedInstaBox(env.INSTABOX_API_KEY) : null
+    const release = ManagedRunnerRelease.safeParse(env.VEX_MANAGED_RUNNER_RELEASE)
 
     this.managed = new ManagedComputer(
       ctx.storage,
       this.registry,
       provider,
+      release.data ?? null,
       env.VEX_ORIGIN,
       env.GATEWAY_SECRET,
       ctx.id.name ?? "",
@@ -111,7 +118,7 @@ export class RunnerHub extends DurableObject<Env> {
       access: async () => {
         const userId = ctx.id.name
 
-        return userId ? hasPaidComputerAccess(env, userId) : false
+        return userId ? paidAccessStatus(env, userId) : false
       },
       remove: async () => {
         const userId = ctx.id.name
@@ -164,7 +171,7 @@ export class RunnerHub extends DurableObject<Env> {
     if (this.env.VEX_MANAGED_COMPUTERS_ENABLED !== "true") return { state: "unavailable" }
 
     const userId = this.ctx.id.name
-    const allowed = userId && (await hasPaidComputerAccess(this.env, userId))
+    const allowed = userId && (await hasPaidAccess(this.env, userId))
 
     return allowed ? status : { state: "unavailable" }
   }
@@ -181,13 +188,13 @@ export class RunnerHub extends DurableObject<Env> {
     }
 
     const userId = this.ctx.id.name
-    const allowed = userId && (await hasPaidComputerAccess(this.env, userId))
+    const allowed = userId && (await hasPaidAccess(this.env, userId))
 
     if (!allowed) throw new Error("An active Vex subscription is required.")
 
+    await this.armReaper(Date.now() + MANAGED_ACCESS_CHECK_MS)
     await this.managed.provision()
     this.configureManagedTurns()
-    await this.armReaper(Date.now() + MANAGED_ACCESS_CHECK_MS)
 
     if (!this.managedTurns) throw new Error("Your Vex cloud computer is not ready yet.")
 
@@ -647,7 +654,7 @@ export class RunnerHub extends DurableObject<Env> {
 
         if (!userId) return true
 
-        if (managed) return !(await hasPaidComputerAccess(this.env, userId))
+        if (managed) return !(await hasPaidAccess(this.env, userId))
 
         return isDisabled(this.env, userId)
       },

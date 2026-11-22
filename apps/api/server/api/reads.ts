@@ -1,12 +1,18 @@
 import { botAgentName } from "@vex/core/auth/access"
 import { legacyAvatar } from "@vex/core/bots/avatars"
-import { SearchMcpDirectoryInput } from "@vex/core/connectors/mcp/schema"
+import {
+  ConnectMcpServerInput,
+  DisconnectMcpServerInput,
+  McpCredentialErrorMessage,
+  SearchMcpDirectoryInput,
+} from "@vex/core/connectors/mcp/schema"
 import { ModelFacts } from "@vex/core/engines/models-schema"
 import { WriteUserMemoryInput } from "@vex/core/memory/schema"
 import type { NotificationSettings } from "@vex/core/notify/schema"
 import { ListPermissionAuditsInput, StandingPermission } from "@vex/core/protocol/permissions"
 import type { Routine } from "@vex/core/routines/schema"
 import { TemplateListing } from "@vex/core/templates/template-schema"
+import { errorMessage } from "@vex/core/utils/errors"
 import { SecretSummary } from "@vex/core/vault/schema"
 import { posthogAccountConfig } from "@vex/server/analytics/posthog"
 import { roleOf, saveOnboarding, setAccountName } from "@vex/server/auth/accounts"
@@ -204,9 +210,32 @@ export const v1 = new Hono<ApiEnv>()
         await (await userHub(c.env, c.get("user"))).listPlugins({ search: c.req.valid("query").q }),
       ),
   )
+  .get("/plugins/credit", async (c) =>
+    c.json(await (await userHub(c.env, c.get("user"))).includedConnectorCredit()),
+  )
   .get("/mcp-servers", async (c) =>
     c.json(await (await userHub(c.env, c.get("user"))).listMcpServers()),
   )
+  .post("/mcp-servers", validate("json", ConnectMcpServerInput), async (c) => {
+    const hub = await userHub(c.env, c.get("user"))
+
+    try {
+      return c.json(await hub.connectMcpServer(c.req.valid("json")), 201)
+    } catch (cause) {
+      const failure = McpCredentialErrorMessage.safeParse(errorMessage(cause, ""))
+
+      if (!failure.success) throw cause
+
+      throw new HTTPException(400, { message: failure.data })
+    }
+  })
+  .delete("/mcp-servers/:serverId", validate("param", DisconnectMcpServerInput), async (c) => {
+    const hub = await userHub(c.env, c.get("user"))
+
+    await hub.disconnectMcpServer(c.req.valid("param"))
+
+    return c.json({ disconnected: true })
+  })
   .get("/mcp-directory", validate("query", SearchMcpDirectoryInput), async (c) => {
     const { query } = c.req.valid("query")
 

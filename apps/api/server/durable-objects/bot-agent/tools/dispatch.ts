@@ -16,6 +16,7 @@ import { cliActionClass } from "@vex/core/engines/cli-scope"
 import { cliTurnKey } from "@vex/core/engines/delivery"
 import type { ToolCallOutcome, ToolCallRequest } from "@vex/core/engines/engine"
 import { redactSecrets } from "@vex/core/memory/rules"
+import { CONNECT_APP } from "@vex/core/plugins/schema"
 import type { PendingConsent } from "@vex/core/protocol/permissions"
 import {
   ROUTINE_PROPOSE,
@@ -35,6 +36,7 @@ import {
   RENDER_HTML,
   SKILL_READ,
   SKILL_SAVE,
+  TREG_DOMAIN_METRICS,
   USER_MEMORY_WRITE,
 } from "@vex/core/tools/builtin-catalog"
 import { ENGINE_STATUS, engineStatusText } from "@vex/core/tools/engine-status"
@@ -68,6 +70,7 @@ import { botAuthor } from "@vex/server/memory/history"
 import { MEMORY_FILE_LIMIT } from "@vex/server/memory/store"
 import { runBuiltin } from "@vex/server/tools/builtin-tools"
 import { gatewayCallId, handleGatewayMessage } from "@vex/server/tools/gateway"
+import { FundedDomainLookup } from "@vex/server/usage/connector-credit"
 import { claimPlatformWebRequest } from "@vex/server/usage/platform-web"
 import { runVectorTool } from "@vex/server/vector/run"
 import { getAgentByName } from "agents"
@@ -95,6 +98,7 @@ import {
 import type { TurnTools } from "../types"
 import { vectorDeps } from "../vector"
 import { browserArgs, runBrowserTool, runHandoff } from "./browser"
+import { connectApp } from "./cards"
 import { obsidianPermissionInput, runObsidianTool } from "./obsidian"
 import { notifyMe } from "./progress"
 import { askUser } from "./questions"
@@ -167,6 +171,20 @@ export async function dispatch(
   const withHub = <Result>(
     start: (hub: Awaited<ReturnType<typeof prepareHub>>) => Promise<Result>,
   ) => dispatchAfterPreparation(signal, prepareHub, start)
+
+  if (def.name === TREG_DOMAIN_METRICS.name && def.origin.kind === "builtin") {
+    const request = FundedDomainLookup.safeParse({
+      domain: isObject(call.input) ? call.input.domain : null,
+      botId: turn.botId,
+      turnId: turn.turnId,
+      callId: call.callId,
+    })
+
+    if (!request.success)
+      return { ok: false, output: "Provide one public domain, such as example.com." }
+
+    return withHub((hub) => hub.lookupFundedDomain(request.data))
+  }
 
   if (def.origin.kind === "mcp") {
     const { serverId, toolName } = def.origin
@@ -598,6 +616,8 @@ export async function runTool(
 
     // A question is the user's own act too.
     if (def.name === ASK_USER.name) return askUser(host, turn, call)
+
+    if (def.name === CONNECT_APP.name) return connectApp(host, turn, call)
 
     // The masked card is the user's own act too.
     if (def.name === REQUEST_SECRET.name) {

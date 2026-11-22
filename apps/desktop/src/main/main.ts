@@ -48,6 +48,12 @@ import { limitWebRtc } from "./window/webrtc"
 import { createMainWindow, restrictPermissions } from "./window/window"
 import { applyWindowBlur } from "./window/window-glass"
 
+// AppImage launchers can add this switch when user namespaces are unavailable.
+if (process.platform === "linux" && app.commandLine.hasSwitch("no-sandbox")) {
+  console.error("Vex requires the Chromium sandbox. Use a Linux package with sandbox support.")
+  process.exit(1)
+}
+
 /**
  * The folder this app keeps its data in. It is not `app.getName()`: the name is what `safeStorage`
  * derives its keychain entry from, so it has to stay what it has always been (see below), while
@@ -193,7 +199,9 @@ const runner = new RunnerHost({
   log,
   // The runner only works while the app runs, so pairing turns on opening at login.
   onPaired: () => {
-    if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true })
+    if (app.isPackaged && (process.platform === "darwin" || process.platform === "win32")) {
+      app.setLoginItemSettings({ openAtLogin: true })
+    }
   },
 })
 
@@ -477,7 +485,9 @@ async function start(): Promise<void> {
   // stored theme, panels and unsent drafts across before the window shows.
   await adoptPreviousOriginStorage(session.defaultSession)
 
-  const hidden = process.argv.includes("--hidden") || app.getLoginItemSettings().wasOpenedAtLogin
+  const hidden =
+    process.argv.includes("--hidden") ||
+    (process.platform === "darwin" && app.getLoginItemSettings().wasOpenedAtLogin)
 
   mainWindow = createMainWindow({
     apiOrigin: appUrl,

@@ -101,6 +101,10 @@ function fakeSdk(seed: Record<string, HubMcpServer> = {}) {
       servers[id] = { name: COMPOSIO_SERVER_NAME, server_url: url, state: "ready" }
       transports[id] = fetch
     },
+    removeMcpServer: async (id: string) => {
+      delete servers[id]
+      delete transports[id]
+    },
     getMcpServers: () => ({ servers }),
   }
 }
@@ -129,7 +133,9 @@ function hub(deps: {
       sql: db.sql,
       composio,
       origin: ORIGIN,
+      transaction: (run) => run(),
       connectMcpServer: servers.connectMcpServer,
+      removeMcpServer: servers.removeMcpServer,
       getMcpServers: servers.getMcpServers,
     }),
   }
@@ -166,7 +172,9 @@ function sqlitePlugins(transport: ComposioTransport, seedSession: boolean) {
     origin: ORIGIN,
     sql,
     composio: new ComposioClient({ apiKey: "fixture-key", transport }),
+    transaction: (run) => storage.transactionSync(run),
     connectMcpServer: servers.connectMcpServer,
+    removeMcpServer: servers.removeMcpServer,
     getMcpServers: servers.getMcpServers,
   })
 

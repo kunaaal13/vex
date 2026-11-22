@@ -1,13 +1,12 @@
 /**
  * Packages the desktop app for this machine's OS and CPU into `release/`:
  *
- * 1. Builds `dist/` (set `VEX_URL` to bake in the production address).
+ * 1. Builds `dist/` for the hosted app, or for the origin in `VEX_URL`.
  * 2. Stages the app (`dist/` plus a minimal package.json; everything else is bundled) and a
  *    runtime folder with the ACP adapters and their native CLIs, installed flat by Bun.
  * 3. Runs electron-builder: the adapters go to `Resources/runtime`, outside the asar, since the
- *    CLIs are executables. Signing and notarizing use electron-builder's usual environment
- *    (`CSC_LINK`/`CSC_NAME`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`). A local
- *    macOS build without them is signed ad hoc; publishing (`VEX_PUBLISH=1`) refuses to.
+ *    CLIs are executables. macOS publishing (`VEX_PUBLISH=1`) requires Developer ID signing and
+ *    notarization. A local macOS build can sign ad hoc.
  *
  * It refuses to package when `build/windows` does not match its `SHA256SUMS`.
  *
@@ -20,7 +19,12 @@ import { join } from "node:path"
 import { build, type MacConfiguration } from "electron-builder"
 import { z } from "zod"
 
-import { checksumMismatches, macSigning, UNSIGNED_RELEASE } from "./release-checks"
+import {
+  checksumMismatches,
+  macNotarizationConfigured,
+  macSigning,
+  UNSIGNED_RELEASE,
+} from "./release-checks"
 import { installDesktopRuntime } from "./runtime"
 
 const root = join(import.meta.dir, "..")
@@ -29,19 +33,26 @@ const manifest = z
   .object({ version: z.string() })
   .parse(await Bun.file(join(root, "package.json")).json())
 
-const appUrl = Bun.env.VEX_URL ?? Bun.env.KRIYABOT_URL
-
 // VEX_PUBLISH=1 uploads to a draft GitHub release and needs GH_TOKEN.
 const publish = (Bun.env.VEX_PUBLISH ?? Bun.env.KRIYABOT_PUBLISH) === "1"
+const unpackedOnly = Bun.argv.includes("--dir")
+const debPreview = Bun.argv.includes("--deb")
 const productionUrl = "https://app.tryvex.cc"
+const appUrl = Bun.env.VEX_URL ?? Bun.env.KRIYABOT_URL ?? productionUrl
 
-if (publish && URL.parse(appUrl ?? "")?.href !== `${productionUrl}/`) {
+if (debPreview && (process.platform !== "linux" || publish)) {
+  console.error("The Debian package preview builds on Linux for private testing.")
+  process.exit(1)
+}
+
+if (publish && URL.parse(appUrl)?.href !== `${productionUrl}/`) {
   console.error(`Set VEX_URL=${productionUrl} before publishing Vex.`)
   process.exit(1)
 }
 
-if (!appUrl) {
-  console.warn("VEX_URL is not set: the app will open http://localhost:3000 by default.")
+if (publish && Bun.env.PUBLISH_FOR_PULL_REQUEST === "true") {
+  console.error("Publish Vex from a release build outside a pull request.")
+  process.exit(1)
 }
 
 // The Windows hover helpers are committed executables: ship only the bytes their checksums name.
@@ -63,9 +74,16 @@ if (signing === "refused") {
   process.exit(1)
 }
 
-const buildDesktop = Bun.$`bun ${join(import.meta.dir, "build.ts")}`
+const notarize = signing === "identity" && macNotarizationConfigured(Bun.env)
 
-await (publish ? buildDesktop.env({ ...Bun.env, VEX_URL: productionUrl }) : buildDesktop)
+if (publish && process.platform === "darwin" && !notarize) {
+  console.error(
+    "Configure electron-builder's Apple notarization credentials before publishing Vex.",
+  )
+  process.exit(1)
+}
+
+await Bun.$`bun ${join(import.meta.dir, "build.ts")}`.env({ ...Bun.env, VEX_URL: appUrl })
 
 // Staged outside the repo, so Bun treats the runtime as its own project, not a workspace member.
 const stage = mkdtempSync(join(tmpdir(), "vex-desktop-"))
@@ -82,6 +100,7 @@ try {
       productName: "Vex",
       version: manifest.version,
       description: "Vex desktop",
+      homepage: "https://tryvex.cc",
       main: "main.js",
       type: "module",
     }),
@@ -104,10 +123,12 @@ try {
     // The layered icon lets macOS choose an appearance; older macOS uses the ICNS fallback.
     icon: join(root, "build", adaptiveIcon ? "vex.icon" : "icon.icns"),
     target: ["dmg", "zip"],
+    type: publish ? "distribution" : null,
+    forceCodeSigning: publish,
     hardenedRuntime: true,
     entitlements: join(root, "build", "entitlements.mac.plist"),
     entitlementsInherit: join(root, "build", "entitlements.mac.plist"),
-    notarize: Boolean(Bun.env.APPLE_TEAM_ID),
+    notarize,
     extendInfo: {
       NSMicrophoneUsageDescription: "Vex uses the microphone for voice messages.",
     },
@@ -144,20 +165,54 @@ try {
         onlyLoadAppFromAsar: true,
       },
       mac,
-      win: { icon: join(root, "build", "icon.png"), target: ["nsis"] },
+      win: {
+        // Built from icon.png to avoid converting it during Windows packaging.
+        icon: join(root, "build", "icon.ico"),
+        target: ["nsis"],
+        forceCodeSigning: publish,
+      },
       linux: {
         icon: join(root, "build", "icon.png"),
-        target: ["AppImage"],
+        target: [debPreview ? "deb" : "AppImage"],
         category: "Utility",
       },
+      deb: { maintainer: "Vex <hello@tryvex.cc>" },
+      // Legacy AppImage tooling puts --no-sandbox in the desktop entry by default.
+      appImage: { executableArgs: [] },
       // `vex://invite/<code>` links from invite pages open the app. `kriyabot://` stays declared:
       // invite links and Google sign-in callbacks already sent use it, and the app still answers.
       protocols: [{ name: "Vex", schemes: ["vex", "kriyabot"] }],
-      publish: { provider: "github", owner: "kunaaal13", repo: "vex" },
+      afterSign: publish
+        ? async ({ appOutDir, electronPlatformName }) => {
+            if (electronPlatformName === "darwin") {
+              const app = join(appOutDir, "Vex.app")
+              const signature = await Bun.$`codesign -d --verbose=4 ${app}`.quiet()
+
+              if (!/^Authority=Developer ID Application:/m.test(signature.stderr.toString())) {
+                throw new Error("The Vex release is missing a Developer ID Application signature.")
+              }
+
+              await Bun.$`codesign --verify --deep --strict ${app}`
+              await Bun.$`xcrun stapler validate ${app}`
+            } else if (electronPlatformName === "win32" && !unpackedOnly) {
+              const feed = await Bun.file(join(appOutDir, "resources", "app-update.yml")).text()
+              const name = z.string().trim().min(1)
+              const updater = z.object({ publisherName: z.union([name, z.array(name).min(1)]) })
+
+              if (!updater.safeParse(Bun.YAML.parse(feed)).success) {
+                throw new Error("The Vex release is missing a Windows update publisher identity.")
+              }
+            }
+          }
+        : null,
+      publish:
+        process.platform === "win32" && !publish
+          ? null
+          : { provider: "github", owner: "kunaaal13", repo: "vex" },
     },
     publish: publish ? "always" : "never",
     // `--dir`: an unpacked app only, for a quick local check.
-    dir: Bun.argv.includes("--dir"),
+    dir: unpackedOnly,
   })
 } finally {
   rmSync(stage, { recursive: true, force: true })

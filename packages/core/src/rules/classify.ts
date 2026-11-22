@@ -1,6 +1,15 @@
+import { ExecutorMcpCall } from "@vex/core/connectors/mcp/schema"
 import type { ActionCategory, ActionRisk } from "@vex/core/protocol/permissions"
 import type { ToolDef } from "@vex/core/tools/schema"
-import { hasKey, isArray, isBoolean, isNumber, isObject, isString } from "@vex/core/utils/guards"
+import {
+  hasKey,
+  isArray,
+  isBoolean,
+  isNumber,
+  isObject,
+  isString,
+  isUndefined,
+} from "@vex/core/utils/guards"
 import { type JsonValue, toJsonValue } from "@vex/core/utils/json"
 import { isPrivateHost } from "@vex/core/utils/private-host"
 
@@ -399,9 +408,23 @@ export function composedActionsOf(
 ): ComposedAction[] | "unnamed" | null {
   if (def.origin.kind !== "mcp") return null
 
+  const server = def.name.includes("__") ? (def.name.split("__", 2)[0] ?? null) : null
+
+  if (def.origin.callRouter === "executor") {
+    const request = ExecutorMcpCall.safeParse(input)
+
+    if (!request.success) return "unnamed"
+
+    const calls = isArray(request.data.calls) ? request.data.calls : [request.data.calls]
+
+    return calls.map(({ path, input: args }) => ({
+      name: server ? `${server}__${path.slice("tools.".length)}` : path,
+      input: isUndefined(args) ? {} : args,
+    }))
+  }
+
   if (!ROUTER_TOOL.test(def.origin.toolName)) return null
 
-  const server = def.name.includes("__") ? (def.name.split("__", 2)[0] ?? null) : null
   const actions = actionsNamed(input, server)
 
   if (actions === "unreadable") return "unnamed"
@@ -956,6 +979,17 @@ function classifyMcpOrOther(
   ])
 
   const withTarget = target ? `${baseLabel} (${clip(target, 70)})` : baseLabel
+
+  if (def.origin.kind === "builtin" && def.name === "treg_domain_metrics") {
+    const domain = stringField(input, ["domain"]) ?? "a public domain"
+
+    return {
+      category: "financial_or_commitment",
+      risk: "moderate",
+      reversible: false,
+      summary: `Look up Moz metrics for ${clip(domain, 70)} using up to $0.01 of included credit`,
+    }
+  }
 
   if (flags.includes("monetary_amount") || words.some((word) => FINANCIAL_WORDS.has(word))) {
     return {

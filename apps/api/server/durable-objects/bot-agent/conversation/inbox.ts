@@ -1,6 +1,7 @@
 import { parseBotAgentName } from "@vex/core/auth/access"
 import { toolLabel } from "@vex/core/connectors/mcp/catalog"
 import { type InboxItem, MarkSeenInput } from "@vex/core/inbox/schema"
+import { CONNECT_APP } from "@vex/core/plugins/schema"
 import { ASK_USER } from "@vex/core/tools/ask-user"
 import { inboxItems, markSeen } from "@vex/server/inbox/bot-projection"
 import { getAgentByName } from "agents/routing"
@@ -10,9 +11,10 @@ import type { BotHost } from "../host"
 
 /** The bot's Inbox items, pushed to the UserHub in small batches. */
 
-/** A card's line in the Inbox: a question reads as itself, any other card names its tool. */
 const cardText = (action: string, detail: string) =>
-  action === ASK_USER.name ? detail : `Wants to use ${toolLabel(action)}`
+  action === ASK_USER.name || action === CONNECT_APP.name
+    ? detail
+    : `Wants to use ${toolLabel(action)}`
 
 /** What this bot puts in the user's inbox. DO RPC from the UserHub. */
 export function botInboxItems(host: BotHost): InboxItem[] {

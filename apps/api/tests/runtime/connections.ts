@@ -1,10 +1,15 @@
 import assert from "node:assert/strict"
 
 import { ThreadReplay } from "@vex/core/chat/history-schema"
-import { TREG_MCP_URL } from "@vex/core/connectors/mcp/directory"
+import {
+  COMPOSIO_CONNECT_URL,
+  EXECUTOR_MCP_URL,
+  TREG_MCP_URL,
+} from "@vex/core/connectors/mcp/directory"
 import { McpServerSummary } from "@vex/core/connectors/mcp/schema"
 import { EngineLoginStatus } from "@vex/core/engines/login-schema"
 import { ModelInfo } from "@vex/core/engines/models-schema"
+import { CONNECT_APP, PluginRow } from "@vex/core/plugins/schema"
 import type { JsonValue } from "@vex/core/utils/json"
 import { ApiKeySummary } from "@vex/core/vault/key-schema"
 import { Response } from "miniflare"
@@ -23,8 +28,19 @@ const ACCOUNT = "0123456789abcdef0123456789abcdef"
 const GATEWAY = "fixture-gateway"
 const GATEWAY_MODEL = "openai/gpt-4.1-mini"
 const WEB_PROMPT = "Run the web allowance fixture."
+const CONNECT_PROMPT = "Connect Gmail for this fixture."
 const PARTIAL_USAGE_PROMPT = "Run the partial usage fixture."
 const WEB_QUERY = "fixture public source"
+const TREG_CONNECTION_URL = `${TREG_MCP_URL}?client=vex`
+const COMPOSIO_CONNECT_ORIGIN = new URL(COMPOSIO_CONNECT_URL).origin
+const COMPOSIO_LOGIN_ORIGIN = "https://login.composio.dev"
+const PERSONAL_COMPOSIO_TOKEN = "fixture-personal-composio"
+const COMPOSIO_CONSUMER_KEY = "ck_fixture_workspace"
+const PERSONAL_COMPOSIO_TOOLS = [
+  "COMPOSIO_SEARCH_TOOLS",
+  "COMPOSIO_REMOTE_WORKBENCH",
+  "COMPOSIO_MULTI_EXECUTE_TOOL",
+]
 
 const FIXTURE_REPLY = "Reply from the provider fixture"
 const STOP_PROMPT = "Pause this fixture response before sending text."
@@ -34,7 +50,10 @@ const McpRequest = z.object({
   method: z.string(),
 })
 
-function tregResponse(request: z.infer<typeof McpRequest>): Response {
+function connectorResponse(
+  request: z.infer<typeof McpRequest>,
+  tools: readonly string[],
+): Response {
   const reply = (result: JsonValue) =>
     Response.json({ jsonrpc: "2.0", id: request.id ?? null, result })
 
@@ -49,18 +68,16 @@ function tregResponse(request: z.infer<typeof McpRequest>): Response {
       return reply({
         protocolVersion: "2025-03-26",
         capabilities: { tools: {} },
-        serverInfo: { name: "fixture-treg", version: "1" },
+        serverInfo: { name: "fixture-connector", version: "1" },
       })
     case "tools/list":
       return reply({
-        tools: ["catalog_search", "catalog_call_read", "catalog_call_write", "catalog_request"].map(
-          (name) => ({ name, inputSchema: { type: "object" } }),
-        ),
+        tools: tools.map((name) => ({ name, inputSchema: { type: "object" } })),
       })
     case "notifications/initialized":
       return new Response(null, { status: 202 })
     default:
-      throw new Error(`Unexpected Treg fixture request: ${request.method}`)
+      throw new Error(`Unexpected connector fixture request: ${request.method}`)
   }
 }
 
@@ -163,6 +180,34 @@ function webSearchReply() {
   )
 }
 
+function connectAppReply() {
+  return streamingReply(
+    {
+      id: "fixture-connect-app",
+      choices: [
+        {
+          index: 0,
+          delta: {
+            tool_calls: [
+              {
+                index: 0,
+                id: "fixture-connect-app-call",
+                type: "function",
+                function: {
+                  name: CONNECT_APP.name,
+                  arguments: JSON.stringify({ toolkit: "gmail" }),
+                },
+              },
+            ],
+          },
+          finish_reason: null,
+        },
+      ],
+    },
+    { id: "fixture-connect-app", choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] },
+  )
+}
+
 function responsesReply() {
   const item = { id: "fixture-message", type: "message", phase: "final_answer" }
 
@@ -199,9 +244,13 @@ export async function checkConnections(directory: string) {
   let pluginOwner = "other-fixture-user"
   let pluginDisconnects = 0
   let pluginCallback = ""
+  let pluginSessions = 0
+  let oldCatalogStatus = 200
+  let replacementTransportStatus = 200
   const verifiedPluginLinks = new Set<string>()
   let tinyfishRequests = 0
   let exaRequests = 0
+  let personalAuthorizationUrl = `${COMPOSIO_CONNECT_ORIGIN}/oauth/authorize`
 
   const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory, {
     plan: "connections",
@@ -220,21 +269,38 @@ export async function checkConnections(directory: string) {
           const body = z.object({ user_id: z.string() }).parse(await request.json())
 
           assert.equal(body.user_id, USER)
+          pluginSessions++
+          const session = pluginSessions === 1 ? "composio_fixture_session" : "replacement_session"
 
           return Response.json({
-            session_id: "composio_fixture_session",
-            mcp: { type: "http", url: "https://backend.composio.dev/mcp/fixture" },
+            session_id: session,
+            mcp: { type: "http", url: `https://backend.composio.dev/mcp/${session}` },
           })
         }
 
-        if (url.pathname === "/api/v3.1/tool_router/session/composio_fixture_session/toolkits") {
-          assert.equal(url.searchParams.get("toolkit_slugs"), "gmail")
+        if (url.pathname.startsWith("/mcp/")) {
+          if (url.pathname.endsWith("/replacement_session") && replacementTransportStatus !== 200) {
+            return new Response(null, { status: replacementTransportStatus })
+          }
+
+          if (request.method === "GET") return new Response(null, { status: 405 })
+
+          return connectorResponse(McpRequest.parse(await request.json()), [
+            "COMPOSIO_SEARCH_TOOLS",
+          ])
+        }
+
+        if (url.pathname.endsWith("/toolkits")) {
+          if (url.pathname.includes("/composio_fixture_session/") && oldCatalogStatus !== 200) {
+            return new Response(null, { status: oldCatalogStatus })
+          }
 
           return Response.json({
             items: [
               {
                 slug: "gmail",
                 name: "Gmail",
+                composio_managed_auth_schemes: ["OAUTH2"],
                 connected_account: pluginActive ? { id: "ca_fixture", status: "ACTIVE" } : null,
               },
             ],
@@ -307,12 +373,122 @@ export async function checkConnections(directory: string) {
         })
       }
 
-      if (request.url === TREG_MCP_URL) {
+      if (request.url === TREG_MCP_URL || request.url === TREG_CONNECTION_URL) {
         if (request.method !== "POST") return new Response(null, { status: 405 })
+
+        if (auth === "Bearer fixture-expired-treg") {
+          return new Response(null, {
+            status: 401,
+            headers: {
+              "WWW-Authenticate": 'Bearer resource_metadata="https://oauth.fixture.test/metadata"',
+            },
+          })
+        }
 
         assert.equal(auth, "Bearer fixture-treg-token")
 
-        return tregResponse(McpRequest.parse(await request.json()))
+        return connectorResponse(McpRequest.parse(await request.json()), [
+          "catalog_search",
+          "catalog_call_read",
+          "catalog_call_write",
+          "catalog_request",
+        ])
+      }
+
+      if (url.origin === COMPOSIO_CONNECT_ORIGIN) {
+        const key = request.headers.get("x-consumer-api-key")
+
+        if (key) {
+          assert.equal(request.url, COMPOSIO_CONNECT_URL)
+          assert.equal(auth, null)
+          assert.equal(request.headers.get("x-api-key"), null)
+
+          if (key !== COMPOSIO_CONSUMER_KEY) {
+            return new Response("Provider echoed " + key, { status: 401 })
+          }
+
+          if (request.method !== "POST") return new Response(null, { status: 405 })
+
+          return connectorResponse(McpRequest.parse(await request.json()), PERSONAL_COMPOSIO_TOOLS)
+        }
+
+        if (url.pathname === "/.well-known/oauth-protected-resource") {
+          return Response.json({
+            resource: COMPOSIO_CONNECT_URL,
+            authorization_servers: [COMPOSIO_CONNECT_ORIGIN],
+          })
+        }
+
+        if (url.pathname === "/.well-known/oauth-authorization-server") {
+          return Response.json({
+            issuer: COMPOSIO_CONNECT_ORIGIN,
+            authorization_endpoint: personalAuthorizationUrl,
+            registration_endpoint: `${COMPOSIO_LOGIN_ORIGIN}/oauth2/register`,
+            token_endpoint: `${COMPOSIO_LOGIN_ORIGIN}/oauth2/token`,
+            response_types_supported: ["code"],
+            code_challenge_methods_supported: ["S256"],
+            token_endpoint_auth_methods_supported: ["none"],
+          })
+        }
+
+        assert.equal(request.url, COMPOSIO_CONNECT_URL)
+
+        if (request.method !== "POST") return new Response(null, { status: 405 })
+
+        assert.equal(request.headers.get("X-API-Key"), null)
+
+        if (!auth) {
+          return new Response(null, {
+            status: 401,
+            headers: {
+              "WWW-Authenticate": `Bearer resource_metadata="${COMPOSIO_CONNECT_ORIGIN}/.well-known/oauth-protected-resource"`,
+            },
+          })
+        }
+
+        assert.equal(auth, `Bearer ${PERSONAL_COMPOSIO_TOKEN}`)
+
+        return connectorResponse(McpRequest.parse(await request.json()), PERSONAL_COMPOSIO_TOOLS)
+      }
+
+      if (url.origin === COMPOSIO_LOGIN_ORIGIN) {
+        assert.equal(request.headers.get("X-API-Key"), null)
+
+        if (url.pathname === "/oauth2/register") {
+          const metadata = z.object({ redirect_uris: z.array(z.url()) }).parse(await request.json())
+
+          assert.deepEqual(metadata.redirect_uris, [
+            `${FIXTURE.origin}/agents/user-hub/${USER}/callback`,
+          ])
+
+          return Response.json(
+            { ...metadata, client_id: "fixture-composio-client" },
+            { status: 201 },
+          )
+        }
+
+        assert.equal(url.pathname, "/oauth2/token")
+        const params = new URLSearchParams(await request.text())
+
+        assert.equal(params.get("code"), "fixture-personal-code")
+        assert.equal(params.get("client_id"), "fixture-composio-client")
+        assert.ok(params.get("code_verifier"))
+
+        return Response.json({ access_token: PERSONAL_COMPOSIO_TOKEN, token_type: "Bearer" })
+      }
+
+      if (request.url === EXECUTOR_MCP_URL) {
+        if (request.method !== "POST") return new Response(null, { status: 405 })
+
+        assert.equal(auth, "Bearer fixture-own-executor")
+
+        return connectorResponse(McpRequest.parse(await request.json()), [
+          "search",
+          "describe",
+          "call",
+          "execute",
+          "resume",
+        ])
       }
 
       if (request.url === "https://api.anthropic.com/v1/models?limit=100") {
@@ -449,10 +625,20 @@ export async function checkConnections(directory: string) {
         }
 
         assert.equal(auth, `Bearer ${provider.key}`)
-        assert.equal(
-          z.object({ model: z.string() }).parse(await request.json()).model,
-          provider.model,
-        )
+
+        const body = await request.text()
+
+        assert.equal(z.object({ model: z.string() }).parse(JSON.parse(body)).model, provider.model)
+
+        if (provider.id === "openrouter" && body.includes(CONNECT_PROMPT)) {
+          if (!body.includes('"role":"tool"')) {
+            assert.match(body, /"name":"connect_app"/)
+
+            return connectAppReply()
+          }
+
+          assert.match(body, /The app is connected/)
+        }
 
         if (provider.id.startsWith("opencode")) {
           const session = request.headers.get("x-opencode-session") ?? ""
@@ -556,9 +742,14 @@ export async function checkConnections(directory: string) {
     const webReturn = await worker.fetch(callback.href)
     const webPage = await webReturn.text()
 
-    assert.match(webPage, /href="\/settings\/mcp"/)
+    assert.match(webPage, /href="\/settings\/mcp\?toolkit=gmail"/)
     assert.match(webPage, /Sign-in didn't finish/)
     assert.doesNotMatch(webPage, /href="vex:\/\/settings\/mcp"/)
+
+    callback.searchParams.set("plugin", "invalid toolkit")
+    const invalidReturn = await worker.fetch(callback.href)
+
+    assert.match(await invalidReturn.text(), /href="\/settings\/mcp"/)
     console.log("PASS plugin OAuth returns to the app or browser that opened it")
 
     const verificationUrl = new URL("/plugins/verify", await mf.ready)
@@ -600,7 +791,7 @@ export async function checkConnections(directory: string) {
     const inChat = await completePlugin("fixture-chat-session-uri", FIXTURE.origin, true)
 
     assert.equal(inChat.status, 303)
-    assert.equal(inChat.headers.get("Location"), "/settings/mcp")
+    assert.equal(inChat.headers.get("Location"), "/settings/mcp?toolkit=gmail")
     console.log(
       "PASS deferred plugin sign-in uses the authenticated owner and the saved app surface",
     )
@@ -616,24 +807,534 @@ export async function checkConnections(directory: string) {
     assert.equal(pluginDisconnects, 1)
     console.log("PASS managed plugin disconnect requires account ownership and can be repeated")
 
-    const treg = await callSocket(hub, crypto.randomUUID(), "connectMcpServer", [
-      { name: "treg", url: TREG_MCP_URL, bearerToken: "fixture-treg-token" },
+    const mcpUrl = `${FIXTURE.origin}/api/v1/mcp-servers`
+    const pluginUrl = `${FIXTURE.origin}/api/v1/plugins`
+    const pluginStore = await mf.unsafeGetDurableObjectStorage(FIXTURE.worker, "UserHub", {
+      name: USER,
+    })
+
+    pluginActive = true
+
+    const initialCatalog = await worker.fetch(pluginUrl, { headers })
+
+    assert.equal(initialCatalog.status, 200)
+    assert.equal(PluginRow.array().parse(await initialCatalog.json()).length, 1)
+    const originalPlugin = McpServerSummary.array()
+      .parse(await (await worker.fetch(mcpUrl, { headers })).json())
+      .find((server) => server.plugin)
+
+    assert.ok(originalPlugin)
+    const [assignedBot] = await pluginStore.exec("SELECT id FROM bots ORDER BY id LIMIT 1")
+    const botId = z.number().parse(assignedBot?.id)
+    const optIn = await callSocket(hub, crypto.randomUUID(), "setBotServers", [
+      { botId, serverIds: [originalPlugin.id] },
     ])
 
-    assert.equal(treg.success, true, treg.error ?? "Treg could not connect")
+    assert.equal(optIn.success, true)
+    const openrouter = PROVIDERS.find(({ id }) => id === "openrouter")
+
+    assert.ok(openrouter)
+    assert.equal(
+      (
+        await callSocket(hub, crypto.randomUUID(), "setApiKey", [
+          { provider: openrouter.id, key: openrouter.key },
+        ])
+      ).success,
+      true,
+    )
+    assert.equal(
+      (
+        await callSocket(hub, crypto.randomUUID(), "updateBot", [
+          { botId, engineId: openrouter.id, model: openrouter.model },
+        ])
+      ).success,
+      true,
+    )
+    const connectionChat = await connect(`bot-agent/${USER}:${botId}`)
+    const connectionThread = await callSocket(connectionChat, crypto.randomUUID(), "createThread")
+    const { id: connectionThreadId } = z
+      .object({ id: z.int().positive() })
+      .parse(connectionThread.result)
+
+    pluginActive = false
+    const connecting = await callSocket(connectionChat, crypto.randomUUID(), "send", [
+      { threadId: connectionThreadId, clientId: crypto.randomUUID(), text: CONNECT_PROMPT },
+    ])
+    const { turnId: connectionTurnId } = z
+      .object({ turnId: z.int().positive() })
+      .parse(connecting.result)
+    const connectionEvents = async () => {
+      const replay = await callSocket(connectionChat, crypto.randomUUID(), "subscribe", [
+        { threadId: connectionThreadId, fromSeq: 0 },
+      ])
+
+      return ThreadReplay.parse(replay.result).events.flatMap((record) =>
+        record.turnId === connectionTurnId ? [record.event] : [],
+      )
+    }
+    let connectionCard
+    const openCardDeadline = Date.now() + 5_000
+
+    while (!connectionCard) {
+      const events = await connectionEvents()
+
+      connectionCard = events.find(
+        (event) => event.type === "approval" && event.action === CONNECT_APP.name,
+      )
+      assert.ok(Date.now() < openCardDeadline, JSON.stringify(events))
+
+      if (!connectionCard) await Bun.sleep(25)
+    }
+
+    assert.equal(connectionCard.type, "approval")
+    const cardId = connectionCard.cardId
+    const continueChat = () =>
+      callSocket(connectionChat, crypto.randomUUID(), "answer", [{ cardId, decision: "allow" }])
+    const premature = await continueChat()
+
+    assert.equal(premature.result, "connection_required")
+    assert.equal(
+      (await connectionEvents()).some((event) => event.type === "answer"),
+      false,
+    )
+    pluginActive = true
+    assert.equal(
+      (await callSocket(hub, crypto.randomUUID(), "setBotServers", [{ botId, serverIds: [] }]))
+        .success,
+      true,
+    )
+    const revoked = await continueChat()
+
+    assert.equal(revoked.result, "access_changed")
+    assert.equal(
+      (
+        await callSocket(hub, crypto.randomUUID(), "setBotServers", [
+          { botId, serverIds: [originalPlugin.id] },
+        ])
+      ).success,
+      true,
+    )
+    const continued = await Promise.all([continueChat(), continueChat()])
+
+    assert.ok(continued.some((reply) => reply.success && !reply.result))
+
+    const resumeDeadline = Date.now() + 5_000
+
+    for (;;) {
+      const events = await connectionEvents()
+
+      if (events.some((event) => event.type === "done")) {
+        assert.equal(events.filter((event) => event.type === "answer").length, 1)
+        assert.equal(
+          events.map((event) => (event.type === "text" ? event.delta : "")).join(""),
+          FIXTURE_REPLY,
+        )
+        break
+      }
+
+      assert.ok(Date.now() < resumeDeadline, JSON.stringify(events))
+      await Bun.sleep(25)
+    }
+
+    console.log("PASS chat waits for a connected app and active bot grant before resuming once")
+    const searchPlugins = (value: string) => worker.fetch(`${pluginUrl}?q=${value}`, { headers })
+
+    oldCatalogStatus = 503
+    assert.equal((await searchPlugins("gmail")).status, 500)
+    assert.equal(pluginSessions, 1)
+
+    oldCatalogStatus = 404
+    replacementTransportStatus = 503
+    const recovered = await Promise.all([searchPlugins("gmail"), searchPlugins("mail")])
+
+    for (const response of recovered) {
+      assert.equal(response.status, 200)
+      const [plugin] = PluginRow.array().parse(await response.json())
+
+      assert.equal(plugin?.id, "gmail")
+      assert.equal(plugin?.state, "connected")
+    }
+
+    const unavailablePlugin = McpServerSummary.array()
+      .parse(await (await worker.fetch(mcpUrl, { headers })).json())
+      .find((server) => server.plugin)
+
+    assert.ok(unavailablePlugin)
+    assert.notEqual(unavailablePlugin.state, "ready")
+    replacementTransportStatus = 200
+    assert.equal((await searchPlugins("gmail")).status, 200)
+
+    const repairedServers = McpServerSummary.array().parse(
+      await (await worker.fetch(mcpUrl, { headers })).json(),
+    )
+    const repaired = repairedServers.find((server) => server.plugin)
+
+    assert.equal(pluginSessions, 2)
+    assert.equal(pluginDisconnects, 1)
+    assert.ok(repaired)
+    assert.notEqual(repaired.id, originalPlugin.id)
+    assert.equal(repaired.state, "ready")
+    assert.equal(
+      repairedServers.some((server) => server.id === originalPlugin.id),
+      false,
+    )
+    assert.equal(repaired.url, "https://backend.composio.dev/mcp/replacement_session")
+    assert.deepEqual(
+      await pluginStore.exec("SELECT server_id FROM bot_mcp_servers WHERE bot_id = ?", botId),
+      [],
+    )
+    console.log(
+      "PASS Composio restores its catalog and tool access separately without reusing grants",
+    )
+
+    const connectTreg = {
+      method: "POST",
+      body: JSON.stringify({
+        name: "treg",
+        url: TREG_MCP_URL,
+        bearerToken: "fixture-treg-token",
+      }),
+    }
+    const unsigned = await worker.fetch(mcpUrl, {
+      ...connectTreg,
+      headers: { Origin: FIXTURE.origin, "Content-Type": "application/json" },
+    })
+
+    assert.equal(unsigned.status, 401)
+    await unsigned.text()
+    const treg = await worker.fetch(mcpUrl, {
+      ...connectTreg,
+      headers: { ...headers, "Content-Type": "application/json" },
+    })
+
+    assert.equal(treg.status, 201)
+    const tregId = McpServerSummary.parse(await treg.json()).id
+    const storage = await mf.unsafeGetDurableObjectStorage(FIXTURE.worker, "UserHub", {
+      name: USER,
+    })
+    const [storedTreg] = await storage.exec(
+      "SELECT instr(server_options, ?) AS raw FROM cf_agents_mcp_servers WHERE id = ?",
+      "fixture-treg-token",
+      tregId,
+    )
+
+    assert.deepEqual(
+      storedTreg,
+      { raw: 0 },
+      "MCP connection metadata must only hold public options",
+    )
+
+    const executor = await callSocket(hub, crypto.randomUUID(), "connectMcpServer", [
+      { name: "executor", url: EXECUTOR_MCP_URL, bearerToken: "fixture-own-executor" },
+    ])
+
+    assert.equal(executor.success, true, executor.error ?? "Executor could not connect")
+
     const mcpServers = await worker.fetch(`${FIXTURE.origin}/api/v1/mcp-servers`, { headers })
 
     assert.equal(mcpServers.status, 200)
-    const connected = McpServerSummary.array()
-      .parse(await mcpServers.json())
-      .find((server) => server.url === TREG_MCP_URL)
+    const initialServers = McpServerSummary.array().parse(await mcpServers.json())
+    const connected = initialServers.find((server) => server.url === TREG_MCP_URL)
 
     assert.equal(connected?.state, "ready")
     assert.deepEqual(
       connected.tools.map((tool) => tool.name),
       ["catalog_search", "catalog_call_read"],
     )
-    console.log("PASS Treg connects through MCP and exposes catalog search and data reads")
+
+    await storage.exec(
+      `INSERT INTO cf_agents_mcp_servers (id, name, server_url, callback_url, server_options)
+       VALUES ('legacy-treg', 'legacy-treg', ?, ?, ?)`,
+      TREG_CONNECTION_URL,
+      `${FIXTURE.origin}/agents/user-hub/${USER}/callback`,
+      JSON.stringify({
+        transport: { requestInit: { headers: { Authorization: "Bearer fixture-treg-token" } } },
+      }),
+    )
+    await mf.unsafeEvictDurableObject(FIXTURE.worker, "UserHub", {
+      name: USER,
+      webSockets: "hibernate",
+    })
+    const restoredServersById = new Map<string, McpServerSummary>()
+
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const restored = await worker.fetch(`${FIXTURE.origin}/api/v1/mcp-servers`, { headers })
+      const servers = McpServerSummary.array().parse(await restored.json())
+
+      for (const server of servers) {
+        if (server.state === "ready") restoredServersById.set(server.id, server)
+      }
+
+      if (restoredServersById.has(tregId) && restoredServersById.has("legacy-treg")) break
+
+      await Bun.sleep(25)
+    }
+
+    assert.ok(restoredServersById.has(tregId), "Could not reconnect with a sealed bearer token")
+    const legacyTreg = restoredServersById.get("legacy-treg")
+
+    assert.ok(legacyTreg, "Could not reconnect an older bearer-token connector")
+    assert.deepEqual(
+      legacyTreg.tools.map((tool) => tool.name),
+      ["catalog_search", "catalog_call_read"],
+    )
+    const [storedLegacyTreg] = await storage.exec(
+      "SELECT instr(server_options, ?) AS raw FROM cf_agents_mcp_servers WHERE id = 'legacy-treg'",
+      "fixture-treg-token",
+    )
+
+    assert.deepEqual(storedLegacyTreg, { raw: 0 }, "An older connector must seal its token")
+    console.log("PASS Treg finds catalog tools and restores both new and migrated bearer tokens")
+
+    const expiredTreg = await worker.fetch(mcpUrl, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "expired-treg",
+        url: TREG_MCP_URL,
+        bearerToken: "fixture-expired-treg",
+      }),
+    })
+
+    assert.equal(expiredTreg.status, 400)
+    assert.deepEqual(await expiredTreg.json(), {
+      error: "The MCP server could not connect with this bearer token.",
+    })
+    assert.equal(outbound.includes("https://oauth.fixture.test"), false)
+    assert.deepEqual(
+      await storage.exec("SELECT id FROM cf_agents_mcp_servers WHERE name = 'expired-treg'"),
+      [],
+    )
+    console.log("PASS a rejected static token does not start OAuth or leave a connector")
+
+    const disconnected = await worker.fetch(`${mcpUrl}/${tregId}`, { method: "DELETE", headers })
+
+    assert.equal(disconnected.status, 200)
+    await disconnected.text()
+    const remaining = await worker.fetch(mcpUrl, { headers })
+    const remainingServers = McpServerSummary.array().parse(await remaining.json())
+
+    assert.equal(
+      remainingServers.some((server) => server.id === tregId),
+      false,
+    )
+    console.log("PASS authenticated HTTP connects and disconnects a connector")
+
+    const connectComposioKey = (key: string) =>
+      worker.fetch(mcpUrl, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "composio-connect",
+          url: COMPOSIO_CONNECT_URL,
+          composioConnectKey: key,
+        }),
+      })
+    const priorOutbound = outbound.length
+    const rejectedDeveloperKey = await connectComposioKey("ak_fixture_developer")
+
+    assert.equal(rejectedDeveloperKey.status, 400)
+    await rejectedDeveloperKey.text()
+    assert.equal(outbound.length, priorOutbound)
+
+    const rejectedConsumerKey = await connectComposioKey("ck_fixture_invalid")
+
+    assert.equal(rejectedConsumerKey.status, 400)
+    assert.deepEqual(await rejectedConsumerKey.json(), {
+      error: "Could not connect with this Composio Connect key.",
+    })
+    assert.ok(outbound.slice(priorOutbound).every((origin) => origin === COMPOSIO_CONNECT_ORIGIN))
+
+    const keyConnection = await connectComposioKey(COMPOSIO_CONSUMER_KEY)
+
+    assert.equal(keyConnection.status, 201, await keyConnection.clone().text())
+    const keyed = McpServerSummary.parse(await keyConnection.json())
+
+    assert.equal(keyed.state, "ready")
+    assert.equal(keyed.authUrl, null)
+    assert.deepEqual(
+      keyed.tools.map((tool) => tool.name),
+      ["COMPOSIO_SEARCH_TOOLS", "COMPOSIO_MULTI_EXECUTE_TOOL"],
+    )
+    assert.deepEqual(
+      await storage.exec("SELECT id FROM cf_agents_mcp_servers WHERE id = ?", keyed.id),
+      [],
+    )
+    await mf.unsafeEvictDurableObject(FIXTURE.worker, "UserHub", {
+      name: USER,
+      webSockets: "hibernate",
+    })
+    const restoredKeyedServers = await worker.fetch(mcpUrl, { headers })
+    const restoredKeyed = McpServerSummary.array()
+      .parse(await restoredKeyedServers.json())
+      .find((server) => server.id === keyed.id)
+
+    assert.equal(restoredKeyed?.state, "ready")
+    assert.deepEqual(restoredKeyed.tools, keyed.tools)
+
+    const removedKey = await worker.fetch(`${mcpUrl}/${keyed.id}`, { method: "DELETE", headers })
+
+    assert.equal(removedKey.status, 200)
+    await removedKey.text()
+    const afterKeyRemoval = await worker.fetch(mcpUrl, { headers })
+
+    assert.equal(
+      McpServerSummary.array()
+        .parse(await afterKeyRemoval.json())
+        .some((server) => server.id === keyed.id),
+      false,
+    )
+    console.log("PASS Composio Connect requires a consumer key and keeps its tools after a wake")
+
+    function startRemote(name: string, url: string) {
+      return worker.fetch(mcpUrl, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ name, url }),
+      })
+    }
+
+    const outgoingBeforeValidation = outbound.length
+
+    for (const url of ["http://mcp.example.test/mcp", "https://test-user@mcp.example.test/mcp"]) {
+      const refused = await startRemote("unsafe-mcp", url)
+
+      assert.equal(refused.status, 400)
+      await refused.text()
+    }
+
+    assert.equal(outbound.length, outgoingBeforeValidation)
+    const secureAuthorizationUrl = personalAuthorizationUrl
+
+    personalAuthorizationUrl = "http://login.example.test/authorize"
+    const unsafeSignIn = await startRemote("unsafe-sign-in", COMPOSIO_CONNECT_URL)
+
+    personalAuthorizationUrl = secureAuthorizationUrl
+    assert.equal(unsafeSignIn.status, 500)
+    await unsafeSignIn.text()
+
+    const afterUnsafeSignIn = await worker.fetch(mcpUrl, { headers })
+    const refusedServer = McpServerSummary.array()
+      .parse(await afterUnsafeSignIn.json())
+      .find((server) => server.name === "unsafe-sign-in")
+
+    assert.ok(!refusedServer?.authUrl)
+    console.log("PASS remote MCP addresses and discovered sign-in pages require HTTPS")
+
+    const personal = await callSocket(hub, crypto.randomUUID(), "connectMcpServer", [
+      { name: "composio-connect", url: COMPOSIO_CONNECT_URL },
+    ])
+
+    assert.equal(personal.success, true, personal.error ?? "Composio Connect could not connect")
+    const personalSignIn = McpServerSummary.parse(personal.result)
+
+    assert.equal(personalSignIn.state, "authenticating")
+    assert.ok(personalSignIn.authUrl)
+    const stale = new URL(personalSignIn.authUrl)
+    const staleState = `missing-state.${personalSignIn.id}`
+
+    // Restore the same pending connector with an authorization URL whose state is no longer stored.
+    stale.searchParams.set("state", staleState)
+    await storage.exec(
+      "UPDATE cf_agents_mcp_servers SET auth_url = ? WHERE id = ?",
+      stale.toString(),
+      personalSignIn.id,
+    )
+    await mf.unsafeEvictDurableObject(FIXTURE.worker, "UserHub", {
+      name: USER,
+      webSockets: "hibernate",
+    })
+    const retry = await worker.fetch(mcpUrl, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "composio-connect", url: COMPOSIO_CONNECT_URL }),
+    })
+
+    assert.equal(retry.status, 201, await retry.clone().text())
+    const renewedSignIn = McpServerSummary.parse(await retry.json())
+
+    assert.equal(renewedSignIn.id, personalSignIn.id)
+    assert.equal(renewedSignIn.state, "authenticating")
+    assert.ok(renewedSignIn.authUrl)
+    const authorize = new URL(renewedSignIn.authUrl)
+
+    assert.notEqual(authorize.searchParams.get("state"), staleState)
+    assert.equal(authorize.origin, COMPOSIO_CONNECT_ORIGIN)
+    assert.equal(authorize.pathname, "/oauth/authorize")
+    assert.equal(authorize.searchParams.get("code_challenge_method"), "S256")
+    const callbackUri = authorize.searchParams.get("redirect_uri")
+    const state = authorize.searchParams.get("state")
+
+    assert.ok(callbackUri)
+    assert.ok(state)
+    const personalCallback = new URL(callbackUri)
+
+    personalCallback.searchParams.set("state", state)
+    personalCallback.searchParams.set("code", "fixture-personal-code")
+    const anonymousCallback = await worker.fetch(personalCallback.toString(), {
+      redirect: "manual",
+    })
+
+    assert.equal(anonymousCallback.status, 401)
+    assert.equal(anonymousCallback.headers.get("Cache-Control"), "no-store")
+    assert.equal(anonymousCallback.headers.get("Referrer-Policy"), "no-referrer")
+    const signInLink = /href="(\/sign-in\?redirect=[^"]+)"/.exec(
+      await anonymousCallback.text(),
+    )?.[1]
+
+    assert.ok(signInLink)
+    const returnTo = new URL(signInLink, FIXTURE.origin).searchParams.get("redirect")
+
+    assert.equal(returnTo, personalCallback.pathname + personalCallback.search)
+    const signIn = await worker.fetch(`${FIXTURE.origin}${signInLink}`, { redirect: "manual" })
+
+    assert.equal(signIn.status, 302, await signIn.clone().text())
+    assert.match(signIn.headers.get("Set-Cookie") ?? "", /HttpOnly/)
+    assert.doesNotMatch(signIn.headers.get("Location") ?? "", /fixture-personal-code/)
+    await signIn.text()
+    const finished = await worker.fetch(`${FIXTURE.origin}${returnTo}`, {
+      headers: cookie,
+      redirect: "manual",
+    })
+
+    assert.ok(finished.status >= 200 && finished.status < 400)
+    await finished.text()
+
+    let personalServer: McpServerSummary | undefined
+
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const withPersonal = await worker.fetch(`${FIXTURE.origin}/api/v1/mcp-servers`, { headers })
+
+      personalServer = McpServerSummary.array()
+        .parse(await withPersonal.json())
+        .find((server) => server.id === personalSignIn.id)
+
+      if (personalServer?.state === "ready" || personalServer?.state === "failed") break
+
+      await Bun.sleep(25)
+    }
+
+    assert.equal(
+      personalServer?.state,
+      "ready",
+      personalServer?.error ?? "Composio sign-in stalled",
+    )
+    assert.deepEqual(
+      personalServer.tools.map((tool) => tool.name),
+      ["COMPOSIO_SEARCH_TOOLS", "COMPOSIO_MULTI_EXECUTE_TOOL"],
+    )
+    console.log(
+      "PASS personal Composio resumes after Vex sign-in on the same connector and exposes only named actions",
+    )
+
+    const executorServer = initialServers.find((server) => server.url === EXECUTOR_MCP_URL)
+
+    assert.equal(executorServer?.state, "ready")
+    assert.deepEqual(
+      executorServer.tools.map((tool) => tool.name),
+      ["search", "describe", "call"],
+    )
+    console.log("PASS Executor uses the owner's bearer token and exposes named calls")
 
     const old = await callSocket(editor, crypto.randomUUID(), "setCustomProvider", [
       { baseUrl: CUSTOM, model: "old-model", key: OLD_KEY },

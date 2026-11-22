@@ -14,6 +14,7 @@ import { hubQueries } from "@/shared/api/hub-queries"
 import { useActionMutation } from "@/shared/hooks/use-action-mutation"
 import { useAppForm } from "@/shared/hooks/use-app-form"
 import { Button } from "@/shared/ui/button"
+import { ChevronDown } from "@/shared/ui/icons"
 import { Label } from "@/shared/ui/label"
 import { PageBody } from "@/shared/ui/page-body"
 import { PageHeader, QUIET_LINK } from "@/shared/ui/page-header"
@@ -25,7 +26,7 @@ import { AvatarPreview } from "./avatar-preview"
 const EMPTY_AVATAR = pickOrb("", "", [], "solving", "stock")
 const CLOUD = "vex-cloud"
 const BUILTIN = "built-in"
-const ENGINE_LABEL = { "built-in": "Vex default", codex: "Codex", "claude-code": "Claude Code" }
+const ENGINE_LABEL = { codex: "Codex", "claude-code": "Claude Code" }
 
 function draftName(name: string, role: string): string {
   return (
@@ -61,34 +62,54 @@ export function avatarSourceLabel(source: AvatarSource | undefined): string {
 export function NewBotPage() {
   const navigate = useNavigate()
   const { userId, actions } = useHubActions()
-  const { data: runners = [] } = useQuery(hubQueries.runners(userId))
-  const { data: cloud } = useQuery(hubQueries.managedComputer(userId))
+  const runners = useQuery(hubQueries.runners(userId))
+  const managedComputer = useQuery(hubQueries.managedComputer(userId))
   const preview = useMemo(
     () => createAvatarPreview(actions.previewBotAvatar),
     [actions.previewBotAvatar],
   )
   const snapshot = useSyncExternalStore(preview.subscribe, preview.getSnapshot)
   const [composing, setComposing] = useState(false)
-  const [location, setLocation] = useState(CLOUD)
-  const [engine, setEngine] = useState<string>(BUILTIN)
+  const [location, setLocation] = useState(BUILTIN)
+  const [engine, setEngine] = useState<RunnerEngine | null>(null)
   const submitting = useRef(false)
+
+  const cloud = managedComputer.data
   const managedId = cloud && "runnerId" in cloud ? cloud.runnerId : null
   const cloudCli = cloud && cloud.state !== "unavailable" && cloud.state !== "removing"
-  const computers = runners.filter(
+  const computers = (runners.data ?? []).filter(
     (runner) => runner.id !== managedId && !runner.outdated && runner.engines.length > 0,
   )
-  const selected = computers.find((runner) => runner.id === location)
   const locationItems = [
-    { value: CLOUD, label: "Vex cloud computer" },
-    ...computers.map((runner) => ({ value: runner.id, label: runner.name })),
+    { value: BUILTIN, label: "Vex default", engines: [] },
+    ...(cloudCli
+      ? [{ value: CLOUD, label: "Vex cloud computer", engines: RunnerEngine.options }]
+      : []),
+    ...computers.map((runner) => ({
+      value: runner.id,
+      label: runner.name,
+      engines: runner.engines,
+    })),
   ]
-  const cloudEngines = cloudCli ? [BUILTIN, ...RunnerEngine.options] : [BUILTIN]
-  const engines = location === CLOUD ? cloudEngines : (selected?.engines ?? [])
-  const engineItems = engines.map((value) => ({
-    value,
-    label: value === BUILTIN ? ENGINE_LABEL[BUILTIN] : ENGINE_LABEL[RunnerEngine.parse(value)],
-  }))
-  const locationReady = engines.some((candidate) => candidate === engine)
+  const selected = locationItems.find((item) => item.value === location)
+  const engines = selected?.engines ?? []
+  const engineItems = engines.map((value) => ({ value, label: ENGINE_LABEL[value] }))
+  const engineUnavailable = engine !== null && !engines.includes(engine)
+  const computerUnavailable = !selected || engineUnavailable
+  const locationReady = location === BUILTIN || (engine !== null && !computerUnavailable)
+  const computersLoading = runners.isPending || managedComputer.isPending
+  const computersFailed = runners.isError || managedComputer.isError
+  const showComputerPicker = locationItems.length > 1 || location !== BUILTIN
+  const computerSummary = engine ? ENGINE_LABEL[engine] : "Choose how to run"
+
+  // Keep the current values in the pickers when a refresh removes them. Otherwise Select can
+  // fall back to its initial value before the user has a chance to choose a replacement.
+  const computerOptions = selected
+    ? locationItems
+    : [...locationItems, { value: location, label: "Unavailable computer" }]
+  const engineOptions = engineUnavailable
+    ? [...engineItems, { value: engine, label: `${ENGINE_LABEL[engine]} (unavailable)` }]
+    : engineItems
 
   const create = useActionMutation({
     mutationFn: (value: Pick<CreateBotInput, "name" | "role" | "computer">) =>
@@ -124,13 +145,11 @@ export function NewBotPage() {
 
       let computer: CreateBotInput["computer"]
 
-      if (engine !== BUILTIN) {
-        const engineId = RunnerEngine.parse(engine)
-
+      if (engine !== null) {
         computer =
           location === CLOUD
-            ? { kind: "cloud", engineId }
-            : { kind: "paired", runnerId: location, engineId }
+            ? { kind: "cloud", engineId: engine }
+            : { kind: "paired", runnerId: location, engineId: engine }
       }
 
       submitting.current = true
@@ -167,12 +186,7 @@ export function NewBotPage() {
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageBody width="form" className="grid gap-6">
-        <PageHeader
-          align="center"
-          spaceAfter="none"
-          title="New bot"
-          description="Name your bot and describe what it does."
-        />
+        <PageHeader align="center" spaceAfter="none" title="New bot" />
 
         <div className="grid justify-items-center gap-2">
           <AvatarPreview
@@ -230,66 +244,119 @@ export function NewBotPage() {
                   value={field.state.value}
                   onChange={field.handleChange}
                   onBlur={field.handleBlur}
-                  rows={6}
+                  rows={4}
                   required
                   placeholder="e.g. helps me plan trips, keeps it short, checks dates with me before booking"
                 />
               )}
             </form.Field>
-            <div className="grid gap-2">
-              <div className="flex items-baseline justify-between gap-3">
-                <Label htmlFor="new-bot-computer">Runs on</Label>
-                <Link to="/settings/runners" className={cn("text-xs", QUIET_LINK)}>
+            <details className="group">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-2 text-sm font-medium text-foreground outline-none hover:bg-hover focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
+                <span className="min-w-0 flex-1">
+                  Computer options
+                  {computerUnavailable ? (
+                    <span className="block text-sm font-normal text-destructive group-open:hidden">
+                      Selection unavailable
+                    </span>
+                  ) : null}
+                  {selected && location !== BUILTIN && !computerUnavailable ? (
+                    <span className="block text-sm font-normal break-words text-muted-foreground">
+                      {selected.label} · {computerSummary}
+                    </span>
+                  ) : null}
+                </span>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-muted-foreground group-open:rotate-180"
+                />
+              </summary>
+              <div className="mt-3 grid gap-4 px-2">
+                {showComputerPicker ? (
+                  <div className="grid min-w-0 gap-2">
+                    <Label htmlFor="new-bot-computer">Computer</Label>
+                    <Select
+                      value={location}
+                      items={computerOptions}
+                      onValueChange={(next) => {
+                        const item = locationItems.find((choice) => choice.value === next)
+
+                        if (!item) return
+
+                        setLocation(item.value)
+                        setEngine(item.value === CLOUD ? null : (item.engines[0] ?? null))
+                      }}
+                    >
+                      <SelectTrigger
+                        id="new-bot-computer"
+                        aria-invalid={!selected || undefined}
+                        className="w-full"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {computerOptions.map(({ value, label }) => (
+                          <SelectItem
+                            key={value}
+                            value={value}
+                            disabled={value === location && !selected}
+                          >
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : null}
+                {engineItems.length > 1 || (engineUnavailable && engineItems.length > 0) ? (
+                  <div className="grid min-w-0 gap-2">
+                    <Label htmlFor="new-bot-engine">Run with</Label>
+                    <Select
+                      value={engine}
+                      items={engineOptions}
+                      onValueChange={(next) => {
+                        const item = engineItems.find((choice) => choice.value === next)
+
+                        if (item) setEngine(item.value)
+                      }}
+                    >
+                      <SelectTrigger
+                        id="new-bot-engine"
+                        aria-invalid={engineUnavailable || undefined}
+                        className="w-full"
+                      >
+                        <SelectValue placeholder="Choose how to run" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {engineOptions.map(({ value, label }) => (
+                          <SelectItem key={value} value={value} disabled={!engines.includes(value)}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : null}
+                {computerUnavailable ? (
+                  <output className="text-sm text-destructive">
+                    Choose an available option or switch to Vex default.
+                  </output>
+                ) : null}
+                {computersLoading ? (
+                  <output className="text-sm text-muted-foreground">Loading computers…</output>
+                ) : null}
+                {computersFailed ? (
+                  <output className="text-sm text-muted-foreground">
+                    Could not load all computers.
+                  </output>
+                ) : null}
+                <Link
+                  to="/settings/runners"
+                  className={cn("inline-flex min-h-11 w-fit items-center text-sm", QUIET_LINK)}
+                >
                   Connect a computer
                 </Link>
               </div>
-              <Select
-                value={location}
-                items={locationItems}
-                onValueChange={(next) => {
-                  if (!next) return
-
-                  const runner = computers.find((item) => item.id === next)
-
-                  setLocation(next)
-                  setEngine(runner?.engines[0] ?? BUILTIN)
-                }}
-              >
-                <SelectTrigger id="new-bot-computer" className="w-full">
-                  <SelectValue placeholder="Select a computer" />
-                </SelectTrigger>
-                <SelectContent>
-                  {locationItems.map(({ value, label }) => (
-                    <SelectItem key={value} value={value}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            {engineItems.length > 1 ? (
-              <div className="grid gap-2">
-                <Label htmlFor="new-bot-engine">Engine</Label>
-                <Select
-                  value={engine}
-                  items={engineItems}
-                  onValueChange={(next) => {
-                    if (next) setEngine(next)
-                  }}
-                >
-                  <SelectTrigger id="new-bot-engine" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {engineItems.map(({ value, label }) => (
-                      <SelectItem key={value} value={value}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            ) : null}
+            </details>
             <div className="grid gap-2">
               <Button
                 type="submit"

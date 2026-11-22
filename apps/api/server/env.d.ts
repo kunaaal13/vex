@@ -20,6 +20,8 @@ declare global {
       AccountUsageEnv {
     TINYFISH_API_KEY?: string
     EXA_API_KEY?: string
+    /** Org-scoped token for Vex's dedicated funded Treg workspace. */
+    TREG_FUNDED_TOKEN?: string
     /** Vex's dedicated InstaBox workspace key. */
     INSTABOX_API_KEY?: string
     /** JSON mappings of accounts to their own InstaBox pilot computers (see `runner-hub/instabox.ts`). */
@@ -32,6 +34,8 @@ declare global {
     GITHUB_APP_WEBHOOK_SECRET?: string
     /** Enables provisioning after the hosted-compute rollout is approved. */
     VEX_MANAGED_COMPUTERS_ENABLED?: string
+    /** Public trust and installer digest supplied by the protected release. */
+    VEX_MANAGED_RUNNER_RELEASE?: unknown
     /** Optional HTTP endpoint serving `ProCreations/auto-200m-2` (`POST { inputs }`). */
     AUTO_GUARD_URL?: string
     /** Optional bearer token sent when calling `AUTO_GUARD_URL`. */

@@ -1,4 +1,8 @@
-import type { McpDirectoryEntry, McpDirectorySkills } from "@vex/core/connectors/mcp/schema"
+import {
+  isRemoteMcpUrl,
+  type McpDirectoryEntry,
+  type McpDirectorySkills,
+} from "@vex/core/connectors/mcp/schema"
 import { z } from "zod"
 
 /** The public MCP Registry (modelcontextprotocol.io): anyone can publish, so results are unvetted. */
@@ -6,6 +10,13 @@ export const MCP_REGISTRY_URL = "https://registry.modelcontextprotocol.io/v0/ser
 
 /** Treg’s catalog connector, authorized by the user for their own Treg team. */
 export const TREG_MCP_URL = "https://treg.to/mcp/v2/"
+
+/** Composio Connect, scoped to the person's own workspace. */
+export const COMPOSIO_CONNECT_URL = "https://connect.composio.dev/mcp"
+export const COMPOSIO_CONNECT_NAME = "composio-connect"
+
+/** Hosted OAuth endpoint for a user's Executor workspace. */
+export const EXECUTOR_MCP_URL = "https://mcp.executor.sh/mcp"
 
 const cloudflare = (id: string, title: string, description: string): McpDirectoryEntry => ({
   id: `cloudflare-${id}`,
@@ -378,20 +389,15 @@ export const FEATURED_MCP_SERVERS: readonly McpDirectoryEntry[] = [
       "exa-search",
     ]),
   ),
+  vendor("treg", "Treg", TREG_MCP_URL, "SEO, social and company data.", "research"),
   vendor(
-    "treg",
-    "Treg",
-    TREG_MCP_URL,
-    "Look up SEO, social and company data. Calls can use your Treg team’s credits.",
-    "research",
+    COMPOSIO_CONNECT_NAME,
+    "Composio Connect",
+    COMPOSIO_CONNECT_URL,
+    "Your Composio workspace.",
+    "productivity",
   ),
-  vendor(
-    "executor",
-    "Executor",
-    "https://mcp.executor.sh/mcp",
-    "Use the tools from your Executor workspace. Add a custom server for your own endpoint.",
-    "developer",
-  ),
+  vendor("executor", "Executor", EXECUTOR_MCP_URL, "Your Executor workspace.", "developer"),
   {
     id: "parallel",
     title: "Parallel",
@@ -509,6 +515,7 @@ function usableUrl(remotes: readonly z.output<typeof RegistryRemote>[]): string 
   const usable = remotes.find(
     (remote) =>
       remote?.type === "streamable-http" &&
+      isRemoteMcpUrl(remote.url ?? "") &&
       !(remote.url ?? "").includes("{") &&
       !(remote.headers && remote.headers.length > 0),
   )

@@ -1,9 +1,8 @@
-import { useMediaQuery } from "./use-media-query"
+import { PHONE_LAYOUT_QUERY } from "@/shared/lib/screen-transition"
 
-/** Below this width the sidebar becomes a sheet. */
-const MOBILE_BREAKPOINT = 768
+import { useMediaQuery } from "./use-media-query"
 
 /** Whether the window is phone-width; false while rendering on the server. */
 export function useIsMobile(): boolean {
-  return useMediaQuery(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`)
+  return useMediaQuery(PHONE_LAYOUT_QUERY)
 }

@@ -41,6 +41,13 @@ export function decodeHtml(value: string): string {
 /** The plain text of an HTML fragment: tags dropped, entities decoded. */
 export const htmlText = (html: string) => decodeHtml(html.replaceAll(/<[^>]*>/g, ""))
 
+/** Display equations keep their full size in a keyboard-scrollable region. */
+export function displayMathHtml(html: string): string {
+  if (!html.includes(' data-markdown="math-display"')) return html
+
+  return `<span class="math-scroll focus-visible:focus-ring-inset" role="group" aria-label="Equation" tabindex="0">${html}</span>`
+}
+
 /** What an island carries to its React component. Words requires a non-empty `id`. */
 export type IslandFields = Readonly<{ id: string } & Record<string, string>>
 

@@ -11,6 +11,7 @@ export interface WaitlistBindings extends PosthogEnv, WaitlistStorageEnv {
   WAITLIST_LIMITER?: RateLimit
 }
 
+const UNAVAILABLE = "The waitlist is temporarily unavailable. Try again shortly."
 const MAX_BODY_BYTES = 2048
 const EMAIL_MAX_LENGTH = 254
 // One @, a local part, and at least two domain labels separated by dots.
@@ -116,7 +117,7 @@ async function joinWaitlist(
   // Browsers always send Origin on a cross-site POST. Only this site's own
   // pages may post, so other sites cannot sign people up without their say.
   if (!env.DB || !env.WAITLIST_LIMITER) {
-    return result(request, "The waitlist is temporarily unavailable. Try again shortly.", 503)
+    return result(request, UNAVAILABLE, 503)
   }
 
   const origin = request.headers.get("origin")
@@ -131,9 +132,15 @@ async function joinWaitlist(
   const clientIp = clientIpFrom(request)
 
   if (clientIp) {
-    const { success } = await env.WAITLIST_LIMITER.limit({ key: clientIp })
+    try {
+      const { success } = await env.WAITLIST_LIMITER.limit({ key: clientIp })
 
-    if (!success) return result(request, "Too many tries. Wait a minute.", 429)
+      if (!success) return result(request, "Too many tries. Wait a minute.", 429)
+    } catch {
+      console.error("waitlist rate limit unavailable")
+
+      return result(request, UNAVAILABLE, 503)
+    }
   }
 
   const declared = Number(request.headers.get("content-length") ?? "0")

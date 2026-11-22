@@ -4,6 +4,9 @@
  * get none.
  */
 
+/** The same boundary as Tailwind's `md:hidden`, including fractional widths. */
+export const PHONE_LAYOUT_QUERY = "(width < 48rem)"
+
 /** Top-level pages: phones show the tab bar on these; everything else is a pushed screen. */
 export const TAB_PAGES: ReadonlySet<string> = new Set([
   "/",
@@ -47,7 +50,7 @@ export function viewTransitionTypes(change: {
 }): string[] | false {
   if (!change.fromLocation || !change.pathChanged) return false
 
-  const phone = window.matchMedia("(max-width: 767px)").matches
+  const phone = window.matchMedia(PHONE_LAYOUT_QUERY).matches
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
   if (!phone || still) return false

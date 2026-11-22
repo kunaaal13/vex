@@ -26,7 +26,7 @@ Both halves are the existing MCP path. Nothing about a plugin skips the [permiss
 
 ## The session is stored, not recreated
 
-`composio_sessions` holds one row per user: `session_id`, `mcp_url`, and the SDK's `server_id`. Catalog reads and sign-ins share one in-flight create and reuse the stored session. If Composio invalidates a session, Settings → Plugins shows the failure. A reset is not built yet.
+`composio_sessions` holds one row per user: `session_id`, `mcp_url`, and the SDK's `server_id`. Catalog reads and sign-ins share one in-flight create and reuse the stored session. If Composio reports the session missing, opening or searching Apps creates one replacement and retries the catalog read. Linked accounts that still belong to the user appear in the new catalog. Enable Composio apps again for the bots that need it. Old bot access and pending sign-ins belong to the retired session.
 
 The `server_id` identifies the managed connection. Vex registers a stable id so a bot's opt-in survives reattachment. It marks that row as `plugin` in `listMcpServers` and shows it as **Composio apps** in the bot's opt-in list. The Plugins screen lists the session's apps separately from user-added MCP servers. `disconnectMcpServer` keeps the managed connection and its bot opt-ins intact.
 
@@ -44,6 +44,8 @@ Set the Vex project's OAuth callback verifier to `https://app.tryvex.cc/plugins/
 
 The ordinary `/server-connected` callback remains available for connections that Composio completes without deferred OAuth. In either flow, the Plugins screen shows **Connected** after the catalog reports an active account.
 
+A bot with **Composio apps** enabled can ask for an app connection in chat. **Open Plugins** finds the app in a new tab. After signing in, return to the chat and select **Continue**. Vex checks that the app is connected and the bot still has access before it resumes the turn. Select **Skip** to let the bot carry on without the app.
+
 ## Gmail and Google Calendar
 
 Start new connections from Apps in Settings → Plugins. The managed toolkit slugs are `gmail` and `googlecalendar`. An existing native connector keeps its tools and bot assignments. Connect the managed app, enable Composio apps for the bot, and verify the bot's tools before removing the old connector.
@@ -55,15 +57,15 @@ Every row is built from what Composio publishes for that toolkit, so adding an a
 | State             | When                                           | The row says                                                   |
 | ----------------- | ---------------------------------------------- | -------------------------------------------------------------- |
 | `connected`       | the session reports an `ACTIVE` account        | the app is connected, and its tools reach a bot that has it    |
-| `sign-in-started` | a link was issued and no account is active yet | finish signing in in the browser you opened                    |
+| `sign-in-started` | a link was issued and no account is active yet | finish in your browser or retry to open a new link             |
 | `ready`           | the toolkit needs no account at all            | the app needs no account                                       |
 | `connectable`     | the toolkit publishes an auth method           | sign in on the app's site, or connect with the key it asks for |
 | `unavailable`     | no auth method, or the session leaves it out   | why it cannot be connected yet, with no control on the row     |
 
 `unavailable` is the only row that says a thing cannot be connected, and it is set from Composio's own answer: no `composio_managed_auth_schemes` means no auth config exists, so the link endpoint would refuse. A row never offers a control for a flow that does not exist.
 
-**Apps** shows the managed catalog by connection state. A row can say **Add key** for a toolkit
-that asks for a key. **Connectors** holds MCP, Treg, and local Obsidian vaults. The search field
+**Apps** shows the managed catalog and the Obsidian vault plugin. A row can say **Add key** for a
+toolkit that asks for a key. **Connectors** holds MCP connections such as Treg. The search field
 looks across both views. Both web and desktop render bundled brand marks and use initials for
 apps without a bundled mark. A connectable app can show **Reconnect** when its previous connection
 ended.
@@ -89,7 +91,7 @@ Composio's responses are external data. Every payload is parsed by a zod schema 
 - `listPlugins` returns `[]` and the Plugins screen shows only the person's own servers, exactly as before plugins existed.
 - `connectPlugin` throws `ComposioUnconfigured` with a sentence saying the deployment has no key.
 
-Settings → Plugins reports a Composio failure. When a turn starts, `attached()` logs the failure and lets the turn use its other tools.
+Settings → Plugins reports a catalog failure. If the MCP transport fails while the catalog works, Apps still shows the toolkit and account state. A bot can use Composio tools after the transport connects. `attached()` logs connection failures and lets a turn use its other tools.
 
 The project key stays in the Worker secret and in the live fetch function. The managed MCP connection uses the SDK's in-memory client. After hibernation, Vex reads its existing session URL and server id and opens a fresh transport on first use.
 
@@ -105,11 +107,31 @@ The seam is a transport: `new ComposioClient({apiKey, transport})` takes any fun
 
 ## Treg data connector
 
-Connect Treg from **Settings → Plugins** and choose your Treg team in the OAuth screen. Enable the connection for each bot that needs SEO, social or company data. Treg uses the chosen team's credits for paid calls. The bot can search the catalog and check pricing or balance before it requests data. Vex treats requests that may spend credits as actions that need approval or a matching standing rule. Use Composio to perform actions in connected apps.
+In **Settings → Plugins → Connectors**, pick **Treg**. Choose your team when you sign in, or paste its team token. Enable the connection for each bot that needs SEO, social or company data. Treg uses the chosen team's credits for paid calls. The bot can search the catalog and check pricing or balance before it requests data. Vex treats requests that may spend credits as actions that need approval or a matching standing rule. Use Composio to perform actions in connected apps.
+
+### Included connector credit
+
+When `TREG_FUNDED_TOKEN` is configured, a subscriber can ask a bot to look up Moz metrics for one public domain through Vex's Treg workspace. It uses the account's included connector credit and requires no Treg login. The $1 limit resets at the start of each UTC month. This first version offers only the single-domain lookup. Composio Instant is disabled until Vex can reserve a reliable upper bound for each supported call.
+
+Settings → Plugins shows the remaining included balance after charges and outstanding holds, rounded down to cents. The balance appears for paid accounts when Vex offers the funded lookup. A confirmed uncharged refusal releases its hold, including when Treg is too busy. A charge above its reservation pauses included lookups until reconciliation.
+
+Use an org-scoped token from a dedicated Vex Treg workspace with no personal provider connections. Keep it in Worker secrets. Verify the fixed single-target lookup, rejection above the per-call ceiling, and charge headers in staging before adding the production binding. UserHub reserves credit before dispatch and keeps the reservation if the provider outcome is unknown. If Treg reports more than the reserved amount, Vex blocks further funded calls for that account pending reconciliation. The personal Treg connector continues to use the selected team's credits.
+
+## Your Composio workspace
+
+In **Settings → Plugins → Connectors**, pick **Composio Connect**. Sign in to your workspace or paste its `ck_` consumer key from **Sessions & API Key** in Composio. Connect apps in Composio, then enable the connector for the bots that need it. Vex lists app discovery and named actions from your workspace. If the browser sign-in expires, select **Sign in** on the connector again.
+
+Vex seals a pasted key under the user's storage key and sends it only to Composio Connect's HTTPS MCP endpoint. Developer project keys (`ak_`) are for a separate Composio API. Personal Composio uses the person's workspace.
+
+## Executor
+
+Pick **Executor** in **Settings → Plugins → Connectors** to use apps from your own workspace. Choose which apps to share when you sign in, or paste a token limited to one organization. For a specific organization MCP address, use **Add custom connector** with the address and token from that organization's Connections page.
+
+Vex checks each named action and its inputs before it sends the call. Choose **automatic** in Executor to let Vex handle approvals for those calls. Executor usage goes to your own workspace, outside the included connector credit.
 
 ## Obsidian
 
-In **Settings → Plugins → Obsidian**, connect the absolute vault folder on an online paired computer. The folder must be under that computer’s home folder and contain `.obsidian`. Choose the bots that can use it. Access starts read-only, and enabling writes still applies Vex's normal permission rules. Changes to a bot's access take effect on its next tool call. Disconnecting leaves the vault on the computer.
+In **Settings → Plugins → Apps**, open **Obsidian** and connect the absolute vault folder on an online paired computer. The folder must be under that computer’s home folder and contain `.obsidian`. Choose the bots that can use it. Access starts read-only, and enabling writes still applies Vex's normal permission rules. Changes to a bot's access take effect on its next tool call. Disconnecting leaves the vault on the computer.
 
 Bots can list, search, and read Markdown notes, Bases, and Canvas files. With write access they can create and edit those files. Vex checks the revision before replacing a file. A bot can use web fetch and save a Markdown note with the source URL. Search reports when it reaches its scan limits.
 

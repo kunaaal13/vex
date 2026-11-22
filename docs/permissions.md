@@ -49,6 +49,9 @@ With no Cloud Guardian judgment, a call is allowed without review only when the 
 untrusted content: after a web page or an email, even a clean read asks (or stops a background
 run), because nothing has checked whether that content is steering it.
 
+History search and history read return past messages as untrusted context. Later writes wait for
+those results before the permission gate evaluates the write.
+
 ## Why an allow was allowed
 
 A reviewer may veto or ask. It may not grant: "the model thought it was fine" is not a record
@@ -186,9 +189,9 @@ it. A rule proposal expires after 30 minutes.
 Revocations and Never rules apply immediately.
 
 A bare answer that ties to nothing approves nothing. While a request is still waiting, the chat
-says so — a "yes" to a reply that never asked, or to a request the chat has moved past, is answered
-with what is still waiting — and with nothing open a bare yes or no is ordinary conversation the
-gate leaves alone. It does not guess, and never resolves the model's reading of the reply.
+says so. A reply to the latest displayed question after it expires gets an expiry message.
+Other bare replies can continue the conversation when no request is waiting. The gate only accepts
+replies tied to the displayed proposal.
 
 ## Consent
 

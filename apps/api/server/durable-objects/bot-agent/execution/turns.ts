@@ -46,6 +46,7 @@ import type { EngineChoice, EngineFailure, EngineSwitchReason } from "@vex/core/
 import { backgroundNotice, chatNotice, type PushNotice } from "@vex/core/notify/push-messages"
 import { finalReply, turnNoticeNeeded } from "@vex/core/notify/turn-notice"
 import { obsidianTools } from "@vex/core/plugins/obsidian"
+import { CONNECT_APP } from "@vex/core/plugins/schema"
 import { StandingPermission } from "@vex/core/protocol/permissions"
 import { RunnerEngine, type RunnerTurn } from "@vex/core/protocol/runner"
 import { ROUTINE_PROPOSE, ROUTINE_REPORT_FAILURE } from "@vex/core/routines/routine-tools"
@@ -58,6 +59,7 @@ import { ASK_USER } from "@vex/core/tools/ask-user"
 import {
   BOT_HOPS_MAX,
   BUILTIN_TOOLS,
+  TREG_DOMAIN_METRICS,
   FILE_CREATE,
   HISTORY_READ,
   HISTORY_SEARCH,
@@ -113,7 +115,13 @@ import {
 import { applyMigrations } from "@vex/server/lib/sqlite/migrations"
 import { discardStaged } from "@vex/server/memory/stage"
 import { runTurnFacts } from "@vex/server/routines/routine-store"
-import { accountRefusal, claimTurn, isDisabled, refusalText } from "@vex/server/usage/monthly-turns"
+import {
+  accountRefusal,
+  claimTurn,
+  hasPaidAccess,
+  isDisabled,
+  refusalText,
+} from "@vex/server/usage/monthly-turns"
 import { getAgentByName } from "agents"
 
 import type { UserHub } from "../../user-hub"
@@ -874,6 +882,7 @@ export async function runTurn(
       initialStanding,
       statuses,
       obsidianVaults,
+      fundedTreg,
     } = await loadTurnContext(host, hub, owner, {
       vector,
       apps,
@@ -929,6 +938,7 @@ export async function runTurn(
       others,
       obsidianVaults,
       mcpTools,
+      fundedTreg,
     })
 
     const turn: TurnTools = {
@@ -1166,6 +1176,7 @@ async function loadTurnContext(
     initialStanding,
     statuses,
     obsidianVaults,
+    fundedTreg,
   ] = await Promise.all([
     // Vector's people tools are for the instance's owner and admins only.
     vector ? roleOf(host.env.DB, owner.userId) : null,
@@ -1190,6 +1201,9 @@ async function loadTurnContext(
     // Only a bot with fallbacks needs the engines' state, so the others skip reading it.
     candidates.length > 1 ? hub.engineStatus().catch(() => []) : [],
     guesting ? [] : hub.obsidianVaultsForBot({ botId: owner.botId }).catch(() => []),
+    apps && !guesting && host.env.TREG_FUNDED_TOKEN?.trim()
+      ? hasPaidAccess(host.env, owner.userId).catch(() => false)
+      : false,
   ])
 
   return {
@@ -1205,6 +1219,7 @@ async function loadTurnContext(
     initialStanding,
     statuses,
     obsidianVaults,
+    fundedTreg,
   }
 }
 
@@ -1300,12 +1315,20 @@ function turnCatalogue(
     others: readonly Bot[]
     obsidianVaults: Parameters<typeof obsidianTools>[0]
     mcpTools: readonly ToolDef[]
+    fundedTreg: boolean
   },
 ): ToolDef[] {
   const { threadId, background, hops, checkId, vector, role, skills, preview, others } = input
   const webSearchAvailable = Boolean(host.env.TINYFISH_API_KEY || host.env.EXA_API_KEY)
+  const canConnectApp =
+    !background &&
+    checkId === null &&
+    !input.guesting &&
+    input.mcpTools.some((tool) => tool.actionClass === "mcp:composio")
   const offered = [
     ...BUILTIN_TOOLS.filter((tool) => webSearchAvailable || tool.name !== "web_search"),
+    ...(input.fundedTreg ? [TREG_DOMAIN_METRICS] : []),
+    ...(canConnectApp ? [CONNECT_APP] : []),
     HISTORY_SEARCH,
     HISTORY_READ,
     ...(checkId ? [COMMITMENT_REPORT] : COMMITMENT_TOOLS),

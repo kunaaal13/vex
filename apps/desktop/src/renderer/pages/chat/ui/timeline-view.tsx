@@ -12,6 +12,7 @@ import { latestTurnOffers } from "@vex/core/chat/turn-offers"
 import type { TurnTime } from "@vex/core/chat/turn-times"
 import { readUserError } from "@vex/core/chat/user-errors"
 import { withoutCliNotices } from "@vex/core/engines/acp-events"
+import { CONNECT_APP } from "@vex/core/plugins/schema"
 import { isQuietReply } from "@vex/core/routines/watch"
 import type { AnswerInput } from "@vex/core/rules/schema"
 import { ASK_USER } from "@vex/core/tools/ask-user"
@@ -183,13 +184,18 @@ const BotMessage = memo(function BotMessage({
   return (
     <div
       {...messageAnchor(message.firstSeq)}
-      className={cn("group/message flex gap-3", message.status !== "streaming" && SETTLED)}
-    >
-      {rapid ? (
-        <span aria-hidden="true" className="size-[28px] shrink-0" />
-      ) : (
-        <BotAvatar avatar={bot.avatar} size={28} />
+      className={cn(
+        "group/message flex flex-col md:flex-row md:gap-3",
+        message.status !== "streaming" && SETTLED,
       )}
+    >
+      <div className="hidden shrink-0 md:block">
+        {rapid ? (
+          <span aria-hidden="true" className="block size-[28px]" />
+        ) : (
+          <BotAvatar avatar={bot.avatar} size={28} />
+        )}
+      </div>
       <div className="min-w-0 flex-1 pt-1">
         {failure ? (
           <>
@@ -213,7 +219,11 @@ const BotMessage = memo(function BotMessage({
         )}
       </div>
       {message.status === "streaming" ? null : (
-        <PinToggle pinned={pinned} onToggle={() => onTogglePin(message.firstSeq)} />
+        <PinToggle
+          pinned={pinned}
+          onToggle={() => onTogglePin(message.firstSeq)}
+          className="self-end md:self-auto"
+        />
       )}
     </div>
   )
@@ -243,6 +253,7 @@ const REPLY_TOOLS = new Set([
   SKILL_SUGGEST.name,
   REACT.name,
   ASK_USER.name,
+  CONNECT_APP.name,
   PIN_MESSAGE.name,
 ])
 
