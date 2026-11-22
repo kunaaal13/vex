@@ -28,7 +28,12 @@ import { errorMessage } from "@vex/core/utils/errors"
 import { isNull, isNumber, isString } from "@vex/core/utils/guards"
 import type { AcpBridge, AcpModel } from "@vex/engines/acp-client"
 import { disconnectBlockedAccount } from "@vex/server/auth/workos"
-import { AccountAccess, hasPaidAccess, isDisabled } from "@vex/server/usage/monthly-turns"
+import {
+  AccountAccess,
+  hasPaidAccess,
+  isDisabled,
+  paidAccessStatus,
+} from "@vex/server/usage/monthly-turns"
 import { DurableObject } from "cloudflare:workers"
 import { z } from "zod"
 
@@ -113,7 +118,7 @@ export class RunnerHub extends DurableObject<Env> {
       access: async () => {
         const userId = ctx.id.name
 
-        return userId ? hasPaidAccess(env, userId) : false
+        return userId ? paidAccessStatus(env, userId) : false
       },
       remove: async () => {
         const userId = ctx.id.name
