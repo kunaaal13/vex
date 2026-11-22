@@ -27,20 +27,53 @@ export async function checkConnectorCredit(directory: string) {
       assert.equal(request.headers.get("X-Treg-Route-Max-Cost"), "0.010000")
       assert.match(request.headers.get("X-Treg-Meta") ?? "", /^customer=[0-9a-f]{64}$/)
       assert.match(id, /^[0-9a-f]{64}$/)
+      const payload = await request.json()
 
       if (requests.length === 1) {
-        assert.deepEqual(await request.json(), { targets: ["unknown.example.com"] })
+        assert.deepEqual(payload, { targets: ["cap.example.com"] })
+
+        return Response.json(
+          { error: "route_max_cost", estimated_cost_micro: 10001, max_cost_micro: 10000 },
+          { status: 402, headers: { "X-Treg-Error": "1" } },
+        )
+      }
+
+      if (requests.length === 2) {
+        assert.deepEqual(payload, { targets: ["balance.example.com"] })
+
+        return Response.json(
+          { detail: { error: "insufficient_balance", topup_url: "https://example.test/private" } },
+          { status: 402, headers: { "X-Treg-Error": "1" } },
+        )
+      }
+
+      if (requests.length === 3) {
+        assert.deepEqual(payload, { targets: ["unknown.example.com"] })
 
         return new Response("fixture: private provider balance", { status: 502 })
       }
 
-      assert.deepEqual(await request.json(), { targets: ["example.com"] })
+      assert.deepEqual(payload, { targets: ["example.com"] })
+
+      if (requests.length === 5) {
+        return Response.json(
+          { error: "route_max_cost" },
+          {
+            status: 402,
+            headers: {
+              "X-Treg-Error": "1",
+              "X-Treg-Cost-Micro": "10001",
+              "X-Treg-Call-Id": "fixture_overcharge",
+            },
+          },
+        )
+      }
 
       return Response.json(
         { results: [{ domain_authority: 40, spam_score: 1, internal: "private provider field" }] },
         {
           headers: {
-            "X-Treg-Cost-Micro": requests.length === 2 ? "6667" : "10001",
+            "X-Treg-Cost-Micro": "6667",
             "X-Treg-Call-Id": `fixture_call_${requests.length}`,
           },
         },
@@ -124,6 +157,19 @@ export async function checkConnectorCredit(directory: string) {
       paused: false,
     })
 
+    const aboveCeiling = await lookup("above-ceiling", "cap.example.com")
+
+    assert.equal(aboveCeiling.ok, false)
+    assert.equal((await readCredit())?.remainingMicrodollars, 1_000_000)
+    assert.match((await lookup("above-ceiling", "cap.example.com")).output, /already sent/)
+    assert.equal(requests.length, 1)
+
+    const noBalance = await lookup("team-balance", "balance.example.com")
+
+    assert.equal(noBalance.ok, false)
+    assert.doesNotMatch(noBalance.output, /balance|topup|example\.test/i)
+    assert.equal((await readCredit())?.remainingMicrodollars, 1_000_000)
+
     const store = await mf.unsafeGetDurableObjectStorage(FIXTURE.worker, "UserHub", { name: USER })
 
     await store.exec(
@@ -136,7 +182,7 @@ export async function checkConnectorCredit(directory: string) {
     assert.equal(unknown.ok, false)
     assert.equal(unknown.output, "Treg did not return domain metrics.")
     assert.match((await lookup("unknown")).output, /already sent/)
-    assert.equal(requests.length, 1, `Unexpected outbound origins: ${outbound.join(", ")}`)
+    assert.equal(requests.length, 3, `Unexpected outbound origins: ${outbound.join(", ")}`)
     assert.equal((await readCredit())?.remainingMicrodollars, 10_000)
 
     const results = await Promise.all([lookup("first"), lookup("second")])
@@ -152,7 +198,7 @@ export async function checkConnectorCredit(directory: string) {
       results.find((result) => !result.ok)?.output ?? "",
       /included connector credit is unavailable/i,
     )
-    assert.equal(requests.length, 2)
+    assert.equal(requests.length, 4)
 
     const [credit] = await store.exec(
       "SELECT SUM(microdollars) AS used FROM connector_credit_calls",
@@ -168,7 +214,7 @@ export async function checkConnectorCredit(directory: string) {
       (await lookup("after-overcharge")).output,
       /included connector credit is unavailable/i,
     )
-    assert.equal(requests.length, 3)
+    assert.equal(requests.length, 5)
     assert.deepEqual(await readCredit(), {
       limitMicrodollars: 1_000_000,
       remainingMicrodollars: 0,
@@ -177,7 +223,7 @@ export async function checkConnectorCredit(directory: string) {
     })
     assert.deepEqual(outbound, [])
     console.log(
-      "PASS paid connector credit reports holds, settled spend and pauses to the owning account",
+      "PASS connector credit releases unpaid refusals and reports holds, spend and pauses",
     )
   } finally {
     await mf.dispose()
