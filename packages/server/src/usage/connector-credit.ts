@@ -5,7 +5,7 @@ import { isPrivateHost } from "@vex/core/utils/private-host"
 import { z } from "zod"
 
 import { readBoundedText } from "../lib/bounded-body"
-import { monthOf } from "./monthly-turns"
+import { monthEnd, monthOf } from "./monthly-turns"
 
 const MONTHLY_CREDIT_MICRO = 1_000_000
 const MOZ_URL = "https://treg.to/call/moz.web.url.metrics"
@@ -36,6 +36,25 @@ const Charge = z
   .string()
   .regex(/^\d{1,10}$/)
   .transform(Number)
+
+/** The remaining included credit after accounting for settled charges and outstanding holds. */
+export function connectorCreditBalance(sql: SqlStorage, now = Date.now()) {
+  const { committed, paused } = sql
+    .exec<{ committed: number; paused: number }>(
+      `SELECT COALESCE(SUM(microdollars), 0) AS committed,
+              EXISTS (SELECT 1 FROM connector_credit_calls WHERE microdollars > reserved_microdollars) AS paused
+       FROM connector_credit_calls WHERE month = ?1`,
+      monthOf(now),
+    )
+    .one()
+
+  return {
+    limitMicrodollars: MONTHLY_CREDIT_MICRO,
+    remainingMicrodollars: paused ? 0 : Math.max(0, MONTHLY_CREDIT_MICRO - committed),
+    resetsAt: monthEnd(now),
+    paused: paused === 1,
+  }
+}
 
 /** Paid connector credit is admitted before the request. Uncertain charges keep their reservation. */
 export async function fundedDomainMetrics(

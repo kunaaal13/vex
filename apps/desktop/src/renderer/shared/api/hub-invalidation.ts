@@ -165,6 +165,7 @@ export const hubResyncOnReconnect = {
   customProvider: true,
   mcpServers: true,
   plugins: true,
+  connectorCredit: true,
   mcpDirectory: false,
   rooms: true,
   projects: true,

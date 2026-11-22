@@ -208,6 +208,9 @@ export const v1 = new Hono<ApiEnv>()
         await (await userHub(c.env, c.get("user"))).listPlugins({ search: c.req.valid("query").q }),
       ),
   )
+  .get("/plugins/credit", async (c) =>
+    c.json(await (await userHub(c.env, c.get("user"))).includedConnectorCredit()),
+  )
   .get("/mcp-servers", async (c) =>
     c.json(await (await userHub(c.env, c.get("user"))).listMcpServers()),
   )

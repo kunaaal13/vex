@@ -21,6 +21,7 @@ import { Button } from "@/shared/ui/button"
 import { Plus, Search } from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { PageHeader } from "@/shared/ui/page-header"
+import { SettingsCard, SettingsRow } from "@/shared/ui/settings-panel"
 import { ErrorState, LoadingState } from "@/shared/ui/state-view"
 
 import { ConnectedList } from "./connected-list"
@@ -28,6 +29,13 @@ import { type CustomDraft, CustomServerDialog } from "./custom-server-dialog"
 import { Directory } from "./directory"
 import { ObsidianSection } from "./obsidian-vaults"
 import { PluginApps } from "./plugin-apps"
+
+const creditDate = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+})
+const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
 
 /** Apps and custom connectors have distinct browsing and connection flows. */
 export function McpServersPage({ tab }: { tab: "apps" | "connectors" }) {
@@ -81,9 +89,49 @@ export function McpServersPage({ tab }: { tab: "apps" | "connectors" }) {
           onChange={(event) => setQuery(event.currentTarget.value)}
         />
       </div>
+      {!searching ? <ConnectorCredit /> : null}
       {tab === "apps" || searching ? <PluginApps query={text} /> : null}
       {tab === "connectors" || searching ? <Connectors query={text} /> : null}
     </>
+  )
+}
+
+function ConnectorCredit() {
+  const { userId } = useHubActions()
+  const balance = useQuery(hubQueries.connectorCredit(userId))
+
+  if (!balance.data) {
+    if (!balance.isError) return null
+
+    return (
+      <ErrorState
+        message="Couldn't load included connector credit."
+        onRetry={() => void balance.refetch()}
+        retrying={balance.isFetching}
+      />
+    )
+  }
+
+  const credit = balance.data
+  const centsLeft = Math.floor(credit.remainingMicrodollars / 10_000)
+  const remaining = dollars.format(centsLeft / 100)
+  const limit = dollars.format(credit.limitMicrodollars / 1_000_000)
+  const description = credit.paused
+    ? "A provider charge needs review."
+    : `For eligible Treg lookups. Resets ${creditDate.format(credit.resetsAt)} (UTC).`
+
+  return (
+    <SettingsCard className="mb-5">
+      <SettingsRow
+        title="Included connector credit"
+        description={description}
+        control={
+          <span className="text-sm tabular-nums">
+            {credit.paused ? "Paused" : `${remaining} of ${limit} left`}
+          </span>
+        }
+      />
+    </SettingsCard>
   )
 }
 
