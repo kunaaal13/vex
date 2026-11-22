@@ -193,7 +193,9 @@ const runner = new RunnerHost({
   log,
   // The runner only works while the app runs, so pairing turns on opening at login.
   onPaired: () => {
-    if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true })
+    if (app.isPackaged && (process.platform === "darwin" || process.platform === "win32")) {
+      app.setLoginItemSettings({ openAtLogin: true })
+    }
   },
 })
 
@@ -477,7 +479,9 @@ async function start(): Promise<void> {
   // stored theme, panels and unsent drafts across before the window shows.
   await adoptPreviousOriginStorage(session.defaultSession)
 
-  const hidden = process.argv.includes("--hidden") || app.getLoginItemSettings().wasOpenedAtLogin
+  const hidden =
+    process.argv.includes("--hidden") ||
+    (process.platform === "darwin" && app.getLoginItemSettings().wasOpenedAtLogin)
 
   mainWindow = createMainWindow({
     apiOrigin: appUrl,

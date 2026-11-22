@@ -108,6 +108,36 @@ jobs:
           test "$(ELECTRON_RUN_AS_NODE=1 squashfs-root/vex -p 'process.arch')" = "$VEX_PACKAGE_ARCH"
           "$claude" --version
           "$codex" --version
+      - name: Open and close the packaged desktop window
+        working-directory: apps/desktop/release
+        shell: bash
+        run: |
+          if ! command -v xwininfo >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y x11-utils
+          fi
+          timeout --kill-after=5s 45s xvfb-run -a dbus-run-session -- bash -euo pipefail -s <<'CHECK_WINDOW'
+          vex_gui_dir=$(mktemp -d "$RUNNER_TEMP/vex-window.XXXXXX")
+          export XDG_CONFIG_HOME="$vex_gui_dir/config" XDG_CACHE_HOME="$vex_gui_dir/cache" XDG_DATA_HOME="$vex_gui_dir/data"
+          vex_log="$XDG_CONFIG_HOME/Vex/logs/main.log"
+          squashfs-root/vex --url https://127.0.0.1:1 >"$vex_gui_dir/process.log" 2>&1 &
+          vex_pid=$!
+          trap 'kill -TERM "$vex_pid" 2>/dev/null || true; cat "$vex_gui_dir/process.log"; test ! -f "$vex_log" || cat "$vex_log"' EXIT
+          for ((attempt=0; attempt<60; attempt++)); do
+            if ! kill -0 "$vex_pid" 2>/dev/null; then exit 1; fi
+            vex_window=$(xwininfo -root -tree | awk '/Vex"/ && !found {print $1; found=1}')
+            if [[ -n "$vex_window" ]] && xwininfo -id "$vex_window" | grep -Fq 'Map State: IsViewable'; then
+              kill -TERM "$vex_pid"
+              wait "$vex_pid"
+              test -s "$vex_log"
+              if grep -E "Could not load app://|The page's process is gone: (crashed|oom|launch-failed|abnormal-exit)|uncaughtException|unhandledRejection" "$vex_log"; then exit 1; fi
+              printf 'The offline desktop window opened and exited cleanly.\n'
+              exit 0
+            fi
+            sleep 0.5
+          done
+          exit 1
+          CHECK_WINDOW
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vex-linux-${{ inputs.linux_arch }}-preview-${{ github.sha }}
