@@ -7,7 +7,12 @@ import {
   type ViewThemeMessage,
   VIEW_METHODS,
 } from "@vex/core/attachments/html-view-schema"
-import { frameView, VIEW_FRAME_PATH, viewFileName } from "@vex/core/attachments/view-frame"
+import {
+  downloadableView,
+  frameView,
+  VIEW_FRAME_PATH,
+  viewFileName,
+} from "@vex/core/attachments/view-frame"
 import { cn } from "cn"
 import { type CSSProperties, type ReactElement, useEffect, useRef, useState } from "react"
 
@@ -124,7 +129,7 @@ function ViewFrame({
 
 /** Saves the view as one HTML file, framed in `appearance` so it opens in a browser as it looks here. */
 function downloadView(view: HtmlView, appearance: ViewAppearance) {
-  const blob = new Blob([frameView(view.html, appearance)], { type: "text/html" })
+  const blob = new Blob([downloadableView(view, appearance)], { type: "text/html" })
   const url = URL.createObjectURL(blob)
   const link = document.createElement("a")
 
