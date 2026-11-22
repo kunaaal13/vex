@@ -12,6 +12,8 @@ import { openWithAny, type Sealed, seal } from "../../vault/sealing"
 export interface McpOAuthDeps {
   /** Keys that may open a sealed token, current first. */
   keys: () => Promise<CryptoKey[]>
+  /** Manually entered tokens use a fixed client slot and never start OAuth. */
+  bearerOnly?: boolean
 }
 
 /** Tokens as the SDK stores them, parsed back out of the seal. */
@@ -129,6 +131,14 @@ export class SealedMcpOAuthProvider extends DurableObjectOAuthClientProvider {
   ) {
     super(storage, clientName, redirectUrl)
     this.deps = deps
+
+    if (deps.bearerOnly) this.clientId = "vex-bearer"
+  }
+
+  override get clientMetadata() {
+    if (this.deps.bearerOnly) throw new Error("The MCP server rejected its bearer token.")
+
+    return super.clientMetadata
   }
 
   override async tokens(
