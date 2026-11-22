@@ -1,6 +1,11 @@
 import { classifyAttemptFailure, type AttemptFailure } from "@vex/core/chat/attempt-failure"
 import { isMachineOutput, showableText } from "@vex/core/chat/reply-text"
-import { isEdgeBlocked, type FailedEngine } from "@vex/core/chat/user-errors"
+import {
+  classifyUserError,
+  isEdgeBlocked,
+  type FailedEngine,
+  userErrorText,
+} from "@vex/core/chat/user-errors"
 import type { EngineStream } from "@vex/core/engines/engine"
 import type { EngineEvent } from "@vex/core/engines/events"
 import type { EngineChoice } from "@vex/core/engines/status"
@@ -68,9 +73,13 @@ export async function apiAttempt(
         kind: "failed",
         failure: classifyAttemptFailure(event.message, engine, Date.now()),
         settle: async () => {
+          const error = classifyUserError(event.message, engine)
+          const shown =
+            error.kind === "unknown" ? { ...error, message: "This reply stopped early." } : error
+
           // Only show a pending question in the final reply. A fallback may still answer this one.
           log.speak()
-          log.append(event)
+          log.append({ type: "error", message: userErrorText(shown) })
 
           return "error"
         },
