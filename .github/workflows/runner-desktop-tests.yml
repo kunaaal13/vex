@@ -133,11 +133,13 @@ jobs:
           trap 'if (( $? != 0 )); then xwininfo -root -tree || true; fi; kill -TERM "$vex_pid" 2>/dev/null || true; cat "$vex_gui_dir/process.log"; test ! -f "$vex_log" || cat "$vex_log"' EXIT
           for ((attempt=0; attempt<60; attempt++)); do
             if ! kill -0 "$vex_pid" 2>/dev/null; then exit 1; fi
-            if [[ -s "$vex_log" ]] && xdotool search --onlyvisible --pid "$vex_pid" >/dev/null; then
+            vex_windows=$(xdotool search --onlyvisible --pid "$vex_pid" || true)
+            if [[ -s "$vex_log" ]] && [[ -n "$vex_windows" ]]; then
               renderer=$(pgrep -n -f -- "^$PWD/squashfs-root/vex --type=renderer")
               grep -Eq '^Seccomp:[[:space:]]+2$' "/proc/$renderer/status"
               printf 'The offline desktop window opened with a seccomp-filtered renderer.\n'
-              kill -TERM "$vex_pid"
+              read -r vex_window <<< "$vex_windows"
+              xdotool windowfocus --sync "$vex_window" key --clearmodifiers ctrl+q
               wait "$vex_pid"
               if grep -E "Could not load app://|The page's process is gone: (crashed|oom|launch-failed|abnormal-exit)|uncaughtException|unhandledRejection" "$vex_log"; then exit 1; fi
               printf 'The offline desktop exited cleanly.\n'
