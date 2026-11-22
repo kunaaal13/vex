@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { CONNECTIONS, CONNECTION_GROUPS, type Connection } from "@vex/core/engines/connections"
 import { isUndefined } from "@vex/core/utils/guards"
 import type { ApiKeyProvider, ApiKeySummary } from "@vex/core/vault/key-schema"
-import { type FormEvent, useState } from "react"
+import { type FormEvent, useRef, useState } from "react"
 
 import { useHubActions } from "@/shared/api/hub"
 import { hubQueries } from "@/shared/api/hub-queries"
@@ -29,7 +29,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
-import { ChevronRight, MoreHorizontal, RefreshCw, Search, Trash2 } from "@/shared/ui/icons"
+import {
+  ChevronDown,
+  ChevronRight,
+  MoreHorizontal,
+  RefreshCw,
+  Search,
+  Trash2,
+} from "@/shared/ui/icons"
 import { Input } from "@/shared/ui/input"
 import { Label } from "@/shared/ui/label"
 import { PageHeader } from "@/shared/ui/page-header"
@@ -38,7 +45,6 @@ import {
   SettingsRow,
   SettingsLogo,
   SettingsSection,
-  SettingsStatus,
 } from "@/shared/ui/settings-panel"
 import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/state-view"
 import { IconTooltip } from "@/shared/ui/tooltip"
@@ -83,6 +89,9 @@ export function ModelsPage() {
   const [connecting, setConnecting] = useState<Connection | null>(null)
   const [customOpen, setCustomOpen] = useState(false)
   const [query, setQuery] = useState("")
+  const searchInput = useRef<HTMLInputElement>(null)
+  const addProvider = useRef<HTMLElement>(null)
+  const returnTarget = useRef<HTMLElement | null>(null)
 
   const needle = query.trim().toLowerCase()
   const inApp = desktopBridge() !== null
@@ -91,12 +100,14 @@ export function ModelsPage() {
     mutationFn: actions.removeApiKey,
     successMessage: "Key removed",
     errorMessage: "Could not remove the key",
+    onSuccess: () => addProvider.current?.focus(),
   })
 
   const customRemoval = useActionMutation({
     mutationFn: actions.removeCustomProvider,
     successMessage: "Endpoint removed",
     errorMessage: "Could not remove the endpoint",
+    onSuccess: () => addProvider.current?.focus(),
   })
 
   const customSave = useSecretMutation({
@@ -105,10 +116,8 @@ export function ModelsPage() {
     errorMessage: "Could not save the endpoint",
   })
 
-  /** A plan signs in through the desktop app; the browser build has no sandbox to sign in to. */
-  const offered = CONNECTIONS.filter(
-    (row) => (inApp || row.group !== "subscription") && (row.advanced !== true || advanced),
-  )
+  const supported = CONNECTIONS.filter((row) => inApp || row.group !== "subscription")
+  const offered = supported.filter((row) => row.advanced !== true || advanced)
 
   const stored = new Map<ApiKeyProvider, ApiKeySummary>(
     (keys.data ?? []).map((key) => [key.provider, key]),
@@ -124,7 +133,7 @@ export function ModelsPage() {
     },
   ]
 
-  for (const row of offered) {
+  for (const row of supported) {
     if (row.kind === "declared") continue
 
     const key = stored.get(row.provider)
@@ -170,21 +179,41 @@ export function ModelsPage() {
 
   const unavailable = offered.filter(
     (row) =>
+      needle.length > 0 &&
       (row.kind === "declared" ||
         (row.kind === "credential" && row.enrollmentPaused && !stored.has(row.provider))) &&
       matches(needle, `${row.label} ${row.vendor} ${row.hint}`),
   )
 
-  const shownConnected = connected.filter((item) => matches(needle, `${item.label} ${item.detail}`))
   const customAvailable =
-    custom.data === null && matches(needle, "Your own endpoint Custom OpenAI-compatible HTTPS")
+    custom.data === null &&
+    matches(needle, "Custom endpoint Your own endpoint OpenAI-compatible HTTPS")
   const nothingFound =
+    needle.length > 0 &&
     !isUndefined(keys.data) &&
     !isUndefined(custom.data) &&
     !customAvailable &&
     groups.length === 0 &&
-    shownConnected.length === 0 &&
     unavailable.length === 0
+
+  function openProvider(row: Connection | null, trigger: HTMLButtonElement | null = null) {
+    returnTarget.current = trigger
+
+    if (row) setConnecting(row)
+    else setCustomOpen(true)
+  }
+
+  function returnFocus(): HTMLElement | true {
+    const target = returnTarget.current
+
+    return target?.isConnected ? target : true
+  }
+
+  function closeProvider(outcome: "saved" | "cancelled") {
+    if (outcome === "saved" && returnTarget.current) returnTarget.current = searchInput.current
+
+    setConnecting(null)
+  }
 
   async function onRemove(row: Connection) {
     if (row.kind === "declared") return
@@ -221,6 +250,9 @@ export function ModelsPage() {
         model: formText(form, "model"),
         key: formText(form, "key"),
       })
+
+      if (returnTarget.current) returnTarget.current = searchInput.current
+
       setCustomOpen(false)
     } catch {
       // The mutation reports the failure and leaves the sheet open for retry.
@@ -229,7 +261,7 @@ export function ModelsPage() {
 
   return (
     <>
-      <PageHeader title="Models" description="Sign in to a plan, or add a provider key." />
+      <PageHeader title="Models" />
 
       {keys.isError ? (
         <ErrorState
@@ -251,115 +283,129 @@ export function ModelsPage() {
         <LoadingState className="pt-0">Loading connections…</LoadingState>
       ) : null}
 
-      <div className="relative mb-6 w-full">
-        <Search
-          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <Input
-          type="search"
-          aria-label="Search plans and providers"
-          placeholder="Search plans and providers"
-          className="pl-8"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </div>
+      <SettingsSection title="Connected">
+        <SettingsCard>
+          {connected.map((item) => (
+            <SettingsRow
+              key={item.id}
+              density="compact"
+              logo={<EngineLogo engine={item.id} />}
+              title={item.label}
+              description={item.detail}
+              control={
+                item.removable ? (
+                  <ConnectedMenu
+                    label={item.label}
+                    busy={removal.isPending || customRemoval.isPending}
+                    onReplace={
+                      item.connection?.kind === "credential" && item.connection.enrollmentPaused
+                        ? null
+                        : () => openProvider(item.connection)
+                    }
+                    onRemove={() =>
+                      item.connection ? void onRemove(item.connection) : void onRemoveCustom()
+                    }
+                  />
+                ) : null
+              }
+            />
+          ))}
+        </SettingsCard>
+      </SettingsSection>
 
-      {needle.length === 0 || shownConnected.length > 0 ? (
-        <SettingsSection title="Connected">
-          <SettingsCard>
-            {shownConnected.map((item) => (
-              <SettingsRow
-                key={item.id}
-                logo={<EngineLogo engine={item.id} />}
-                title={item.label}
-                description={item.detail}
-                control={
-                  item.removable ? (
-                    <ConnectedMenu
-                      label={item.label}
-                      busy={removal.isPending || customRemoval.isPending}
-                      onReplace={
-                        item.connection?.kind === "credential" && item.connection.enrollmentPaused
-                          ? null
-                          : () =>
-                              item.connection ? setConnecting(item.connection) : setCustomOpen(true)
-                      }
-                      onRemove={() =>
-                        item.connection ? void onRemove(item.connection) : void onRemoveCustom()
-                      }
-                    />
-                  ) : null
-                }
-              />
-            ))}
-          </SettingsCard>
-        </SettingsSection>
-      ) : null}
-
-      {groups.map(({ group, rows }) => (
-        <SettingsSection key={group.id} title={group.title} description={group.description}>
-          <SettingsCard>
-            {rows.map((row) => (
-              <AvailableRow
-                key={row.id}
-                id={row.id}
-                label={row.label}
-                onOpen={() => setConnecting(row)}
-              />
-            ))}
-          </SettingsCard>
-        </SettingsSection>
-      ))}
-
-      {customAvailable ? (
-        <SettingsSection
-          title="Your own endpoint"
-          description={CONNECTION_GROUPS.find((group) => group.id === "custom")?.description}
+      <details className="group mt-6">
+        <summary
+          ref={addProvider}
+          className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-2 rounded-md px-2 text-sm font-medium text-foreground outline-none hover:bg-hover focus-visible:focus-ring [&::-webkit-details-marker]:hidden"
         >
-          <SettingsCard>
-            <AvailableRow id="custom" label="Custom endpoint" onOpen={() => setCustomOpen(true)} />
-          </SettingsCard>
-        </SettingsSection>
-      ) : null}
+          Add provider
+          <ChevronDown
+            aria-hidden="true"
+            className="size-4 text-muted-foreground group-open:rotate-180"
+          />
+        </summary>
+        <div className="relative mt-3 mb-5">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            ref={searchInput}
+            type="search"
+            aria-label="Search providers"
+            placeholder="Search providers"
+            className="pl-8"
+            value={query}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+          />
+        </div>
 
-      {unavailable.length > 0 ? (
-        <SettingsSection
-          title="Not available yet"
-          description="Providers Vex cannot connect to today, and why."
-        >
+        {customAvailable ? (
           <SettingsCard>
-            {unavailable.map((row) => (
-              <SettingsRow
-                key={row.id}
-                logo={<EngineLogo engine={row.id} />}
-                title={row.label}
-                description={row.hint}
-                status={<SettingsStatus>Not available</SettingsStatus>}
-              />
-            ))}
+            <AvailableRow
+              id="custom"
+              label="Custom endpoint"
+              onOpen={(trigger) => openProvider(null, trigger)}
+            />
           </SettingsCard>
-        </SettingsSection>
-      ) : null}
+        ) : null}
 
-      {nothingFound ? (
-        <EmptyState
-          title={`No plan or provider matches “${query.trim()}”.`}
-          action={
-            <Button variant="outline" size="sm" onClick={() => setQuery("")}>
-              Clear search
-            </Button>
-          }
-        />
-      ) : null}
+        {groups.map(({ group, rows }) => (
+          <SettingsSection key={group.id} title={group.title} description={group.description}>
+            <SettingsCard>
+              {rows.map((row) => (
+                <AvailableRow
+                  key={row.id}
+                  id={row.id}
+                  label={row.label}
+                  onOpen={(trigger) => openProvider(row, trigger)}
+                />
+              ))}
+            </SettingsCard>
+          </SettingsSection>
+        ))}
+
+        {unavailable.length > 0 ? (
+          <SettingsSection title="Unavailable providers">
+            <SettingsCard>
+              {unavailable.map((row) => (
+                <SettingsRow
+                  key={row.id}
+                  logo={<EngineLogo engine={row.id} />}
+                  title={row.label}
+                  description={row.hint}
+                />
+              ))}
+            </SettingsCard>
+          </SettingsSection>
+        ) : null}
+
+        {nothingFound ? (
+          <EmptyState
+            title="No matching providers to add."
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setQuery("")
+                  searchInput.current?.focus()
+                }}
+              >
+                Clear search
+              </Button>
+            }
+          />
+        ) : null}
+      </details>
 
       <ConnectProviderDialog
         connection={connecting}
         replacing={
           connecting !== null && connecting.kind !== "declared" && stored.has(connecting.provider)
         }
-        onClose={() => setConnecting(null)}
+        onClose={closeProvider}
+        finalFocus={returnFocus}
       />
 
       <Dialog
@@ -368,7 +414,7 @@ export function ModelsPage() {
           if (!open && !customSave.isPending) setCustomOpen(false)
         }}
       >
-        <DialogContent>
+        <DialogContent finalFocus={returnFocus}>
           <DialogHeader>
             <DialogTitle>Your own endpoint</DialogTitle>
             <DialogDescription id="custom-hint">
@@ -477,12 +523,20 @@ function ConnectedMenu({
 }
 
 /** One provider you can add: the whole row is the control that opens its sheet. */
-function AvailableRow({ id, label, onOpen }: { id: string; label: string; onOpen: () => void }) {
+function AvailableRow({
+  id,
+  label,
+  onOpen,
+}: {
+  id: string
+  label: string
+  onOpen: (trigger: HTMLButtonElement) => void
+}) {
   return (
     <button
       type="button"
-      onClick={onOpen}
-      className="flex min-h-14 w-full items-center gap-3 p-4 text-left transition-colors hover:bg-hover focus-visible:focus-ring-inset"
+      onClick={(event) => onOpen(event.currentTarget)}
+      className="flex min-h-12 w-full items-center gap-3 px-3 py-2.5 text-start transition-colors hover:bg-hover focus-visible:focus-ring-inset"
     >
       <SettingsLogo>
         <EngineLogo engine={id} />

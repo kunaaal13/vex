@@ -29,14 +29,14 @@ A preset pins its base URL. Nothing fetches a provider list from a catalog and t
 
 ## What the screen offers
 
-Settings → Models is the one screen a model source is connected on: what is already connected sits at the top, and the rest is a searchable directory grouped by how people buy it. The web app shows Coding plans, API keys, and the user's own endpoint. The app also lists Plans, which sign in through the provider's own site.
+Settings → Models shows connected providers. **Add provider** opens a searchable directory grouped by how people buy access. The web app shows Coding plans, API keys, and a custom endpoint. The app also lists Plans, which sign in through the provider's own site.
 
 - **Sign-ins**: an account already owned, signed in through the provider's own site.
 - **Coding plans**: a plan already paid for that also hands over an API key.
 - **API keys**: a key from a provider, a gateway or an app.
 - **Custom**: a public HTTPS base URL, model ID and key for an OpenAI-compatible API.
 
-Advanced shows the TypeSafe row in API keys.
+Advanced shows TypeSafe in the API key directory. A connected TypeSafe key stays visible in Models.
 
 Settings → Plugins lists the apps Vex reaches through Composio, under its own two sections ("Sign-in apps" and "Key apps"); [plugins](plugins.md) owns those rows.
 
@@ -122,7 +122,7 @@ Both presets exist and both are left out of the engine list and off the Connecti
 
 ## One custom endpoint
 
-Settings → Models → Your own endpoint takes a base URL, a model id and a key, and stores them in one row per user and seals the key.
+Settings → Models → Add provider → Custom endpoint takes a base URL, a model id and a key, and stores them in one row per user and seals the key.
 
 - The URL must be `https`. A userinfo, query or fragment is refused, because a key sits beside this value.
 - The application rejects private address literals and local hostnames and checks the URL again before it sends a request. The Worker's [strictly public fetch mode](https://developers.cloudflare.com/workers/configuration/compatibility-flags/#global-fetch-strictly-public) routes requests through the public internet, including requests to its own zone.
