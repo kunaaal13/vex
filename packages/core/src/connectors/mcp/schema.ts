@@ -12,6 +12,12 @@ export const ComposioConnectKey = z
   .max(4000)
   .regex(/^ck_[!-~]+$/, "Enter a Composio Connect key that starts with ck_")
 
+/** Credential failure messages Vex can return without including provider details. */
+export const McpCredentialErrorMessage = z.enum({
+  bearer: "The MCP server could not connect with this bearer token.",
+  composio: "Could not connect with this Composio Connect key.",
+})
+
 /** Remote MCP endpoints and sign-in pages use HTTPS without a URL username or password. */
 export function isRemoteMcpUrl(value: string): boolean {
   const url = URL.parse(value)

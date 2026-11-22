@@ -935,12 +935,20 @@ export async function checkConnections(directory: string) {
     assert.deepEqual(storedLegacyTreg, { raw: 0 }, "An older connector must seal its token")
     console.log("PASS Treg finds catalog tools and restores both new and migrated bearer tokens")
 
-    const expiredTreg = await callSocket(hub, crypto.randomUUID(), "connectMcpServer", [
-      { name: "expired-treg", url: TREG_MCP_URL, bearerToken: "fixture-expired-treg" },
-    ])
+    const expiredTreg = await worker.fetch(mcpUrl, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "expired-treg",
+        url: TREG_MCP_URL,
+        bearerToken: "fixture-expired-treg",
+      }),
+    })
 
-    assert.equal(expiredTreg.success, false)
-    assert.equal(expiredTreg.error, "The MCP server could not connect with this bearer token.")
+    assert.equal(expiredTreg.status, 400)
+    assert.deepEqual(await expiredTreg.json(), {
+      error: "The MCP server could not connect with this bearer token.",
+    })
     assert.equal(outbound.includes("https://oauth.fixture.test"), false)
     assert.deepEqual(
       await storage.exec("SELECT id FROM cf_agents_mcp_servers WHERE name = 'expired-treg'"),
@@ -980,8 +988,10 @@ export async function checkConnections(directory: string) {
 
     const rejectedConsumerKey = await connectComposioKey("ck_fixture_invalid")
 
-    assert.equal(rejectedConsumerKey.status, 500)
-    assert.equal((await rejectedConsumerKey.text()).includes("ck_fixture_invalid"), false)
+    assert.equal(rejectedConsumerKey.status, 400)
+    assert.deepEqual(await rejectedConsumerKey.json(), {
+      error: "Could not connect with this Composio Connect key.",
+    })
     assert.ok(outbound.slice(priorOutbound).every((origin) => origin === COMPOSIO_CONNECT_ORIGIN))
 
     const keyConnection = await connectComposioKey(COMPOSIO_CONSUMER_KEY)

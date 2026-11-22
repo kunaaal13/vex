@@ -31,6 +31,7 @@ import {
   ComposioConnectKey,
   ExecutorMcpCall,
   isRemoteMcpUrl,
+  McpCredentialErrorMessage,
   type McpDirectoryEntry,
   type McpDirectorySkills,
   type McpServerSummary,
@@ -97,7 +98,7 @@ function isPersonalComposio(url: string): boolean {
 const BEARER_RESTORE_MARKER = "urn:vex:mcp:bearer"
 const SDK_BEARER_HEADER = "$.transport.requestInit.headers.Authorization"
 const COMPOSIO_KEY_SERVER_ID = "composio-connect-consumer-key"
-const COMPOSIO_KEY_ERROR = "Could not connect with this Composio Connect key."
+const COMPOSIO_KEY_ERROR = McpCredentialErrorMessage.enum.composio
 
 const EXECUTOR_ORIGIN = new URL(EXECUTOR_MCP_URL).origin
 const EXECUTOR_TOOLS = new Set(["skills", "search", "describe", "call"])
@@ -386,7 +387,7 @@ export class HubConnectors {
     await provider.invalidateCredentials("all")
     await this.deps.removeMcpServer(id)
 
-    throw new Error("The MCP server could not connect with this bearer token.")
+    throw new Error(McpCredentialErrorMessage.enum.bearer)
   }
 
   /** The native connectors the user added, by id. */
