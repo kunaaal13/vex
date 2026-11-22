@@ -49,23 +49,33 @@ ${legacyLink(link.toString())}`,
   )
 }
 
+function signInProblem(heading: string, message: string, status: 400 | 503, returnTo?: string) {
+  const retry = returnTo ? `/sign-in?${new URLSearchParams({ redirect: returnTo })}` : "/sign-in"
+  const response = page(
+    heading,
+    `<h1>${escape(heading)}</h1><p>${escape(message)}</p><a class="button" href="${escape(retry)}">Try again</a>`,
+    status,
+  )
+
+  response.headers.set("Referrer-Policy", "no-referrer")
+
+  return response
+}
+
 const signInPages: SignInPages = {
   finishDesktop: (params) =>
     params.ticket
       ? backToApp("Signed in", "You can close this tab.", params)
       : backToApp("Sign-in didn't finish", "Go back to Vex and try again.", params),
-  unavailable: () =>
-    page(
+  unavailable: (returnTo) =>
+    signInProblem(
       "Sign-in is unavailable",
-      `<h1>Sign-in is unavailable</h1><p>Vex could not reach the sign-in service. Try again in a moment.</p><a class="button" href="/sign-in">Try again</a>`,
+      "Vex could not reach the sign-in service. Try again in a moment.",
       503,
+      returnTo,
     ),
-  failed: () =>
-    page(
-      "Sign-in didn't finish",
-      `<h1>Sign-in didn't finish</h1><p>Open Vex or start sign-in again.</p><a class="button" href="/sign-in">Try again</a>`,
-      400,
-    ),
+  failed: (returnTo) =>
+    signInProblem("Sign-in didn't finish", "Start sign-in again to continue.", 400, returnTo),
 }
 
 /**
