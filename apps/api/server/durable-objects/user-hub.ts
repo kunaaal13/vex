@@ -186,7 +186,7 @@ import { z } from "zod"
 
 import {
   SocketSessionHash,
-  agentSessionLive,
+  authorizeAgentMessage,
   sessionCallable as callable,
   agentSessionReady,
   agentSessionTags,
@@ -630,13 +630,14 @@ export class UserHub extends Agent<Env> {
       return
     }
 
-    const signedIn = await agentSessionLive(this.env, this.name, this.ctx.getTags(socket))
+    const signedIn = await authorizeAgentMessage(
+      this.env,
+      this.name,
+      socket,
+      this.ctx.getTags(socket),
+    )
 
-    if (!signedIn) {
-      socket.close(1008, "Session ended")
-
-      return
-    }
+    if (!signedIn) return
 
     await this.lifecycle.webSocketMessage(socket, message)
   }

@@ -6,7 +6,12 @@ import {
 } from "@vex/core/auth/access"
 import { isPromise } from "@vex/core/utils/guards"
 import { isHandoffNonce } from "@vex/server/auth/desktop-handoff"
-import { WorkosUnavailable, accountSessionLive, identifySession } from "@vex/server/auth/workos"
+import {
+  WorkosUnavailable,
+  accountSessionAccess,
+  accountSessionLive,
+  identifySession,
+} from "@vex/server/auth/workos"
 import {
   type Connection,
   callable,
@@ -16,11 +21,16 @@ import {
 } from "agents"
 import { z } from "zod"
 
-import { broadcastToSessionSockets, closeSessionSockets } from "./agent-sockets"
+import {
+  broadcastToSessionSockets,
+  closeSessionSocket,
+  closeSessionSockets,
+  type SessionSocketState,
+} from "./agent-sockets"
 
 const SESSION_HEADER = "x-vex-agent-session"
 const SESSION_TAG_PREFIX = "vex-session:"
-const SESSION_TAG = /^vex-session:([A-Za-z0-9_-]{43}):([1-9]\d{0,14})$/
+const SESSION_TAG = /^vex-session:([A-Za-z0-9_-]{43}):([1-9]\d{0,14})(?::([1-9]\d{0,14}))?$/
 
 /** The exact socket credential to close, or undefined to close every socket on the account. */
 export const SocketSessionHash = z.string().refine(isHandoffNonce).optional()
@@ -33,9 +43,15 @@ export function agentSessionTags(request: Request): string[] {
 }
 
 function parseSessionTag(tag: string) {
-  const [, hash, expiresAt] = SESSION_TAG.exec(tag) ?? []
+  const [, hash, expiresAt, sessionExpiresAt] = SESSION_TAG.exec(tag) ?? []
 
-  return hash && expiresAt ? { hash, expiresAt: Number(expiresAt) } : null
+  if (!hash || !expiresAt) return null
+
+  return {
+    hash,
+    expiresAt: Number(expiresAt),
+    sessionExpiresAt: Number(sessionExpiresAt ?? expiresAt),
+  }
 }
 
 function sessionFromTags(tags: readonly string[]) {
@@ -47,15 +63,18 @@ function sessionFromTags(tags: readonly string[]) {
   return sessionTags.length === 1 ? parseSessionTag(sessionTags[0] ?? "") : null
 }
 
-function activeAgentSession(tags: readonly string[]) {
+function socketState(tags: readonly string[]): SessionSocketState {
   const session = sessionFromTags(tags)
+  const now = Date.now()
 
-  return session && session.expiresAt > Date.now() ? session : null
+  if (!session || session.sessionExpiresAt <= now) return "ended"
+
+  return session.expiresAt > now ? "open" : "renew"
 }
 
 /** Check the fixed expiry before the SDK sends a new connection its initial state. */
 export function agentSessionReady(connection: Connection): boolean {
-  return Boolean(activeAgentSession(connection.tags))
+  return socketState(connection.tags) === "open"
 }
 
 /** Recheck the Worker's credential at socket admission before the agent sends any state. */
@@ -74,14 +93,20 @@ export async function agentUpgradeLive(
 }
 
 /** An open socket can dispatch only while the particular session that opened it is live. */
-export async function agentSessionLive(
+export async function authorizeAgentMessage(
   env: Env,
   userId: string,
+  socket: WebSocket,
   tags: readonly string[],
 ): Promise<boolean> {
-  const session = activeAgentSession(tags)
+  const session = sessionFromTags(tags)
+  const access = session ? await accountSessionAccess(env, userId, session.hash) : "ended"
 
-  return session !== null && accountSessionLive(env, userId, session.hash)
+  if (access === "open" && session && session.expiresAt > Date.now()) return true
+
+  closeSessionSocket(socket, access === "ended" ? "ended" : "renew")
+
+  return false
 }
 
 /** Check session expiry immediately before the SDK writes a callable's reply. */
@@ -94,8 +119,11 @@ export function sessionCallable() {
     function guarded(this: Instance, ...args: Args): Result | Promise<Awaited<Result>> {
       const { connection } = getCurrentAgent()
       const checkExpiry = () => {
-        if (connection?.readyState === WebSocket.OPEN && !agentSessionReady(connection))
-          connection.close(1008, "Session ended")
+        if (connection?.readyState !== WebSocket.OPEN) return
+
+        const state = socketState(connection.tags)
+
+        if (state !== "open") closeSessionSocket(connection, state)
       }
 
       try {
@@ -128,7 +156,12 @@ export function broadcastToAgentSessions(
   message: string | ArrayBuffer | ArrayBufferView,
   without?: string[],
 ): void {
-  broadcastToSessionSockets(connections, message, agentSessionReady, without)
+  broadcastToSessionSockets(
+    connections,
+    message,
+    (connection) => socketState(connection.tags),
+    without,
+  )
 }
 
 /** End every open socket for the specified credential, or every socket when omitted. */
@@ -208,7 +241,7 @@ export async function agentRequest(
       upgrade.headers.delete("Cookie")
       upgrade.headers.set(
         SESSION_HEADER,
-        `${SESSION_TAG_PREFIX}${session.tokenHash}:${session.expiresAt}`,
+        `${SESSION_TAG_PREFIX}${session.tokenHash}:${session.expiresAt}:${session.sessionExpiresAt}`,
       )
 
       return upgrade

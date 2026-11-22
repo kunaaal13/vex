@@ -854,6 +854,7 @@ async function identifySessionHash(env: WorkosEnv, tokenHash: string) {
     identity,
     tokenHash,
     expiresAt: Math.min(active.session.expiresAt, active.session.accessExpiresAt),
+    sessionExpiresAt: active.session.expiresAt,
   }
 }
 
@@ -930,9 +931,20 @@ export async function accountSessionLive(
   userId: string,
   tokenHash: string,
 ): Promise<boolean> {
+  return (await accountSessionAccess(env, userId, tokenHash)) === "open"
+}
+
+/** Whether this session has current WorkOS access, needs renewal, or has ended. */
+export async function accountSessionAccess(
+  env: WorkosEnv,
+  userId: string,
+  tokenHash: string,
+): Promise<"open" | "renew" | "ended"> {
   const live = await accountSessionRow(env, userId, tokenHash)
 
-  return Boolean(live && live.accessExpiresAt > Date.now())
+  if (!live) return "ended"
+
+  return live.accessExpiresAt > Date.now() ? "open" : "renew"
 }
 
 /** A background alert can outlive the short WorkOS access token, up to local session expiry. */

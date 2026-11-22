@@ -372,15 +372,17 @@ try {
 
   const otherToken = "second-session-token-0123456789abcdefghijkl"
   const shortToken = "shorter-session-token-0123456789abcdefghijk"
+  const renewableToken = "renewal-session-token-0123456789abcdefghijk"
   const otherHeaders = { Authorization: `Bearer ${otherToken}`, Origin: FIXTURE.origin }
   const firstHash = await tokenHash(token)
   const otherHash = await tokenHash(otherToken)
   const shortHash = await tokenHash(shortToken)
+  const renewableHash = await tokenHash(renewableToken)
   const addSession = db.prepare(
     "INSERT INTO workos_sessions (token_hash, user_id, workos_session_id, sealed_session, access_expires_at, expires_at) VALUES (?, ?, ?, 'sealed_smoke', ?, ?)",
   )
   const now = Date.now()
-  const shortExpiry = now + 2000
+  const shortExpiry = now + 3000
 
   await db.batch([
     addSession.bind(
@@ -391,10 +393,18 @@ try {
       now + 86_400_000,
     ),
     addSession.bind(shortHash, identity.id, "short_session_smoke", now + 3_600_000, shortExpiry),
+    addSession.bind(
+      renewableHash,
+      identity.id,
+      "renewable_session_smoke",
+      shortExpiry,
+      now + 86_400_000,
+    ),
   ])
 
   const openAdditionalSocket = async (credential: string) => {
-    const response = await worker.fetch(`${FIXTURE.origin}/agents/user-hub/${identity.id}`, {
+    const url = `${FIXTURE.origin}/agents/user-hub/${identity.id}?_pk=${crypto.randomUUID()}`
+    const response = await worker.fetch(url, {
       headers: {
         Authorization: `Bearer ${credential}`,
         Origin: FIXTURE.origin,
@@ -415,17 +425,31 @@ try {
 
   const otherSocket = await openAdditionalSocket(otherToken)
   const expiring = await openAdditionalSocket(shortToken)
+  const renewable = await openAdditionalSocket(renewableToken)
+  const renewableSender = await openAdditionalSocket(renewableToken)
   const beforeExpiry = await callSocket(expiring, "before-expiry", "listBots")
+  const beforeRenewal = await callSocket(renewable, "before-renewal", "listBots")
 
   assert.equal(beforeExpiry.success, true)
+  assert.equal(beforeRenewal.success, true)
   const expired = Promise.withResolvers<number>()
+  const needsRenewal = Promise.withResolvers<number>()
+  const senderNeedsRenewal = Promise.withResolvers<number>()
   const liveUpdate = Promise.withResolvers<void>()
   const permissionUpdate = '{"type":"permissions-changed"}'
   const expiredUpdates: string[] = []
+  const renewalUpdates: string[] = []
 
   expiring.addEventListener("close", (event) => expired.resolve(event.code), { once: true })
   expiring.addEventListener("message", (event) => {
     if (event.data === permissionUpdate) expiredUpdates.push(event.data)
+  })
+  renewable.addEventListener("close", (event) => needsRenewal.resolve(event.code), { once: true })
+  renewable.addEventListener("message", (event) => {
+    if (event.data === permissionUpdate) renewalUpdates.push(event.data)
+  })
+  renewableSender.addEventListener("close", (event) => senderNeedsRenewal.resolve(event.code), {
+    once: true,
   })
   otherSocket.addEventListener("message", (event) => {
     if (event.data === permissionUpdate) liveUpdate.resolve()
@@ -434,7 +458,23 @@ try {
     name: identity.id,
     webSockets: "hibernate",
   })
+  await db
+    .prepare("UPDATE workos_sessions SET access_expires_at = ? WHERE token_hash = ?")
+    .bind(now + 3_600_000, renewableHash)
+    .run()
   await Bun.sleep(Math.max(0, shortExpiry - Date.now() + 25))
+
+  const expiredWrite = "This expired socket must never write to memory."
+
+  await assert.rejects(
+    callSocket(renewableSender, "expired-access-write", "setUserMemory", [{ body: expiredWrite }]),
+    /Socket closed/,
+  )
+  assert.equal(await senderNeedsRenewal.promise, 1012)
+  const afterExpiredWrite = await worker.fetch(`${FIXTURE.origin}/api/v1/user-memory`, { headers })
+
+  assert.equal(afterExpiredWrite.status, 200)
+  assert.equal((await afterExpiredWrite.text()).includes(expiredWrite), false)
 
   const update = await callSocket(otherSocket, "broadcast-after-expiry", "addStandingPermission", [
     { effect: "allow", policy: "Always allow saving skills" },
@@ -450,8 +490,17 @@ try {
     1008,
   )
   assert.deepEqual(expiredUpdates, [])
+  assert.equal(
+    await Promise.race([needsRenewal.promise, Bun.sleep(SOCKET_EVENT_BUDGET_MS).then(() => 0)]),
+    1012,
+  )
+  assert.deepEqual(renewalUpdates, [])
+  const renewed = await openAdditionalSocket(renewableToken)
+  const renewedRoster = await callSocket(renewed, "after-renewal", "listBots")
+
+  assert.equal(renewedRoster.success, true)
   console.log(
-    "PASS a passive hibernating socket receives no account broadcast after its fixed expiry",
+    "PASS expired sockets receive no broadcasts and a renewed credential can reopen its socket",
   )
 
   const invalidated = Promise.withResolvers<number>()

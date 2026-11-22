@@ -27,7 +27,12 @@ function socket(id: string, active: boolean, fail?: "send" | "close") {
 }
 
 function broadcast(peers: ReturnType<typeof socket>[], without?: string[]): void {
-  broadcastToSessionSockets(peers, "fixture state", (peer) => peer.active, without)
+  broadcastToSessionSockets(
+    peers,
+    "fixture state",
+    (peer) => (peer.active ? "open" : "ended"),
+    without,
+  )
 }
 
 test("a failing send does not stop delivery to a later socket", () => {

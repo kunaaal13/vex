@@ -97,7 +97,7 @@ import { Agent, type Connection, type ConnectionContext } from "agents"
 import { closeSessionSockets } from "../transport/agent-sockets"
 import {
   SocketSessionHash,
-  agentSessionLive,
+  authorizeAgentMessage,
   sessionCallable as callable,
   agentSessionReady,
   agentSessionTags,
@@ -296,13 +296,14 @@ export class BotAgent extends Agent<Env> {
       return
     }
 
-    const signedIn = await agentSessionLive(this.env, owner.userId, this.ctx.getTags(socket))
+    const signedIn = await authorizeAgentMessage(
+      this.env,
+      owner.userId,
+      socket,
+      this.ctx.getTags(socket),
+    )
 
-    if (!signedIn) {
-      socket.close(1008, "Session ended")
-
-      return
-    }
+    if (!signedIn) return
 
     await this.lifecycle.webSocketMessage(socket, message)
   }
