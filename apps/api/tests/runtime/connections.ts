@@ -30,6 +30,7 @@ const GATEWAY_MODEL = "openai/gpt-4.1-mini"
 const WEB_PROMPT = "Run the web allowance fixture."
 const PARTIAL_USAGE_PROMPT = "Run the partial usage fixture."
 const WEB_QUERY = "fixture public source"
+const TREG_CONNECTION_URL = `${TREG_MCP_URL}?client=vex`
 const COMPOSIO_CONNECT_ORIGIN = new URL(COMPOSIO_CONNECT_URL).origin
 const COMPOSIO_LOGIN_ORIGIN = "https://login.composio.dev"
 const PERSONAL_COMPOSIO_TOKEN = "fixture-personal-composio"
@@ -341,7 +342,7 @@ export async function checkConnections(directory: string) {
         })
       }
 
-      if (request.url === TREG_MCP_URL) {
+      if (request.url === TREG_MCP_URL || request.url === TREG_CONNECTION_URL) {
         if (request.method !== "POST") return new Response(null, { status: 405 })
 
         if (auth === "Bearer fixture-expired-treg") {
@@ -892,7 +893,7 @@ export async function checkConnections(directory: string) {
     await storage.exec(
       `INSERT INTO cf_agents_mcp_servers (id, name, server_url, callback_url, server_options)
        VALUES ('legacy-treg', 'legacy-treg', ?, ?, ?)`,
-      TREG_MCP_URL,
+      TREG_CONNECTION_URL,
       `${FIXTURE.origin}/agents/user-hub/${USER}/callback`,
       JSON.stringify({
         transport: { requestInit: { headers: { Authorization: "Bearer fixture-treg-token" } } },
@@ -902,23 +903,29 @@ export async function checkConnections(directory: string) {
       name: USER,
       webSockets: "hibernate",
     })
-    const readyIds = new Set<string>()
+    const restoredServersById = new Map<string, McpServerSummary>()
 
     for (let attempt = 0; attempt < 40; attempt++) {
       const restored = await worker.fetch(`${FIXTURE.origin}/api/v1/mcp-servers`, { headers })
       const servers = McpServerSummary.array().parse(await restored.json())
 
       for (const server of servers) {
-        if (server.state === "ready") readyIds.add(server.id)
+        if (server.state === "ready") restoredServersById.set(server.id, server)
       }
 
-      if (readyIds.has(tregId) && readyIds.has("legacy-treg")) break
+      if (restoredServersById.has(tregId) && restoredServersById.has("legacy-treg")) break
 
       await Bun.sleep(25)
     }
 
-    assert.ok(readyIds.has(tregId), "Could not reconnect with a sealed bearer token")
-    assert.ok(readyIds.has("legacy-treg"), "Could not reconnect an older bearer-token connector")
+    assert.ok(restoredServersById.has(tregId), "Could not reconnect with a sealed bearer token")
+    const legacyTreg = restoredServersById.get("legacy-treg")
+
+    assert.ok(legacyTreg, "Could not reconnect an older bearer-token connector")
+    assert.deepEqual(
+      legacyTreg.tools.map((tool) => tool.name),
+      ["catalog_search", "catalog_call_read"],
+    )
     const [storedLegacyTreg] = await storage.exec(
       "SELECT instr(server_options, ?) AS raw FROM cf_agents_mcp_servers WHERE id = 'legacy-treg'",
       "fixture-treg-token",
