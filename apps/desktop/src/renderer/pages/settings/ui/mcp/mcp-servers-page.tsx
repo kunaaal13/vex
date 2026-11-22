@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router"
 import {
   COMPOSIO_CONNECT_NAME,
   COMPOSIO_CONNECT_URL,
+  EXECUTOR_MCP_URL,
   FEATURED_MCP_SERVERS,
   TREG_MCP_URL,
 } from "@vex/core/connectors/mcp/directory"
@@ -184,8 +185,12 @@ function Connectors({ query }: { query: string }) {
       return
     }
 
-    if (entry.url === TREG_MCP_URL) {
-      setDraft({ name: entry.id, url: entry.url, workspace: "treg" })
+    if (entry.url === TREG_MCP_URL || entry.url === EXECUTOR_MCP_URL) {
+      setDraft({
+        name: entry.id,
+        url: entry.url,
+        workspace: entry.url === TREG_MCP_URL ? "treg" : "executor",
+      })
 
       return
     }

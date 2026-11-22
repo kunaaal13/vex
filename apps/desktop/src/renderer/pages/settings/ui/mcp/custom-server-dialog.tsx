@@ -18,7 +18,7 @@ export type CustomDraft = {
   name: string
   url: string
   tokenHint?: string
-  workspace?: "composio" | "treg"
+  workspace?: keyof typeof WORKSPACE_SIGN_IN
 } | null
 
 const WORKSPACE_SIGN_IN = {
@@ -27,6 +27,12 @@ const WORKSPACE_SIGN_IN = {
     signIn: "Sign in with Composio",
     instruction: "Sign in to your workspace or paste a key from Sessions & API Key.",
     keyLabel: "Composio Connect key",
+  },
+  executor: {
+    title: "Executor",
+    signIn: "Sign in with Executor",
+    instruction: "Sign in to your workspace or paste a token limited to one organization.",
+    keyLabel: "Executor organization token",
   },
   treg: {
     title: "Treg",

@@ -123,7 +123,7 @@ Vex seals a pasted key under the user's storage key and sends it only to Composi
 
 ## Executor
 
-Pick **Executor** in **Settings → Plugins → Connectors** to use apps from your own Executor workspace. Choose the apps to share when you sign in. For an organization token, use **Add custom connector** with the MCP address from that organization's Connections page and paste the token in the bearer token field.
+Pick **Executor** in **Settings → Plugins → Connectors** to use apps from your own workspace. Choose which apps to share when you sign in, or paste a token limited to one organization. For a specific organization MCP address, use **Add custom connector** with the address and token from that organization's Connections page.
 
 Vex checks each named action and its inputs before it sends the call. Choose **automatic** in Executor to let Vex handle approvals for those calls. Executor usage goes to your own workspace, outside the included connector credit.
 
