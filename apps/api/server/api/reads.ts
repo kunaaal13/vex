@@ -1,6 +1,10 @@
 import { botAgentName } from "@vex/core/auth/access"
 import { legacyAvatar } from "@vex/core/bots/avatars"
-import { SearchMcpDirectoryInput } from "@vex/core/connectors/mcp/schema"
+import {
+  ConnectMcpServerInput,
+  DisconnectMcpServerInput,
+  SearchMcpDirectoryInput,
+} from "@vex/core/connectors/mcp/schema"
 import { ModelFacts } from "@vex/core/engines/models-schema"
 import { WriteUserMemoryInput } from "@vex/core/memory/schema"
 import type { NotificationSettings } from "@vex/core/notify/schema"
@@ -207,6 +211,18 @@ export const v1 = new Hono<ApiEnv>()
   .get("/mcp-servers", async (c) =>
     c.json(await (await userHub(c.env, c.get("user"))).listMcpServers()),
   )
+  .post("/mcp-servers", validate("json", ConnectMcpServerInput), async (c) => {
+    const hub = await userHub(c.env, c.get("user"))
+
+    return c.json(await hub.connectMcpServer(c.req.valid("json")), 201)
+  })
+  .delete("/mcp-servers/:serverId", validate("param", DisconnectMcpServerInput), async (c) => {
+    const hub = await userHub(c.env, c.get("user"))
+
+    await hub.disconnectMcpServer(c.req.valid("param"))
+
+    return c.json({ disconnected: true })
+  })
   .get("/mcp-directory", validate("query", SearchMcpDirectoryInput), async (c) => {
     const { query } = c.req.valid("query")
 

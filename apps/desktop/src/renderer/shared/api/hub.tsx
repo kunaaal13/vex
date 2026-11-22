@@ -71,6 +71,7 @@ import { showNotification } from "@/shared/lib/notifications"
 import { refreshWebNotifications } from "@/shared/lib/web-notifications"
 
 import { discardAccountCache } from "./account-cache"
+import { api, readJson } from "./api-client"
 import { botKeys } from "./bot-keys"
 import { type HubMethod, hubInvalidations, hubResyncOnReconnect } from "./hub-invalidation"
 import { HUB_RESOURCES, type HubResource, hubKeys } from "./hub-keys"
@@ -404,8 +405,22 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       removeApiKey: (provider) => call("removeApiKey", [{ provider }]),
       setCustomProvider: (input) => call("setCustomProvider", [input]),
       removeCustomProvider: () => call("removeCustomProvider"),
-      connectMcpServer: (input) => call("connectMcpServer", [input]),
-      disconnectMcpServer: (serverId) => call("disconnectMcpServer", [{ serverId }]),
+      connectMcpServer: async (input) => {
+        const server = await readJson(api.v1["mcp-servers"].$post({ json: input }))
+
+        if (!active.current) throw new Error("Your session changed. Reload to continue.")
+
+        void invalidateFor("connectMcpServer")
+
+        return server
+      },
+      disconnectMcpServer: async (serverId) => {
+        await readJson(api.v1["mcp-servers"][":serverId"].$delete({ param: { serverId } }))
+
+        if (!active.current) throw new Error("Your session changed. Reload to continue.")
+
+        void invalidateFor("disconnectMcpServer")
+      },
       listPlugins: () => call("listPlugins"),
       connectPlugin: (toolkit) =>
         call("connectPlugin", [{ toolkit, surface: desktopBridge() ? "desktop" : "web" }]),
@@ -463,7 +478,7 @@ export function HubProvider({ userId, children }: { userId: string; children: Re
       publishTemplate: (input) => call("publishTemplate", [input]),
       unpublishTemplate: (templateId) => call("unpublishTemplate", [{ templateId }]),
     }),
-    [call, send, engineLogin, remember],
+    [call, send, engineLogin, remember, invalidateFor],
   )
 
   const value = useMemo(
