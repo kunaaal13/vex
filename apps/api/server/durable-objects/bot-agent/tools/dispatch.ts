@@ -16,6 +16,7 @@ import { cliActionClass } from "@vex/core/engines/cli-scope"
 import { cliTurnKey } from "@vex/core/engines/delivery"
 import type { ToolCallOutcome, ToolCallRequest } from "@vex/core/engines/engine"
 import { redactSecrets } from "@vex/core/memory/rules"
+import { CONNECT_APP } from "@vex/core/plugins/schema"
 import type { PendingConsent } from "@vex/core/protocol/permissions"
 import {
   ROUTINE_PROPOSE,
@@ -97,6 +98,7 @@ import {
 import type { TurnTools } from "../types"
 import { vectorDeps } from "../vector"
 import { browserArgs, runBrowserTool, runHandoff } from "./browser"
+import { connectApp } from "./cards"
 import { obsidianPermissionInput, runObsidianTool } from "./obsidian"
 import { notifyMe } from "./progress"
 import { askUser } from "./questions"
@@ -614,6 +616,8 @@ export async function runTool(
 
     // A question is the user's own act too.
     if (def.name === ASK_USER.name) return askUser(host, turn, call)
+
+    if (def.name === CONNECT_APP.name) return connectApp(host, turn, call)
 
     // The masked card is the user's own act too.
     if (def.name === REQUEST_SECRET.name) {

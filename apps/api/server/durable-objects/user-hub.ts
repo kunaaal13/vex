@@ -86,7 +86,7 @@ import { SetUserMemoryInput, WriteUserMemoryInput } from "@vex/core/memory/schem
 import { PushNotice } from "@vex/core/notify/push-messages"
 import { type NotificationRecord, NotificationSettings } from "@vex/core/notify/schema"
 import { ConnectObsidianVault, type ObsidianVault } from "@vex/core/plugins/obsidian"
-import type { PluginRow } from "@vex/core/plugins/schema"
+import { ConnectAppInput, type PluginRow } from "@vex/core/plugins/schema"
 import {
   CreateProjectInput,
   type DirListing,
@@ -1281,6 +1281,31 @@ export class UserHub extends Agent<Env> {
     const { search } = ListPluginsInputSchema.parse(input)
 
     return this.plugins.rows(search)
+  }
+
+  /** Reads this user's current app and confirms the bot still has its managed server. DO RPC only. */
+  async pluginForBot(input: { botId: number; toolkit: string }) {
+    const { botId, toolkit } = ConnectAppInput.extend({ botId: z.int().positive() }).parse(input)
+    const serverId = this.plugins.serverId()
+
+    if (
+      !this.plugins.configured ||
+      !serverId ||
+      !this.connectors.serverIdsOf(botId).includes(serverId)
+    )
+      return null
+
+    const rows = await this.plugins.rows(toolkit)
+    const row = rows.find((entry) => entry.id === toolkit)
+
+    if (
+      !row ||
+      this.plugins.serverId() !== serverId ||
+      !this.connectors.serverIdsOf(botId).includes(serverId)
+    )
+      return null
+
+    return { serverId, row }
   }
 
   /** Starts a sign-in for one plugin and returns the hosted page to open. */

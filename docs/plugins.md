@@ -44,6 +44,8 @@ Set the Vex project's OAuth callback verifier to `https://app.tryvex.cc/plugins/
 
 The ordinary `/server-connected` callback remains available for connections that Composio completes without deferred OAuth. In either flow, the Plugins screen shows **Connected** after the catalog reports an active account.
 
+A bot with **Composio apps** enabled can ask for an app connection in chat. **Open Plugins** finds the app in a new tab. After signing in, return to the chat and select **Continue**. Vex checks that the app is connected and the bot still has access before it resumes the turn. Select **Skip** to let the bot carry on without the app.
+
 ## Gmail and Google Calendar
 
 Start new connections from Apps in Settings → Plugins. The managed toolkit slugs are `gmail` and `googlecalendar`. An existing native connector keeps its tools and bot assignments. Connect the managed app, enable Composio apps for the bot, and verify the bot's tools before removing the old connector.
