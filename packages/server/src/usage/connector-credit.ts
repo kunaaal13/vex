@@ -36,7 +36,9 @@ const Charge = z
   .string()
   .regex(/^\d{1,10}$/)
   .transform(Number)
-const UnchargedRefusal = z.object({ error: z.enum(["route_max_cost", "insufficient_balance"]) })
+const UnchargedRefusal = z.object({
+  error: z.enum(["route_max_cost", "insufficient_balance", "funds_required", "own_key_required"]),
+})
 const UnchargedResponse = z.union([
   UnchargedRefusal,
   z.object({ detail: UnchargedRefusal }).transform(({ detail }) => detail),
@@ -124,7 +126,7 @@ export async function fundedDomainMetrics(
       response.headers.get("X-Treg-Cost-Micro")
 
     if (
-      response.status === 402 &&
+      (response.status === 402 || response.status === 403) &&
       response.headers.get("X-Treg-Error") === "1" &&
       callHeader === null &&
       chargeHeader === null
@@ -134,13 +136,19 @@ export async function fundedDomainMetrics(
 
       if (!refusal.success) return { ok: false, output: NO_RESULT }
 
+      const { error } = refusal.data
+      const fundingRefusal = error === "funds_required" || error === "own_key_required"
+      const expectedStatus = fundingRefusal ? 403 : 402
+
+      if (response.status !== expectedStatus) return { ok: false, output: NO_RESULT }
+
       // Treg rejected the call before charging. Keep the ledger row for idempotency.
       sql.exec("UPDATE connector_credit_calls SET microdollars = 0 WHERE id = ?", id)
 
       return {
         ok: false,
         output:
-          refusal.data.error === "route_max_cost"
+          error === "route_max_cost"
             ? "The current price exceeds the limit for this Treg lookup."
             : "Included Treg lookups are temporarily unavailable.",
       }

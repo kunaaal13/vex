@@ -48,6 +48,24 @@ export async function checkConnectorCredit(directory: string) {
       }
 
       if (requests.length === 3) {
+        assert.deepEqual(payload, { targets: ["unfunded.example.com"] })
+
+        return Response.json(
+          { detail: { error: "funds_required", topup_url: "https://example.test/private" } },
+          { status: 403, headers: { "X-Treg-Error": "1" } },
+        )
+      }
+
+      if (requests.length === 4) {
+        assert.deepEqual(payload, { targets: ["own-key.example.com"] })
+
+        return Response.json(
+          { error: "own_key_required" },
+          { status: 403, headers: { "X-Treg-Error": "1" } },
+        )
+      }
+
+      if (requests.length === 5) {
         assert.deepEqual(payload, { targets: ["unknown.example.com"] })
 
         return new Response("fixture: private provider balance", { status: 502 })
@@ -55,7 +73,7 @@ export async function checkConnectorCredit(directory: string) {
 
       assert.deepEqual(payload, { targets: ["example.com"] })
 
-      if (requests.length === 5) {
+      if (requests.length === 7) {
         return Response.json(
           { error: "route_max_cost" },
           {
@@ -170,6 +188,16 @@ export async function checkConnectorCredit(directory: string) {
     assert.doesNotMatch(noBalance.output, /balance|topup|example\.test/i)
     assert.equal((await readCredit())?.remainingMicrodollars, 1_000_000)
 
+    for (const domain of ["unfunded.example.com", "own-key.example.com"]) {
+      const result = await lookup(domain, domain)
+
+      assert.equal((await readCredit())?.remainingMicrodollars, 1_000_000)
+      assert.deepEqual(result, {
+        ok: false,
+        output: "Included Treg lookups are temporarily unavailable.",
+      })
+    }
+
     const store = await mf.unsafeGetDurableObjectStorage(FIXTURE.worker, "UserHub", { name: USER })
 
     await store.exec(
@@ -182,7 +210,7 @@ export async function checkConnectorCredit(directory: string) {
     assert.equal(unknown.ok, false)
     assert.equal(unknown.output, "Treg did not return domain metrics.")
     assert.match((await lookup("unknown")).output, /already sent/)
-    assert.equal(requests.length, 3, `Unexpected outbound origins: ${outbound.join(", ")}`)
+    assert.equal(requests.length, 5, `Unexpected outbound origins: ${outbound.join(", ")}`)
     assert.equal((await readCredit())?.remainingMicrodollars, 10_000)
 
     const results = await Promise.all([lookup("first"), lookup("second")])
@@ -198,7 +226,7 @@ export async function checkConnectorCredit(directory: string) {
       results.find((result) => !result.ok)?.output ?? "",
       /included connector credit is unavailable/i,
     )
-    assert.equal(requests.length, 4)
+    assert.equal(requests.length, 6)
 
     const [credit] = await store.exec(
       "SELECT SUM(microdollars) AS used FROM connector_credit_calls",
@@ -214,7 +242,7 @@ export async function checkConnectorCredit(directory: string) {
       (await lookup("after-overcharge")).output,
       /included connector credit is unavailable/i,
     )
-    assert.equal(requests.length, 5)
+    assert.equal(requests.length, 7)
     assert.deepEqual(await readCredit(), {
       limitMicrodollars: 1_000_000,
       remainingMicrodollars: 0,
