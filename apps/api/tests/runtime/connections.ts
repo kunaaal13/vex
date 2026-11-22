@@ -1123,16 +1123,31 @@ export async function checkConnections(directory: string) {
     assert.ok(state)
     const personalCallback = new URL(callbackUri)
 
-    personalCallback.searchParams.set("code", "fixture-personal-code")
     personalCallback.searchParams.set("state", state)
+    personalCallback.searchParams.set("code", "fixture-personal-code")
     const anonymousCallback = await worker.fetch(personalCallback.toString(), {
       redirect: "manual",
     })
 
     assert.equal(anonymousCallback.status, 401)
-    await anonymousCallback.text()
-    const finished = await worker.fetch(personalCallback.toString(), {
-      headers,
+    assert.equal(anonymousCallback.headers.get("Cache-Control"), "no-store")
+    assert.equal(anonymousCallback.headers.get("Referrer-Policy"), "no-referrer")
+    const signInLink = /href="(\/sign-in\?redirect=[^"]+)"/.exec(
+      await anonymousCallback.text(),
+    )?.[1]
+
+    assert.ok(signInLink)
+    const returnTo = new URL(signInLink, FIXTURE.origin).searchParams.get("redirect")
+
+    assert.equal(returnTo, personalCallback.pathname + personalCallback.search)
+    const signIn = await worker.fetch(`${FIXTURE.origin}${signInLink}`, { redirect: "manual" })
+
+    assert.equal(signIn.status, 302, await signIn.clone().text())
+    assert.match(signIn.headers.get("Set-Cookie") ?? "", /HttpOnly/)
+    assert.doesNotMatch(signIn.headers.get("Location") ?? "", /fixture-personal-code/)
+    await signIn.text()
+    const finished = await worker.fetch(`${FIXTURE.origin}${returnTo}`, {
+      headers: cookie,
       redirect: "manual",
     })
 
@@ -1163,7 +1178,7 @@ export async function checkConnections(directory: string) {
       ["COMPOSIO_SEARCH_TOOLS", "COMPOSIO_MULTI_EXECUTE_TOOL"],
     )
     console.log(
-      "PASS personal Composio resumes a stale sign-in with the same connector and exposes only named actions",
+      "PASS personal Composio resumes after Vex sign-in on the same connector and exposes only named actions",
     )
 
     const executorServer = initialServers.find((server) => server.url === EXECUTOR_MCP_URL)

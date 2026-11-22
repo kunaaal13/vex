@@ -29,6 +29,7 @@ import {
   closeSessionSockets,
   type SessionSocketState,
 } from "./agent-sockets"
+import { remoteSignInPrompt } from "./connector-callback"
 
 const SESSION_HEADER = "x-vex-agent-session"
 const SESSION_TAG_PREFIX = "vex-session:"
@@ -264,7 +265,9 @@ export async function agentRequest(
 
   if (session instanceof WorkosUnavailable) return new Response(session.message, { status: 503 })
 
-  if (!session) return new Response("Unauthorized", { status: 401 })
+  if (!session) {
+    return remoteSignInPrompt(request, url) ?? new Response("Unauthorized", { status: 401 })
+  }
 
   if (!ownsInstance(session.identity.id, target)) return new Response("Forbidden", { status: 403 })
 
