@@ -14,6 +14,9 @@ import type { HubConnectorsDependencies } from "./connectors"
 /** The hub's OAuth provider is Cloudflare-bound; this file exercises only the connectors state. */
 void mock.module("@vex/server/connectors/mcp/oauth-provider", () => ({
   SealedMcpOAuthProvider: class Stub {
+    hasStoredTokens() {
+      return false
+    }
     readonly callbackUrl = ""
   },
 }))
