@@ -36,8 +36,14 @@ const manifest = z
 // VEX_PUBLISH=1 uploads to a draft GitHub release and needs GH_TOKEN.
 const publish = (Bun.env.VEX_PUBLISH ?? Bun.env.KRIYABOT_PUBLISH) === "1"
 const unpackedOnly = Bun.argv.includes("--dir")
+const debPreview = Bun.argv.includes("--deb")
 const productionUrl = "https://app.tryvex.cc"
 const appUrl = Bun.env.VEX_URL ?? Bun.env.KRIYABOT_URL ?? productionUrl
+
+if (debPreview && (process.platform !== "linux" || publish)) {
+  console.error("The Debian package preview builds on Linux for private testing.")
+  process.exit(1)
+}
 
 if (publish && URL.parse(appUrl)?.href !== `${productionUrl}/`) {
   console.error(`Set VEX_URL=${productionUrl} before publishing Vex.`)
@@ -94,6 +100,7 @@ try {
       productName: "Vex",
       version: manifest.version,
       description: "Vex desktop",
+      homepage: "https://tryvex.cc",
       main: "main.js",
       type: "module",
     }),
@@ -159,15 +166,17 @@ try {
       },
       mac,
       win: {
-        icon: join(root, "build", "icon.png"),
+        // Built from icon.png to avoid converting it during Windows packaging.
+        icon: join(root, "build", "icon.ico"),
         target: ["nsis"],
         forceCodeSigning: publish,
       },
       linux: {
         icon: join(root, "build", "icon.png"),
-        target: ["AppImage"],
+        target: [debPreview ? "deb" : "AppImage"],
         category: "Utility",
       },
+      deb: { maintainer: "Vex <hello@tryvex.cc>" },
       // Legacy AppImage tooling puts --no-sandbox in the desktop entry by default.
       appImage: { executableArgs: [] },
       // `vex://invite/<code>` links from invite pages open the app. `kriyabot://` stays declared:
