@@ -157,6 +157,45 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Bundled Codex failed to run.' }
           $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($installer.Name)" | Tee-Object -FilePath SHA256SUMS
+      - name: Open and close the installed desktop window
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'vex-preview/Vex.exe'
+          $profile = Join-Path $env:APPDATA 'Vex'
+          $log = Join-Path $profile 'logs/main.log'
+          # A disposable runner profile can exercise native window close without an idle prompt.
+          New-Item -ItemType Directory -Path $profile -Force | Out-Null
+          Set-Content -LiteralPath (Join-Path $profile 'quit-prefs.json') -Value '{"askOnQuit":false}'
+
+          function Read-ProtocolCommand([string]$scheme) {
+            $key = Get-Item -LiteralPath "HKCU:\Software\Classes\$scheme\shell\open\command" -ErrorAction SilentlyContinue
+            if ($key) { $key.GetValue('') }
+          }
+
+          $expected = '"{0}" "%1"' -f (Get-Item $exe).FullName
+          $app = Start-Process $exe -ArgumentList '--url', 'https://127.0.0.1:18443' -PassThru
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(40)
+            do {
+              Start-Sleep -Milliseconds 500
+              $app.Refresh()
+              if ($app.HasExited) { throw "Vex exited during startup with $($app.ExitCode)." }
+              $window = $app.MainWindowHandle
+              $protocols = (Read-ProtocolCommand 'vex') -eq $expected -and
+                (Read-ProtocolCommand 'kriyabot') -eq $expected
+            } until (($window -ne [IntPtr]::Zero -and $protocols) -or [DateTime]::UtcNow -ge $deadline)
+            if ($window -eq [IntPtr]::Zero) { throw 'Vex did not open a desktop window.' }
+            if (-not $protocols) { throw 'The Vex deep-link handlers do not point to the installed app.' }
+            if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(15000) -or $app.ExitCode -ne 0) {
+              throw 'Vex did not exit cleanly after the desktop window closed.'
+            }
+            if (Select-String -LiteralPath $log -Pattern 'Could not load app://|process is gone: (crashed|oom|launch-failed|abnormal-exit)|uncaughtException|unhandledRejection') {
+              throw 'The installed desktop logged a renderer or main process failure.'
+            }
+            Write-Output 'Vex opened, registered its deep links, and closed cleanly.'
+          } finally {
+            if (-not $app.HasExited) { $app.Kill($true) }
+            if (Test-Path $log) { Get-Content -LiteralPath $log -Tail 25 }
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vex-windows-${{ matrix.arch }}-preview-${{ github.sha }}
