@@ -19,6 +19,7 @@ function openAtLoginItem(): MenuItemConstructorOptions {
 export function setAppMenu(options: { openSettings: () => void; openRunners: () => void }): void {
   const mac = process.platform === "darwin"
   const name = APP_DISPLAY_NAME
+  const loginItem = mac || process.platform === "win32" ? [openAtLoginItem()] : []
 
   const appMenu: MenuItemConstructorOptions = {
     label: name,
@@ -27,7 +28,7 @@ export function setAppMenu(options: { openSettings: () => void; openRunners: () 
       { type: "separator" },
       { label: "Settings…", accelerator: "CmdOrCtrl+,", click: options.openSettings },
       { label: "Computer settings…", click: options.openRunners },
-      openAtLoginItem(),
+      ...loginItem,
       { type: "separator" },
       { role: "services" },
       { type: "separator" },
@@ -49,7 +50,7 @@ export function setAppMenu(options: { openSettings: () => void; openRunners: () 
             submenu: [
               { label: "Settings…", accelerator: "CmdOrCtrl+,", click: options.openSettings },
               { label: "Computer settings…", click: options.openRunners },
-              openAtLoginItem(),
+              ...loginItem,
               { type: "separator" as const },
               // A bare quit role carries ⌘Q on macOS only, and the page prints this shortcut.
               { role: "quit" as const, accelerator: "CmdOrCtrl+Q" },
