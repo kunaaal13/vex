@@ -1,4 +1,8 @@
-import type { McpDirectoryEntry, McpDirectorySkills } from "@vex/core/connectors/mcp/schema"
+import {
+  isRemoteMcpUrl,
+  type McpDirectoryEntry,
+  type McpDirectorySkills,
+} from "@vex/core/connectors/mcp/schema"
 import { z } from "zod"
 
 /** The public MCP Registry (modelcontextprotocol.io): anyone can publish, so results are unvetted. */
@@ -523,6 +527,7 @@ function usableUrl(remotes: readonly z.output<typeof RegistryRemote>[]): string 
   const usable = remotes.find(
     (remote) =>
       remote?.type === "streamable-http" &&
+      isRemoteMcpUrl(remote.url ?? "") &&
       !(remote.url ?? "").includes("{") &&
       !(remote.headers && remote.headers.length > 0),
   )

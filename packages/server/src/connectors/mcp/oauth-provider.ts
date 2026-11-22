@@ -2,6 +2,7 @@
 // stores sealed with the user's key like every other secret.
 
 import type { OAuthClientInformationContext, StoredOAuthTokens } from "@modelcontextprotocol/client"
+import { isRemoteMcpUrl } from "@vex/core/connectors/mcp/schema"
 import { isObject } from "@vex/core/utils/guards"
 import { DurableObjectOAuthClientProvider } from "agents/mcp/do-oauth-client-provider"
 import { z } from "zod"
@@ -139,6 +140,15 @@ export class SealedMcpOAuthProvider extends DurableObjectOAuthClientProvider {
     if (this.deps.bearerOnly) throw new Error("The MCP server rejected its bearer token.")
 
     return super.clientMetadata
+  }
+
+  /** Prevents discovery from sending the browser to an unsafe sign-in page. */
+  override async redirectToAuthorization(url: URL): Promise<void> {
+    if (!isRemoteMcpUrl(url.href)) {
+      throw new Error("The MCP sign-in URL must use HTTPS without a username or password.")
+    }
+
+    await super.redirectToAuthorization(url)
   }
 
   /** Reads the current slot without opening its credential. */

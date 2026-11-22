@@ -221,6 +221,7 @@ export async function checkConnections(directory: string) {
   const verifiedPluginLinks = new Set<string>()
   let tinyfishRequests = 0
   let exaRequests = 0
+  let personalAuthorizationUrl = `${COMPOSIO_CONNECT_ORIGIN}/oauth/authorize`
 
   const { mf, worker, db, outbound, backgroundErrors } = await startWorker(directory, {
     plan: "connections",
@@ -391,7 +392,7 @@ export async function checkConnections(directory: string) {
         if (url.pathname === "/.well-known/oauth-authorization-server") {
           return Response.json({
             issuer: COMPOSIO_CONNECT_ORIGIN,
-            authorization_endpoint: `${COMPOSIO_CONNECT_ORIGIN}/oauth/authorize`,
+            authorization_endpoint: personalAuthorizationUrl,
             registration_endpoint: `${COMPOSIO_LOGIN_ORIGIN}/oauth2/register`,
             token_endpoint: `${COMPOSIO_LOGIN_ORIGIN}/oauth2/token`,
             response_types_supported: ["code"],
@@ -1023,6 +1024,41 @@ export async function checkConnections(directory: string) {
       false,
     )
     console.log("PASS Composio Connect requires a consumer key and keeps its tools after a wake")
+
+    function startRemote(name: string, url: string) {
+      return worker.fetch(mcpUrl, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ name, url }),
+      })
+    }
+
+    const outgoingBeforeValidation = outbound.length
+
+    for (const url of ["http://mcp.example.test/mcp", "https://test-user@mcp.example.test/mcp"]) {
+      const refused = await startRemote("unsafe-mcp", url)
+
+      assert.equal(refused.status, 400)
+      await refused.text()
+    }
+
+    assert.equal(outbound.length, outgoingBeforeValidation)
+    const secureAuthorizationUrl = personalAuthorizationUrl
+
+    personalAuthorizationUrl = "http://login.example.test/authorize"
+    const unsafeSignIn = await startRemote("unsafe-sign-in", COMPOSIO_CONNECT_URL)
+
+    personalAuthorizationUrl = secureAuthorizationUrl
+    assert.equal(unsafeSignIn.status, 500)
+    await unsafeSignIn.text()
+
+    const afterUnsafeSignIn = await worker.fetch(mcpUrl, { headers })
+    const refusedServer = McpServerSummary.array()
+      .parse(await afterUnsafeSignIn.json())
+      .find((server) => server.name === "unsafe-sign-in")
+
+    assert.ok(!refusedServer?.authUrl)
+    console.log("PASS remote MCP addresses and discovered sign-in pages require HTTPS")
 
     const personal = await callSocket(hub, crypto.randomUUID(), "connectMcpServer", [
       { name: "composio-connect", url: COMPOSIO_CONNECT_URL },

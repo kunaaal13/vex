@@ -30,6 +30,7 @@ import type {
 import {
   ComposioConnectKey,
   ExecutorMcpCall,
+  isRemoteMcpUrl,
   type McpDirectoryEntry,
   type McpDirectorySkills,
   type McpServerSummary,
@@ -201,6 +202,10 @@ export class HubConnectors {
 
       if (!summary) throw new Error("The server did not register")
 
+      if (summary.authUrl && !isRemoteMcpUrl(summary.authUrl)) {
+        throw new Error("The MCP sign-in URL must use HTTPS without a username or password.")
+      }
+
       return summary
     } finally {
       this.changingNames.delete(name)
@@ -349,7 +354,7 @@ export class HubConnectors {
   }
 
   private async addBearerServer(name: string, url: URL, token: string): Promise<string> {
-    if (url.protocol !== "https:" || url.username || url.password) {
+    if (!isRemoteMcpUrl(url.href)) {
       throw new Error("Use an HTTPS connector URL without a username or password.")
     }
 
