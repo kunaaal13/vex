@@ -111,7 +111,7 @@ export function proposalInput(input: JsonValue, binding?: JsonValue): JsonValue 
   return binding === undefined ? input : { input, binding }
 }
 
-const INTERNAL_READ_TOOLS = new Set(["memory_read", "history_read", "skill_read", "was_reported"])
+const INTERNAL_READ_TOOLS = new Set(["memory_read", "skill_read", "was_reported"])
 
 /** True when output from this tool originates from external or untrusted content. Pure. */
 export function isUntrustedToolName(toolName: string): boolean {
