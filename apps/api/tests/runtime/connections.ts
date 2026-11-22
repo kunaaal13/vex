@@ -851,8 +851,35 @@ export async function checkConnections(directory: string) {
 
     assert.equal(personalSignIn.state, "authenticating")
     assert.ok(personalSignIn.authUrl)
-    const authorize = new URL(personalSignIn.authUrl)
+    const stale = new URL(personalSignIn.authUrl)
+    const staleState = `missing-state.${personalSignIn.id}`
 
+    // Restore the same pending connector with an authorization URL whose state is no longer stored.
+    stale.searchParams.set("state", staleState)
+    await storage.exec(
+      "UPDATE cf_agents_mcp_servers SET auth_url = ? WHERE id = ?",
+      stale.toString(),
+      personalSignIn.id,
+    )
+    await mf.unsafeEvictDurableObject(FIXTURE.worker, "UserHub", {
+      name: USER,
+      webSockets: "hibernate",
+    })
+    const retry = await worker.fetch(mcpUrl, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "composio-connect", url: COMPOSIO_CONNECT_URL }),
+    })
+
+    assert.equal(retry.status, 201, await retry.clone().text())
+    const renewedSignIn = McpServerSummary.parse(await retry.json())
+
+    assert.equal(renewedSignIn.id, personalSignIn.id)
+    assert.equal(renewedSignIn.state, "authenticating")
+    assert.ok(renewedSignIn.authUrl)
+    const authorize = new URL(renewedSignIn.authUrl)
+
+    assert.notEqual(authorize.searchParams.get("state"), staleState)
     assert.equal(authorize.origin, COMPOSIO_CONNECT_ORIGIN)
     assert.equal(authorize.pathname, "/oauth/authorize")
     assert.equal(authorize.searchParams.get("code_challenge_method"), "S256")
@@ -902,7 +929,9 @@ export async function checkConnections(directory: string) {
       personalServer.tools.map((tool) => tool.name),
       ["COMPOSIO_SEARCH_TOOLS", "COMPOSIO_MULTI_EXECUTE_TOOL"],
     )
-    console.log("PASS personal Composio uses its own authentication and exposes only named actions")
+    console.log(
+      "PASS personal Composio resumes a stale sign-in with the same connector and exposes only named actions",
+    )
 
     const executorServer = initialServers.find((server) => server.url === EXECUTOR_MCP_URL)
 

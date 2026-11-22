@@ -107,6 +107,8 @@ The seam is a transport: `new ComposioClient({apiKey, transport})` takes any fun
 
 Connect Treg from **Settings → Plugins** and choose your Treg team in the OAuth screen. Enable the connection for each bot that needs SEO, social or company data. Treg uses the chosen team's credits for paid calls. The bot can search the catalog and check pricing or balance before it requests data. Vex treats requests that may spend credits as actions that need approval or a matching standing rule. Use Composio to perform actions in connected apps.
 
+For a team token, choose **Add custom connector**, enter `https://treg.to/mcp/v2/`, and paste the token in **Bearer token**. Calls use that Treg team's credits.
+
 ### Included connector credit
 
 When `TREG_FUNDED_TOKEN` is configured, a subscriber can ask a bot to look up Moz metrics for one public domain through Vex's Treg workspace. It uses the account's included connector credit and requires no Treg login. The $1 limit resets at the start of each UTC month. This first version offers only the single-domain lookup. Composio Instant is disabled until Vex can reserve a reliable upper bound for each supported call.
@@ -115,7 +117,7 @@ Use an org-scoped token from a dedicated Vex Treg workspace with no personal pro
 
 ## Your Composio workspace
 
-In **Settings → Plugins → Connectors**, pick **Composio Connect** and sign in to your workspace. Connect apps in Composio, then enable the connector for the bots that need it. Vex lists app discovery and named actions from your workspace.
+In **Settings → Plugins → Connectors**, pick **Composio Connect** and sign in to your workspace. Connect apps in Composio, then enable the connector for the bots that need it. Vex lists app discovery and named actions from your workspace. If the browser sign-in expires, select **Sign in** on the connector again.
 
 ## Executor
 

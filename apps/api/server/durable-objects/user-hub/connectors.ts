@@ -150,19 +150,23 @@ type NativeGrantPreparation = PreparedNativeGrant | { stale: true } | undefined
 /** Owns this user's connectors workflows and their local state. */
 export class HubConnectors {
   private readonly skillsChecked = new Set<string>()
-  private readonly connectingNames = new Set<string>()
+  private readonly changingNames = new Set<string>()
 
   constructor(private readonly deps: HubConnectorsDependencies) {}
 
-  /** Connects a remote MCP server for this user. OAuth servers come back with an `authUrl` to visit. */
+  /** Connects a remote MCP server or continues its pending sign-in without changing its ID. */
   async connectMcpServer(input: ConnectMcpServerInput): Promise<McpServerSummary> {
     const { name, url } = input
     const native = nativeConnectorOf(url)
+    const existing = Object.values(this.connectorState().servers).find(
+      (server) => server.name === name,
+    )
+    const pendingSignIn =
+      existing?.state === "authenticating" &&
+      existing.url === new URL(url).href &&
+      !input.bearerToken
 
-    if (
-      (!native && this.connectingNames.has(name)) ||
-      Object.values(this.connectorState().servers).some((server) => server.name === name)
-    ) {
+    if ((!native && this.changingNames.has(name)) || (existing && !pendingSignIn)) {
       throw new Error(`A server named ${name} is already connected`)
     }
 
@@ -170,7 +174,7 @@ export class HubConnectors {
       throw new Error("Connect Gmail or Google Calendar from Apps in Settings → Plugins.")
     }
 
-    this.connectingNames.add(name)
+    this.changingNames.add(name)
 
     try {
       const id = await this.addRemote(input)
@@ -180,7 +184,7 @@ export class HubConnectors {
 
       return summary
     } finally {
-      this.connectingNames.delete(name)
+      this.changingNames.delete(name)
     }
   }
 
@@ -460,8 +464,19 @@ export class HubConnectors {
       return
     }
 
-    await this.deps.removeMcpServer(serverId)
-    this.clearBotServerSettings(serverId)
+    const name = this.connectorState().servers[serverId]?.name
+
+    if (name && this.changingNames.has(name))
+      throw new Error("This connector is already being updated")
+
+    if (name) this.changingNames.add(name)
+
+    try {
+      await this.deps.removeMcpServer(serverId)
+      this.clearBotServerSettings(serverId)
+    } finally {
+      if (name) this.changingNames.delete(name)
+    }
   }
 
   private clearBotServerSettings(serverId: string): void {
