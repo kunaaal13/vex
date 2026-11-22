@@ -38,7 +38,7 @@ const WORKSPACE_SIGN_IN = {
   treg: {
     title: "Treg",
     signIn: "Sign in with Treg",
-    instruction: "Choose your team when you sign in, or paste a Treg team token.",
+    instruction: "Choose a team or paste its token. Calls use that team’s credits.",
     keyLabel: "Treg team token",
   },
 }

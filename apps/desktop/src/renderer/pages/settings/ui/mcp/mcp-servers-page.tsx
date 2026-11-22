@@ -45,8 +45,8 @@ export function McpServersPage({ tab }: { tab: "apps" | "connectors" }) {
 
   return (
     <>
-      <PageHeader title="Plugins" description="Connect apps and tools your bots can use." />
-      <nav aria-label="Plugin sections" className="mb-5 flex gap-2">
+      <PageHeader title="Plugins" spaceAfter="grid" />
+      <nav aria-label="Plugin sections" className="mb-4 flex flex-wrap items-center gap-1">
         <Button
           variant={tab === "apps" ? "default" : "ghost"}
           size="sm"
@@ -73,22 +73,22 @@ export function McpServersPage({ tab }: { tab: "apps" | "connectors" }) {
         >
           Connectors
         </Button>
+        <div className="relative mt-2 w-full sm:ms-auto sm:mt-0 sm:max-w-xs">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            type="search"
+            aria-label="Search plugins"
+            placeholder="Search plugins"
+            className="pl-9"
+            value={query}
+            maxLength={64}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+          />
+        </div>
       </nav>
-      <div className="relative mb-5">
-        <Search
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          type="search"
-          aria-label="Search apps and connectors"
-          placeholder="Search apps and connectors"
-          className="pl-9"
-          value={query}
-          maxLength={64}
-          onChange={(event) => setQuery(event.currentTarget.value)}
-        />
-      </div>
       {!searching ? <ConnectorCredit /> : null}
       {tab === "apps" || searching ? <PluginApps query={text} /> : null}
       {tab === "connectors" || searching ? <Connectors query={text} /> : null}
@@ -216,20 +216,32 @@ function Connectors({ query }: { query: string }) {
         />
       ) : null}
       {servers.isPending ? <LoadingState>Loading connectors…</LoadingState> : null}
-      {!query || visible.length > 0 ? (
+      {visible.length > 0 ? (
         <ConnectedList
-          servers={servers.data ? visible : null}
+          servers={visible}
           onSignIn={signIn}
           signingIn={busyId}
           onRemove={actions.disconnectMcpServer}
         />
       ) : null}
-      <Directory query={query} connectedUrls={connectedUrls} busyId={busyId} onPick={onPick} />
-      {!query ? (
-        <Button variant="outline" className="mt-4" onClick={() => setDraft({ name: "", url: "" })}>
-          <Plus aria-hidden="true" /> Add custom connector
-        </Button>
-      ) : null}
+      <Directory
+        query={query}
+        connectedUrls={connectedUrls}
+        busyId={busyId}
+        onPick={onPick}
+        action={
+          !query ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Add custom connector"
+              onClick={() => setDraft({ name: "", url: "" })}
+            >
+              <Plus aria-hidden="true" /> Add custom
+            </Button>
+          ) : null
+        }
+      />
       <CustomServerDialog
         key={draft ? `${draft.name}:${draft.url}` : "closed"}
         draft={draft}
