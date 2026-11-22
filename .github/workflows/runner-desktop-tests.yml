@@ -157,6 +157,59 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Bundled Codex failed to run.' }
           $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($installer.Name)" | Tee-Object -FilePath SHA256SUMS
+      - name: Open and close the installed desktop window
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'vex-preview/Vex.exe'
+          $profile = Join-Path $env:APPDATA 'Vex'
+          $log = Join-Path $profile 'logs/main.log'
+          $windowState = Join-Path $profile 'window-state.json'
+          # A disposable runner profile can exercise native window close without an idle prompt.
+          New-Item -ItemType Directory -Path $profile -Force | Out-Null
+          Set-Content -LiteralPath (Join-Path $profile 'quit-prefs.json') -Encoding utf8NoBOM -Value '{"askOnQuit":false}'
+
+          function Test-ProtocolRegistration([string]$scheme, [string]$expected) {
+            $path = "HKCU:\Software\Classes\$scheme"
+            $entry = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+            if (-not $entry -or 'URL Protocol' -notin $entry.GetValueNames()) { return $false }
+
+            $command = Get-Item -LiteralPath "$path\shell\open\command" -ErrorAction SilentlyContinue
+            return $null -ne $command -and $command.GetValue('') -eq $expected
+          }
+
+          $expected = '"{0}" "%1"' -f (Get-Item $exe).FullName
+          $app = Start-Process $exe -ArgumentList '--url', 'https://127.0.0.1:18443' -PassThru
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(40)
+            do {
+              Start-Sleep -Milliseconds 500
+              $app.Refresh()
+              if ($app.HasExited) { throw "Vex exited during startup with $($app.ExitCode)." }
+              $window = $app.MainWindowHandle
+              # The packaged renderer requests the session even when the local API is offline.
+              $rendererStarted = (Test-Path -LiteralPath $log) -and
+                (Select-String -LiteralPath $log -Pattern '/api/v1/session: net::ERR_CONNECTION_REFUSED' -Quiet)
+              $protocols = (Test-ProtocolRegistration 'vex' $expected) -and
+                (Test-ProtocolRegistration 'kriyabot' $expected)
+            } until (($window -ne [IntPtr]::Zero -and $rendererStarted -and $protocols) -or
+              [DateTime]::UtcNow -ge $deadline)
+            if ($window -eq [IntPtr]::Zero) { throw 'Vex did not open a desktop window.' }
+            if (-not $rendererStarted) { throw 'The packaged renderer did not start an offline session check.' }
+            if (-not $protocols) { throw 'The Vex deep-link handlers do not point to the installed app.' }
+            if (-not $app.CloseMainWindow()) { throw 'Windows could not send Vex the close request.' }
+            if (-not $app.WaitForExit(15000)) {
+              $app.Refresh()
+              $savedState = Test-Path -LiteralPath $windowState
+              throw "Vex did not exit within 15 seconds. Window title: '$($app.MainWindowTitle)'. Window state saved: $savedState."
+            }
+            if ($app.ExitCode -ne 0) { throw "Vex exited after the close request with code $($app.ExitCode)." }
+            if (Select-String -LiteralPath $log -Pattern 'Could not load app://|process is gone: (?!clean-exit\b)|The page stopped responding|uncaughtException|unhandledRejection|Quit did not finish') {
+              throw 'The installed desktop logged a renderer or main process failure.'
+            }
+            Write-Output 'Vex opened, registered its deep links, and closed cleanly.'
+          } finally {
+            if (-not $app.HasExited) { $app.Kill($true) }
+            if (Test-Path $log) { Get-Content -LiteralPath $log -Tail 25 }
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vex-windows-${{ matrix.arch }}-preview-${{ github.sha }}
