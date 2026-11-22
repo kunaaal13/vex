@@ -24,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       package_linux:
-        description: Build a Linux AppImage preview
+        description: Build a private Linux package preview
         type: boolean
         default: false
       linux_arch:
@@ -32,6 +32,11 @@ on:
         type: choice
         options: [x64, arm64]
         default: x64
+      linux_package:
+        description: Linux preview package format
+        type: choice
+        options: [appimage, deb]
+        default: appimage
 
 permissions:
   contents: read
@@ -69,9 +74,11 @@ jobs:
 
   package-linux:
     if: inputs.package_linux == true
-    # AppImage uses unprivileged user namespaces for Chromium's sandbox on 22.04.
-    runs-on: ${{ inputs.linux_arch == 'arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
+    # AppImage uses the 22.04 namespace defaults. The Debian install provides its own profile.
+    runs-on: ${{ format('ubuntu-{0}{1}', inputs.linux_package == 'deb' && '24.04' || '22.04', inputs.linux_arch == 'arm64' && '-arm' || '') }}
     timeout-minutes: 20
+    env:
+      VEX_LINUX_PACKAGE: ${{ inputs.linux_package }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -80,36 +87,57 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - run: bun install --frozen-lockfile
-      - name: Build the AppImage without publishing
+      - name: Build the Linux package without publishing
         env:
           VEX_PUBLISH: "0"
-        run: bun run --cwd apps/desktop package
-      - name: Verify the AppImage and its adapter runtime
+        run: |
+          if [[ "$VEX_LINUX_PACKAGE" == deb ]]; then
+            bun run --cwd apps/desktop package -- --deb
+          else
+            bun run --cwd apps/desktop package
+          fi
+      - name: Verify the package and its adapter runtime
         working-directory: apps/desktop/release
         shell: bash
         env:
           VEX_PACKAGE_ARCH: ${{ inputs.linux_arch }}
         run: |
           shopt -s nullglob
-          images=(Vex-*.AppImage)
-          test "${#images[@]}" -eq 1
-          metadata=latest-linux.yml
-          if [[ "$VEX_PACKAGE_ARCH" == arm64 ]]; then metadata=latest-linux-arm64.yml; fi
-          test -s "$metadata"
-          sha256sum "${images[0]}" | tee SHA256SUMS
-          "./${images[0]}" --appimage-extract > /dev/null
-          grep -Fxq 'Exec=AppRun %U' squashfs-root/vex.desktop
-          test -s squashfs-root/resources/app.asar
-          test -s squashfs-root/resources/app-update.yml
-          runtime=squashfs-root/resources/runtime/node_modules
+          if [[ "$VEX_LINUX_PACKAGE" == deb ]]; then
+            packages=(./*.deb)
+            test "${#packages[@]}" -eq 1
+            test "$(dpkg-deb -f "${packages[0]}" Architecture)" = "$(dpkg --print-architecture)"
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends apparmor "${packages[0]}"
+            test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" -eq 1
+            sudo grep -Eq '^vex \(' /sys/kernel/security/apparmor/profiles
+            app_dir=/opt/Vex
+            test "$(readlink -f /usr/bin/vex)" = "$app_dir/vex"
+            launcher="$app_dir/vex"
+          else
+            packages=(./Vex-*.AppImage)
+            test "${#packages[@]}" -eq 1
+            metadata=latest-linux.yml
+            if [[ "$VEX_PACKAGE_ARCH" == arm64 ]]; then metadata=latest-linux-arm64.yml; fi
+            test -s "$metadata"
+            "${packages[0]}" --appimage-extract > /dev/null
+            app_dir="$PWD/squashfs-root"
+            grep -Fxq 'Exec=AppRun %U' "$app_dir/vex.desktop"
+            test -s "$app_dir/resources/app-update.yml"
+            launcher="$app_dir/AppRun"
+          fi
+          sha256sum "${packages[0]}" | tee SHA256SUMS
+          test -s "$app_dir/resources/app.asar"
+          runtime="$app_dir/resources/runtime/node_modules"
           test -s "$runtime/@agentclientprotocol/claude-agent-acp/package.json"
           test -s "$runtime/@agentclientprotocol/codex-acp/package.json"
           triple="$(uname -m)-unknown-linux-musl"
           claude="$runtime/@anthropic-ai/claude-agent-sdk-linux-$VEX_PACKAGE_ARCH/claude"
           codex="$runtime/@openai/codex-linux-$VEX_PACKAGE_ARCH/vendor/$triple/bin/codex"
-          test "$(ELECTRON_RUN_AS_NODE=1 squashfs-root/vex -p 'process.arch')" = "$VEX_PACKAGE_ARCH"
+          test "$(ELECTRON_RUN_AS_NODE=1 "$app_dir/vex" -p 'process.arch')" = "$VEX_PACKAGE_ARCH"
           "$claude" --version
           "$codex" --version
+          printf 'VEX_APP_BIN=%s\nVEX_APP_LAUNCHER=%s\n' "$app_dir/vex" "$launcher" >> "$GITHUB_ENV"
       - name: Open and close the packaged desktop window
         working-directory: apps/desktop/release
         shell: bash
@@ -123,19 +151,19 @@ jobs:
           export XDG_CONFIG_HOME="$vex_gui_dir/config" XDG_CACHE_HOME="$vex_gui_dir/cache" XDG_DATA_HOME="$vex_gui_dir/data"
           vex_log="$XDG_CONFIG_HOME/Vex/logs/main.log"
           refused_status=0
-          squashfs-root/vex --no-sandbox >"$vex_gui_dir/refused.log" 2>&1 || refused_status=$?
+          "$VEX_APP_BIN" --no-sandbox >"$vex_gui_dir/refused.log" 2>&1 || refused_status=$?
           test "$refused_status" -eq 1
           grep -Fq 'Vex requires the Chromium sandbox.' "$vex_gui_dir/refused.log"
           test ! -e "$vex_log"
-          unshare -Ur true
-          squashfs-root/AppRun --url https://127.0.0.1:18443 >"$vex_gui_dir/process.log" 2>&1 &
+          if [[ "$VEX_LINUX_PACKAGE" == appimage ]]; then unshare -Ur true; fi
+          "$VEX_APP_LAUNCHER" --url https://127.0.0.1:18443 >"$vex_gui_dir/process.log" 2>&1 &
           vex_pid=$!
           trap 'if (( $? != 0 )); then xwininfo -root -tree || true; fi; kill -TERM "$vex_pid" 2>/dev/null || true; cat "$vex_gui_dir/process.log"; test ! -f "$vex_log" || cat "$vex_log"' EXIT
           for ((attempt=0; attempt<60; attempt++)); do
             if ! kill -0 "$vex_pid" 2>/dev/null; then exit 1; fi
             vex_windows=$(xdotool search --onlyvisible --pid "$vex_pid" || true)
             if [[ -s "$vex_log" ]] && [[ -n "$vex_windows" ]]; then
-              renderer=$(pgrep -n -f -- "^$PWD/squashfs-root/vex --type=renderer")
+              renderer=$(pgrep -n -f -- "^$VEX_APP_BIN --type=renderer")
               grep -Eq '^Seccomp:[[:space:]]+2$' "/proc/$renderer/status"
               printf 'The offline desktop window opened with a seccomp-filtered renderer.\n'
               read -r vex_window <<< "$vex_windows"
@@ -152,9 +180,10 @@ jobs:
           CHECK_WINDOW
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: vex-linux-${{ inputs.linux_arch }}-preview-${{ github.sha }}
+          name: vex-linux-${{ inputs.linux_package }}-${{ inputs.linux_arch }}-preview-${{ github.sha }}
           path: |
             apps/desktop/release/Vex-*.AppImage
+            apps/desktop/release/*.deb
             apps/desktop/release/latest-linux*.yml
             apps/desktop/release/SHA256SUMS
           if-no-files-found: error
