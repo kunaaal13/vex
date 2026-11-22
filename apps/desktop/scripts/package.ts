@@ -5,9 +5,8 @@
  * 2. Stages the app (`dist/` plus a minimal package.json; everything else is bundled) and a
  *    runtime folder with the ACP adapters and their native CLIs, installed flat by Bun.
  * 3. Runs electron-builder: the adapters go to `Resources/runtime`, outside the asar, since the
- *    CLIs are executables. Signing and notarizing use electron-builder's usual environment
- *    (`CSC_LINK`/`CSC_NAME`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`). A local
- *    macOS build without them is signed ad hoc; publishing (`VEX_PUBLISH=1`) refuses to.
+ *    CLIs are executables. macOS publishing (`VEX_PUBLISH=1`) requires Developer ID signing and
+ *    notarization. A local macOS build can sign ad hoc.
  *
  * It refuses to package when `build/windows` does not match its `SHA256SUMS`.
  *
@@ -20,7 +19,12 @@ import { join } from "node:path"
 import { build, type MacConfiguration } from "electron-builder"
 import { z } from "zod"
 
-import { checksumMismatches, macSigning, UNSIGNED_RELEASE } from "./release-checks"
+import {
+  checksumMismatches,
+  macNotarizationConfigured,
+  macSigning,
+  UNSIGNED_RELEASE,
+} from "./release-checks"
 import { installDesktopRuntime } from "./runtime"
 
 const root = join(import.meta.dir, "..")
@@ -45,6 +49,11 @@ if (publish && URL.parse(appUrl)?.href !== `${productionUrl}/`) {
   process.exit(1)
 }
 
+if (publish && Bun.env.PUBLISH_FOR_PULL_REQUEST === "true") {
+  console.error("Publish Vex from a release build outside a pull request.")
+  process.exit(1)
+}
+
 // The Windows hover helpers are committed executables: ship only the bytes their checksums name.
 // Rebuild them with native/build-windows-dock-hover.sh, which rewrites the checksums too.
 const tampered = checksumMismatches(join(root, "build", "windows"))
@@ -61,6 +70,15 @@ const signing = process.platform === "darwin" ? macSigning(Bun.env, publish) : "
 
 if (signing === "refused") {
   console.error(UNSIGNED_RELEASE)
+  process.exit(1)
+}
+
+const notarize = signing === "identity" && macNotarizationConfigured(Bun.env)
+
+if (publish && process.platform === "darwin" && !notarize) {
+  console.error(
+    "Configure electron-builder's Apple notarization credentials before publishing Vex.",
+  )
   process.exit(1)
 }
 
@@ -104,10 +122,12 @@ try {
     // The layered icon lets macOS choose an appearance; older macOS uses the ICNS fallback.
     icon: join(root, "build", adaptiveIcon ? "vex.icon" : "icon.icns"),
     target: ["dmg", "zip"],
+    type: publish ? "distribution" : null,
+    forceCodeSigning: publish,
     hardenedRuntime: true,
     entitlements: join(root, "build", "entitlements.mac.plist"),
     entitlementsInherit: join(root, "build", "entitlements.mac.plist"),
-    notarize: Boolean(Bun.env.APPLE_TEAM_ID),
+    notarize,
     extendInfo: {
       NSMicrophoneUsageDescription: "Vex uses the microphone for voice messages.",
     },
@@ -156,6 +176,20 @@ try {
       // `vex://invite/<code>` links from invite pages open the app. `kriyabot://` stays declared:
       // invite links and Google sign-in callbacks already sent use it, and the app still answers.
       protocols: [{ name: "Vex", schemes: ["vex", "kriyabot"] }],
+      afterSign:
+        publish && process.platform === "darwin"
+          ? async ({ appOutDir }) => {
+              const app = join(appOutDir, "Vex.app")
+              const signature = await Bun.$`codesign -d --verbose=4 ${app}`.quiet()
+
+              if (!/^Authority=Developer ID Application:/m.test(signature.stderr.toString())) {
+                throw new Error("The Vex release is missing a Developer ID Application signature.")
+              }
+
+              await Bun.$`codesign --verify --deep --strict ${app}`
+              await Bun.$`xcrun stapler validate ${app}`
+            }
+          : null,
       publish: { provider: "github", owner: "kunaaal13", repo: "vex" },
     },
     publish: publish ? "always" : "never",
