@@ -13,6 +13,6 @@
     "@vex/runner": "workspace:*"
   },
   "devDependencies": {
-    "@types/bun": "^1.3.13"
+    "@types/bun": "^1.4.5"
   }
 }

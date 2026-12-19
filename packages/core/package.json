@@ -202,14 +202,14 @@
     "test": "bun test --parallel --isolate --timeout 30000"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "2.8.0",
-    "@ai-sdk/provider": "^4.0.39",
-    "acorn": "8.19.0",
-    "ai": "^7.0.177",
+    "@agentclientprotocol/sdk": "2.15.0",
+    "@ai-sdk/provider": "^4.0.42",
+    "acorn": "8.19.2",
+    "ai": "^7.1.8",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/bun": "^1.3.13",
+    "@types/bun": "^1.4.5",
     "@vex/test-support": "workspace:*"
   }
 }
